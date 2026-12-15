@@ -1,0 +1,224 @@
+// features/esp/preview.cpp - the Layout card on Visuals / Players: a hero
+// with its ESP drawn by the same code as in a match (features/esp/elements),
+// where each element is dragged to the side and slot it should take.
+//
+// Dragging: press on an element, move past an edge of the box to put it on
+// that side (through the middle keeps the side it had), along the side to
+// choose its slot. The rest of the layout moves out of the way while you
+// drag, and the drop is saved (esp.layout.*).
+//
+// The hero is its real mesh with its idle loop (gfx/mesh, the meshes that
+// tools/hero_models.py exports to artifacts/hero-models); without one, its
+// card art. The arrows under it pick the hero.
+#include "features/esp/elements.h"
+#include "features/esp/marks.h"
+#include "features/esp/preview.h"
+#include "features/esp/settings.h"
+#include "core/clock.h"
+#include "game/kit.h"
+#include "gfx/mesh.h"
+#include "gfx/renderer.h"
+#include "platform/events.h"
+#include "ui/art.h"
+#include "ui/ui.h"
+#include <windows.h>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+
+namespace gk::esp {
+
+namespace L = layout;
+
+namespace {
+
+// The hero on the stage: a made-up enemy wearing the picked hero's kit, one
+// ability counting down and the ultimate ready, as a match would show them.
+game::Hero sample(const game::kit::Hero& k, float clock) {
+    game::Hero h{};
+    h.alive = h.known = h.enemy = true;
+    h.health = 430;
+    h.max_health = 720;
+    snprintf(h.name, sizeof h.name, "%s", k.name);
+    snprintf(h.player, sizeof h.player, "%s", "player");
+    for (int i = 0; i < 4; ++i) {
+        game::abilities::Slot& s = h.slot[i];
+        s.kit = game::kit::signature(k, i);
+        s.known = true;
+    }
+    // The first ability: 8 s cooldowns, ready for 2 s between.
+    const float start = std::floor(clock / 10) * 10;
+    h.slot[0].cooling = true;
+    h.slot[0].cooldown_start = start;
+    h.slot[0].cooldown_end = start + 8;
+    return h;
+}
+
+struct Drag {
+    int element = -1;   // being dragged; -1 none
+    Point grab{};       // the pointer's offset into its rect at the press
+    int side = 0;
+    bool moved = false;
+};
+Drag g_drag;
+
+gfx::Mesh g_mesh;
+int g_hero = -1;   // into kit::heroes(); -1 = not picked yet (Haze)
+
+const game::kit::Hero* stage_hero() {
+    const auto all = game::kit::heroes();
+    if (all.empty()) return nullptr;
+    if (g_hero < 0 || g_hero >= (int)all.size()) {
+        g_hero = 0;
+        for (int i = 0; i < (int)all.size(); ++i)
+            if (!strcmp(all[i].code, "haze")) g_hero = i;
+    }
+    return &all[g_hero];
+}
+
+// %APPDATA%\gronkadl\hero-models\<code>.ghm (tools/hero_models.py writes
+// them), in UTF-8. Fixed, not the config folder: the meshes are a cache of
+// the installed game, and the harness, which moves the config folder, uses
+// them too.
+std::string mesh_path(const char* code) {
+    wchar_t home[MAX_PATH]{};
+    if (!GetEnvironmentVariableW(L"APPDATA", home, MAX_PATH)) return {};
+    char u8[MAX_PATH * 3]{};
+    if (!WideCharToMultiByte(CP_UTF8, 0, home, -1, u8, sizeof u8, nullptr, nullptr)) return {};
+    return std::string(u8) + "\\gronkadl\\hero-models\\" + code + ".ghm";
+}
+
+// No reading thread outlives the module.
+void stop_reading() { g_mesh.wait(); }
+GK_SUBSCRIBE(ev::shutdown, stop_reading, ev::order::last);
+
+// A faint band along the side of the box an element would go to.
+void side_band(gfx::Renderer& r, Rect b, int side, Color c) {
+    const float t = 3;
+    Rect band;
+    switch (side) {
+    case L::Left: band = {b.x - t - 1, b.y, t, b.h}; break;
+    case L::Right: band = {b.r() + 1, b.y, t, b.h}; break;
+    case L::Top: band = {b.x, b.y - t - 1, b.w, t}; break;
+    default: band = {b.x, b.b() + 1, b.w, t}; break;
+    }
+    r.rect(band, c, 1.5f);
+}
+
+} // namespace
+
+void layout_card() {
+    ui::card("Layout");
+    const ui::Area a = ui::area("esp-layout-stage", 340);
+    if (!a.r) return;
+    gfx::Renderer& r = *a.r;
+    const ui::Palette& pal = ui::colors();
+    const Rect st = a.rect;
+
+    // The stage: a dark room with a floor.
+    r.rect(st, rgb(0x15171b), 8);
+    const float floor_y = std::round(st.y + st.h * .78f);
+    r.rect({st.x, floor_y, st.w, st.b() - floor_y}, rgb(0x1d2026), 8);
+
+    const game::kit::Hero* k = stage_hero();
+    if (!k) { ui::end_area(); return; }
+    const float clock = (float)std::fmod(now(), 1000.0);
+    const game::Hero h = sample(*k, clock);
+
+    // The hero standing on the floor, its box around it: feet on the box's
+    // bottom edge, head on its top, as the ESP frames a real one.
+    const float bh = std::round(st.h * .5f), bw = std::round(bh * .42f);
+    const Rect b{std::round(st.center().x - bw * .5f), floor_y - bh, bw, bh};
+    g_mesh.load(mesh_path(k->code).c_str());
+    const float s = r.scale();
+    gfx::MeshShot shot;
+    shot.yaw = .45f;   // a three-quarter turn reads as 3D
+    shot.height = bh * s;
+    shot.foot = {(b.center().x - st.x) * s, (floor_y - st.y) * s};
+    shot.clear = rgb(0x15171b);
+    shot.time = now();
+    if (ID3D11ShaderResourceView* view = g_mesh.render(r, (int)std::lround(st.w * s), (int)std::lround(st.h * s), shot)) {
+        r.texture(st, view, {1, 1, 1, 1}, 8);
+    } else {
+        // Still reading, or no mesh exported: the hero's card art.
+        const float card_w = std::round(bh * (k->card.w / (float)std::max(1, (int)k->card.h)));
+        const Rect card{std::round(b.center().x - card_w * .5f), b.y, card_w, bh};
+        const ui::Icon pic = ui::art::icon(k->card.x, k->card.y, k->card.w, k->card.h, ui::art::Look::Picture);
+        ui::art::draw(r, card, pic, {1, 1, 1, g_mesh.state() == gfx::Mesh::State::Loading ? .35f : .9f}, 6);
+    }
+
+    // The hero picker on the floor: < name >.
+    const auto all = game::kit::heroes();
+    const float pick_y = std::round(floor_y + (st.b() - floor_y) * .62f);
+    for (int side = 0; side < 2; ++side) {
+        const Rect arrow{side ? st.r() - 34 : st.x + 10, pick_y - 12, 24, 24};
+        const bool over = a.hovered && arrow.contains(a.mouse);
+        if (over) r.rect(arrow, alpha(pal.text, .08f), 6);
+        const float cx = arrow.center().x, cy = arrow.center().y, d = side ? 1.f : -1.f;
+        r.line({cx - 2.5f * d, cy - 5}, {cx + 2.5f * d, cy}, over ? pal.text : pal.muted, 1.6f);
+        r.line({cx + 2.5f * d, cy}, {cx - 2.5f * d, cy + 5}, over ? pal.text : pal.muted, 1.6f);
+        if (over && a.pressed && !all.empty()) {
+            g_hero = (g_hero + (int)d + (int)all.size()) % (int)all.size();
+            g_drag = {};
+        }
+    }
+    const char* note = g_mesh.state() == gfx::Mesh::State::Failed ? g_mesh.status() : nullptr;
+    r.text_centered({st.x, pick_y - 9, st.w, 18}, k->name, pal.muted, ui::F_Small);
+    if (note) r.text_fit({st.x + 40, st.b() - 16}, note, pal.faint, ui::F_Small, st.w - 80);
+    const Color c = box_visible.get();
+    if (box) mark::box(r, b, c, box_style);
+
+    // The saved layout, and where a drag would put things.
+    Items items;
+    items_for(r, h, b, false, clock, items);
+    L::Placed saved;
+    {
+        // Laid out once without drawing, for hit tests and drop slots.
+        saved = L::place(b, items, kElementGap);
+    }
+    int hovered = -1;
+    for (int e = L::kElements - 1; e >= 0 && hovered < 0; --e)
+        if (saved.shown[e] && expand(saved.rect[e], 3).contains(a.mouse) && a.hovered) hovered = e;
+
+    if (a.pressed && hovered >= 0) {
+        g_drag = {hovered, {a.mouse.x - saved.rect[hovered].x, a.mouse.y - saved.rect[hovered].y}, items[hovered].side, false};
+    }
+    Items shown_items;
+    memcpy(&shown_items, &items, sizeof items);
+    const bool dragging = g_drag.element >= 0 && (a.held || a.released);
+    if (dragging) {
+        const int e = g_drag.element;
+        if (std::fabs(a.mouse.x - a.press_at.x) + std::fabs(a.mouse.y - a.press_at.y) > 3) g_drag.moved = true;
+        g_drag.side = L::side_at(b, a.mouse, g_drag.side);
+        const int order = L::order_at(saved, items, e, g_drag.side, a.mouse);
+        L::move(shown_items, e, g_drag.side, order);
+        side_band(r, b, g_drag.side, alpha(pal.accent, .7f));
+        if (a.released) {
+            if (g_drag.moved) save_spots(shown_items);
+            g_drag = {};
+        }
+    } else if (!a.held) {
+        g_drag = {};
+    }
+
+    L::Placed placed;
+    draw_elements(r, h, b, c, false, clock, shown_items, &placed);
+
+    // What can be grabbed, and what is held.
+    if (dragging && g_drag.element >= 0) {
+        const int e = g_drag.element;
+        const Rect at = placed.rect[e];
+        r.rect(expand(at, 3), alpha(pal.accent, .9f), 4, 1.5f);
+        const Rect ghost{a.mouse.x - g_drag.grab.x, a.mouse.y - g_drag.grab.y, saved.rect[e].w, saved.rect[e].h};
+        r.rect(expand(ghost, 3), alpha(pal.accent, .35f), 4);
+    } else if (hovered >= 0) {
+        r.rect(expand(placed.rect[hovered], 3), alpha(pal.text, .6f), 4, 1);
+        r.text({st.x + 12, st.y + 10}, L::name(hovered), pal.muted, ui::F_Small);
+    } else {
+        r.text({st.x + 12, st.y + 10}, "Drag to move", pal.faint, ui::F_Small);
+    }
+    ui::end_area();
+}
+
+} // namespace gk::esp

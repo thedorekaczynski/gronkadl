@@ -1,0 +1,239 @@
+// features/combat and features/aim's pure parts, over the made-up match
+// (tools/scene): who is a candidate and where, which one aim keeps, the
+// headshot limit, and the feel the settings make.
+#include "features/aim/feel.h"
+#include "features/aim/headshots.h"
+#include "features/aim/pick.h"
+#include "features/combat/targets.h"
+#include "tools/scene.h"
+#include "tools/tests/test.h"
+#include <cmath>
+#include <cstring>
+#include <memory>
+
+using namespace gk;
+using namespace gk::test;
+using combat::Filter;
+using combat::Kind;
+using combat::Target;
+
+namespace {
+
+struct Match {
+    std::unique_ptr<game::World> w = std::make_unique<game::World>();
+    scene::Camera cam = scene::camera();
+    Match() { scene::build(*w); }
+    game::Angles view() const { return {cam.pitch, cam.yaw}; }
+    int gather(const Filter& f, Target* out, int max = 64) const {
+        return combat::gather(*w, cam.eye, view(), f, out, max);
+    }
+};
+
+int count(const Target* t, int n, Kind k) {
+    int c = 0;
+    for (int i = 0; i < n; ++i) c += t[i].kind == k;
+    return c;
+}
+const Target* named(const Target* t, int n, const char* name) {
+    for (int i = 0; i < n; ++i) if (!strcmp(t[i].name, name)) return &t[i];
+    return nullptr;
+}
+
+} // namespace
+
+GK_TEST(60, "combat: who is a candidate") {
+    const Match m;
+    Target t[64];
+    Filter f;
+    f.half_fov = 45;
+    int n = m.gather(f, t);
+    check(n == 2 && named(t, n, "Haze") && named(t, n, "Abrams"),
+          "enemy heroes being sent: not the dormant Vyper, not the friendly Dynamo", "%d", n);
+    f.enemies_only = false;
+    n = m.gather(f, t);
+    check(n == 3 && named(t, n, "Dynamo"), "teammates when asked", "%d", n);
+
+    f = {};
+    f.heroes = false;
+    f.troopers = f.orbs = true;
+    f.half_fov = 45;
+    n = m.gather(f, t);
+    check(count(t, n, Kind::Trooper) == 4, "the four enemy troopers, not the friendly one", "%d",
+          count(t, n, Kind::Trooper));
+    check(count(t, n, Kind::Orb) == 3, "every orb whose window is open, anyone's; not the one still rising", "%d",
+          count(t, n, Kind::Orb));
+
+    f = {};
+    f.half_fov = 10;
+    check(m.gather(f, t) == 0, "nothing outside the cone (both heads are 18+ degrees off)");
+    f.half_fov = 45;
+    const int max = m.gather(f, t, 1);
+    check(max == 1, "and never more than asked for");
+}
+
+GK_TEST(60, "combat: where on a hero") {
+    const Match m;
+    const game::Hero& haze = m.w->hero[0];
+    Target t[8];
+    Filter f;
+    f.half_fov = 45;
+    m.gather(f, t);
+    const Target* h = named(t, 2, "Haze");
+    check(h && h->head && h->point.z == haze.head.z, "Head is the head bone");
+    check(std::fabs(h->off - game::off_axis(m.cam.eye, m.view(), haze.head)) < 1e-4f,
+          "off is the head's angle from the crosshair", "%.2f degrees", h ? h->off : -1);
+
+    f.deny_head = true;
+    m.gather(f, t);
+    h = named(t, 2, "Haze");
+    check(h && !h->head && h->point.z == haze.chest.z, "a denied head aims at the chest instead");
+
+    bool head = true;
+    const V3 p = combat::point_on(haze, combat::Pelvis, m.cam.eye, m.view(), false, &head);
+    check(p.z == haze.pelvis.z && !head, "Pelvis is the pelvis");
+
+    // Nearest: looking at Haze's pelvis picks it; looking at the head, the head.
+    game::Angles at;
+    game::angles_to(m.cam.eye, haze.pelvis, at);
+    combat::point_on(haze, combat::Nearest, m.cam.eye, at, false, &head);
+    const V3 low = combat::point_on(haze, combat::Nearest, m.cam.eye, at, false);
+    check(low.z == haze.pelvis.z && !head, "Nearest follows the crosshair down to the pelvis");
+    game::angles_to(m.cam.eye, haze.head, at);
+    const V3 high = combat::point_on(haze, combat::Nearest, m.cam.eye, at, false, &head);
+    check(high.z == haze.head.z && head, "and up to the head");
+    const V3 denied = combat::point_on(haze, combat::Nearest, m.cam.eye, at, true, &head);
+    check(denied.z == haze.chest.z && !head, "but not to a denied head");
+
+    // Hexed (the rabbit, the pigeon): the middle of the form, whatever is chosen.
+    game::Hero hexed = haze;
+    hexed.form = true;
+    const V3 middle = (hexed.chest + hexed.pelvis) * .5f;
+    bool any_head = false, all_middle = true;
+    for (combat::Point pt : {combat::Head, combat::Chest, combat::Pelvis, combat::Nearest})
+        for (bool deny : {false, true}) {
+            const V3 q = combat::point_on(hexed, pt, m.cam.eye, at, deny, &head);
+            all_middle = all_middle && q.x == middle.x && q.y == middle.y && q.z == middle.z;
+            any_head = any_head || head;
+        }
+    check(all_middle && !any_head, "a hexed hero is aimed at the middle of its body, never the head, for every setting");
+
+    f = {};
+    f.heroes = false;
+    f.troopers = true;
+    f.half_fov = 45;
+    const int n = m.gather(f, t);
+    const game::Unit& u = m.w->unit[0];
+    check(n > 0 && t[0].point.z == u.origin.z + (u.mins.z + u.maxs.z) * .5f, "a trooper is aimed at its box's centre");
+}
+
+GK_TEST(61, "aim: the picker keeps what it chose") {
+    Target a, b, c;
+    a.handle = 1; a.off = 4; a.health = 900;
+    b.handle = 2; b.off = 9; b.health = 200;
+    c.handle = 3; c.off = 2; c.health = 600;
+    aim::Picker p;
+    aim::PickRules r;
+
+    Target both[] = {a, b};
+    check(p.choose(both, 2, false, 0, r) == 0 && !p.held(), "not active: the closest, as a preview only");
+    check(p.choose(both, 2, true, 1, r) == 0 && p.held() == 1, "pressing commits to it");
+
+    Target closer[] = {a, b, c};
+    check(p.choose(closer, 3, true, 1.01, r) == 0 && p.held() == 1, "something closer doesn't take it over");
+
+    Target gone[] = {b, c};
+    const int paused = p.choose(gone, 2, true, 1.05, r);   // taken before why() is read
+    check(paused == -1 && p.held() == 1, "missing briefly: aim pauses, still held", "%s", p.why());
+    check(p.choose(closer, 3, true, 1.08, r) == 0, "and resumes on the same target when it's back");
+    check(p.choose(gone, 2, true, 1.1, r) == -1, "missing again");
+    const int next = p.choose(gone, 2, true, 1.25, r);
+    check(next == 1 && p.held() == 3, "gone longer than the loss time: the next best is taken", "%s", p.why());
+
+    check(p.choose(both, 2, false, 2, r) == 0 && !p.held(), "letting go lets go");
+
+    r.priority = aim::ByLowestHealth;
+    check(p.choose(closer, 3, true, 3, r) == 1, "lowest health first, whatever the distance");
+    p.reset();
+    r.priority = aim::ByHighestHealth;
+    check(p.choose(closer, 3, true, 4, r) == 0, "or highest");
+    p.reset();
+    Target tie1 = a, tie2 = a;
+    tie2.handle = 0;
+    Target tie[] = {tie1, tie2};
+    r.priority = aim::ByCrosshair;
+    check(p.choose(tie, 2, true, 5, r) == 1, "an exact tie goes to the lower handle, not the list order");
+}
+
+GK_TEST(61, "aim: mouse aim's acquisition cone and switch delay") {
+    Target a, b;
+    a.handle = 1; a.off = 6;
+    b.handle = 2; b.off = 1.5f;
+    aim::Picker p;
+    aim::PickRules r;
+    r.acquire = 2;
+    r.dwell = .16;
+    Target far[] = {a};
+    check(p.choose(far, 1, true, 0, r) == -1, "a new target outside the acquisition cone isn't taken");
+    Target near[] = {a, b};
+    check(p.choose(near, 2, true, .01, r) == 1 && p.held() == 2, "one inside it is, at once: the press's first");
+    b.off = 12;   // the held target swings wide: still held, the cone is only for new ones
+    Target wide[] = {a, b};
+    check(p.choose(wide, 2, true, .02, r) == 1, "a held target is kept outside the cone");
+
+    // Lost mid-press: the replacement waits out the switch delay.
+    a.off = 1;
+    Target only_a[] = {a};
+    p.choose(only_a, 1, true, .2, r);   // b gone past the loss time
+    const int early = p.choose(only_a, 1, true, .25, r);
+    const int later = p.choose(only_a, 1, true, .4, r);
+    check(early == -1 && later == 0 && p.held() == 1, "a replacement waits out the switch delay", "%s", p.why());
+}
+
+namespace {
+uint32_t g_draw = 0;
+uint32_t fixed() { return g_draw; }
+} // namespace
+
+GK_TEST(62, "aim: the headshot limit") {
+    aim::HeadshotLimit h;
+    check(h.head_allowed() && h.achieved() < 0, "no engagement yet: heads allowed, no rate");
+
+    h.engage(true, 7, 0, fixed);
+    check(!h.head_allowed(), "a 0% ceiling never allows one");
+    h.engage(false, 0, 0, fixed);
+    h.engage(true, 7, 100, fixed);
+    check(h.head_allowed(), "a 100% ceiling always does");
+
+    // One draw per engagement: the same target keeps its decision.
+    h.reset();
+    g_draw = 0xFFFFFFFF;   // above any chance under 100: denied
+    h.engage(true, 7, 45, fixed);
+    g_draw = 0;            // would allow, but the engagement already decided
+    h.engage(true, 7, 45, fixed);
+    check(!h.head_allowed(), "the decision holds for the whole engagement");
+    h.engage(true, 8, 45, fixed);
+    check(h.head_allowed(), "a new target is a new engagement");
+
+    // Counted once per engagement.
+    h.reset();
+    h.engage(true, 1, 45, fixed);
+    h.observe(true);
+    h.observe(true);
+    check(std::fabs(h.engagements() - 1) < 1e-4f && h.achieved() == 100, "observed once per engagement");
+
+    // The chance stays a draw: within 20 points of the ceiling, never pinned.
+    h.reset();
+    for (int i = 0; i < 40; ++i) { h.engage(true, 100 + i, 100, fixed); h.observe(true); h.engage(false, 0, 0, fixed); }
+    const float high = h.chance(45);
+    check(high >= 25 && high < 45, "a run of heads lowers the chance, but not below the band", "%.1f%%", high);
+
+    // Over many engagements the rate settles near the ceiling.
+    h.reset();
+    for (int i = 0; i < 4000; ++i) {
+        h.engage(true, 1000 + i, 45, aim::HeadshotLimit::system_random);
+        h.observe(h.head_allowed());
+        h.engage(false, 0, 0, nullptr);
+    }
+    check(std::fabs(h.achieved() - 45) < 15, "the recent rate wanders around the ceiling", "%.1f%%", h.achieved());
+}
+

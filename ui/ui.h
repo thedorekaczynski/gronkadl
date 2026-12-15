@@ -1,0 +1,159 @@
+// ui/ui.h - the component library. Everything a feature needs to put its
+// settings in the menu, and nothing else: features include this, never gfx/.
+//
+// A feature's page is a function that draws cards of rows:
+//
+//   static void draw() {
+//       ui::card("Targeting");
+//       ui::toggle(s_enabled, ui::Icon::aim);      // label, help, default, bind: all from the setting
+//       if (ui::gear()) {                          // secondary options behind a cog on that row
+//           ui::slider(s_smooth);
+//           ui::end_gear();
+//       }
+//       ui::slider(s_fov);
+//       ui::choice(s_bone);                        // segmented when it fits, a dropdown when not
+//       ui::card("Status");
+//       ui::stat("Target", "%s", name);
+//   }
+//   static ui::Page page{"Combat", "Aim", "General", draw, ui::Icon::aim};
+//
+// Rules the library keeps so pages cannot come out inconsistent:
+//   * a page is cards in one or two columns; a card is rows; a row is a label
+//     and one control, right-aligned, one height
+//   * help is a tooltip, never a paragraph
+//   * every row bound to a setting answers right-click with the same menu:
+//     key bind (switches), reset to default, copy, paste
+//   * secondary options go behind a gear, never inline
+//   * live readouts are stat() rows or a status() pill on the card title
+#pragma once
+#include "platform/settings.h"
+#include "ui/theme.h"
+
+namespace gk::gfx { class Renderer; }
+#include <initializer_list>
+
+namespace gk::ui {
+
+// ---- pages -----------------------------------------------------------------------
+// Category (a rail icon) / page (a row in the page column) / tab (the pill row
+// over the content). Several Pages with the same path draw in one tab, in
+// `order`. Categories: Combat, Visuals, Heroes, Interface, Developer, Settings.
+enum PageFlags { Wide = 1 };   // one column of full-width cards
+struct Page {
+    Page(const char* category, const char* page, const char* tab, void (*draw)(), Icon icon = Icon::None,
+         int flags = 0, int order = 0);
+    // A page made at run time (a script's) leaves the menu when destroyed.
+    // Render thread, outside the menu's drawing.
+    ~Page();
+    Page(const Page&) = delete;
+    Page& operator=(const Page&) = delete;
+    const char *category, *page, *tab;
+    void (*draw)();
+    Icon icon;
+    int flags, order;
+    // Optional, set before the menu first draws:
+    const char* section = nullptr;            // a heading in the page column above the first page of a run
+    bool (*pinned)(const char* page) = nullptr;   // true: listed first, under "Playing" (the hero you are)
+    Page* next = nullptr;
+    static Page* first();
+};
+// The page being drawn: one draw function can serve many pages (a page per
+// hero) by asking which one it is.
+const char* page_name();
+
+// ---- cards -----------------------------------------------------------------------
+// Starts a card; the previous one (if any) ends. Returns false when the whole
+// card is filtered out by a search: drawing it is then skipped cheaply.
+bool card(const char* title);
+bool card(const char* title, const char* tag);   // a quiet tag at the title's right ("Werewolf form")
+enum class Tone { Neutral, Good, Warn, Bad, Info, Accent };
+
+// ---- rows bound to settings --------------------------------------------------------
+// All return true when the user changed the value this frame.
+bool toggle(cfg::Bool& v, Icon icon = Icon::None);
+bool slider(cfg::Float& v, Icon icon = Icon::None);
+bool slider(cfg::Int& v, Icon icon = Icon::None);
+bool choice(cfg::Choice& v, Icon icon = Icon::None);   // segmented if it fits, else select
+bool select(cfg::Choice& v, Icon icon = Icon::None);   // always a dropdown
+bool color(cfg::Color& v, Icon icon = Icon::None);
+bool keybind(cfg::Key& v, Icon icon = Icon::None);
+bool text(cfg::Text& v, const char* placeholder = nullptr, Icon icon = Icon::None);
+// A switch with a colour swatch beside it (an ESP element and its colour).
+bool toggle_color(cfg::Bool& on, cfg::Color& c, Icon icon = Icon::None);
+
+// ---- rows on plain values (runtime state, not saved) -------------------------------------
+bool toggle(const char* label, bool* v, const char* help = nullptr, Icon icon = Icon::None);
+bool slider(const char* label, float* v, float lo, float hi, const char* fmt = "%.2f", const char* help = nullptr);
+bool slider(const char* label, int* v, int lo, int hi, const char* fmt = "%d", const char* help = nullptr);
+bool select(const char* label, int* v, std::initializer_list<const char*> names, const char* help = nullptr);
+bool select(const char* label, int* v, const char* const* names, int count, const char* help = nullptr);
+bool input(const char* label, char* buf, size_t cap, const char* placeholder = nullptr, const char* help = nullptr);
+
+// ---- gears -------------------------------------------------------------------------
+// gear() hangs a cog on the row just drawn; true while its popover is open (or
+// a search is showing the gear's rows inline). Pair with end_gear().
+bool gear(const char* help = nullptr);
+void end_gear();
+
+// ---- actions -------------------------------------------------------------------------
+enum class Style { Secondary, Primary, Danger, Ghost };
+bool button(const char* label, Style style = Style::Secondary, const char* help = nullptr, Icon icon = Icon::None);
+// A row of buttons under one label: the index clicked, or -1.
+int buttons(const char* label, std::initializer_list<const char*> names, const char* help = nullptr);
+
+// ---- read-only rows --------------------------------------------------------------------
+void stat(const char* label, const char* fmt, ...);
+void stat_tone(const char* label, Tone tone, const char* fmt, ...);
+void note(const char* fmt, ...);
+void callout(Tone tone, const char* fmt, ...);
+void heading(const char* text);
+// A free-drawing area the width of the card; returns its rect (logical units).
+Rect canvas(float height);
+
+// A free-drawing area that takes the pointer, for things dragged about in it
+// (the ESP layout's preview). Draw with `r` in logical units; the drawing is
+// clipped to the area until the next row. A press inside holds the pointer
+// for the area until release, wherever it goes.
+struct Area {
+    Rect rect{};
+    gfx::Renderer* r = nullptr;    // null when the area isn't shown (filtered out)
+    Point mouse{}, press_at{};
+    bool hovered = false, pressed = false, held = false, released = false, right = false, double_click = false;
+};
+Area area(const char* id, float height);
+void end_area();   // ends the clip begun by area()
+// The tooltip for a part of the area being drawn (a button in it), called
+// while the pointer is over `part`: it waits and shows as a row's does,
+// beside the part.
+void area_tooltip(Rect part, const char* fmt, ...);
+
+// The pointer over the game itself, where neither the menu nor a popover
+// covers it: for things dragged on the screen while the menu is open (ESP
+// elements on heroes). `wants`: the caller has something under the pointer;
+// a press then claims the pointer for `id` until release, and the cursor
+// shows a move. Logical units. Call in the HUD pass, before the menu.
+struct Pointer {
+    Point mouse{};
+    bool pressed = false, held = false, released = false;
+};
+Pointer screen_pointer(const char* id, bool wants);
+
+// ---- structure -------------------------------------------------------------------------
+void push_id(const char* s);
+void push_id(int i);
+void pop_id();
+// Rows between these are drawn dimmed and take no input.
+void begin_disabled(bool disabled = true);
+void end_disabled();
+// The tooltip for the row just drawn (overrides its help).
+void tooltip(const char* fmt, ...);
+
+// Typing into a field or capturing a key: features must not treat key presses
+// as their own while this is true.
+bool typing();
+
+// The UI's clock, in seconds: the time of the frame being drawn. For
+// animations, so they step with the frames (the harness steps them).
+double time();
+
+} // namespace gk::ui

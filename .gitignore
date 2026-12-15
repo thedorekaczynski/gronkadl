@@ -1,0 +1,14 @@
+# Build output (build.ps1) and local scratch.
+build/
+artifacts/
+.research/
+__pycache__/
+*.log
+
+# Local tool state.
+.claude/
+.playwright-mcp/
+CLAUDE.local.md
+
+# Internal names check_public.py looks for: never public themselves.
+tools/public_deny.txt

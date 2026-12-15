@@ -1,0 +1,12 @@
+// Embedded assets. IDs are in core/resource_ids.h.
+#include "../core/resource_ids.h"
+
+GK_RES_FIGTREE         RCDATA "fonts/Figtree-Variable.ttf"
+GK_RES_FA_SOLID        RCDATA "fonts/FontAwesome-Solid.otf"
+GK_RES_ART_ATLAS       RCDATA "game_art.png"
+GK_RES_SCRIPT_CRYPTO     RCDATA "../scripts/crypto.lua"
+GK_RES_SCRIPT_MET        RCDATA "../scripts/met-before.lua"
+GK_RES_SCRIPT_SOUL_LEAD  RCDATA "../scripts/soul-lead.lua"
+GK_RES_SCRIPT_SESSION    RCDATA "../scripts/session.lua"
+GK_RES_SCRIPT_CLOCK      RCDATA "../scripts/clock.lua"
+GK_RES_SCRIPT_RADAR      RCDATA "../scripts/world-radar.lua"

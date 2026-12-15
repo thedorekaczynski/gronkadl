@@ -1,0 +1,222 @@
+// features/aim/silent.cpp - pSilent and Observe, on the command the game
+// just built (game::on_command, the game's thread).
+//
+// Per command:
+//   1. the candidates around the command's own eye and angles (combat),
+//   2. the target aim keeps (pick) and, per engagement, whether its head is
+//      allowed (headshots),
+//   3. Observe stops here: it shows what it would do and never writes;
+//   4. pSilent writes only commands that carry an attack: the
+//      angle to the point, straight on with Smoothing off, or stepped by the
+//      hand with the attack held back until the turn arrives (feel.h);
+//   5. between shots: the hand's offset is walked back over ordinary
+//      commands, so the submitted angle never snaps home in one command.
+// There's no aim key: while aim is on, a shot is what engages it (Observe
+// shows its pick all the time).
+// The camera is never touched. What the page and overlay show is published
+// through `live` (live.h).
+#include "core/clock.h"
+#include "features/aim/feel.h"
+#include "features/aim/hand.h"
+#include "features/aim/headshots.h"
+#include "features/aim/live.h"
+#include "features/aim/pick.h"
+#include "features/aim/settings.h"
+#include "features/combat/gate.h"
+#include "features/combat/sight.h"
+#include "features/combat/targets.h"
+#include "game/command.h"
+#include "platform/events.h"
+#include "platform/probe.h"
+#include <windows.h>
+#include <cmath>
+#include <cstdio>
+
+namespace gk::aim {
+namespace {
+
+// All game thread.
+Picker g_pick;
+Hand g_hand;
+HeadshotLimit g_heads;
+Live g_live;
+struct Last { uint32_t number = 0; bool wrote = false; game::Angles angles{}; } g_last;
+
+// The feel from the two settings that shape it (feel_of, in feel.h).
+Feel feel() { return feel_of(smoothing.get(), humanize.get()); }
+
+combat::Filter filter() {
+    combat::Filter f;
+    f.heroes = heroes;
+    f.troopers = troopers;
+    f.orbs = orbs;
+    f.enemies_only = enemies_only;
+    f.point = (combat::Point)point.get();
+    f.half_fov = fov.get() * .5f;
+    return f;
+}
+
+// Visible only (combat/sight.h): a covered aim point moves onto a visible
+// body part; without line of sight, what the server sends counts.
+constexpr combat::sight::Without kWithout = combat::sight::Without::Allow;
+
+// How close the turn must be for hold fire to let go: most of the target's
+// angular half-width (heroes .6 of the hull, which is wider than the body).
+float radius_of(const combat::Target& t, V3 eye) {
+    const float half = std::fmin(t.hi.x - t.lo.x, t.hi.y - t.lo.y) * .5f * (t.kind == combat::Kind::Hero ? .6f : 1.f);
+    const float d = distance(eye, t.point);
+    return d > 1 ? std::atan2(half, d) * 57.29578f : 0;
+}
+
+Probe p_aim{"Aim", "State"};
+
+void publish() {
+    live.back() = g_live;
+    live.publish();
+    static double next = 0;
+    if (g_live.time >= next) {
+        next = g_live.time + .25;
+        p_aim.set("%s; target %s; %d in view; %ld written, %ld held, %ld refused", g_live.state,
+                  g_live.has_point ? g_live.target : "-", g_live.in_fov, g_live.writes, g_live.holds, g_live.refusals);
+    }
+}
+
+bool write(game::Command& c, game::Angles a) {
+    // The correction: from the command's own angles, measured before the write
+    // replaces them (after it, it was always zero and the trail drew nothing).
+    const game::Angles d = game::delta({c.pitch, c.yaw}, a);
+    if (!c.set_angles(a.pitch, a.yaw)) {
+        ++g_live.refusals;
+        g_live.state = c.writable ? "A write didn't read back" : "Writing stopped: writes were being undone";
+        return false;
+    }
+    // The trail is each shot's correction: only a command that fires leaves a
+    // stroke. Settling home after the key is up, and turning while a shot is
+    // held, write angles too, and drew the hand following your own mouse.
+    if (c.attack()) g_live.stroke(g_live.time, d.pitch, d.yaw);
+    g_last = {c.number, true, a};
+    return true;
+}
+
+// Key up or aim off: walk any offset home over ordinary commands.
+void settle(game::Command& c, double now, const Feel& f) {
+    if (!g_hand.settling() && (g_hand.offset().pitch != 0 || g_hand.offset().yaw != 0)) g_hand.release(now, f);
+    game::Angles out;
+    if (g_hand.settle({c.pitch, c.yaw}, now, f, out) && write(c, out)) g_live.phase = "settling back";
+}
+
+void on_command(game::Command& c) {
+    const double now = gk::now();
+    // The same command again (a backup): replay what was written, don't step.
+    if (c.number == g_last.number) {
+        if (g_last.wrote) c.set_angles(g_last.angles.pitch, g_last.angles.yaw);
+        return;
+    }
+    g_last = {c.number};
+    Live& L = g_live;
+    L.time = now;
+    L.state = "Idle";
+    L.phase = "";
+    L.has_point = L.locked = false;
+    L.in_fov = 0;
+    L.target[0] = 0;
+    const Feel f = feel();
+
+    if (!enabled) {
+        feature.set(Health::Off);
+        g_pick.reset();
+        g_heads.engage(false, 0, 0, nullptr);
+        settle(c, now, f);
+        L.state = "Off";
+        return publish();
+    }
+    const game::World& w = game::world::for_command();
+    if (!w.in_match || !c.has_eye) {
+        feature.set(Health::Waiting, "not in a match");
+        g_pick.reset();
+        L.state = "Not in a match";
+        return publish();
+    }
+    if (visible_only && !combat::sight::available())
+        feature.set(Health::Degraded, "Visible only: line of sight isn't ready, so whatever the server sends counts");
+    else feature.set(Health::Ok);
+
+    const char* gate = "";
+    const bool can = combat::can_act(&gate);
+    // Engaged while firing (the attack as the game saw it in this command).
+    const bool active = can && (c.attack() || mode == Observe);
+
+    const game::Angles cam{c.pitch, c.yaw};
+    const combat::Filter flt = filter();
+    combat::want(flt);
+    combat::Target t[64];
+    const int n = combat::sight::filter(w, t, combat::gather(w, c.eye, cam, flt, t, 64), flt.point,
+                                        {visible_only, kWithout});
+    L.in_fov = n;
+    if (!retain) g_pick.reset();   // choose afresh every command: the closest now
+    int i = g_pick.choose(t, n, active, now, {(Priority)selection.get()});
+
+    // The headshot decision comes before the point, once per engagement.
+    g_heads.engage(limit_heads && active && i >= 0, i >= 0 ? t[i].handle : 0, head_ceiling.get(),
+                   HeadshotLimit::system_random);
+    combat::Target tg = i >= 0 ? t[i] : combat::Target{};
+    const char* covered = nullptr;
+    if (i >= 0 && tg.kind == combat::Kind::Hero && limit_heads && !g_heads.head_allowed() && tg.head) {
+        tg.point = combat::point_on(w.hero[tg.index], flt.point, c.eye, cam, true, &tg.head);
+        // The body point may be the covered one: another visible one, not the head.
+        if (visible_only && combat::sight::available() && !combat::sight::see(w, tg, combat::Point::Chest, false)) {
+            i = -1;
+            covered = "Only the head is visible, and this engagement isn't a headshot";
+        }
+    }
+    if (i >= 0) {
+        L.has_point = true;
+        L.locked = active;
+        L.point = tg.point;
+        snprintf(L.target, sizeof L.target, "%s", tg.name);
+    }
+    L.head_rate = g_heads.achieved();
+    L.engagements = g_heads.engagements();
+
+    if (!active) {
+        settle(c, now, f);
+        L.state = L.phase[0] ? "Settling back" : can ? "Waiting for a shot" : gate;
+        return publish();
+    }
+    if (i < 0) {
+        L.state = covered ? covered : g_pick.why();
+        return publish();
+    }
+    if (mode == Observe) {
+        L.state = "Observing: would aim here";
+        return publish();
+    }
+    if (!c.attack()) {
+        L.state = "Waiting for a shot";
+        return publish();
+    }
+    game::Angles solve;
+    if (!game::angles_to(c.eye, tg.point, solve) || solve.pitch < -89 || solve.pitch > 89) {
+        // Clamping after solving would be a different ray: a miss.
+        ++L.refusals;
+        L.state = "The point is outside the game's pitch range";
+        return publish();
+    }
+    game::Angles out = solve;
+    if (f.smooth) {
+        out = g_hand.toward(cam, solve, tg.handle, now, f);
+        if (g_hand.hold(out, solve, radius_of(tg, c.eye), now, f) && c.release_attack()) ++L.holds;
+        L.phase = g_hand.phase();
+    } else {
+        g_hand.reset();
+    }
+    if (!write(c, out)) return publish();
+    ++L.writes;
+    if (limit_heads) g_heads.observe(tg.head);
+    L.state = c.released ? "Turning; holding fire" : f.smooth ? "Aiming" : "Aiming (direct)";
+    publish();
+}
+GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat);
+
+} // namespace
+} // namespace gk::aim

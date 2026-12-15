@@ -1,0 +1,55 @@
+// features/combat/sight.h - line of sight, the one way every combat feature
+// asks it. Aim, trigger, and whatever later fires at something (abilities,
+// parry) all come here, so "can I see it" has one answer and one policy.
+//
+// Built on game/los.h: the engine's own trace, on the game's thread, cached
+// and budgeted. Everything here is for the game's thread (the command hook).
+//
+// The policy:
+//   - a hero is visible when its aim point is, or failing that any of its
+//     chest, head or pelvis: the target moves onto the visible one rather
+//     than being dropped or shot into cover;
+//   - troopers and orbs: the centre of their box;
+//   - along the crosshair (trigger, and anything that fires where you look):
+//     the point where the ray enters the target;
+//   - Unknown is never Visible. When line of sight isn't available at all,
+//     available() says so and each feature decides: aim falls back to what
+//     the server sends, trigger doesn't fire.
+#pragma once
+#include "features/combat/targets.h"
+#include "game/los.h"
+
+namespace gk::combat::sight {
+
+// Line of sight is answering. `why` (may be null) says why not.
+bool available(const char** why = nullptr);
+
+// Each feature's rule, from its own "Visible only" setting.
+enum class Without : uint8_t {
+    Allow,    // line of sight unavailable: whatever the server sends counts (aim)
+    Refuse,   // line of sight unavailable: nothing counts (trigger, ability casts)
+};
+struct Rule {
+    bool visible_only = true;
+    Without without = Without::Refuse;
+};
+
+// The candidates `rule` lets through, in order: all of them with visible
+// only off; else the visible ones (points moved onto a visible part); with
+// line of sight unavailable, all or none by `rule.without`. `note` (may be
+// null) is set when line of sight decided something the user should know.
+int filter(const game::World& w, Target* t, int n, Point chosen, Rule rule, const char** note = nullptr);
+
+// Whether the local player can see `t`, moving t.point (and t.head) onto a
+// visible body part when the chosen one is covered. `allow_head` false: the
+// head isn't a fallback (a headshot-limited engagement).
+bool see(const game::World& w, Target& t, Point chosen, bool allow_head = true);
+
+// Keeps the candidates that can be seen, in order (points moved as above).
+int keep_visible(const game::World& w, Target* t, int n, Point chosen);
+
+// The point a shot along `dir` from `eye` reaches on `t`, `distance` along
+// the ray (where it enters the target): visible, hidden, or not known yet.
+game::los::Seen along(const Target& t, V3 eye, V3 dir, float distance);
+
+} // namespace gk::combat::sight

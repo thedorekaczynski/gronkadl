@@ -1,0 +1,357 @@
+{
+ "inputs": {
+  "pak01_dir.vpk": "aea602d7c77e3565e2334a44d29be499c25e43fed0c1fff4b5a3dcbfe6c66223",
+  "hero names": "daa5aa4808bf2ecbc299b4f1e6b459fc6d1ee6d47886bad8054812388f0fcf5c",
+  "ability names": "bc5cbb0a7f96f7b51f3676e3213dced048aa8185624c0438ffb5277bc998b03c"
+ },
+ "atlas_sha256": "af5b39838f8820cb4029216464de1ef51aa759362472a571aed08eb9df3b04f0",
+ "atlas": [
+  1024,
+  1692
+ ],
+ "heroes": 42,
+ "abilities": 171,
+ "kit": {
+  "Abrams": {
+   "abilities": [
+    "Siphon Life (Self)",
+    "Shoulder Charge (Self)",
+    "Infernal Resilience (Passive)",
+    "Seismic Impact (Self)"
+   ]
+  },
+  "Apollo": {
+   "abilities": [
+    "Disengaging Sigil (Self)",
+    "Riposte (Self)",
+    "Flawless Advance (Self)",
+    "Itani Lo Sahn (Self)"
+   ]
+  },
+  "Bebop": {
+   "abilities": [
+    "Exploding Uppercut (Self)",
+    "Sticky Bomb (Unit)",
+    "Grapple Arm (Projectile)",
+    "Hyper Beam (Direction)"
+   ]
+  },
+  "Billy": {
+   "abilities": [
+    "Bashdown (Self)",
+    "Rising Ram (Self)",
+    "Blasted (Self)",
+    "Chain Gang (Self)"
+   ]
+  },
+  "Calico": {
+   "abilities": [
+    "Gloom Bombs (Projectile)",
+    "Leaping Slash (Unit)",
+    "Ava (Self)",
+    "Return to Shadows (Direction)"
+   ]
+  },
+  "Celeste": {
+   "abilities": [
+    "Light Eater (Unit)",
+    "Dazzling Trick (Self)",
+    "Radiant Daggers (Ground)",
+    "Shining Wonder (Projectile)"
+   ]
+  },
+  "Deadman Danny": {
+   "abilities": [
+    "Strix Salvo (Projectile)",
+    "Chimera Mk1 (Ground)",
+    "Jettison Fuel (Direction)",
+    "Close The Deal (Unit)"
+   ]
+  },
+  "Drifter": {
+   "abilities": [
+    "Rend (Self)",
+    "Stalker's Mark (Projectile)",
+    "Bloodscent (Passive)",
+    "Eternal Night (Self)"
+   ]
+  },
+  "Dynamo": {
+   "abilities": [
+    "Kinetic Pulse (Self)",
+    "Quantum Entanglement (Self)",
+    "Rejuvenating Aurora (Self)",
+    "Singularity (Self)"
+   ]
+  },
+  "Graves": {
+   "abilities": [
+    "Jar of Dead (Projectile)",
+    "Grasping Hands (Self)",
+    "Essence Theft (Passive)",
+    "Borrowed Decree (Self)"
+   ]
+  },
+  "Grey Talon": {
+   "abilities": [
+    "Charged Shot (Projectile)",
+    "Rain of Arrows (Direction)",
+    "Spirit Snare (Projectile)",
+    "Guided Owl (Projectile)"
+   ]
+  },
+  "Haze": {
+   "abilities": [
+    "Sleep Dagger (Projectile)",
+    "Smoke Bomb (Self)",
+    "Fixation (Passive)",
+    "Bullet Dance (Self)"
+   ]
+  },
+  "Holliday": {
+   "abilities": [
+    "Powder Keg (Projectile)",
+    "Bounce Pad (Self)",
+    "Crackshot (Passive)",
+    "Spirit Lasso (Projectile)"
+   ]
+  },
+  "Infernus": {
+   "abilities": [
+    "Napalm (Projectile)",
+    "Flame Dash (Self)",
+    "Afterburn (Passive)",
+    "Concussive Combustion (Self)"
+   ]
+  },
+  "Ivy": {
+   "abilities": [
+    "Entangling Thorns (Projectile)",
+    "Kudzu Connection (Direction)",
+    "Stone Form (Self)",
+    "Air Drop (Unit)"
+   ]
+  },
+  "Kelvin": {
+   "abilities": [
+    "Frost Grenade (Projectile)",
+    "Ice Path (Self)",
+    "Arctic Beam (Direction)",
+    "Frozen Shelter (Unit)"
+   ]
+  },
+  "Lady Geist": {
+   "abilities": [
+    "Essence Bomb (Projectile)",
+    "Life Drain (Unit)",
+    "Malice (Projectile)",
+    "Soul Exchange (Unit)"
+   ]
+  },
+  "Lash": {
+   "abilities": [
+    "Ground Strike (Direction)",
+    "Grapple (Unit)",
+    "Flog (Unit)",
+    "Death Slam (Unit)"
+   ]
+  },
+  "McGinnis": {
+   "abilities": [
+    "Mini Turret (Self)",
+    "Medicinal Specter (Self)",
+    "Spectral Wall (Direction)",
+    "Heavy Barrage (Ground)"
+   ]
+  },
+  "Mina": {
+   "abilities": [
+    "Rake (Unit)",
+    "Sanguine Retreat (Self)",
+    "Love Bites (Passive)",
+    "Nox Nostra (Unit)"
+   ]
+  },
+  "Mirage": {
+   "abilities": [
+    "Fire Scarabs (Projectile)",
+    "Dust Devil (Projectile)",
+    "Djinn's Mark (Self)",
+    "Traveler (Ground)"
+   ]
+  },
+  "Mo & Krill": {
+   "abilities": [
+    "Scorn (Direction)",
+    "Burrow (Self)",
+    "Sand Blast (Direction)",
+    "Combo (Unit)"
+   ]
+  },
+  "Nurse Harrow": {
+   "abilities": [
+    "Leech Therapy (Projectile)",
+    "Wretched Vapors (Unit)",
+    "Healing Needles (Self)",
+    "Lurking Terrors (Direction)"
+   ]
+  },
+  "Paige": {
+   "abilities": [
+    "Bookwyrm (Projectile)",
+    "Plot Armor (Unit)",
+    "Captivating Read (Ground)",
+    "Rallying Charge (Self)"
+   ]
+  },
+  "Paradox": {
+   "abilities": [
+    "Pulse Grenade (Projectile)",
+    "Time Wall (Self)",
+    "Kinetic Carbine (Self)",
+    "Paradoxical Swap (Projectile)"
+   ]
+  },
+  "Pocket": {
+   "abilities": [
+    "Barrage (Self)",
+    "Flying Cloak (Projectile)",
+    "Enchanter's Satchel (Direction)",
+    "Affliction (Direction)"
+   ]
+  },
+  "Rat King": {
+   "abilities": [
+    "Scrap Grenade (Projectile)",
+    "Rat Swarm (Direction)",
+    "Royal Pestments (Self)",
+    "Rule, Ratannia! (Self)"
+   ]
+  },
+  "Rem": {
+   "abilities": [
+    "Pillow Toss (Projectile)",
+    "Tag Along (Unit)",
+    "Lil Helpers (Unit)",
+    "Naptime (Direction)"
+   ]
+  },
+  "Seven": {
+   "abilities": [
+    "Lightning Ball (Projectile)",
+    "Static Charge (Unit)",
+    "Power Surge (Self)",
+    "Storm Cloud (Self)"
+   ]
+  },
+  "Shiv": {
+   "abilities": [
+    "Serrated Knives (Projectile)",
+    "Slice and Dice (Self)",
+    "Bloodletting (Self)",
+    "Killing Blow (Direction)"
+   ]
+  },
+  "Silver": {
+   "abilities": [
+    "Slam Fire (Projectile)",
+    "Boot Kick (Self)",
+    "Entangling Bola (Projectile)",
+    "Lycan Curse (Self)"
+   ],
+   "Werewolf form": [
+    "Go For The Throat (Unit)",
+    "Mauling Leap (Self)",
+    "Tail Whack (Self)"
+   ]
+  },
+  "Sinclair": {
+   "abilities": [
+    "Vexing Bolt (Projectile)",
+    "Spectral Assistant (Self)",
+    "Rabbit Hex (Ground)",
+    "Audience Participation (Unit)"
+   ]
+  },
+  "Solomon": {
+   "abilities": [
+    "Setup Bishop (Projectile)",
+    "Kingside Knight (Projectile)",
+    "Rook Battery (Projectile)",
+    "Develop Queen (Ground)"
+   ]
+  },
+  "The Doorman": {
+   "abilities": [
+    "Call Bell (Self)",
+    "Doorway (Self)",
+    "Luggage Cart (Self)",
+    "Hotel Guest (Unit)"
+   ]
+  },
+  "Venator": {
+   "abilities": [
+    "Consecrating Grenade (Projectile)",
+    "Gutshot (Unit)",
+    "Hex-Lined Snap Trap (Projectile)",
+    "Ira Domini (Self)"
+   ]
+  },
+  "Victor": {
+   "abilities": [
+    "Pain Battery (Unit)",
+    "Jumpstart (Self)",
+    "Aura of Suffering (Self)",
+    "Shocking Reanimation (Passive)"
+   ]
+  },
+  "Vindicta": {
+   "abilities": [
+    "Stake (Projectile)",
+    "Flight (Self)",
+    "Crow Familiar (Projectile)",
+    "Assassinate (Direction)"
+   ]
+  },
+  "Viscous": {
+   "abilities": [
+    "Splatter (Projectile)",
+    "The Cube (Unit)",
+    "Puddle Punch (Self)",
+    "Goo Ball (Self)"
+   ]
+  },
+  "Vyper": {
+   "abilities": [
+    "Screwjab Dagger (Projectile)",
+    "Lethal Venom (Unit)",
+    "Slither (Passive)",
+    "Petrifying Bola (Projectile)"
+   ]
+  },
+  "Warden": {
+   "abilities": [
+    "Alchemical Flask (Direction)",
+    "Willpower (Self)",
+    "Binding Word (Unit)",
+    "Last Stand (Direction)"
+   ]
+  },
+  "Wraith": {
+   "abilities": [
+    "Card Trick (Projectile)",
+    "Project Mind (Self)",
+    "Full Auto (Self)",
+    "Telekinesis (Unit)"
+   ]
+  },
+  "Yamato": {
+   "abilities": [
+    "Power Slash (Unit)",
+    "Flying Slash (Unit)",
+    "Crimson Slash (Unit)",
+    "Shadow Transformation (Self)"
+   ]
+  }
+ }
+}

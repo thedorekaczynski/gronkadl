@@ -1,0 +1,132 @@
+// game/world.h - the world snapshot: what the worker read this tick, as one
+// plain value the other threads can hold.
+//
+// The worker builds a World every tick (game/world.cpp) and publishes it with
+// a triple buffer per reading thread (platform/snapshot.h): the render thread
+// and the game's command thread each get the newest complete one, without a
+// lock and without tearing. Globals shared across threads ad hoc are where
+// "wrong for a frame" bugs come from.
+//
+// Everything in it is a copy. Pointers into the game are not in it: a reader
+// that needs fresh memory looks the handle up again (game/entities.h), which
+// also proves the entity is still the same one.
+#pragma once
+#include "core/base.h"
+#include "game/abilities.h"
+#include "game/modifiers.h"
+#include <cstdint>
+
+namespace gk::game {
+
+constexpr int kMaxHeroes = 32;
+constexpr int kMaxUnits = 256;
+constexpr int kMaxSegments = 96;   // Baba and her bench: 86
+
+struct Segment { V3 a, b; };
+
+struct Hero {
+    uint32_t handle = 0;               // the pawn
+    int team = 0;
+    int health = 0, max_health = 0;    // max from the player's data, the real one
+    int level = 0;
+    bool alive = false;
+    bool dormant = false;              // not networked right now: origin is where it was last seen
+    bool enemy = false;
+    bool form = false;                 // hexed into another model (rabbit, pigeon)
+    bool known = false;                // the hero table knew the model
+    V3 origin{};                       // feet
+    V3 velocity{};                     // units/s (m_vecAbsVelocity); 0 when unreadable
+    V3 mins{}, maxs{};                 // collision bounds, relative to origin
+    V3 head{};                         // the head bone, or origin + maxs.z when no rig
+    bool has_head = false;
+    // Aim's body points (rig::body_of): the top of the spine and the pelvis,
+    // on any anatomy. Without a rig, fractions of the hull's height.
+    V3 chest{}, pelvis{};
+    bool has_body = false;
+    char name[24]{};                   // "Abrams"
+    char player[32]{};                 // the player's name
+    bool takes_damage = true;          // m_bTakesDamage: false while nothing can hurt them
+    modifiers::States states;          // silenced, invulnerable, scoped...: unknown when not read
+    // Its four signature slots: what sits there and the cooldown, re-read ten
+    // times a second (game/abilities). Cooldowns are in World::clock's time.
+    abilities::Slot slot[4]{};
+    int segments = 0;                  // the stick figure, world space; 0 when the rig didn't check out
+    Segment segment[kMaxSegments]{};
+};
+
+// Crates and Sinner's Sacrifices are read only while something asks for them
+// (roster::want): the scripts' game.world.
+enum class UnitKind : uint8_t { Trooper, Orb, Crate, Sinner };
+
+struct Unit {
+    uint32_t handle = 0;
+    UnitKind kind = UnitKind::Trooper;
+    uint8_t variant = 0;               // roster::Entry::variant: which crate, or a hideout Sinner's Sacrifice
+    int team = 0;
+    int health = 0, max_health = 0;
+    bool enemy = false;
+    // Crates and Sinner's Sacrifices only (troopers and orbs are dropped
+    // when dormant or dead): alive is m_lifeState alive with health left;
+    // dormant means out of the network's view, so the rest is as last seen.
+    bool alive = true, dormant = false;
+    int state = -1;                    // a Sinner's Sacrifice's m_iVaultState (values not named by the client); -1 otherwise
+    int souls_per_hit = 0;             // a Sinner's Sacrifice's m_nGoldToGiveOnDamage
+    V3 origin{}, mins{}, maxs{};
+    // A soul orb's window, in World::clock's time: a shot takes it from
+    // `from` until `until` (fields::xp_orb). 0 when it couldn't be read.
+    float from = 0, until = 0;
+};
+
+// A soul orb still rising out of the body: its window hasn't opened, so a
+// shot at it does nothing. False when the window or the clock is unknown.
+inline bool rising(const Unit& u, float clock) { return clock > 0 && u.from > 0 && clock < u.from; }
+
+struct LocalPlayer {
+    bool valid = false;
+    uint32_t pawn = 0;
+    int team = 0;
+    int health = 0, max_health = 0;
+    V3 origin{}, eye{};
+    V3 velocity{};                     // units/s
+    uintptr_t entity = 0;              // the pawn, for the game's thread to read live (abilities)
+    float pitch = 0, yaw = 0;
+    // The hero you are ("Haze"), kept through a hex: hexed you are still
+    // Haze, wearing the rabbit (`form`). Empty until the model is known.
+    char hero[24]{};
+    bool form = false;
+    modifiers::States states;
+};
+
+struct World {
+    uint64_t serial = 0;               // grows by one per build; 0 = nothing yet
+    double time = 0;                   // gk::now() when it was built
+    float clock = 0;                   // the game's time then (the local pawn's m_flSimulationTime): cooldowns
+    bool in_match = false;             // a stable local pawn
+    LocalPlayer local;
+    int heroes = 0;                    // others; the local player is `local`
+    Hero hero[kMaxHeroes];
+    int units = 0;
+    Unit unit[kMaxUnits];
+};
+
+namespace world {
+// Worker: builds this tick's world and publishes it to every reader.
+void build(double time, bool in_match);
+// Publishes an empty world (no match): readers stop drawing the last one.
+void clear(double time);
+// Render thread only: the newest world.
+const World& for_render();
+// The game's command thread only.
+const World& for_command();
+// The script thread only. Published at most 30 times a second, and only
+// while scripts ask (want_scripts within the last second).
+const World& for_scripts();
+void want_scripts();
+// The worker only: the world it built this tick (no copy; ev::tick runs
+// after the build).
+const World& for_worker();
+// Tests and the harness: publish a world built elsewhere.
+void publish(const World& w);
+} // namespace world
+
+} // namespace gk::game

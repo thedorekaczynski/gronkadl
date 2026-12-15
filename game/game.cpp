@@ -1,0 +1,91 @@
+#include "game/game.h"
+#include "game/engine.h"
+#include "game/entities.h"
+#include "game/enums.h"
+#include "game/local.h"
+#include "game/players.h"
+#include "game/roster.h"
+#include "game/schema.h"
+#include "game/skeleton.h"
+#include "game/view.h"
+#include "game/world.h"
+#include "core/clock.h"
+#include "core/log.h"
+#include "platform/events.h"
+#include "platform/probe.h"
+#include <atomic>
+
+namespace gk::game {
+namespace {
+std::atomic<bool> g_in_match{false};
+std::atomic<const char*> g_status{"waiting for client.dll"};
+double g_next_schema = 0;
+Probe p_game{"Game", "Layer"};
+
+void say(const char* s) {
+    if (g_status.exchange(s) != s) p_game.set("%s", s);
+}
+
+// Everything the layer knew of the last world, then the event.
+void new_session(const char* why) {
+    local::forget();
+    roster::forget();
+    view::reset();
+    g_in_match.store(false);
+    GK_INFO("[game] new session: %s", why);
+    ev::session_reset.emit(why);
+}
+} // namespace
+
+void tick() {
+    const double t = now();
+    if (!engine::client()) { say("waiting for client.dll"); return; }
+
+    // Offsets first: nothing below reads the game before they have a verdict.
+    schema::Status s = schema::summary().status;
+    if (s == schema::Status::NotYet && t >= g_next_schema) {
+        g_next_schema = t + 1;
+        s = schema::resolve();
+    }
+    if (s == schema::Status::NotYet) { say("waiting for the schema system"); return; }
+    // Enum values come from the image itself: one read, as soon as it's there.
+    if (enums::summary().status == enums::Status::NotYet) enums::resolve();
+
+    if (ents::refresh()) {
+        skeleton::forget();   // models reload with a map
+        new_session(ents::system() ? "the entity system changed" : "the entity system went away");
+    }
+    if (!ents::system()) {
+        say(ents::located() ? "no world (main menu or loading)" : "no entity system signature");
+        world::clear(t);
+        players::clear(t);
+        return;
+    }
+
+    if (local::tick() && local::get().pawn) GK_INFO("[game] local pawn %p", (void*)local::get().pawn);
+    const local::State& me = local::get();
+    view::tick(me.pawn);
+    roster::tick(me.pawn);
+    // Whether or not you have a pawn: the scoreboard holds while you're dead.
+    players::tick(t, me.pawn);
+    const bool in_match = me.stable;
+    if (in_match != g_in_match.exchange(in_match) && !in_match) new_session("the local pawn went away");
+    say(in_match ? "in a match" : me.pawn ? "local pawn settling" : "no local pawn (lobby, dead or loading)");
+    world::build(t, in_match);
+}
+
+bool in_match() { return g_in_match.load(); }
+
+void shutdown() {
+    // The layer holds no hooks and writes nothing: forgetting is enough.
+    local::forget();
+    roster::forget();
+    skeleton::forget();
+    view::reset();
+    world::clear(now());
+    players::clear(now());
+}
+
+const char* status() { return g_status.load(); }
+
+} // namespace gk::game

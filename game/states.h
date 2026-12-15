@@ -1,0 +1,60 @@
+// game/states.h - the modifier states the game layer reads, by name.
+//
+// The numbers are the installed client's (SHA256 64f021e1...); gk_tests
+// fails when it disagrees, and in the game game/enums.cpp reads the real ones.
+// Add a state here, not inline, so a game update shows up in one place.
+//
+// What blocks what is the game's call, not a guess from these names: a cast
+// the local player makes is checked by the game's own activation test
+// (game/abilities). These are for what the game doesn't answer for us, such
+// as whether an enemy is silenced or can take damage right now.
+#pragma once
+#include "game/enums.h"
+
+namespace gk::game::states {
+using enums::Value;
+inline constexpr const char* kPrefix = "MODIFIER_STATE_";
+
+// How many there are: sizes the bit masks.
+inline Value count{kPrefix, "COUNT", 360};
+
+// Casting and attacking.
+inline Value silenced{kPrefix, "SILENCED", 17};
+inline Value silence_movement{kPrefix, "SILENCE_MOVEMENT_ABILITES", 18};   // sic, the game's spelling
+inline Value stunned{kPrefix, "STUNNED", 20};
+inline Value disarmed{kPrefix, "DISARMED", 14};
+inline Value items_disabled{kPrefix, "ITEMS_DISABLED", 16};
+inline Value immobilized{kPrefix, "IMMOBILIZED", 13};
+inline Value asleep{kPrefix, "IS_ASLEEP", 81};
+inline Value combat_abilities_disabled{kPrefix, "COMBAT_ABILITIES_DISABLED", 92};
+inline Value signature_abilities_disabled{kPrefix, "SIGNATURE_ABILITIES_DISABLED", 93};
+inline Value movement_abilities_restricted{kPrefix, "MOVEMENT_ABILITY_ACTIVATION_RESTRICTED", 48};
+inline Value frozen{kPrefix, "FROZEN", 205};
+inline Value feared{kPrefix, "FEARED", 351};
+inline Value chained{kPrefix, "CHAINED", 94};
+
+// Taking damage.
+inline Value invulnerable{kPrefix, "INVULNERABLE", 21};
+inline Value tech_invulnerable{kPrefix, "TECH_INVULNERABLE", 22};
+inline Value tech_damage_invulnerable{kPrefix, "TECH_DAMAGE_INVULNERABLE", 23};
+inline Value untargetable{kPrefix, "TECH_UNTARGETABLE_BY_ENEMIES", 24};
+inline Value status_immune{kPrefix, "STATUS_IMMUNE", 26};
+inline Value out_of_game{kPrefix, "OUT_OF_GAME", 29};
+inline Value unkillable{kPrefix, "UNKILLABLE", 40};
+inline Value unkillable_hidden{kPrefix, "UNKILLABLE_HIDDEN", 41};
+inline Value bullet_invulnerable{kPrefix, "BULLET_INVULNERABLE", 96};
+inline Value no_outgoing_damage{kPrefix, "NO_OUTGOING_DAMAGE", 148};
+inline Value no_incoming_damage{kPrefix, "NO_INCOMING_DAMAGE", 149};
+
+// Seeing.
+inline Value invisible{kPrefix, "INVISIBLE_TO_ENEMY", 34};
+
+// Forms and hero states the assists read.
+inline Value scoped{kPrefix, "SCOPED", 127};                                  // Vindicta's Assassinate
+inline Value assassinate_low_health{kPrefix, "ASSASSINATE_LOWHEALTH_TARGET", 206};
+inline Value low_health_target{kPrefix, "LOW_HEALTH_TARGET", 355};
+inline Value werewolf{kPrefix, "WEREWOLF", 272};                              // Silver's Lycan Curse
+inline Value sinclair_ult{kPrefix, "SINCLAIR_TAX_ULT_ACTIVE", 219};
+inline Value shrunk{kPrefix, "SHRUNK_CHARACTER", 293};
+
+} // namespace gk::game::states

@@ -1,0 +1,70 @@
+// features/esp/settings.h - player, trooper and soul orb ESP settings ("esp.*").
+#pragma once
+#include "features/esp/layout.h"
+#include "platform/feature.h"
+#include "platform/settings.h"
+
+namespace gk::esp {
+
+// The id is the folder's name: a fault in any file here marks this Failed.
+inline Feature feature{"esp", "ESP", "Boxes, health, names and skeletons over heroes; troopers and soul orbs."};
+
+// ---- players ----
+inline cfg::Bool enabled{"esp.enabled", "Player ESP", true};
+inline cfg::Bool box{"esp.box", "Box", true};
+inline cfg::Color box_visible{"esp.color.visible", "Visible", rgb(0xef3b3b)};
+inline cfg::Color box_hidden{"esp.color.hidden", "Behind cover", rgb(0xf0a92e, .85f)};
+inline cfg::Color box_team{"esp.color.team", "Teammates", rgb(0x3ecf8e, .9f), "Shown unless Enemies only is on."};
+inline cfg::Choice box_style{"esp.box.style", "Box style", 0, {"Corners", "Full", "Rounded"}};
+inline cfg::Choice box_fit{"esp.box.fit", "Box fit", 0, {"Tight body", "Full bounds"},
+                           "Tight body runs from the feet to the top of the head, so it follows crouching. "
+                           "Full bounds is the collision hull."};
+inline cfg::Bool hero_name{"esp.hero_name", "Hero name", true};
+inline cfg::Bool player_name{"esp.player_name", "Player name", false};
+inline cfg::Color name_color{"esp.color.name", "Name colour", rgb(0xeceef0)};
+inline cfg::Bool health{"esp.health", "Health bar", true};
+inline cfg::Bool health_text{"esp.health.text", "Health number", false};
+inline cfg::Float health_width{"esp.health.width", "Bar width", 4, {.lo = 1, .hi = 8, .fmt = "%.0f px"}};
+inline cfg::Bool skeleton{"esp.skeleton", "Skeleton", false};
+inline cfg::Color skeleton_color{"esp.color.skeleton", "Skeleton colour", rgb(0xffffff, .8f)};
+inline cfg::Bool portrait{"esp.portrait", "Hero portrait", false, "The hero's picture beside the box."};
+inline cfg::Bool abilities{"esp.abilities", "Ability cooldowns", true, "Their abilities, dimmed while on cooldown."};
+inline cfg::Bool enemies_only{"esp.enemies_only", "Enemies only", false};
+inline cfg::Bool visible_only{"esp.visible_only", "Only heroes in sight", false};
+inline cfg::Bool last_known{"esp.last_known", "Last known position", false, "Heroes out of sight stay where they were last seen."};
+inline cfg::Color last_known_color{"esp.color.last_known", "Last known colour", rgb(0x80868c, .7f)};
+inline cfg::Float hide_text_below{"esp.hide_text_below", "Hide labels below", 28, {.lo = 0, .hi = 160, .fmt = "%.0f px"},
+                                  "Boxes shorter than this lose their labels. Boxes stay at any range."};
+inline cfg::Bool edit_on_screen{"esp.edit_on_screen", "Edit on the hero", true,
+                                "While the menu is open, drag a label or bar on a real hero in the match to move it, as on the Layout card."};
+
+// Where each element sits around the box (features/esp/layout): a side and an
+// order, 0 nearest. Set by dragging, on the preview or on a hero; never shown
+// as a list.
+struct Spot { cfg::Choice side; cfg::Int order; };
+inline Spot spot[layout::kElements] = {
+    {{"esp.layout.health.side", "Health bar side", layout::Left, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.health.order", "Health bar order", 0, {.lo = 0, .hi = 9}}},
+    {{"esp.layout.hero_name.side", "Hero name side", layout::Top, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.hero_name.order", "Hero name order", 0, {.lo = 0, .hi = 9}}},
+    {{"esp.layout.player_name.side", "Player name side", layout::Top, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.player_name.order", "Player name order", 1, {.lo = 0, .hi = 9}}},
+    {{"esp.layout.portrait.side", "Portrait side", layout::Right, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.portrait.order", "Portrait order", 0, {.lo = 0, .hi = 9}}},
+    {{"esp.layout.abilities.side", "Abilities side", layout::Bottom, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.abilities.order", "Abilities order", 0, {.lo = 0, .hi = 9}}},
+};
+
+// ---- troopers and soul orbs ----
+inline cfg::Bool troopers{"esp.troopers", "Troopers", false};
+inline cfg::Color trooper_color{"esp.color.trooper", "Trooper colour", rgb(0x4d9bf0)};
+inline cfg::Bool orbs{"esp.orbs", "Soul orbs", false};
+inline cfg::Color orb_color{"esp.color.orb", "Orb colour", rgb(0x8be9ff)};
+inline cfg::Choice orb_style{"esp.orbs.style", "Orb marker", 3, {"Box", "Corners", "Cross", "Dot"},
+                             "Dot is a small mark with no box: the quietest."};
+inline cfg::Float orb_range{"esp.orbs.range", "Range", 3000, {.lo = 500, .hi = 12000, .fmt = "%.0f u", .step = 100}};
+
+struct Live { int heroes = 0, troopers = 0, orbs = 0, drawn = 0; };
+inline Live live;
+
+} // namespace gk::esp

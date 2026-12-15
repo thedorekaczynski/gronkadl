@@ -1,0 +1,55 @@
+// tools/tests/test.h - gk_tests' registry. Each file adds its cases:
+//
+//   GK_TEST(30, "events: a faulty subscriber is switched off") { ... check(...); }
+//
+// and main.cpp runs them by order (then name). The order keeps cases that
+// share the log file (log, crash, events) apart; pure ones go after.
+//
+//   gk_tests.exe <scratch folder> [filter]
+//
+// A filter runs only the cases whose name contains it ("projection").
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+namespace gk::test {
+
+using Fn = void (*)();
+
+struct Case {
+    const char* name;
+    int order;
+    Fn fn;
+    Case* next;
+    Case(const char* name, int order, Fn fn);
+};
+Case* cases();
+
+// One PASS or FAIL line; `fmt` adds detail after a colon.
+void check(bool ok, const char* what, const char* fmt = "", ...);
+// One SKIP line, counted in the summary: a case that needs something this
+// machine doesn't have (the installed game) says so rather than passing.
+void skip(const char* why, ...);
+
+// The installed game's client.dll ("" if none): GK_CLIENT_DLL, else found
+// through Steam's library folders (tools/tests/install.cpp).
+std::string deadlock_client();
+
+// ---- the scratch folder ----
+const std::string& folder();
+std::string log_file(int i);   // gronkadl.log, gronkadl.1.log, ...
+void wipe_logs();
+std::string slurp(const std::string& path);
+size_t count(const std::string& hay, const char* needle);
+uint64_t size_of(const std::string& path);
+bool exists(const std::string& path);
+
+} // namespace gk::test
+
+#define GK_TEST_CAT2(a, b) a##b
+#define GK_TEST_CAT(a, b) GK_TEST_CAT2(a, b)
+#define GK_TEST(order, name)                                                                        \
+    static void GK_TEST_CAT(gk_test_, __LINE__)();                                                  \
+    static ::gk::test::Case GK_TEST_CAT(gk_case_, __LINE__){name, order, GK_TEST_CAT(gk_test_, __LINE__)}; \
+    static void GK_TEST_CAT(gk_test_, __LINE__)()

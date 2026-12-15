@@ -1,0 +1,18 @@
+#!/bin/sh
+# Deletes every AI-attribution line from the commit message, and fails the
+# commit when nothing is left. Enabled per clone with
+#   git config core.hooksPath .githooks
+# SKIP_HOOKS=1 skips it.
+[ "$SKIP_HOOKS" = "1" ] && exit 0
+
+msg="$1"
+pattern='claude-session:|claude\.ai/code|co-authored-by:.*(claude|anthropic)|generated with \[?claude|🤖 generated'
+
+LC_ALL=C grep -v -i -E "$pattern" "$msg" > "$msg.stripped"
+mv "$msg.stripped" "$msg"
+
+if ! grep -v '^#' "$msg" | grep -q '[^[:space:]]'; then
+    echo "commit-msg: message empty after stripping AI attribution" >&2
+    exit 1
+fi
+exit 0

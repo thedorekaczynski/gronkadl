@@ -1,0 +1,73 @@
+#include "features/combat/sight.h"
+#include "game/world.h"
+
+namespace gk::combat::sight {
+
+using game::los::Part;
+using game::los::Seen;
+
+bool available(const char** why) {
+    if (game::los::ready()) return true;
+    if (why) *why = game::los::status().why;
+    return false;
+}
+
+bool see(const game::World& w, Target& t, Point chosen, bool allow_head) {
+    if (t.kind != Kind::Hero) return game::los::check(t.handle, Part::Center, t.point) == Seen::Visible;
+    if (t.index < 0 || t.index >= w.heroes) return false;
+    const game::Hero& h = w.hero[t.index];
+    // A hexed hero's point is the middle of the form whatever was chosen
+    // (point_on), and any of its bones that shows will do: none is a head.
+    const bool form = h.form;
+    const Part first = form                      ? Part::Aim
+                       : chosen == Point::Head   ? Part::Head
+                       : chosen == Point::Chest  ? Part::Chest
+                       : chosen == Point::Pelvis ? Part::Pelvis
+                                                 : Part::Aim;
+    if (form) allow_head = true;
+    if ((allow_head || !t.head) && game::los::check(t.handle, first, t.point) == Seen::Visible) return true;
+    // Chest first, the largest part; then the head, which is what still
+    // shows over a low wall; then the pelvis, which shows under an overhang.
+    const struct { Part part; V3 at; bool head; } other[] = {
+        {Part::Chest, h.chest, false}, {Part::Head, h.head, true}, {Part::Pelvis, h.pelvis, false}};
+    for (const auto& o : other) {
+        if (o.part == first || (o.head && !allow_head)) continue;
+        if (game::los::check(t.handle, o.part, o.at) == Seen::Visible) {
+            t.point = o.at;
+            t.head = o.head && !form;
+            return true;
+        }
+    }
+    return false;
+}
+
+int keep_visible(const game::World& w, Target* t, int n, Point chosen) {
+    int k = 0;
+    for (int j = 0; j < n; ++j)
+        if (see(w, t[j], chosen)) t[k++] = t[j];
+    return k;
+}
+
+int filter(const game::World& w, Target* t, int n, Point chosen, Rule rule, const char** note) {
+    if (!rule.visible_only) return n;
+    const char* why = nullptr;
+    if (!available(&why)) {
+        if (note) *note = rule.without == Without::Allow ? "Line of sight isn't ready: whatever the server sends counts"
+                                                         : "Line of sight isn't ready";
+        return rule.without == Without::Allow ? n : 0;
+    }
+    const int k = keep_visible(w, t, n, chosen);
+    if (note && n && !k) *note = "Every target is behind cover";
+    return k;
+}
+
+Seen along(const Target& t, V3 eye, V3 dir, float distance) {
+    // Where the ray enters the target's whole box (the region trigger tests
+    // is smaller and sits inside it), two units in: reaching that point
+    // means nothing stood between, whatever the engine names as hit.
+    float d = 0;
+    if (!game::ray_box(eye, dir, t.lo, t.hi, &d) || d > distance) d = distance;
+    return game::los::check(t.handle, Part::Aim, eye + dir * (d + 2));
+}
+
+} // namespace gk::combat::sight

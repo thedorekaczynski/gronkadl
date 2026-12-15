@@ -1,0 +1,634 @@
+// script/: headers and permissions, addresses, the sandbox and its limits,
+// the store, and the host end to end (approval, settings, errors, requests)
+// on a scratch scripts folder, with the network faked.
+#include "script/header.h"
+#include "script/host.h"
+#include "script/net.h"
+#include "script/store.h"
+#include "script/vm.h"
+#include "game/players.h"
+#include "game/roster.h"
+#include "game/world.h"
+#include "core/clock.h"
+#include "lua.h"
+#include "lualib.h"
+#include "tools/scene.h"
+#include "tools/tests/test.h"
+#include <windows.h>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+using namespace gk;
+using namespace gk::test;
+namespace fs = std::filesystem;
+
+// ---- headers and permissions ----------------------------------------------------------------
+
+GK_TEST(95, "script header: fields and permissions") {
+    const char* src =
+        "\xEF\xBB\xBF--@name   Crypto prices\n"
+        "--@version 1.2\n"
+        "--@about   Prices of\n"
+        "--@about   three coins.\n"
+        "-- a plain comment line is fine\n"
+        "\n"
+        "--@permission net.get API.CoinGecko.com\n"
+        "--@permission draw.hud\n"
+        "--@permission draw.hud\n"
+        "local x = 1\n"
+        "--@permission store\n";
+    const script::Header h = script::parse_header(src, "crypto.lua");
+    check(h.ok(), "it reads", "%s", h.error.c_str());
+    check(h.name == "Crypto prices" && h.version == "1.2", "name and version", "%s / %s", h.name.c_str(), h.version.c_str());
+    check(h.about == "Prices of three coins.", "about lines join", "%s", h.about.c_str());
+    check(h.permissions.size() == 2, "a repeat is one permission; after code nothing counts", "%zu", h.permissions.size());
+    check(h.allows_host("api.coingecko.com") && h.allows_host("API.COINGECKO.COM"), "the host, any case");
+    check(!h.allows_host("coingecko.com") && !h.allows_host("evil.api.coingecko.com"), "only that exact host");
+    check(h.has(script::Perm::DrawHud) && !h.has(script::Perm::Store), "store came after the header ended");
+
+    const script::Header unnamed = script::parse_header("print(1)", "my-script.lua");
+    check(unnamed.ok() && unnamed.name == "my-script", "no name: the file's", "%s", unnamed.name.c_str());
+
+    check(!script::parse_header("--@permission net.get\n", "a.lua").ok(), "net.get without a host is refused");
+    check(!script::parse_header("--@permission net.get *.example.com\n", "a.lua").ok(), "a wildcard host is refused");
+    check(!script::parse_header("--@permission net.get https://example.com\n", "a.lua").ok(), "a URL is not a host");
+    check(!script::parse_header("--@permission net.getx example.com\n", "a.lua").ok(), "a misspelt permission is refused");
+    check(!script::parse_header("--@permission draw.hud extra\n", "a.lua").ok(), "a permission takes no extra words");
+    check(!script::parse_header("--@permisson store\n", "a.lua").ok(), "an unknown field is refused, not ignored");
+
+    script::Permission p;
+    check(script::from_text("game.world", p) && p.kind == script::Perm::GameWorld && script::to_text(p) == "game.world",
+          "game.world reads and writes back");
+    check(script::from_text("net.get Example.ORG", p) && script::to_text(p) == "net.get example.org", "hosts are lower-cased");
+    for (const char* t : {"net.get example.org", "draw.hud", "notify", "game.players", "store", "game.world"}) {
+        script::Permission q;
+        check(script::from_text(t, q) && !script::describe(q).empty() && script::describe(q) != "?", t, "no plain words");
+    }
+}
+
+GK_TEST(95, "script net: addresses") {
+    std::string host, path, error;
+    check(script::net::parse_url("https://API.coingecko.com/api/v3/x?y=1#frag", host, path, error) &&
+              host == "api.coingecko.com" && path == "/api/v3/x?y=1",
+          "host lower-cased, query kept, fragment dropped", "%s %s", host.c_str(), path.c_str());
+    check(script::net::parse_url("https://example.org", host, path, error) && path == "/", "no path is /");
+    check(script::net::parse_url("https://example.org:443/a", host, path, error) && host == "example.org", "port 443 is https's");
+    check(script::net::parse_url("https://example.org?q=1", host, path, error) && path == "/?q=1", "a query alone");
+    check(!script::net::parse_url("http://example.org/", host, path, error), "plain http is refused");
+    check(!script::net::parse_url("https://example.org:8443/", host, path, error), "another port is refused");
+    check(!script::net::parse_url("https://user:pw@example.org/", host, path, error), "credentials are refused");
+    check(!script::net::parse_url("https://exa mple.org/", host, path, error), "a space in the host is refused");
+    check(!script::net::parse_url("https://example.org/a b", host, path, error), "an unescaped space in the path is refused");
+    check(!script::net::parse_url("https://../", host, path, error), "a malformed host is refused");
+}
+
+// ---- the sandbox ----------------------------------------------------------------------------------
+
+namespace {
+bool run(script::Vm& vm, const char* code, std::string& error) {
+    error.clear();
+    return vm.load(code, "=test", error);
+}
+} // namespace
+
+GK_TEST(95, "script vm: the sandbox has no files, processes or debug, and its libraries are read-only") {
+    script::Vm vm({16u << 20, .05, .5});
+    vm.seal();
+    std::string error;
+    check(run(vm, "assert(io == nil and os == nil and debug == nil and require == nil and loadstring == nil and dofile == nil)", error),
+          "io, os, debug, require, loadstring, dofile: none", "%s", error.c_str());
+    check(!run(vm, "string.upper = nil", error), "a library can't be changed");
+    check(!run(vm, "math.pi = 3", error), "nor a value in one");
+    check(run(vm, "x = 1; assert(x == 1)", error), "its own globals are its own", "%s", error.c_str());
+    check(run(vm, "assert(string.format('%05.1f', 3.14159) == '003.1')", error), "the string library works", "%s", error.c_str());
+}
+
+GK_TEST(95, "script vm: memory and time are capped") {
+    {
+        script::Vm vm({2u << 20, .5, 1});
+        vm.seal();
+        std::string error;
+        const bool ok = run(vm, "local t = {} for i = 1, 1e7 do t[i] = string.rep('x', 64) .. i end", error);
+        check(!ok && error.find("memory") != std::string::npos, "past the cap: an out-of-memory error", "%s", error.c_str());
+        check(vm.memory() <= vm.memory_cap(), "and it never went over", "%zu of %zu", vm.memory(), vm.memory_cap());
+        check(run(vm, "y = 2", error), "the VM still works after", "%s", error.c_str());
+        check(vm.memory() < vm.memory_cap() / 2, "with what the failed chunk built collected", "%zu", vm.memory());
+    }
+    {
+        script::Vm vm({16u << 20, .02, .05});
+        vm.seal();
+        std::string error;
+        const double t0 = now();
+        const bool ok = run(vm, "while true do end", error);
+        const double took = now() - t0;
+        check(!ok && error.find("too long") != std::string::npos, "an endless loop is stopped", "%s", error.c_str());
+        check(took < .5, "close to its budget", "%.3f s", took);
+        check(run(vm, "function f() local n = 0 while true do n = n + 1 end end", error), "a function that would loop loads");
+        const double t1 = now();
+        check(!vm.call("f", error) && now() - t1 < .3, "and a call to it is stopped at the call budget", "%s", error.c_str());
+    }
+}
+
+// ---- the store ------------------------------------------------------------------------------------
+
+GK_TEST(95, "script store: keyed values survive a reload, logs keep their order") {
+    const fs::path dir = fs::path(folder()) / "store-test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    std::string error;
+    {
+        script::Store s(dir);
+        check(s.load(error), "an empty folder is an empty store", "%s", error.c_str());
+        check(s.set("p:76561190000000001", {{"names", {"Jerry", "Jer"}}, {"matches", 3}}, error), "a record is set", "%s", error.c_str());
+        check(s.set("count", 7, error) && s.set("gone", "x", error), "two more");
+        check(s.set("gone", nullptr, error) && !s.get("gone"), "null removes");
+        check(!s.set("", 1, error), "an empty key is refused");
+        check(s.flush(error), "it writes", "%s", error.c_str());
+        check(!s.dirty() && exists((dir / "store.json").string()), "store.json is there");
+        check(!exists((dir / "store.json.tmp").string()), "and no temporary file is left behind");
+        for (int i = 0; i < 30; ++i) check(s.append("matches", {{"n", i}}, error), "append", "%s", error.c_str());
+        check(!s.append("bad name!", 1, error), "a log name with odd characters is refused");
+    }
+    {
+        script::Store s(dir);
+        check(s.load(error), "it reads back", "%s", error.c_str());
+        const nlohmann::json* p = s.get("p:76561190000000001");
+        check(p && (*p)["matches"] == 3 && (*p)["names"][1] == "Jer", "the record is as it was");
+        check(s.get("count") && *s.get("count") == 7 && !s.get("gone"), "and the rest");
+        check(s.keys().size() == 2, "two keys", "%zu", s.keys().size());
+        std::vector<nlohmann::json> rows;
+        const bool tailed = s.tail("matches", 5, rows, error);
+        check(tailed && rows.size() == 5 && rows.front()["n"] == 25 && rows.back()["n"] == 29, "the newest five, oldest first",
+              "%zu", rows.size());
+        const bool none_yet = s.tail("never", 5, rows, error);
+        check(none_yet && rows.empty(), "a log not written yet is empty");
+    }
+    {
+        // A file that isn't JSON is left alone: nothing is written over it.
+        std::string e2;
+        script::write_atomic(dir / "store.json", "{not json", e2);
+        script::Store s(dir);
+        check(!s.load(error), "an unreadable store says so");
+        check(!s.set("k", 1, error), "and refuses writes");
+        check(slurp((dir / "store.json").string()) == "{not json", "the file is untouched");
+    }
+}
+
+// ---- the host, end to end ----------------------------------------------------------------------------
+
+namespace {
+
+void write(const fs::path& p, const std::string& text) {
+    std::string error;
+    script::write_atomic(p, text, error);
+}
+
+std::shared_ptr<const script::View> view_of(const std::string& file) {
+    std::vector<std::shared_ptr<const script::View>> list;
+    script::views(list);
+    for (const auto& v : list)
+        if (v->file == file) return v;
+    return nullptr;
+}
+
+// Steps the host for `seconds` of real time.
+void run_host(double seconds) {
+    const double end = now() + seconds;
+    while (now() < end) {
+        script::step(now());
+        Sleep(2);
+    }
+}
+
+bool output_has(const script::View& v, const char* text) {
+    for (const auto& l : v.output)
+        if (l.find(text) != std::string::npos) return true;
+    return false;
+}
+
+int g_requests = 0;
+std::string g_last_path;
+bool fake_net(const std::string& host, const std::string& path, int& status, std::string& body) {
+    ++g_requests;
+    g_last_path = path;
+    if (host != "api.example.org") return false;
+    status = 200;
+    body = R"({"price": 45463.78, "list": [1, 2, 3]})";
+    return true;
+}
+
+} // namespace
+
+GK_TEST(96, "script host: approval, settings, requests, errors") {
+    const fs::path dir = fs::path(folder()) / "scripts-test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    script::net::fake(fake_net);
+
+    write(dir / "plain.lua",
+          "--@name Plain\n"
+          "ui.card('Things')\n"
+          "local on = ui.toggle('on', 'Switch', true, 'help text')\n"
+          "ui.slider('speed', 'Speed', 5, {min = 1, max = 10, step = 1, format = '%.0f u'})\n"
+          "ui.choice('mode', 'Mode', {'Fast', 'Slow'}, 'Slow')\n"
+          "ui.stat('ticks', 'Ticks', '0')\n"
+          "local n = 0\n"
+          "function on_tick() n = n + 1 ui.set('ticks', n) end\n"
+          "print('loaded', on, ui.get('mode'), fmt.number(1234567.891, 2), fmt.compact(915123211430, 2), json.encode({1, 2, {a = true}}))\n"
+          "print('date', time.date(nil, '%Y-%m-%d') == time.date(time.unix(), '%Y-%m-%d'), #time.date(nil, '%Y-%m-%d'),\n"
+          "      time.date(0, '%Y') == '1970' or time.date(0, '%Y') == '1969')\n");
+    write(dir / "asks.lua",
+          "--@name Asks\n"
+          "--@permission net.get api.example.org\n"
+          "--@permission notify\n"
+          "net.get('https://api.example.org/v1/price?c=usd', function(r)\n"
+          "  local d = json.decode(r.body)\n"
+          "  print('got', r.ok, r.status, d.price, #d.list)\n"
+          "end)\n"
+          "print(pcall(net.get, 'https://other.example.org/', function() end))\n"
+          "print(pcall(hud.text, 0, 0, 'x'))\n");
+    write(dir / "broken.lua", "--@name Broken\nfunction on_tick() error('boom') end\n");
+    write(dir / "syntax.lua", "--@name Syntax\nlocal = 1\n");
+    write(dir / "bad-header.lua", "--@name Bad\n--@permission teleport\n");
+
+    script::start_manual(dir.string());
+    run_host(.3);
+
+    auto plain = view_of("plain.lua");
+    check(plain && plain->state == script::State::Running, "a script asking for nothing runs", "%s",
+          plain ? plain->error.c_str() : "missing");
+    if (plain) {
+        check(output_has(*plain, "loaded\ttrue\tSlow\t1,234,567.89\t915.12B\t[1,2,{\"a\":true}]"), "its top level ran with the API",
+              "%s", plain->output.empty() ? "" : plain->output.back().c_str());
+        check(output_has(*plain, "date\ttrue\t10\ttrue"), "time.date: nil is now, and the format is kept");
+        check(plain->box && plain->box->widgets.size() == 5, "its page has what it declared",
+              "%zu", plain->box ? plain->box->widgets.size() : 0);
+    }
+    auto asks = view_of("asks.lua");
+    check(asks && asks->state == script::State::Waiting && asks->unapproved.size() == 2, "one asking for permissions waits");
+    check(g_requests == 0, "and nothing it would send went out");
+    auto bad = view_of("bad-header.lua");
+    check(bad && bad->state == script::State::Invalid && bad->error.find("teleport") != std::string::npos,
+          "an unknown permission makes the header unusable", "%s", bad ? bad->error.c_str() : "");
+    auto syntax = view_of("syntax.lua");
+    check(syntax && syntax->state == script::State::Failed && !syntax->error.empty(), "a syntax error fails the load");
+
+    // Approve: it runs with exactly what it asked.
+    script::approve("asks.lua");
+    run_host(1.3);
+    asks = view_of("asks.lua");
+    check(asks && asks->state == script::State::Running, "approved, it runs", "%s", asks ? asks->error.c_str() : "");
+    if (asks) {
+        check(output_has(*asks, "got\ttrue\t200\t45463.78\t3"), "its request came back to its callback");
+        check(output_has(*asks, "false") && output_has(*asks, "other.example.org isn't one of its hosts"),
+              "a host it didn't ask for is refused");
+        check(output_has(*asks, "needs a permission: add  --@permission draw.hud"), "a call it has no permission for says which");
+    }
+    check(g_requests == 1 && g_last_path == "/v1/price?c=usd", "exactly one request, to the path asked", "%d %s", g_requests,
+          g_last_path.c_str());
+    const std::string grants = slurp((dir / "grants.json").string());
+    check(grants.find("net.get api.example.org") != std::string::npos, "the grant is saved");
+
+    // A changed file with a new permission asks again; the same set runs.
+    write(dir / "asks.lua", "--@name Asks\n--@permission net.get api.example.org\n--@permission notify\nprint('v2')\n");
+    run_host(1.3);
+    asks = view_of("asks.lua");
+    check(asks && asks->state == script::State::Running && output_has(*asks, "v2"), "a code change with the same set runs");
+    write(dir / "asks.lua", "--@name Asks\n--@permission net.get api.example.org\n--@permission store\nprint('v3')\n");
+    run_host(1.3);
+    asks = view_of("asks.lua");
+    check(asks && asks->state == script::State::Waiting && asks->changed_permissions && asks->unapproved.size() == 1,
+          "a new permission waits, and only it is new");
+    script::deny("asks.lua");
+    run_host(.1);
+    asks = view_of("asks.lua");
+    check(asks && asks->state == script::State::Denied, "denied, it stays off");
+
+    // Three errors and it stops.
+    run_host(.6);
+    auto broken = view_of("broken.lua");
+    check(broken && broken->state == script::State::Stopped && broken->errors == script::kMaxErrors &&
+              broken->error.find("boom") != std::string::npos,
+          "three errors and it stops, with the last one", "%s", broken ? broken->error.c_str() : "");
+
+    // Settings: changed in the menu, saved, back after a reload.
+    plain = view_of("plain.lua");
+    if (plain && plain->box) {
+        script::Widget* speed = plain->box->find("speed");
+        check(speed && speed->var, "the slider is there");
+        if (speed && speed->var) ((cfg::Float*)speed->var.get())->set(8);
+        run_host(1.2);
+        check(exists((dir / "data" / "plain" / "settings.json").string()), "its settings are saved in its data folder");
+        script::reload("plain.lua");
+        run_host(1.3);
+        plain = view_of("plain.lua");
+        script::Widget* again = plain && plain->box ? plain->box->find("speed") : nullptr;
+        check(again && again->var && ((cfg::Float*)again->var.get())->get() == 8, "and come back after a reload");
+        std::string ticks;
+        {
+            std::lock_guard lk(plain->box->mu);
+            for (size_t i = 0; i < plain->box->widgets.size(); ++i)
+                if (plain->box->widgets[i]->key == "ticks") ticks = plain->box->stats[i];
+        }
+        check(!ticks.empty() && ticks != "0", "on_tick ran and its readout moved", "%s", ticks.c_str());
+    }
+
+    // Removing a file removes the script.
+    fs::remove(dir / "syntax.lua", ec);
+    run_host(1.2);
+    check(!view_of("syntax.lua"), "a deleted file's script is gone");
+
+    script::step(now());
+    script::net::fake(nullptr);
+}
+
+GK_TEST(96, "script host: game.players and the store from a script") {
+    const fs::path dir = fs::path(folder()) / "scripts-test-2";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    static game::players::Snapshot snap;
+    snap = {};
+    snap.serial = 1;
+    snap.count = 3;
+    auto& me = snap.player[0];
+    me.steam_id = 76561190000000007ull;
+    strcpy(me.name, "nightowl");
+    me.local = me.playing = me.connected = me.alive = true;
+    me.team = 2;
+    me.souls = 1200;
+    auto& other = snap.player[1];
+    other.steam_id = 76561190000000042ull;
+    strcpy(other.name, "Jerry");
+    other.playing = other.connected = true;
+    other.team = 3;
+    auto& bot = snap.player[2];
+    strcpy(bot.name, "Bot Dynamo");
+    bot.playing = true;
+    game::players::fake(&snap);
+
+    write(dir / "who.lua",
+          "--@name Who\n--@permission game.players\n--@permission store\n"
+          "local seen = store.get('seen') or 0\n"
+          "for _, p in ipairs(game.players()) do\n"
+          "  print(p.name, p.steam_id, p.bot, p.me)\n"
+          "end\n"
+          "print('me', game.me().steam_id, game.in_match())\n"
+          "store.set('seen', seen + 1)\n"
+          "store.append('log', {at = 1})\n"
+          "print('seen', seen + 1, #store.tail('log', 10))\n");
+    script::start_manual(dir.string());
+    run_host(.2);
+    script::approve("who.lua");
+    run_host(.3);
+    auto v = view_of("who.lua");
+    check(v && v->state == script::State::Running, "it runs", "%s", v ? v->error.c_str() : "");
+    if (v) {
+        check(output_has(*v, "Jerry\t76561190000000042\tfalse\tfalse"), "a Steam id comes as an exact string");
+        check(output_has(*v, "Bot Dynamo\t0\ttrue\tfalse"), "a bot is a bot");
+        check(output_has(*v, "me\t76561190000000007\ttrue"), "and you are you");
+        check(output_has(*v, "seen\t1\t1"), "the store works from Lua");
+    }
+    script::reload("who.lua");
+    run_host(1.3);
+    v = view_of("who.lua");
+    check(v && output_has(*v, "seen\t2\t2"), "and keeps its data across a reload");
+
+    // on_unload: called with why, and what it stores is kept.
+    write(dir / "last.lua",
+          "--@name Last\n--@permission store\n"
+          "print('was', store.get('why'))\n"
+          "function on_unload(why) store.set('why', why) end\n");
+    run_host(1.3);
+    script::approve("last.lua");
+    run_host(.3);
+    script::reload("last.lua");
+    run_host(1.3);
+    auto last = view_of("last.lua");
+    check(last && output_has(*last, "was\treload"), "on_unload ran on reload and its store write was kept");
+    fs::remove(dir / "last.lua", ec);
+    run_host(1.3);
+    std::string kept;
+    script::read_file(dir / "data" / "last" / "store.json", kept, 1 << 20);
+    check(kept.find("removed") != std::string::npos, "and on a removed file, with why = removed", "%s", kept.c_str());
+    game::players::fake(nullptr);
+    script::step(now());
+}
+
+GK_TEST(96, "script host: game.world, world markers and distances") {
+    const fs::path dir = fs::path(folder()) / "scripts-test-3";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+
+    static game::World w;
+    w = {};
+    w.time = now();
+    w.in_match = true;
+    w.local.valid = true;
+    w.local.team = 2;
+    w.local.health = w.local.max_health = 700;
+    w.local.origin = {0, 0, 0};
+    w.local.yaw = 90;
+    strcpy(w.local.hero, "Haze");
+    w.heroes = 1;
+    game::Hero& h = w.hero[0];
+    strcpy(h.name, "Abrams");
+    strcpy(h.player, "Jerry");
+    h.team = 3;
+    h.enemy = h.alive = true;
+    h.origin = {1000, 0, 0};
+    h.mins = {-16, -16, 0};
+    h.maxs = {16, 16, 80};
+    h.health = 500;
+    h.max_health = 1000;
+    auto unit = [&](game::UnitKind k, V3 at, uint8_t variant, bool alive, bool dormant, int state) {
+        game::Unit& u = w.unit[w.units++];
+        u = {};
+        u.kind = k;
+        u.origin = at;
+        u.variant = variant;
+        u.alive = alive;
+        u.dormant = dormant;
+        u.health = alive ? 1 : 0;
+        u.max_health = 1;
+        u.state = state;
+        u.souls_per_hit = k == game::UnitKind::Sinner ? 22 : 0;
+    };
+    unit(game::UnitKind::Trooper, {50, 50, 0}, 0, true, false, -1);
+    unit(game::UnitKind::Crate, {393.7f, 0, 0}, game::roster::kPlain, true, false, -1);     // 10 m
+    unit(game::UnitKind::Crate, {0, 196.85f, 0}, game::roster::kHideout, false, false, -1);  // 5 m, broken
+    unit(game::UnitKind::Sinner, {-3937, 0, 0}, game::roster::kPlain, true, true, 1);       // 100 m, out of view
+    game::world::publish(w);
+
+    write(dir / "radar.lua",
+          "--@name Radar\n--@permission game.world\n--@permission draw.hud\n"
+          "function on_draw()\n"
+          "  local wd = game.world()\n"
+          "  if not wd then print('no world') return end\n"
+          "  print('me', wd.me.hero, wd.me.team, wd.me.yaw)\n"
+          "  print('heroes', #wd.heroes, wd.heroes[1].name, wd.heroes[1].player, wd.heroes[1].enemy, wd.heroes[1].health)\n"
+          "  print('crates', #wd.crates, wd.crates[1].kind, wd.crates[1].alive, wd.crates[2].kind, wd.crates[2].alive)\n"
+          "  local s = wd.sinners[1]\n"
+          "  print('sinner', #wd.sinners, s.alive, s.dormant, s.state, s.souls_per_hit, s.hideout)\n"
+          "  print('dist', fmt.distance(wd.crates[1].x), fmt.distance(196.85), fmt.distance(-3937), fmt.distance(48583))\n"
+          "  local v = game.view()\n"
+          "  print('view', v.x, v.y, v.yaw, wd.heroes[1].height, wd.crates[1].height)\n"
+          "  print('measure', hud.text_width('') == 0, hud.text_width('abcd', 'title') > hud.text_width('abcd', 'small'),\n"
+          "        hud.font_height('display') > hud.font_height('caption'))\n"
+          "  for _, c in ipairs(wd.crates) do hud.marker(c.x, c.y, c.z, {text = c.kind, shape = 'diamond', distance = true}) end\n"
+          "  print(pcall(hud.marker, 0/0, 0, 0))\n"
+          "  error('done')\n"
+          "end\n");
+    script::start_manual(dir.string());
+    run_host(.2);
+    script::approve("radar.lua");
+    run_host(.4);
+    auto v = view_of("radar.lua");
+    check(v != nullptr, "the script is there");
+    if (!v) return;
+    check(output_has(*v, "me\tHaze\t2\t90"), "you: hero, team, yaw");
+    check(output_has(*v, "heroes\t1\tAbrams\tJerry\ttrue\t500"), "the other heroes");
+    check(output_has(*v, "crates\t2\tcrate\ttrue\thideout\tfalse"), "the crates, troopers left out, a broken one marked");
+    check(output_has(*v, "sinner\t1\ttrue\ttrue\t1\t22\tfalse"), "Sinner's Sacrifice: alive, out of view, its state and souls");
+    check(output_has(*v, "dist\t10 m\t5.0 m\t100 m\t1,234 m"), "distances in metres: a decimal under 10, 9.99998 is 10");
+    check(output_has(*v, "not a position"), "a marker needs a real position");
+    check(output_has(*v, "view\t0\t0\t90\t80\tnil"), "game.view, and a height only where bounds were read");
+    check(output_has(*v, "measure\ttrue\ttrue\ttrue"), "text measures, estimated before the first frame");
+    std::shared_ptr<const script::Frame> frame;
+    if (v->box) {
+        std::lock_guard lk(v->box->mu);
+        frame = v->box->frame;
+    }
+    // The error after the markers ends the call: its frame isn't published.
+    check(!frame || frame->markers.empty(), "a frame whose call failed is not shown");
+
+    write(dir / "radar.lua",
+          "--@name Radar\n--@permission game.world\n--@permission draw.hud\n"
+          "function on_draw()\n"
+          "  local wd = game.world()\n"
+          "  for _, c in ipairs(wd.crates) do hud.marker(c.x, c.y, c.z, {text = c.kind, shape = 'ring', distance = true, lift = 52}) end\n"
+          "end\n");
+    run_host(1.3);
+    v = view_of("radar.lua");
+    if (v && v->box) {
+        std::lock_guard lk(v->box->mu);
+        frame = v->box->frame;
+    }
+    check(frame && frame->markers.size() == 2 && frame->markers[0].shape == script::Marker::Ring && frame->markers[0].distance,
+          "a frame carries its markers", "%zu", frame ? frame->markers.size() : 0);
+    if (frame && frame->markers.size() == 2) {
+        check(frame->text(frame->markers[1].str, frame->markers[1].str_len) == "hideout", "with their text");
+        check(frame->markers[0].lift == 52 && frame->markers[0].at.z == 0,
+              "a lifted marker keeps its point (the distance is to it)", "%g %g", frame->markers[0].lift, frame->markers[0].at.z);
+    }
+
+    write(dir / "nope.lua", "--@name Nope\nprint(pcall(game.world))\n");
+    run_host(1.3);
+    auto nope = view_of("nope.lua");
+    check(nope && output_has(*nope, "--@permission game.world"), "game.world needs its permission");
+
+    game::World empty;
+    game::world::publish(empty);
+    script::step(now());
+}
+
+// Every script that ships, run against a made-up match and CoinGecko: each
+// one loads, runs its callbacks for a few seconds and draws, with no error.
+GK_TEST(97, "script host: every shipped script runs without an error") {
+    const fs::path src = fs::path(GK_SOURCE_DIR) / "scripts";
+    const fs::path dir = fs::path(folder()) / "scripts-shipped";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    std::vector<std::string> files;
+    for (const auto& e : fs::directory_iterator(src, ec))
+        if (e.path().extension() == ".lua") {
+            fs::copy_file(e.path(), dir / e.path().filename(), ec);
+            files.push_back(e.path().filename().string());
+        }
+    check(files.size() >= 6, "the shipped scripts are there", "%zu", files.size());
+
+    static game::players::Snapshot snap;
+    scene::players(snap);
+    game::players::fake(&snap);
+    static game::World w;
+    scene::build(w);
+    scene::props(w);
+    w.time = now();
+    game::world::publish(w);
+    script::net::fake(scene::coingecko);
+
+    script::start_manual(dir.string());
+    run_host(.2);
+    for (const std::string& f : files) script::approve(f);
+    // Long enough for every periodic path: soul-lead samples each 5 s, and
+    // crypto's four requests go out one a second.
+    run_host(6.5);
+
+    // Every script still running, with nothing reported: no error, and no
+    // on_unload error line in its output.
+    auto healthy = [&](const char* phase) {
+        for (const std::string& f : files) {
+            auto v = view_of(f);
+            if (!v) { check(false, f.c_str(), "not found"); continue; }
+            bool unload_error = false;
+            for (const auto& l : v->output) unload_error |= l.find("on_unload:") != std::string::npos;
+            check(v->state == script::State::Running && v->errors == 0 && !unload_error, (f + ", " + phase).c_str(),
+                  "state %d, %d errors: %s", (int)v->state, v->errors, v->error.c_str());
+        }
+    };
+    healthy("in a match");
+    for (const std::string& f : files) {
+        auto v = view_of(f);
+        if (!v) continue;
+        std::shared_ptr<const script::Frame> frame;
+        if (v->box) {
+            std::lock_guard lk(v->box->mu);
+            frame = v->box->frame;
+        }
+        if (v->header.has(script::Perm::DrawHud))
+            check(frame && (!frame->panels.empty() || !frame->markers.empty()), (f + " draws").c_str());
+        if (!v->output.empty()) printf("      %s: %s\n", f.c_str(), v->output.back().c_str());
+    }
+    auto crypto = view_of("crypto.lua");
+    if (crypto && crypto->box) {
+        std::lock_guard lk(crypto->box->mu);
+        const auto& fr = crypto->box->frame;
+        size_t graphs = 0;
+        if (fr)
+            for (const auto& op : fr->ops) graphs += op.kind == script::Op::Graph;
+        check(graphs >= 3, "crypto: a graph per coin, from the made-up CoinGecko", "%zu", graphs);
+    }
+    auto radar = view_of("world-radar.lua");
+    if (radar && radar->box) {
+        std::lock_guard lk(radar->box->mu);
+        const auto& fr = radar->box->frame;
+        check(fr && !fr->markers.empty(), "world-radar: marks in the world", "%zu", fr ? fr->markers.size() : 0);
+    }
+
+    // Reloaded mid-match: on_unload("reload"), then picked up again.
+    for (const std::string& f : files) script::reload(f);
+    run_host(2.5);
+    healthy("after a reload mid-match");
+
+    // The match over: each one's end-of-match path.
+    game::players::fake(nullptr);
+    game::World empty;
+    game::world::publish(empty);
+    run_host(2.5);
+    healthy("after the match");
+    std::vector<nlohmann::json> rows;
+    std::string error;
+    script::Store met(dir / "data" / "met-before");
+    check(met.load(error) && met.get("p:76561190000000002"), "met-before recorded the players", "%s", error.c_str());
+    check(met.tail("matches", 5, rows, error) && rows.size() == 1, "and logged the match once, through the reload",
+          "%zu", rows.size());
+
+    script::net::fake(nullptr);
+    script::step(now());
+}

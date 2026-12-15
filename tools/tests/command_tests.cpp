@@ -1,0 +1,234 @@
+// game/command: the newest command in a ring, binding and writing one, and
+// the resolver: over code built here, and over the installed client.dll
+// mapped as an image (not run).
+#include "game/command.h"
+#include "game/layout.h"
+#include "tools/tests/test.h"
+#include <windows.h>
+#include <cmath>
+#include <cstring>
+#include <vector>
+
+using namespace gk;
+using namespace gk::game;
+using namespace gk::test;
+
+namespace {
+
+namespace L = gk::game::layout;
+
+template <class T> void put(std::vector<uint8_t>& b, size_t at, T v) { memcpy(&b[at], &v, sizeof v); }
+void put_bytes(std::vector<uint8_t>& b, size_t at, std::initializer_list<int> bytes) {
+    for (int v : bytes) b[at++] = (uint8_t)v;
+}
+void put_call(std::vector<uint8_t>& b, size_t at, size_t target) {
+    b[at] = 0xE8;
+    put<int32_t>(b, at + 1, (int32_t)((intptr_t)target - (intptr_t)(at + 5)));
+}
+
+// A command the way the game lays it out: CUserCmd in the ring, its inline
+// message pointing at a base message, which points at the angles and buttons.
+struct FakeCommand {
+    std::vector<uint8_t> ring = std::vector<uint8_t>((size_t)L::kCommandRing * L::kCommandStride);
+    std::vector<uint8_t> base = std::vector<uint8_t>(0x88), angles = std::vector<uint8_t>(0x28),
+                         buttons = std::vector<uint8_t>(0x30), camera = std::vector<uint8_t>(0x28);
+    uintptr_t entry(int slot) { return (uintptr_t)ring.data() + (size_t)slot * L::kCommandStride; }
+    void number(int slot, uint32_t n) { put(ring, (size_t)slot * L::kCommandStride + L::kCommandNumber, n); }
+    void wire(int slot) {
+        put(ring, (size_t)slot * L::kCommandStride + L::kCommandMessage + L::kMessageBase, (uintptr_t)base.data());
+        put(ring, (size_t)slot * L::kCommandStride + L::kCommandMessage + L::kMessageCamera, (uintptr_t)camera.data());
+        put<float>(camera, L::kVectorX, 100.f);
+        put<float>(camera, L::kVectorX + 4, -20.f);
+        put<float>(camera, L::kVectorX + 8, 164.f);
+        put(base, L::kBaseViewAngles, (uintptr_t)angles.data());
+        put(base, L::kBaseButtons, (uintptr_t)buttons.data());
+        put<int32_t>(base, L::kBaseClientTick, 4242);
+        put<uint32_t>(base, L::kBasePawn, 0x1A2B);
+        put<float>(angles, L::kAnglePitch, 12.5f);
+        put<float>(angles, L::kAnglePitch + 4, -170.f);
+        put<uint64_t>(buttons, L::kButtonWords, 1);   // attack held
+    }
+};
+
+} // namespace
+
+GK_TEST(80, "command: the newest command in a ring") {
+    FakeCommand f;
+    f.number(3, 900);
+    f.number(77, 1004);
+    f.number(149, 1003);
+    const uintptr_t got = command::newest((uintptr_t)f.ring.data());
+    check(got == f.entry(77), "the highest number wins, wherever it sits", "slot %d",
+          got ? (int)((got - (uintptr_t)f.ring.data()) / L::kCommandStride) : -1);
+    FakeCommand empty;
+    check(command::newest((uintptr_t)empty.ring.data()) == 0, "an empty ring has none");
+    check(command::newest(0) == 0, "nor does no ring");
+}
+
+GK_TEST(81, "command: binding and writing one") {
+    FakeCommand f;
+    f.number(5, 321);
+    f.wire(5);
+    Command c;
+    const char* why = "";
+    const bool ok = command::bind(f.entry(5), c, &why);   // taken before it is reported, like every result here
+    check(ok, "a laid-out command binds", "%s", why);
+    check(c.number == 321 && c.tick == 4242 && c.pawn == 0x1A2B, "number, tick and pawn come through");
+    check(c.pitch == 12.5f && c.yaw == -170.f && c.attack(), "angles and the attack button come through",
+          "%.1f / %.1f", c.pitch, c.yaw);
+    check(c.has_eye && c.eye.x == 100 && c.eye.y == -20 && c.eye.z == 164, "and the eye the shot leaves from");
+
+    const bool wrote = c.set_angles(120, 270);
+    float back[2];
+    memcpy(back, &f.angles[L::kAnglePitch], sizeof back);
+    check(wrote && back[0] == 89 && back[1] == -90, "a write lands, pitch clamped and yaw wrapped", "%.1f / %.1f",
+          back[0], back[1]);
+    check(c.wrote && c.wrote_pitch == 89 && c.wrote_yaw == -90, "and is recorded for the watchdog");
+
+    check(!c.set_angles(NAN, 0), "a non-finite angle is refused");
+
+    uint64_t plane = 0;
+    const bool released = c.release_attack();
+    memcpy(&plane, &f.buttons[L::kButtonWords], sizeof plane);
+    check(released && plane == 0 && !c.attack() && c.released, "hold fire takes the attack out, read back");
+    check(c.release_attack(), "and taking it again is a no-op");
+
+    // A yaw the game keeps in [0, 360) gets one there.
+    put<float>(f.angles, L::kAnglePitch + 4, 350.f);
+    Command wide;
+    command::bind(f.entry(5), wide);
+    const bool wrote_wide = wide.set_angles(0, -10);
+    memcpy(back, &f.angles[L::kAnglePitch], sizeof back);
+    check(wrote_wide && back[1] == 350, "a yaw bound above 180 is written in [0, 360)", "%.1f", back[1]);
+
+    float before[2];
+    memcpy(before, &f.angles[L::kAnglePitch], sizeof before);
+    c.writable = false;
+    check(!c.set_angles(0, 0), "nothing is written once writing is stopped");
+    memcpy(back, &f.angles[L::kAnglePitch], sizeof back);
+    check(back[0] == before[0] && back[1] == before[1], "and the command is left as it was");
+
+    // Each result is taken before it is reported: `why` must be the call's.
+    put<float>(f.angles, L::kAnglePitch, 400.f);
+    bool bound = command::bind(f.entry(5), c, &why);
+    check(!bound, "implausible angles don't bind", "%s", why);
+    put<uintptr_t>(f.ring, 5 * L::kCommandStride + L::kCommandMessage + L::kMessageBase, 0);
+    bound = command::bind(f.entry(5), c, &why);
+    check(!bound, "nor does a command with no base message", "%s", why);
+}
+
+GK_TEST(87, "command: moving the player holds the keys for the move") {
+    FakeCommand f;
+    f.number(5, 321);
+    f.wire(5);
+    const size_t at = (size_t)5 * L::kCommandStride;
+    // W and A held: in both button records, with two subtick steps (W's
+    // analog press, then A's), and the game's own move from them.
+    constexpr uint64_t W = 8, A = 512, attack = 1;
+    put<uint64_t>(f.buttons, L::kButtonWords, attack | W | A);
+    put<uint64_t>(f.ring, at + L::kCommandNativeButtons, attack | W | A);
+    std::vector<uint8_t> s1(0x38), s2(0x38);
+    put<uint64_t>(s1, L::kSubtickButton, W);
+    put<float>(s1, L::kSubtickAnalog, 1.f);
+    put<uint64_t>(s2, L::kSubtickButton, A);
+    put<float>(s2, L::kSubtickAnalog + 4, 1.f);
+    uintptr_t elements[3] = {2, (uintptr_t)s1.data(), (uintptr_t)s2.data()};   // [0] is the capacity
+    put<int32_t>(f.base, L::kBaseSubticks + L::kRepeatedCount, 2);
+    put<uintptr_t>(f.base, L::kBaseSubticks + L::kRepeatedElements, (uintptr_t)elements);
+    put<float>(f.base, L::kBaseForward, 1.f);
+    put<float>(f.base, L::kBaseForward + 4, 1.f);
+
+    Command c;
+    check(command::bind(f.entry(5), c), "it binds");
+    check(c.forward == 1 && c.left == 1, "the game's move comes through", "%.2f / %.2f", c.forward, c.left);
+    check(!c.set_move(1.5f, 0) && !c.set_move(NAN, 0), "a move past full, or not finite, is refused");
+    check(c.set_move(-.25f, .5f) && c.moved, "a move is written");
+    float fl[2];
+    memcpy(fl, &f.base[L::kBaseForward], sizeof fl);
+    check(fl[0] == -.25f && fl[1] == .5f, "forward and left land", "%.2f / %.2f", fl[0], fl[1]);
+    uint32_t base_bits = 0, msg_bits = 0;
+    memcpy(&base_bits, &f.base[L::kBaseHasBits], 4);
+    memcpy(&msg_bits, &f.ring[at + L::kCommandMessage + L::kMessageHasBits], 4);
+    check((base_bits & (L::kBaseHasForward | L::kBaseHasLeft)) == (L::kBaseHasForward | L::kBaseHasLeft) &&
+              (msg_bits & L::kMessageHasBase),
+          "with the has-bits that make the serializer send it", "base %x, message %x", base_bits, msg_bits);
+    // The game moves an axis only while its key is held (measured live): back
+    // and left are held for (-0.25, 0.5), W and A's own presses replaced.
+    uint64_t pb = 0, native = 0;
+    memcpy(&pb, &f.buttons[L::kButtonWords], 8);
+    memcpy(&native, &f.ring[at + L::kCommandNativeButtons], 8);
+    const uint64_t held = attack | L::kBackKey | L::kLeftKey;
+    check(pb == held && native == held, "each axis's key is held by its sign in both records, the attack stays",
+          "%llx / %llx", (unsigned long long)pb, (unsigned long long)native);
+    check(c.set_move(0, 0), "a still move writes");
+    memcpy(&pb, &f.buttons[L::kButtonWords], 8);
+    check(pb == attack, "and holds no movement key", "%llx", (unsigned long long)pb);
+    float a1[2], a2[2];
+    uint64_t b1 = 0, b2 = 0;
+    memcpy(a1, &s1[L::kSubtickAnalog], 8);
+    memcpy(a2, &s2[L::kSubtickAnalog], 8);
+    memcpy(&b1, &s1[L::kSubtickButton], 8);
+    memcpy(&b2, &s2[L::kSubtickButton], 8);
+    check(a1[0] == 0 && a1[1] == 0 && a2[0] == 0 && a2[1] == 0 && !b1 && !b2,
+          "and so are their subtick presses, which would add to the move");
+
+    c.writable = false;
+    check(!c.set_move(0, 0), "nothing is written once writing is stopped");
+}
+
+// CreateMove, its split-screen table read, GetUserCmd and the ring accessor,
+// laid out in a buffer with real call displacements.
+GK_TEST(82, "command: the resolver follows CreateMove's calls") {
+    auto build = [](bool good_stride, bool good_ring) {
+        std::vector<uint8_t> img(0x1000, 0xCC);
+        const size_t cm = 0x100, split = 0x400, getcmd = 0x500, ring = 0x600, table = 0x800;
+        put_bytes(img, cm, {0x85, 0xD2, 0x0F, 0x85, 0x10, 0x20, 0, 0, 0x48, 0x8B, 0xC4, 0x44, 0x88, 0x40, 0x18});
+        put_call(img, cm + 0x38, split);
+        put_call(img, cm + 0xB7, getcmd);
+        put_bytes(img, split, {0x33, 0xC0, 0x83, 0xF9, 0xFF, 0x0F, 0x44, 0xC8, 0x48, 0x63, 0xC1, 0x48, 0x8D, 0x0D});
+        put<int32_t>(img, split + 14, (int32_t)(table - (split + 18)));
+        put_bytes(img, split + 18, {0x48, 0x8B, 0x04, 0xC1, 0xC3});
+        put_bytes(img, getcmd, {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x8B, 0xDA});
+        put_call(img, getcmd + 8, ring);
+        put_bytes(img, getcmd + 0x20, {0xB8, 0xB5, 0x81, 0x4E, 0x1B});
+        put_bytes(img, getcmd + 0x2A, {0x69, 0xC2, 0x96, 0x00, 0x00, 0x00});
+        put_bytes(img, getcmd + 0x38, {0x48, 0x69, 0xC0, good_stride ? 0xA8 : 0xB0, 0x00, 0x00, 0x00});
+        put_bytes(img, ring, {0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x8D, 0x54, 0x24, 0x68, 0xE8});
+        if (!good_ring) img[ring + 7] = 0x50;   // sub rsp,50h: another function
+        return img;
+    };
+    std::vector<uint8_t> img = build(true, true);
+    const uintptr_t b = (uintptr_t)img.data();
+    command::Seam s = command::resolve({b, img.size()});
+    check((bool)s, "a well-formed seam resolves", "%s", s.why);
+    check(s.create_move == b + 0x100 && s.split_table == b + 0x800 && s.get_user_cmd == b + 0x500 &&
+              s.ring_base == b + 0x600,
+          "to the right four places");
+
+    std::vector<uint8_t> other = build(false, true);
+    s = command::resolve({(uintptr_t)other.data(), other.size()});
+    check(!s && !s.ring_base, "another entry stride is refused", "%s", s.why);
+    std::vector<uint8_t> moved = build(true, false);
+    s = command::resolve({(uintptr_t)moved.data(), moved.size()});
+    check(!s, "so is a ring accessor of another shape", "%s", s.why);
+}
+
+// The signature and every shape, against whatever build is installed: the
+// first thing to look at after a game update.
+GK_TEST(83, "command: the resolver on the installed client.dll") {
+    const std::string dll = deadlock_client();
+    if (dll.empty()) { skip("no installed Deadlock found (set GK_CLIENT_DLL)"); return; }
+    HMODULE h = LoadLibraryExA(dll.c_str(), nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    if (!h) { check(false, "client.dll maps as an image", "error %lu", GetLastError()); return; }
+    const uintptr_t base = (uintptr_t)h & ~(uintptr_t)3;
+    const auto* nt = (const IMAGE_NT_HEADERS64*)(base + ((const IMAGE_DOS_HEADER*)base)->e_lfanew);
+    const mem::Module m{base, nt->OptionalHeader.SizeOfImage};
+    const command::Seam s = command::resolve(m);
+    const auto rva = [&](uintptr_t a) { return a ? (unsigned long long)(a - base) : 0ull; };
+    check((bool)s, "the seam resolves", "%s", s.why);
+    check(s.split_table >= base && s.split_table < base + m.size, "its split table is inside the image",
+          "client+0x%llX", rva(s.split_table));
+    printf("        CreateMove +0x%llX, split table +0x%llX, GetUserCmd +0x%llX, ring +0x%llX\n", rva(s.create_move),
+           rva(s.split_table), rva(s.get_user_cmd), rva(s.ring_base));
+    FreeLibrary(h);
+}

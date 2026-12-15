@@ -1,0 +1,65 @@
+// features/aim/settings.h - everything the user sets for aim, and the live
+// state the aim page shows. The settings are the config's "aim.*" keys.
+#pragma once
+#include "platform/settings.h"
+
+namespace gk::aim {
+
+// How aim works while it is on. Whether it is on is `enabled`, a switch like
+// every other feature's: no separate "armed" step, no "Off" mode.
+enum Mode { PSilent, Observe };
+enum Point_ { Head, Chest, Pelvis, Closest };
+enum Selection { ClosestToCrosshair, LowestHealth, HighestHealth };
+
+// ---- general ----
+// On is on: there's no aim key to hold as well. It ships with no key; bind
+// one from its right-click menu (Toggle to flip it, Hold for while it's down).
+inline cfg::Bool enabled{"aim.enabled", "Aim", false, "While on, each shot you fire goes onto the target."};
+inline cfg::Choice mode{"aim.mode", "Mode", PSilent, {"pSilent", "Observe"},
+                        "pSilent puts your shots on the target and leaves your view where it is; Observe picks "
+                        "targets and shows them, but never corrects."};
+
+// ---- targets ----
+inline cfg::Bool heroes{"aim.targets.heroes", "Heroes", true};
+inline cfg::Bool troopers{"aim.targets.troopers", "Troopers", false};
+inline cfg::Bool orbs{"aim.targets.orbs", "Soul orbs", false, "Ranked after heroes and troopers."};
+inline cfg::Bool enemies_only{"aim.enemies_only", "Enemies only", true};
+inline cfg::Bool visible_only{"aim.visible_only", "Visible only", true,
+                              "Skips targets behind cover, using the game's own line-of-sight trace to the head, "
+                              "chest and pelvis. If the aim point is covered but another of those is visible, it "
+                              "aims there instead."};
+inline cfg::Choice point{"aim.point", "Aim point", Head, {"Head", "Chest", "Pelvis", "Nearest bone"},
+                         "The bone aimed at. Nearest bone picks the visible bone closest to the crosshair."};
+inline cfg::Choice selection{"aim.selection", "Priority", ClosestToCrosshair,
+                             {"Crosshair", "Lowest health", "Highest health"},
+                             "How a new target is chosen: closest to the crosshair, or by health. Equal health falls back to crosshair distance."};
+inline cfg::Bool limit_heads{"aim.headshots.limit", "Limit headshots", false,
+                             "Decides per engagement whether the head may be targeted; otherwise Head aims at the chest."};
+inline cfg::Float head_ceiling{"aim.headshots.ceiling", "Headshot ceiling", 45, {.lo = 0, .hi = 100, .fmt = "%.0f%%"},
+                               "How often an engagement may target the head."};
+inline cfg::Float fov{"aim.fov", "Field of view", 20, {.lo = .1f, .hi = 180, .fmt = "%.1f\xC2\xB0", .log = true},
+                      "The full cone: 90\xC2\xB0 reaches 45\xC2\xB0 from the crosshair."};
+
+// ---- overlay ----
+inline cfg::Bool show_fov{"aim.overlay.fov", "FOV circle", true};
+inline cfg::Color fov_color{"aim.overlay.fov_color", "Circle colour", rgb(0xffffff, .35f)};
+inline cfg::Bool show_target{"aim.overlay.target", "Target marker", false, "The predicted point aim is steering to."};
+inline cfg::Bool show_line{"aim.overlay.line", "Line from crosshair", false};
+inline cfg::Bool show_correction{"aim.overlay.correction", "Correction trail", false,
+                                 "Draws the last corrections as short strokes from the crosshair: "
+                                 "how far and which way each shot was turned, fading out."};
+inline cfg::Color correction_color{"aim.overlay.correction_color", "Trail colour", rgb(0xef3b3b, .9f)};
+
+// ---- feel (pSilent) ----
+// Three settings, each one you can see change what happens.
+inline cfg::Float smoothing{"aim.smoothing", "Smoothing", 0, {.lo = 0, .hi = 100, .fmt = "%.0f%%", .step = 1, .zero = "Off"},
+                            "Off: every shot goes straight onto the target. Above that, the aim you send eases onto "
+                            "the target and each shot waits until it's there: a 10\xC2\xB0 turn takes about 0.1 s at "
+                            "1%, 0.4 s at 50% and 0.7 s at 100%."};
+inline cfg::Bool humanize{"aim.humanize", "Human hand", false,
+                          "With Smoothing: a reaction time, a first movement that falls a little short, and a slight "
+                          "tremor, drawn fresh for each target."};
+inline cfg::Bool retain{"aim.retain", "Keep target while firing", true,
+                        "Stays on the target you started a burst on, even when another comes closer to the crosshair."};
+
+} // namespace gk::aim

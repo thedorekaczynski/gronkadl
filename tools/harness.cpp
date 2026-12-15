@@ -1,0 +1,957 @@
+// tools/harness.cpp - renders the menu offscreen (WARP, no window) through
+// scripted input, and writes a PNG per state: the UI's visual test bench.
+//
+//   gk_harness.exe <out-dir> [scenario-substring]
+//
+// Every scenario starts from the same state; time advances 1/60 s per frame,
+// so animations land in the same place every run.
+#include "core/crash.h"
+#include "core/log.h"
+#include "core/clock.h"
+#include "features/aim/live.h"
+#include "features/aim/settings.h"
+#include "features/esp/edit.h"
+#include "features/esp/settings.h"
+#include "features/scripts/scripts.h"
+#include "game/angles.h"
+#include "game/frame.h"
+#include "game/world.h"
+#include "script/host.h"
+#include "script/net.h"
+#include "script/store.h"
+#include "gfx/input.h"
+#include "gfx/renderer.h"
+#include "platform/binds.h"
+#include "platform/config.h"
+#include "platform/events.h"
+#include "platform/notice.h"
+#include "tools/scene.h"
+#include "ui/internal.h"
+#include "ui/menu.h"
+#include "ui/pages.h"
+#include "ui/prefs.h"
+#include "ui/theme.h"
+#include <d3d11.h>
+#include <wincodec.h>
+#include <wrl/client.h>
+#include <cstdio>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+using Microsoft::WRL::ComPtr;
+using namespace gk;
+
+namespace gk::hud { extern cfg::Int keybinds_x, keybinds_y, notices_x, notices_y, spectators_x, spectators_y; }
+
+namespace {
+
+// Scripts run in step with the frames while a script scenario is on (their
+// host runs here in place of its thread, on real time).
+bool g_script_steps = false;
+
+struct Bench {
+    ComPtr<ID3D11Device> dev;
+    ComPtr<ID3D11DeviceContext> ctx;
+    ComPtr<ID3D11Texture2D> target, staging;
+    ComPtr<ID3D11RenderTargetView> rtv;
+    int W = 0, H = 0;
+    gfx::Renderer r;        // the menu and HUD, in logical units
+    gfx::Renderer world;    // the backdrop and world features, in pixels: as the app has it
+    int world_fonts = -1;
+    gfx::Input in;
+    double t = 1;
+    std::string out;
+    int shots = 0;
+
+    bool init() {
+        const D3D_FEATURE_LEVEL want[] = {D3D_FEATURE_LEVEL_11_0};
+        if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, want, 1,
+                                     D3D11_SDK_VERSION, &dev, nullptr, &ctx))) return false;
+        return r.init(dev.Get(), ctx.Get()) && world.init(dev.Get(), ctx.Get());
+    }
+    void size(int w, int h) {
+        W = w; H = h;
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = w; d.Height = h; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_RENDER_TARGET;
+        target.Reset(); staging.Reset(); rtv.Reset();
+        dev->CreateTexture2D(&d, nullptr, &target);
+        dev->CreateRenderTargetView(target.Get(), nullptr, &rtv);
+        d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        dev->CreateTexture2D(&d, nullptr, &staging);
+    }
+
+    // A stand-in for the game: a dusk scene with soft coloured light, so the
+    // window's translucency and shadow read the way they do in a match.
+    // Drawn in pixels on the world renderer, under everything.
+    void backdrop() {
+        gfx::Renderer& g = world;
+        const float w = g.width(), h = g.height();
+        g.set_layer(0);
+        g.vgradient({0, 0, w, h * .55f}, rgb(0x3b4a63), rgb(0x8a7a7c));
+        g.vgradient({0, h * .55f, w, h * .45f}, rgb(0x4a4642), rgb(0x23211f));
+        g.shadow({w * .62f, h * .18f, w * .18f, h * .2f}, 200, 220, rgb(0xffcf8a, .55f), {0, 0});
+        g.shadow({w * .08f, h * .6f, w * .3f, h * .25f}, 200, 160, rgb(0x2f6d8f, .5f), {0, 0});
+        g.shadow({w * .55f, h * .62f, w * .25f, h * .2f}, 200, 140, rgb(0xa13d2d, .45f), {0, 0});
+        for (int i = 0; i < 7; ++i) {
+            const float x = w * (.1f + i * .13f), y = h * (.5f + (i % 3) * .04f);
+            g.rect({x, y - 120 - i * 9.f, 34, 120 + i * 9.f}, rgb(0x1c1b1a, .55f), 3);
+        }
+    }
+
+    void frame() {
+        if (g_script_steps) script::step(now());
+        const float clear[4] = {0, 0, 0, 1};
+        ctx->ClearRenderTargetView(rtv.Get(), clear);
+        // As app/render.cpp does it: the frame, the world, then HUD and menu on top.
+        ev::frame.emit({(float)W, (float)H, t});
+        if (ui::font_generation() != world_fonts) {
+            world.set_fonts(ui::font_specs(), 1);
+            world_fonts = ui::font_generation();
+        }
+        world.begin((float)W, (float)H, 1);
+        backdrop();
+        world.set_layer(0);
+        ev::draw_world.emit(world);
+        ui::begin(r, in, t, (float)W, (float)H);
+        ev::draw_hud.emit(r);
+        ui::draw_menu();
+        ui::end();
+        world.render(rtv.Get());
+        r.render(rtv.Get());
+        t += 1.0 / 60;
+    }
+    void frames(int n) { for (int i = 0; i < n; ++i) frame(); }
+
+    // ---- input, in logical units ----
+    LPARAM at(Point p) const {
+        const float s = ui::scale();
+        return MAKELPARAM((int)std::lround(p.x * s), (int)std::lround(p.y * s));
+    }
+    void move(Point p, int n = 1) { in.feed(WM_MOUSEMOVE, 0, at(p)); frames(n); }
+    void click(Point p) {
+        move(p, 2);
+        in.feed(WM_LBUTTONDOWN, MK_LBUTTON, at(p)); frame();
+        in.feed(WM_LBUTTONUP, 0, at(p)); frames(2);
+        Sleep(420);   // the next click must not read as a double-click
+    }
+    void rclick(Point p) {
+        move(p, 2);
+        in.feed(WM_RBUTTONDOWN, MK_RBUTTON, at(p)); frame();
+        in.feed(WM_RBUTTONUP, 0, at(p)); frames(2);
+    }
+    void drag(Point a, Point b, int steps = 8) {
+        move(a, 2);
+        in.feed(WM_LBUTTONDOWN, MK_LBUTTON, at(a)); frame();
+        for (int i = 1; i <= steps; ++i) {
+            const float k = (float)i / steps;
+            in.feed(WM_MOUSEMOVE, MK_LBUTTON, at({a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k})); frame();
+        }
+        in.feed(WM_LBUTTONUP, 0, at(b)); frames(2);
+    }
+    // A drag that stays held, for a shot of what shows only mid-drag; end it with release().
+    void hold(Point a, Point b, int steps = 8) {
+        move(a, 2);
+        in.feed(WM_LBUTTONDOWN, MK_LBUTTON, at(a)); frame();
+        for (int i = 1; i <= steps; ++i) {
+            const float k = (float)i / steps;
+            in.feed(WM_MOUSEMOVE, MK_LBUTTON, at({a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k})); frame();
+        }
+        frames(2);
+    }
+    void release(Point b) { in.feed(WM_LBUTTONUP, 0, at(b)); frames(2); }
+    void key(int vk, bool ctrl = false) {
+        if (ctrl) in.feed(WM_KEYDOWN, VK_CONTROL, 0);
+        in.feed(WM_KEYDOWN, vk, 0); frame();
+        in.feed(WM_KEYUP, vk, 0);
+        if (ctrl) in.feed(WM_KEYUP, VK_CONTROL, 0);
+        frame();
+    }
+    void type(const char* s) { for (; *s; ++s) in.feed(WM_CHAR, (WPARAM)(unsigned char)*s, 0); frames(2); }
+    void wheel(Point p, float notches) {
+        move(p);
+        in.feed(WM_MOUSEWHEEL, MAKEWPARAM(0, (short)(notches * WHEEL_DELTA)), at(p)); frames(1);
+    }
+
+    // The rect of the last frame's item labelled `label` (of `kind`, if given).
+    Rect item(const char* label, char kind = 0) const {
+        for (const auto& it : ui::detail::g.items)
+            if (!strcmp(it.label, label) && (!kind || it.kind == kind)) return it.rect;
+        fprintf(stderr, "  ! no item \"%s\" (%c)\n", label, kind ? kind : '*');
+        return {};
+    }
+    Point center(const char* label, char kind = 0) const { return item(label, kind).center(); }
+
+    // Saves the frame, cropped to the menu window plus its shadow (or `crop`).
+    void shot(const char* name, Rect crop = {}) {
+        if (crop.empty()) {
+            // The window and anything open over it, plus room for shadows.
+            Rect m = ui::menu_rect();
+            for (int i = 0; i < ui::detail::g.npop; ++i) {
+                const Rect p = ui::detail::g.pops[i].rect;
+                if (p.empty()) continue;
+                if (m.empty()) { m = p; continue; }
+                const float x = std::min(m.x, p.x), y = std::min(m.y, p.y);
+                m = {x, y, std::max(m.r(), p.r()) - x, std::max(m.b(), p.b()) - y};
+            }
+            crop = m.empty() ? Rect{0, 0, r.width(), r.height()} : expand(m, 40);
+            crop = intersect(crop, {0, 0, r.width(), r.height()});
+        }
+        const float s = ui::scale();
+        const int x0 = (int)(crop.x * s), y0 = (int)(crop.y * s);
+        const int cw = std::min(W - x0, (int)(crop.w * s)), ch = std::min(H - y0, (int)(crop.h * s));
+        ctx->CopyResource(staging.Get(), target.Get());
+        D3D11_MAPPED_SUBRESOURCE map{};
+        if (FAILED(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map))) return;
+        std::vector<uint8_t> bgr((size_t)cw * ch * 3);
+        for (int y = 0; y < ch; ++y) {
+            const uint8_t* row = (const uint8_t*)map.pData + (size_t)(y + y0) * map.RowPitch + (size_t)x0 * 4;
+            for (int x = 0; x < cw; ++x) memcpy(&bgr[((size_t)y * cw + x) * 3], row + x * 4, 3);
+        }
+        ctx->Unmap(staging.Get(), 0);
+        char file[512];
+        snprintf(file, sizeof file, "%s\\%02d-%s.png", out.c_str(), ++shots, name);
+        save_png(file, bgr.data(), cw, ch);
+        printf("  %s\n", file);
+    }
+
+    static void save_png(const char* path, const uint8_t* bgr, int w, int h) {
+        ComPtr<IWICImagingFactory> f;
+        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return;
+        wchar_t wpath[512];
+        MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 512);
+        ComPtr<IWICStream> stream; ComPtr<IWICBitmapEncoder> enc; ComPtr<IWICBitmapFrameEncode> frame;
+        f->CreateStream(&stream);
+        if (FAILED(stream->InitializeFromFilename(wpath, GENERIC_WRITE))) return;
+        f->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc);
+        enc->Initialize(stream.Get(), WICBitmapEncoderNoCache);
+        enc->CreateNewFrame(&frame, nullptr);
+        frame->Initialize(nullptr);
+        frame->SetSize(w, h);
+        WICPixelFormatGUID fmt = GUID_WICPixelFormat24bppBGR;
+        frame->SetPixelFormat(&fmt);
+        frame->WritePixels(h, w * 3, w * h * 3, (BYTE*)bgr);
+        frame->Commit();
+        enc->Commit();
+    }
+};
+
+Bench B;
+
+// Back to a known state between scenarios.
+void reset() {
+    ui::detail::close_all_popovers();
+    ui::detail::g.focus = ui::detail::g.capture = 0;
+    B.move({4, 4}, 1);
+    B.frames(30);
+}
+
+// Draws the world from tools/scene instead of the (absent) game, or stops.
+void esp_scene(bool on) {
+    static game::World world;
+    static game::Matrix matrix;
+    if (!on) { game::fake_frame(nullptr, nullptr); return; }
+    scene::build(world);
+    const scene::Camera c = scene::camera();
+    matrix = game::look(c.eye, c.pitch, c.yaw, c.fov, {(float)B.W, (float)B.H});
+    game::fake_frame(&world, &matrix);
+}
+
+void go(const char* category, const char* page, const char* tab = nullptr) {
+    B.click(B.center(category, 'n'));
+    if (page) B.click(B.center(page, 'p'));
+    // A page with one tab has no tab bar: there's nothing to click.
+    if (tab) {
+        B.frames(2);
+        bool bar = false;
+        for (const auto& it : ui::detail::g.items) bar |= it.kind == 'a';
+        if (bar) B.click(B.center(tab, 'a'));
+    }
+    B.move({4, 4});
+    B.frames(30);
+}
+
+// A setting by path, as the config file would set it.
+void set(const char* path, const char* value) {
+    cfg::Var* v = cfg::Var::find(path);
+    if (!v || !v->parse(value)) fprintf(stderr, "  ! can't set %s to %s\n", path, value);
+    B.frames(2);
+}
+
+// Opens a hero's page, scrolling the page column until its row is in view.
+void open_hero(const char* name) {
+    go("Heroes", nullptr);
+    const Rect m = ui::menu_rect();
+    const Point column{m.x + ui::detail::M().rail_w + ui::detail::M().column_w * .5f, m.y + m.h * .5f};
+    B.wheel(column, 40);   // the column keeps its scroll: back to the top first
+    B.frames(30);
+    for (int i = 0; i < 20; ++i) {
+        for (const auto& it : ui::detail::g.items)
+            if (it.kind == 'p' && !strcmp(it.label, name) && it.rect.y >= m.y + ui::detail::M().header_h &&
+                it.rect.b() < m.b() - 8) {
+                B.click(it.rect.center());
+                B.move({4, 4});
+                B.frames(30);
+                return;
+            }
+        B.wheel(column, -2);
+        B.frames(12);
+    }
+    fprintf(stderr, "  ! no hero page \"%s\"\n", name);
+}
+
+// What silent aim publishes mid-engagement (features/aim/live.h), stamped
+// now: the page treats a state older than a second as no commands at all.
+void aim_live() {
+    aim::Live L;
+    L.time = now();
+    L.state = "Aiming";
+    L.phase = "turning";
+    L.has_point = L.locked = true;
+    snprintf(L.target, sizeof L.target, "Haze");
+    L.in_fov = 2;
+    L.writes = 418;
+    L.holds = 37;
+    aim::live.back() = L;
+    aim::live.publish();
+}
+
+// Silent aim mid-turn onto Haze's head in the scene: the lock and the last
+// corrections, each a little older and nearer the target.
+void aim_engaged() {
+    static game::World w;
+    scene::build(w);
+    aim::Live L;
+    L.time = now();
+    L.state = "Aiming";
+    L.has_point = L.locked = true;
+    L.point = w.hero[0].head;
+    snprintf(L.target, sizeof L.target, "%s", w.hero[0].name);
+    // The turn so far: eight commands, each a little further toward the head.
+    const scene::Camera c = scene::camera();
+    game::Angles to;
+    game::angles_to(c.eye, L.point, to);
+    const game::Angles full = game::delta({c.pitch, c.yaw}, to);
+    for (int i = 0; i < 8; ++i) {
+        const float k = (float)(i + 1) / 8;
+        L.stroke(L.time - .05 * (7 - i), full.pitch * k * k, full.yaw * k);   // a slight arc, not a ruler
+    }
+    aim::live.back() = L;
+    aim::live.publish();
+}
+
+// A Developer page. The category is hidden until its preference is on, so
+// each scenario turns it on: any of them can run alone.
+void dev(const char* page, const char* tab = nullptr) {
+    ui::prefs::developer.set(true);
+    B.frames(2);
+    go("Developer", page, tab);
+}
+
+// ---- scripts: the shipped examples, installed fresh, over the scene ----
+
+game::World g_script_world;
+game::players::Snapshot g_script_players;
+game::Matrix g_script_matrix;
+
+// Frames for `seconds` of real time: the script host's clock.
+void run_for(double seconds) {
+    const double end = now() + seconds;
+    while (now() < end) B.frames(1);
+}
+
+std::shared_ptr<const script::View> script_view(const char* file) {
+    std::vector<std::shared_ptr<const script::View>> list;
+    script::views(list);
+    for (const auto& v : list)
+        if (v->file == file) return v;
+    fprintf(stderr, "  ! no script %s\n", file);
+    return nullptr;
+}
+
+// What met-before and session would have kept from earlier matches: three of
+// the scene's players met before (one on another account), and two matches
+// logged today. Written the way the scripts write their stores.
+void seed_script_data(const std::filesystem::path& dir) {
+    using nlohmann::json;
+    const double t = (double)time(nullptr);
+    const double day = 86400;
+    const std::string me = "76561190000000001", alt = "76561190000000099";   // the scene's ids: below real accounts
+    json met = {
+        {"accounts", {{me, {{"name", "nightowl"}, {"first", t - 90 * day}, {"last", t}, {"matches", 140}}},
+                      {alt, {{"name", "owl_two"}, {"first", t - 40 * day}, {"last", t - 2 * day}, {"matches", 31}}}}},
+        {"p:76561190000000002", {{"names", {{"Pebble", t - 2 * day}, {"pebbles", t - 9 * day}}}, {"heroes", {{"Abrams", 2}, {"Kelvin", 1}}},
+                                 {"matches", 3}, {"first", t - 9 * day}, {"last", t - 2 * day}, {"with", 2}, {"against", 1},
+                                 {"by", {{me, 1}, {alt, 2}}}, {"last_by", alt}}},
+        {"p:76561190000000007", {{"names", {{"moth.exe", t - 5 * 3600}}}, {"heroes", {{"Vindicta", 5}}}, {"matches", 5},
+                                 {"first", t - 20 * day}, {"last", t - 5 * 3600}, {"with", 1}, {"against", 4},
+                                 {"by", {{me, 5}}}, {"last_by", me}}},
+        {"p:76561190000000009", {{"names", {{"GLASSHOUSE", t - 21 * day}}}, {"heroes", {{"Shiv", 1}}}, {"matches", 1},
+                                 {"first", t - 21 * day}, {"last", t - 21 * day}, {"with", 0}, {"against", 1},
+                                 {"by", {{me, 1}}}, {"last_by", me}}},
+    };
+    char today[16];
+    const time_t now_t = (time_t)t;
+    tm local{};
+    localtime_s(&local, &now_t);
+    strftime(today, sizeof today, "%Y-%m-%d", &local);
+    const json best = {{"started", t - 3 * 3600}, {"ended", t - 3 * 3600 + 1960}, {"hero", "Haze"}, {"kills", 14},
+                       {"deaths", 3}, {"assists", 9}, {"souls", 46200}};
+    json session = {
+        {"totals", {{"matches", 141}, {"seconds", 141 * 1850}, {"kills", 1012}, {"deaths", 688}, {"assists", 1190}, {"souls", 5.1e6}}},
+        {"days", {{today, {{"matches", 2}, {"seconds", 3720}, {"kills", 21}, {"deaths", 9}, {"assists", 17}, {"souls", 83900},
+                           {"best", best}}}}},
+    };
+    std::error_code ec;
+    std::string error;
+    std::filesystem::create_directories(dir / "data" / "met-before", ec);
+    std::filesystem::create_directories(dir / "data" / "session", ec);
+    script::write_atomic(dir / "data" / "met-before" / "store.json", met.dump(1), error);
+    script::write_atomic(dir / "data" / "session" / "store.json", session.dump(1), error);
+}
+
+// Every shipped script installed into an empty folder (as on a first run),
+// the scene's match published as the game's, CoinGecko made up. `approve`:
+// allowed, and run until their first answers are in.
+void scripts_on(bool approve) {
+    std::error_code ec;
+    const std::filesystem::path dir = std::filesystem::path(B.out) / "scripts";
+    std::filesystem::remove_all(dir, ec);
+    script::net::fake(scene::coingecko);
+    scene::players(g_script_players);
+    scene::avatars(g_script_players);
+    game::players::fake(&g_script_players);
+    scene::build(g_script_world);
+    scene::props(g_script_world);
+    g_script_world.time = now();
+    game::world::publish(g_script_world);
+    const scene::Camera c = scene::camera();
+    g_script_matrix = game::look(c.eye, c.pitch, c.yaw, c.fov, {(float)B.W, (float)B.H});
+    game::fake_frame(&g_script_world, &g_script_matrix);
+    script::start_manual(dir.string());
+    g_script_steps = true;
+    B.frames(4);
+    seed_script_data(dir);
+    if (!approve) return;
+    std::vector<std::shared_ptr<const script::View>> list;
+    script::views(list);
+    for (const auto& v : list) script::approve(v->file);
+    // Crypto's four requests go out one a second.
+    run_for(5);
+}
+
+void scripts_off() {
+    std::vector<std::shared_ptr<const script::View>> list;
+    script::views(list);
+    for (const auto& v : list) script::enable(v->file, false);
+    B.frames(4);
+    g_script_steps = false;
+    script::net::fake(nullptr);
+    game::players::fake(nullptr);
+    game::fake_frame(nullptr, nullptr);
+    game::World empty;
+    game::world::publish(empty);
+    B.frames(4);
+}
+
+// Puts a script's panel (by its hud.panel / hud.list order) at x, y.
+void put_panel(const char* file, int panel, int x, int y) {
+    auto v = script_view(file);
+    if (!v || !v->box || panel >= (int)v->box->panels.size()) return;
+    v->box->panels[(size_t)panel]->x->set(x);
+    v->box->panels[(size_t)panel]->y->set(y);
+}
+
+// The first graph in a script's canvas panel, on screen.
+Rect graph_on_screen(const char* file, int panel) {
+    auto v = script_view(file);
+    const Rect body = scripts::panel_body_of(file, panel);
+    if (!v || !v->box || body.empty()) return {};
+    std::lock_guard lk(v->box->mu);
+    const auto& f = v->box->frame;
+    if (!f) return {};
+    for (const auto& pd : f->panels) {
+        if (pd.panel != panel) continue;
+        for (uint32_t i = 0; i < pd.ops; ++i) {
+            const script::Op& op = f->ops[pd.first_op + i];
+            if (op.kind == script::Op::Graph) return {body.x + op.x, body.y + op.y, op.w, op.h};
+        }
+    }
+    return {};
+}
+
+struct Scenario { const char* name; std::function<void()> run; };
+
+} // namespace
+
+int main(int argc, char** argv) {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    B.out = argc > 1 ? argv[1] : "shots";
+    const char* only = argc > 2 ? argv[2] : nullptr;
+    CreateDirectoryA(B.out.c_str(), nullptr);
+    char cfgdir[600];
+    snprintf(cfgdir, sizeof cfgdir, "%s\\config", B.out.c_str());
+    config::set_folder(cfgdir);
+    char logdir[600];
+    snprintf(logdir, sizeof logdir, "%s\\logs", B.out.c_str());
+    log::open(logdir);
+    crash::install();
+    if (!B.init()) { fprintf(stderr, "device: %s\n", B.r.error()); return 1; }
+    B.size(1920, 1080);
+
+    // Some state, so pages show their live parts.
+    aim::enabled.set(true);
+    // Nothing ships bound; these are binds a user added, so the chips show.
+    binds::set(&aim::enabled, VK_XBUTTON2, binds::Mode::Toggle);
+    binds::set(&esp::enabled, VK_F2, binds::Mode::Toggle);
+
+    ui::show_menu(true);
+    B.frames(30);
+
+    const std::vector<Scenario> list = {
+        {"aim", [] { go("Combat", "Aim", "General"); B.shot("aim"); }},
+        {"hover", [] { go("Combat", "Aim", "General"); B.move(B.center("Visible only")); B.frames(12); B.shot("hover"); }},
+        {"tooltip", [] { go("Combat", "Aim", "General"); B.move(B.center("Visible only")); B.frames(45); B.shot("tooltip"); }},
+        {"gear", [] { go("Visuals", "Players"); B.click(B.center("Box", 'g')); B.frames(20); B.shot("gear"); }},
+        {"select", [] {
+            go("Combat", "Aim", "General");
+            const Rect r = B.item("Aim point");
+            B.click({r.r() - 40, r.center().y}); B.frames(20); B.shot("select");
+            B.move({r.r() - 40, r.b() + 50}); B.frames(10); B.shot("select-hover");
+        }},
+        {"context", [] { go("Combat", "Aim", "General"); B.rclick(B.center("Visible only")); B.frames(20); B.shot("context"); }},
+        {"context-bound", [] { go("Combat", "Aim", "General"); B.rclick(B.center("Aim", 't')); B.frames(20); B.shot("context-bound"); }},
+        {"color", [] {
+            go("Combat", "Aim", "General");
+            const Rect r = B.item("FOV circle");
+            B.click({r.r() - 53, r.center().y}); B.frames(20); B.shot("color");   // swatch: left of the switch
+        }},
+        {"slider-edit", [] {
+            go("Combat", "Aim", "General");
+            const Rect r = B.item("Field of view");
+            B.click({r.r() - 16, r.y + 13}); B.frames(4); B.shot("slider-edit");
+            B.type("45"); B.shot("slider-typed");
+            B.key(VK_RETURN); B.frames(20); B.shot("slider-committed");
+        }},
+        {"slider-drag", [] {
+            go("Combat", "Aim", "General");
+            const Rect r = B.item("Field of view");
+            B.drag({r.x + r.w * .2f, r.b() - 10}, {r.x + r.w * .6f, r.b() - 10});
+            B.frames(2); B.shot("slider-drag");
+        }},
+        {"keybind", [] {
+            // Adding a bind the way a user does: right-click the switch, the
+            // Key chip, a key. Delete on the chip takes it off again.
+            go("Combat", "Aim", "General");
+            binds::set(&aim::enabled, 0, binds::Mode::Hold);
+            const Rect r = B.item("Aim", 't');
+            B.rclick({r.x + 60, r.center().y}); B.frames(10); B.shot("keybind-menu");
+            const Point at = B.item("Key", 'm').center();
+            B.click(at); B.frames(10); B.shot("keybind-listening");
+            B.in.feed(WM_XBUTTONDOWN, MAKEWPARAM(0, XBUTTON2), B.at(at)); B.frames(10); B.shot("keybind-set");
+            B.click(at); B.frames(4); B.key(VK_DELETE); B.frames(10); B.shot("keybind-cleared");
+            B.key(VK_ESCAPE); B.frames(10);
+            binds::set(&aim::enabled, VK_XBUTTON2, binds::Mode::Toggle);
+        }},
+        {"move", [] {
+            // The window moves from any empty spot (here the page, below its
+            // cards), and the rail, list and tab highlights come with it in
+            // the same frame instead of chasing their new place.
+            go("Combat", "Parry");
+            const Rect w = ui::menu_rect();
+            const Point from{w.r() - 60, w.b() - 50}, to{from.x - 240, from.y - 140};
+            B.hold(from, to, 3);
+            B.shot("move-held", {0, 0, 1920, 1080});
+            B.release(to); B.frames(4);
+            const Rect n = ui::menu_rect();
+            if (std::fabs(n.x - (w.x - 240)) > 2 || std::fabs(n.y - (w.y - 140)) > 2)
+                fprintf(stderr, "  ! dragging the page didn't move the window: %.0f,%.0f from %.0f,%.0f\n", n.x, n.y, w.x, w.y);
+            B.drag({n.r() - 60, n.b() - 50}, {n.r() - 60 + 240, n.b() - 50 + 140}, 3); B.frames(4);
+        }},
+        {"trigger", [] { go("Combat", "Trigger"); B.shot("trigger"); }},
+        {"parry", [] { go("Combat", "Parry"); B.shot("parry"); }},
+        {"players", [] { go("Visuals", "Players"); B.shot("players"); }},
+        {"world", [] { go("Visuals", "World"); B.shot("world"); }},
+        {"crosshair", [] { go("Visuals", "Crosshair"); B.shot("crosshair"); }},
+        {"heroes", [] { open_hero("Assist"); B.shot("heroes-assist"); }},
+        {"hero-haze", [] { open_hero("Haze"); B.shot("hero-haze"); }},
+        {"hero-playing", [] {
+            // The scene's local player is Silver: pinned first, under "Playing".
+            esp_scene(true);
+            open_hero("Silver");
+            B.shot("hero-silver");
+            esp_scene(false);
+        }},
+        {"hero-list", [] { open_hero("Vindicta"); B.shot("hero-vindicta"); }},
+        {"hero-pages", [] {
+            // Some abilities on, so both switch states and both of Assassinate's
+            // modes show.
+            set("abilities.citadel_ability_hornet_chain.on", "On");
+            set("abilities.citadel_ability_hornet_snipe.on", "On");
+            set("abilities.citadel_ability_hornet_snipe.mode", "pSilent");
+            set("abilities.ability_werewolf_unloadgun.on", "On");
+            set("abilities.ability_werewolf_frenzy.on", "On");
+            set("abilities.ability_werewolf_frenzy.mode", "Steer camera");
+            set("abilities.citadel_ability_tengu_stone_form.on", "On");
+            set("abilities.ability_sleep_dagger.on", "On");
+            set("assist.enabled", "On");
+            for (const char* hero : {"Vindicta", "Silver", "Ivy", "Haze", "Grey Talon"}) {
+                open_hero(hero);
+                B.shot(hero);
+            }
+            set("abilities.citadel_ability_hornet_snipe.mode", "Trigger");
+            open_hero("Vindicta");
+            B.shot("Vindicta-trigger");
+            B.click(B.center("Mode", 'c')); B.frames(20); B.shot("Vindicta-mode-open");
+            B.key(VK_ESCAPE); B.frames(10);
+            set("abilities.citadel_ability_hornet_snipe.mode", "pSilent");
+            set("assist.enabled", "Off");
+            open_hero("Vindicta");
+            B.shot("Vindicta-assist-off");   // the indicator rows wait on Ability assist
+
+            // Every hero page fits the default menu without scrolling.
+            int pages = 0, over = 0;
+            for (const ui::detail::CategoryInfo& cat : ui::detail::categories()) {
+                if (strcmp(cat.name, "Heroes")) continue;
+                for (const ui::detail::PageInfo& p : cat.pages) {
+                    open_hero(p.name);
+                    ++pages;
+                    if (const float o = ui::content_overflow(); o > .5f) {
+                        ++over;
+                        fprintf(stderr, "  ! Heroes / %s runs %.0f past the page\n", p.name, o);
+                        char name[64];
+                        snprintf(name, sizeof name, "overflow-%s", p.name);
+                        B.shot(name);
+                    }
+                }
+            }
+            fprintf(stderr, "  %s %d hero pages, %d scroll\n", over ? "FAIL" : "PASS", pages, over);
+
+            open_hero("Assist");
+            B.key('F', true); B.type("dagger"); B.frames(30); B.shot("search-dagger");
+            B.key(VK_ESCAPE); B.frames(20);
+        }},
+        {"settings", [] { go("Settings", "Menu"); B.shot("settings-menu"); }},
+        {"config", [] { go("Settings", "Config"); B.shot("settings-config"); }},
+        {"binds", [] { go("Settings", "Binds"); B.shot("settings-binds"); }},
+        {"scroll", [] { go("Combat", "Aim", "General"); B.wheel(B.center("Soul orbs"), -3); B.frames(30); B.shot("scrolled"); }},
+        {"search", [] {
+            go("Combat", "Aim", "General");
+            B.key('F', true); B.type("fov"); B.frames(30); B.shot("search");
+            B.key(VK_ESCAPE); B.frames(20);
+        }},
+        {"small", [] {
+            go("Combat", "Aim", "General");
+            const Rect w = ui::menu_rect();
+            B.drag({w.r() - 1, w.b() - 1}, {w.x + 300, w.y + 200}, 12);
+            B.frames(30); B.shot("small");
+            B.drag({ui::menu_rect().r() - 1, ui::menu_rect().b() - 1}, {w.r(), w.b()}, 12);
+            B.frames(10);
+        }},
+        {"comfortable", [] { ui::prefs::density.set(1); B.frames(2); go("Combat", "Aim", "General"); B.shot("comfortable"); ui::prefs::density.set(0); B.frames(2); }},
+        {"accent", [] { ui::prefs::accent.set(4); go("Visuals", "Players"); B.shot("accent-azure"); ui::prefs::accent.set(0); B.frames(2); }},
+        {"1440p", [] { B.size(2560, 1440); B.frames(4); go("Combat", "Aim", "General"); B.shot("1440p"); B.size(1920, 1080); B.frames(4); }},
+        {"hud", [] {
+            // The keybinds panel in play (menu closed), then dragged with the menu open.
+            ui::show_menu(false); B.frames(30);
+            B.shot("hud-keybinds", {0, 340, 460, 200});
+            ui::show_menu(true); B.frames(30);
+            B.move({70, 425}); B.frames(12);
+            B.shot("hud-hover", {0, 340, 460, 200});
+            B.drag({70, 425}, {330, 250}, 12); B.frames(10);
+            B.shot("hud-dragged", {0, 0, 1920, 1080});
+            hud::keybinds_x.set(-1); hud::keybinds_y.set(-1); B.frames(2);
+        }},
+        {"interface", [] { go("Interface", "HUD"); B.shot("interface-hud"); }},
+        {"scoreboard", [] {
+            // Profile buttons are never clicked here: that would open a browser.
+            static game::players::Snapshot s;
+            scene::players(s);
+            scene::avatars(s);
+            game::players::fake(&s);
+            go("Interface", "Scoreboard");
+            B.frames(4);
+            B.shot("scoreboard");
+            const Rect t = B.item("scoreboard-team", 'v');
+            B.move({t.r() - 25, t.y + 22 + 42 + 21}, 50);   // the second row's profile button, past the tooltip's wait
+            B.shot("scoreboard-hover");
+            B.size(2200, 1080); B.frames(4);
+            B.drag({ui::menu_rect().r() - 1, ui::menu_rect().b() - 1}, {ui::menu_rect().r() + 260, ui::menu_rect().b() - 1}, 12);
+            B.frames(20);
+            B.shot("scoreboard-wide");
+            B.drag({ui::menu_rect().r() - 1, ui::menu_rect().b() - 1}, {ui::menu_rect().r() - 260, ui::menu_rect().b() - 1}, 12);
+            B.size(1920, 1080); B.frames(4);
+            B.wheel(t.center(), -6); B.frames(30);
+            B.shot("scoreboard-watching");
+            B.wheel(t.center(), 12); B.frames(30);
+            game::players::fake(nullptr);
+            B.frames(10);
+            B.shot("scoreboard-empty");
+        }},
+        {"spectators", [] {
+            static game::players::Snapshot s;
+            const Rect crop{0, 520, 520, 260};
+            scene::players(s, 0);
+            game::players::fake(&s);
+            ui::show_menu(false); B.frames(10);
+            B.shot("spectators-nobody", crop);   // nothing drawn
+            scene::players(s, 1); B.frames(6);
+            B.shot("spectators-arrived", crop);
+            scene::players(s, 2); B.frames(4);
+            B.shot("spectators-second", crop);
+            B.frames(240);
+            B.shot("spectators-settled", crop);
+            ui::show_menu(true); B.frames(30);
+            B.shot("spectators-menu-open", {0, 0, 1920, 1080});
+            scene::players(s, 0); B.frames(10);
+            B.shot("spectators-placeholder", crop);   // with the menu open, an empty panel can still be placed
+            game::players::fake(nullptr);
+            hud::spectators_x.set(-1); hud::spectators_y.set(-1); B.frames(2);
+        }},
+        {"developer", [] { dev("Status", "Overview"); B.shot("developer-status"); }},
+        {"developer-probes", [] { dev("Status", "Probes"); B.shot("developer-probes"); }},
+        {"developer-events", [] { dev("Events", "Render"); B.shot("developer-events"); }},
+        {"developer-commands", [] { dev("Events", "Commands"); B.shot("developer-commands"); }},
+        {"developer-combat", [] {
+             dev("Combat");
+             aim_live();   // after the clicks, which sleep: the page wants it under a second old
+             B.frames(2);
+             B.shot("developer-combat");
+         }},
+        {"developer-log", [] { dev("Log"); B.shot("developer-log"); }},
+        {"notices", [] {
+            using notice::Kind;
+            ui::show_menu(false); B.frames(20);
+            notice::post(Kind::Good, "Config saved");
+            B.frames(5);
+            B.shot("notice-arriving", {1500, 160, 420, 120});
+            notice::post(Kind::Info, "Loaded profile ranked");
+            notice::post(Kind::Bad, "Aim hit an error and was switched off. Details are in the log.");
+            for (int i = 0; i < 3; ++i) notice::post(Kind::Good, "Config saved");
+            B.frames(40);
+            B.shot("notices-stack", {1500, 160, 420, 300});
+            B.frames(60 * 5);   // past the normal ones' time; the problem stays twice as long
+            B.shot("notices-problem-stays", {1500, 160, 420, 300});
+            B.frames(60 * 5);
+
+            // Placing, with the menu open: beside the keybinds panel, then the bottom-left corner.
+            ui::show_menu(true); B.frames(30);
+            B.shot("notices-placeholder", {1500, 160, 420, 120});
+            B.hold({1754, 233}, {344, 429}, 16);
+            B.shot("snap-beside", {0, 330, 760, 200});
+            B.release({344, 429});
+            notice::post(Kind::Info, "Loaded profile ranked");
+            notice::post(Kind::Good, "Saved profile ranked");
+            notice::post(Kind::Warn, "The game was updated: some offsets are being looked up again");
+            B.frames(10);
+            B.drag({344, 429}, {166, 1056}, 16); B.frames(40);
+            B.shot("notices-bottom-left", {0, 760, 560, 320});
+            B.hold({76, 424}, {935, 60}, 16);
+            B.shot("snap-centre", {560, 0, 800, 240});
+            B.release({935, 60});
+            for (cfg::Int* v : {&hud::keybinds_x, &hud::keybinds_y, &hud::notices_x, &hud::notices_y}) v->set(-1);
+            B.frames(60 * 9);
+        }},
+        // The Layout card: the hero name dragged from the top to the right,
+        // mid-drag and dropped; then the health bar to the bottom.
+        {"esp-layout", [] {
+            esp::portrait.set(true);
+            esp::player_name.set(true);
+            go("Visuals", "Players");
+            // The mesh is read on a thread of its own: give it a moment.
+            for (int i = 0; i < 150; ++i) { B.frames(1); Sleep(10); }
+            B.shot("esp-layout");
+            const Rect st = B.item("esp-layout-stage", 'v');
+            const float floor_y = std::round(st.y + st.h * .78f), bh = std::round(st.h * .5f), bw = std::round(bh * .42f);
+            const Rect box{std::round(st.center().x - bw * .5f), floor_y - bh, bw, bh};
+            const Point name{box.center().x, box.y - 10}, right{box.r() + 60, box.y + 30};
+            B.hold(name, right, 12);
+            B.shot("esp-layout-dragging");
+            B.release(right);
+            B.frames(10);
+            B.shot("esp-layout-dropped");
+            B.drag({box.x - 5, box.center().y}, {box.center().x, box.b() + 40}, 12);
+            B.frames(10);
+            B.shot("esp-layout-health-bottom");
+            // The next hero, by the arrow on the floor.
+            const float pick_y = std::round(floor_y + (st.b() - floor_y) * .62f);
+            B.click({st.r() - 22, pick_y});
+            for (int i = 0; i < 150; ++i) { B.frames(1); Sleep(10); }
+            B.shot("esp-layout-next-hero");
+            for (auto& s : esp::spot) { s.side.reset(); s.order.reset(); }
+            esp::portrait.reset();
+            esp::player_name.reset();
+        }},
+        // Edit on the hero: with the menu open, a hero's name dragged from its
+        // top to its right in the made-up match (the menu moved aside).
+        {"esp-on-hero", [] {
+            esp_scene(true);
+            for (cfg::Bool* b : {&esp::player_name, &esp::portrait, &esp::abilities}) b->set(true);
+            esp::enemies_only.set(false);
+            ui::show_menu(true); B.frames(30);
+            go("Visuals", "Players");
+            // The menu to the left edge, off the heroes.
+            cfg::Var* mx = cfg::Var::find("menu.x");
+            if (mx) mx->parse("0");
+            B.frames(4);
+            const float s = ui::scale();
+            // The biggest hero on screen.
+            int pick = -1;
+            for (int i = 0; i < 32; ++i) {
+                const Rect b = esp::edit::noted_box(i);
+                if (b.empty()) break;
+                if (b.x / s > ui::menu_rect().r() && (pick < 0 || b.h > esp::edit::noted_box(pick).h)) pick = i;
+            }
+            if (pick < 0) {
+                const Rect m = ui::menu_rect();
+                fprintf(stderr, "  ! no hero beside the menu (menu %.0f..%.0f, live %d)\n", m.x, m.r(), (int)esp::edit::live());
+                for (int i = 0; i < 32 && !esp::edit::noted_box(i).empty(); ++i) {
+                    const Rect b = esp::edit::noted_box(i);
+                    fprintf(stderr, "    hero %d at %.0f,%.0f %.0fx%.0f px\n", i, b.x, b.y, b.w, b.h);
+                }
+                esp_scene(false);
+                return;
+            }
+            auto ui_of = [s](Rect px) { return Rect{px.x / s, px.y / s, px.w / s, px.h / s}; };
+            const Rect box = ui_of(esp::edit::noted_box(pick));
+            const Rect name = ui_of(esp::edit::noted_element(pick, esp::layout::HeroName));
+            const Rect crop{box.x - 160, box.y - 120, box.w + 320, box.h + 220};
+            B.move(name.center(), 3);
+            B.shot("esp-on-hero-hover", crop);
+            const Point to{box.r() + 30, box.y + box.h * .4f};
+            B.hold(name.center(), to, 12);
+            B.shot("esp-on-hero-dragging", crop);
+            B.release(to);
+            B.move({box.x - 120, box.b() + 80}, 6);
+            B.shot("esp-on-hero-dropped", crop);
+            printf("  hero name side after the drop: %d (right = %d)\n", esp::spot[esp::layout::HeroName].side.get(),
+                   (int)esp::layout::Right);
+            for (auto& sp : esp::spot) { sp.side.reset(); sp.order.reset(); }
+            for (cfg::Bool* b : {&esp::player_name, &esp::portrait, &esp::abilities, &esp::enemies_only}) b->reset();
+            if (mx) mx->parse("-1");
+            esp_scene(false);
+        }},
+        // ESP over the made-up match (tools/scene): what the game would show.
+        {"esp", [] {
+            esp_scene(true);
+            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::last_known,
+                                 &esp::troopers, &esp::orbs, &esp::portrait, &esp::abilities})
+                b->set(true);
+            esp::enemies_only.set(false);   // Dynamo too: an ally's cooldowns are all known
+            ui::show_menu(false); B.frames(20);
+            B.shot("esp-world");
+            esp::box_style.set(1); esp::box_fit.set(1); esp::skeleton.set(false);
+            B.frames(2);
+            B.shot("esp-full-bounds");
+            esp::box_style.reset(); esp::box_fit.reset(); esp::skeleton.set(true);
+            ui::show_menu(true); B.frames(30);
+            go("Visuals", "Players");
+            B.shot("esp-menu");
+            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::last_known,
+                                 &esp::troopers, &esp::orbs, &esp::portrait, &esp::abilities, &esp::enemies_only})
+                b->reset();
+            esp_scene(false);
+        }},
+        {"aim-overlay", [] {
+            esp_scene(true);
+            for (cfg::Bool* b : {&aim::show_fov, &aim::show_target, &aim::show_line, &aim::show_correction})
+                b->set(true);
+            aim::fov.set(40);
+            ui::show_menu(false);
+            B.frames(20);    // the menu fades out
+            aim_engaged();   // then the lock, stamped now
+            B.frames(2);
+            B.shot("aim-overlay");
+            esp_scene(false);
+        }},
+        {"scripts-library", [] {
+            // First run: every shipped script installed, each asking before it runs.
+            scripts_on(false);
+            ui::show_menu(true);
+            B.frames(30);
+            go("Scripts", "Library");
+            B.shot("scripts-library-waiting");
+            // Allow the first one by its own button, the rest as the user would one by one.
+            B.click(B.center("Allow", 'b'));
+            B.move({4, 4});
+            run_for(1);
+            B.shot("scripts-library-one-allowed");
+            std::vector<std::shared_ptr<const script::View>> list;
+            script::views(list);
+            for (const auto& v : list) script::approve(v->file);
+            run_for(2);
+            B.shot("scripts-library-running");
+            scripts_off();
+        }},
+        {"scripts-pages", [] {
+            scripts_on(true);
+            // First run, nothing placed yet: the panels find their own free spots.
+            ui::show_menu(false);
+            run_for(1);
+            B.shot("scripts-hud-first-run", {0, 0, 1920, 1080});
+            ui::show_menu(true);
+            B.frames(30);
+            go("Scripts", "Crypto prices");
+            B.shot("scripts-page-crypto");
+            go("Scripts", "World radar");
+            B.shot("scripts-page-radar");
+            go("Scripts", "Met before");
+            B.shot("scripts-page-met");
+            scripts_off();
+        }},
+        {"scripts-hud", [] {
+            scripts_on(true);
+            // A layout a user might make: prices top right, the radar top left
+            // with what's nearest under it, the rest down the left.
+            put_panel("crypto.lua", 0, 1560, 90);
+            put_panel("world-radar.lua", 0, 16, 90);
+            put_panel("world-radar.lua", 1, 245, 90);
+            put_panel("clock.lua", 0, 885, 16);
+            put_panel("soul-lead.lua", 0, 1590, 330);
+            put_panel("session.lua", 0, 16, 560);
+            put_panel("met-before.lua", 0, 1560, 520);
+            ui::show_menu(false);
+            run_for(1);
+            B.shot("scripts-hud", {0, 0, 1920, 1080});
+
+            // The menu open: a pointer, so the graphs answer it.
+            ui::show_menu(true);
+            B.frames(30);
+            const Rect g = graph_on_screen("crypto.lua", 0);
+            if (g.empty()) fprintf(stderr, "  ! no crypto graph on screen\n");
+            const Rect body = scripts::panel_body_of("crypto.lua", 0);
+            const Rect crop{body.x - 330, body.y - 60, body.w + 360, body.h + 260};
+            B.move({g.x + g.w * .62f, g.y + g.h * .5f}, 12);
+            B.shot("scripts-crypto-graph-hover", crop);
+            // A coin's name: its full readout.
+            B.move({body.x + 30, g.y + 6}, 12);
+            B.shot("scripts-crypto-coin-hover", crop);
+
+            // Resized by its grip: the graphs fill the new size.
+            B.drag({body.r() + 2, body.b() + 2}, {body.r() + 2, body.b() + 140}, 16);
+            B.move({4, 4});
+            run_for(.5);
+            const Rect bigger = scripts::panel_body_of("crypto.lua", 0);
+            B.shot("scripts-crypto-resized", {bigger.x - 330, bigger.y - 60, bigger.w + 360, bigger.h + 120});
+
+            // The radar's own readout, hovered.
+            const Rect radar = scripts::panel_body_of("world-radar.lua", 0);
+            B.move({radar.x + radar.w * .5f, radar.y + radar.h * .35f}, 12);
+            B.shot("scripts-radar-hover", {0, 40, 560, 620});
+            scripts_off();
+        }},
+    };
+    for (const Scenario& s : list) {
+        if (only && !strstr(s.name, only)) continue;
+        printf("%s\n", s.name);
+        reset();
+        s.run();
+    }
+    crash::uninstall();
+    log::close();
+    return 0;
+}

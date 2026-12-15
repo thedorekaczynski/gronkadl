@@ -1,0 +1,240 @@
+// features/aim's motion and hand, replayed at the game's command rate. The
+// turn doesn't
+// arrive in one command, the attack is held while turning and let go when
+// aligned or timed out, the offset is walked home rather than dropped, and
+// a camera turn isn't counted twice.
+#include "features/aim/feel.h"
+#include "features/aim/hand.h"
+#include "features/aim/motion.h"
+#include "tools/tests/test.h"
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+using namespace gk;
+using namespace gk::aim;
+using namespace gk::test;
+using game::Angles;
+
+namespace {
+constexpr double kTick = 1.0 / 64;   // one command
+
+// Deterministic: the noise layers off, so where the hand goes is the motion's.
+Feel quiet() {
+    Feel f;
+    f.tremor = f.drift = false;
+    f.reaction_var_ms = 0;
+    return f;
+}
+} // namespace
+
+GK_TEST(63, "aim: the motion turns, bounded") {
+    Motion m;
+    MotionLimits lim;
+    lim.response_ms = 200;
+    lim.speed = 150;   // below what the response asks for (~220 deg/s here), so the limit binds
+    lim.accel = 20000;
+    lim.jerk = 400000;
+    lim.reaction = .1;
+    float x = 0, top = 0;
+    int still = 0;
+    double t = 0;
+    for (int i = 0; i < 200; ++i, t += kTick) {
+        const Point p = m.step(30 - x, 0, t, lim);
+        if (p.x == 0 && t < .1) ++still;
+        x += p.x;
+        top = std::fmax(top, std::fabs(p.x) / (float)kTick);
+    }
+    check(still >= 6, "still through the reaction time", "%d commands", still);
+    check(std::fabs(x - 30) < .1f, "arrives at the goal", "%.3f of 30", x);
+    check(top <= 150 * 1.01f && top > 140, "held at the speed limit, not above it", "%.0f deg/s", top);
+
+    Motion s;
+    s.step(10, 0, 0, lim);
+    s.step(10, 0, .5, lim);
+    check(!strcmp(s.phase(), "stalled") && !s.started(), "a gap over 100 ms starts over: no catch-up jump");
+    MotionLimits bad = lim;
+    bad.accel = 0;
+    const Point none = s.step(10, 0, 1, bad);
+    check(none.x == 0 && !strcmp(s.phase(), "invalid settings"), "invalid limits don't move");
+}
+
+GK_TEST(63, "aim: the hand's turn") {
+    Hand h;
+    const Feel f = quiet();
+    const Angles cam{0, 0}, solve{2, 10};
+    float first = -1, biggest = 0, last_yaw = 0;
+    double t = 0, arrived = -1;
+    for (int i = 0; i < 128; ++i, t += kTick) {
+        const Angles a = h.toward(cam, solve, 7, t, f);
+        if (first < 0) first = std::fabs(a.yaw);
+        biggest = std::fmax(biggest, std::fabs(a.yaw - last_yaw));
+        last_yaw = a.yaw;
+        if (arrived < 0 && std::hypot(a.pitch - solve.pitch, a.yaw - solve.yaw) < .1f) arrived = t;
+    }
+    check(first == 0, "the first command doesn't move: the hand reacts first");
+    check(biggest < 10 * .5f, "no command carries more than half the turn", "largest step %.2f degrees", biggest);
+    check(arrived > 0 && arrived < 1.5, "and it gets there", "%.2f s", arrived);
+
+    // Undershoot: the first movement aims short of the solve.
+    Hand u;
+    Feel fu = quiet();
+    fu.under = .8f;
+    fu.under_var = 0;
+    float early = 0;
+    t = 0;
+    for (int i = 0; i < 20; ++i, t += kTick) early = u.toward(cam, solve, 7, t, fu).yaw;   // within 1.5 x response
+    check(early < 10 * .85f, "the first movement falls short of the target", "%.2f of 10 degrees", early);
+}
+
+GK_TEST(63, "aim: the camera turning isn't counted twice") {
+    Hand h;
+    const Feel f = quiet();
+    double t = 0;
+    Angles cam{0, 0}, a{};
+    for (int i = 0; i < 40; ++i, t += kTick) a = h.toward(cam, {0, 10}, 7, t, f);
+    // The player turns 5 degrees toward the target between two commands.
+    cam = {0, 5};
+    const Angles b = h.toward(cam, {0, 10}, 7, t, f);
+    check(std::fabs(b.yaw - a.yaw) < .6f, "the submitted angle stays where it was", "%.2f then %.2f", a.yaw, b.yaw);
+    check(std::fabs(h.offset().yaw - (b.yaw - 5)) < 1e-3f, "and the offset shrinks by the turn");
+}
+
+GK_TEST(63, "aim: a new target keeps where the hand is") {
+    Hand h;
+    const Feel f = quiet();
+    double t = 0;
+    Angles a{};
+    for (int i = 0; i < 40; ++i, t += kTick) a = h.toward({0, 0}, {0, 10}, 7, t, f);
+    const Angles b = h.toward({0, 0}, {0, -10}, 8, t + kTick, f);
+    check(std::fabs(b.yaw - a.yaw) < 1e-3f, "switching targets doesn't jump: the next command starts from here",
+          "%.2f then %.2f", a.yaw, b.yaw);
+}
+
+// feel.h: the page's two settings. Every Smoothing value has to be a turn
+// you can tell from its neighbours, arrive, and never overshoot.
+GK_TEST(63, "aim: each Smoothing value is its own turn") {
+    check(!feel_of(0, false).smooth && !feel_of(0, true).smooth, "Off sends the shot straight on, with or without the hand");
+    check(!feel_of(-5, false).smooth && !feel_of(NAN, false).smooth, "and so does a value that makes no sense");
+
+    // A 10 degree turn, at 64 commands a second, for each setting.
+    const Angles solve{1, 10};
+    float prev = 0, worst_over = 0, worst_hold = -1e9f;   // the turn's time past its wait: below 0 is good
+    bool rising = true;
+    char trace[160] = {};
+    size_t at = 0;
+    for (float s : {1.f, 10.f, 25.f, 50.f, 75.f, 100.f}) {
+        const Feel f = feel_of(s, false);
+        Hand h;
+        double t = 0, arrived = -1;
+        float over = 0;
+        for (int i = 0; i < 128 && arrived < 0; ++i, t += kTick) {
+            const Angles a = h.toward({0, 0}, solve, 7, t, f);
+            over = std::fmax(over, a.yaw - solve.yaw);
+            if (std::hypot(a.pitch - solve.pitch, a.yaw - solve.yaw) < .1f) arrived = t;
+        }
+        const float ms = arrived < 0 ? 9999 : (float)(arrived * 1000);
+        if (!(ms > prev)) rising = false;
+        prev = ms;
+        worst_over = std::fmax(worst_over, over);
+        // The hold must outlast the turn, or a smoothed shot fires early.
+        worst_hold = std::fmax(worst_hold, ms - f.hold_fire_ms);
+        at += snprintf(trace + at, sizeof trace - at, "%s%.0f%%: %.0f ms", at ? ", " : "", s, ms);
+    }
+    check(rising, "a higher setting arrives later, every step", "%s", trace);
+    check(prev < 700, "the slowest still arrives", "%s", trace);
+    check(worst_over < .1f, "none of them overshoots", "worst %.3f degrees", worst_over);
+    check(worst_hold < 0, "each shot's wait outlasts its turn", "closest %.0f ms", worst_hold);
+
+    // The hand: a reaction first, and only with Smoothing.
+    const Feel hand = feel_of(50, true), plain = feel_of(50, false);
+    check(hand.reaction_ms > 0 && hand.undershoot && hand.tremor && plain.reaction_ms == 0 && !plain.undershoot &&
+              !plain.tremor, "Human hand adds a reaction, a short first move and a tremor");
+}
+
+// Strafing past a standing target with Smoothing on. That sweeps its angle at
+// a steady rate; a plain spring trails a ramp by rate * response / 2 forever.
+GK_TEST(63, "aim: a target sweeping past is followed, not trailed") {
+    char trace[200] = {};
+    size_t at = 0;
+    float worst = 0;
+    for (float s : {1.f, 50.f, 100.f}) {
+        const Feel f = feel_of(s, false);
+        Hand h;
+        const float rate = 25;   // degrees/s: strafing past a target ~10 m away
+        double t = 0;
+        float late = 0;
+        for (int i = 0; i < 160; ++i, t += kTick) {   // 2.5 s
+            const Angles solve{2, 5 + rate * (float)t};
+            const Angles a = h.toward({0, 0}, solve, 7, t, f);
+            if (t > 1.5) late = std::fmax(late, std::fabs(solve.yaw - a.yaw));   // after it has caught up
+        }
+        worst = std::fmax(worst, late);
+        at += snprintf(trace + at, sizeof trace - at, "%s%.0f%%: %.3f", at ? ", " : "", s, late);
+    }
+    check(worst < .05f, "a steady sweep is matched: the error left after catching up", "%s degrees", trace);
+
+    // The plain spring, for the record: what it was before.
+    Motion m;
+    MotionLimits lim{feel_of(50, false).response_ms, 20000, 500000, 1e7f, 0, .05f};
+    float x = 0, goal = 0, lag = 0;
+    double t = 0;
+    for (int i = 0; i < 160; ++i, t += kTick) {
+        goal = 25 * (float)t;
+        x += m.step(goal - x, 0, t, lim).x;
+        if (t > 1.5) lag = std::fmax(lag, goal - x);
+    }
+    check(lag > .5f, "without following, the same sweep is trailed", "%.2f degrees behind", lag);
+}
+
+GK_TEST(63, "aim: hold fire") {
+    Hand h;
+    Feel f = quiet();
+    f.hold_fire = true;
+    f.hold_fire_ms = 2000;
+    const Angles solve{0, 10};
+    double t = 0;
+    int held = 0, released_at = -1;
+    for (int i = 0; i < 128; ++i, t += kTick) {
+        const Angles a = h.toward({0, 0}, solve, 7, t, f);
+        if (h.hold(a, solve, .5f, t, f)) ++held;
+        else if (released_at < 0) released_at = i;
+    }
+    check(held > 5 && released_at == held, "held while turning, then let go", "%d commands held", held);
+
+    // Off the target again mid-burst (it juked): that shot waits too.
+    check(h.hold({0, 0}, solve, .5f, t, f), "after arriving, a shot off the target waits again");
+
+    // The limit: a turn that can't arrive is let go after hold_fire_ms.
+    Hand slow;
+    f.hold_fire_ms = 100;
+    t = 0;
+    int held_slow = 0;
+    for (int i = 0; i < 64; ++i, t += kTick)
+        if (slow.hold(slow.toward({0, 0}, {0, 40}, 9, t, f), {0, 40}, .5f, t, f)) ++held_slow;
+    check(held_slow >= 6 && held_slow <= 8, "a turn that can't arrive is let go at the limit", "%d commands at 64/s",
+          held_slow);
+}
+
+GK_TEST(63, "aim: settling back") {
+    Hand h;
+    const Feel f = quiet();
+    double t = 0;
+    for (int i = 0; i < 64; ++i, t += kTick) h.toward({0, 0}, {0, 10}, 7, t, f);
+    const float out = h.offset().yaw;
+    h.release(t, f);
+    float biggest = 0, prev = out;
+    int steps = 0;
+    Angles a;
+    while (h.settle({0, 0}, t, f, a) && steps < 200) {
+        biggest = std::fmax(biggest, std::fabs(prev - a.yaw));
+        prev = a.yaw;
+        t += kTick;
+        ++steps;
+    }
+    check(out > 9, "it was out on the target", "%.2f degrees", out);
+    check(biggest < out * .5f, "no step home carries half the offset", "largest %.2f", biggest);
+    check(steps > 4 && steps * kTick <= f.release_ms * .001 + kTick, "home within the release time",
+          "%d commands", steps);
+    check(!h.settling() && h.offset().yaw == 0, "and then nothing is left to write");
+}
