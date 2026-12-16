@@ -64,8 +64,9 @@ struct Hero {
 // Crates and Sinner's Sacrifices are read only while something asks for them
 // (roster::want): the scripts' game.world.
 // game/roster's kinds: Orb is the air orb, GroundOrb the ground orb, Owl
-// Grey Talon's Guided Owl in flight.
-enum class UnitKind : uint8_t { Trooper, Orb, Crate, Sinner, GroundOrb, Owl };
+// Grey Talon's Guided Owl in flight, Projectile any other ability's entity
+// projectile in flight (read while something asks: roster::want).
+enum class UnitKind : uint8_t { Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile };
 
 struct Unit {
     uint32_t handle = 0;
@@ -81,10 +82,17 @@ struct Unit {
     int state = -1;                    // a Sinner's Sacrifice's m_iVaultState (values not named by the client); -1 otherwise
     int souls_per_hit = 0;             // a Sinner's Sacrifice's m_nGoldToGiveOnDamage
     V3 origin{}, mins{}, maxs{};
-    V3 velocity{};                     // a trooper's, as the server sent it; 0 for the rest
+    V3 velocity{};                     // a trooper's, as the server sent it; a projectile's, from its motion; 0 for the rest
     // A soul orb's window, in World::clock's time: a shot takes it from
     // `from` until `until` (fields::xp_orb). 0 when it couldn't be read.
     float from = 0, until = 0;
+    // A projectile (and the owl): who launched it, from which ability (the
+    // engine's token of its name, as properties::ability_id gives it), its
+    // speed and lifetime as the server set them, and when it was made
+    // (World::clock's time).
+    uint32_t owner = 0;                // the owner's handle (a hero pawn, or what it spawned)
+    uint32_t ability = 0;
+    float speed = 0, lifetime = 0, born = 0;
 };
 
 // A soul orb still rising out of the body: its window hasn't opened, so a

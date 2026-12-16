@@ -12,12 +12,14 @@
 //   - Its mode, and an aimed ability's target cone.
 //   - Its own settings (Extra, below). They are greyed while the switch is off
 //     or the mode doesn't use them, so a card never changes size.
-//   - An indicator it draws over enemies: it has its own switch, and runs
-//     whether or not the ability's assist is on.
+//   - A mark it draws over enemies: it has its own switch, and runs whether
+//     or not the ability's assist is on.
+//   - A card of its own beside it, in the right column (Stone Form's dodge).
 // The biggest card comes first, top left, and the rest fill in beside it. A
 // form's abilities (Silver's werewolf) carry the form's name in their title.
 // Abilities nothing can assist aren't listed, and neither are heroes without
 // any. The hero you play is pinned first, under "Playing".
+#include "features/abilities/dodge.h"
 #include "features/abilities/settings.h"
 #include "game/frame.h"
 #include "ui/art.h"
@@ -47,7 +49,7 @@ struct Extra {
     ui::Icon icon;
     uint32_t modes = kAnyMode;        // the modes that use it; greyed in the others
     cfg::Color* swatch = nullptr;     // a colour beside its switch
-    bool indicator = false;           // drawn over enemies: its own switch, not the ability's; any mode
+    bool own = false;                 // drawn over enemies: its own switch, not the ability's; any mode
     const cfg::Bool* gate = nullptr;  // also greyed while this is off
 };
 
@@ -60,11 +62,6 @@ const Extra kSnipe[] = {
     {&snipe_dwell, ui::Icon::hourglass},
     {&snipe_esp, ui::Icon::skull, kAnyMode, nullptr, true},
     {&snipe_range, ui::Icon::ruler, kAnyMode, nullptr, true, &snipe_esp},
-};
-const Extra kDagger[] = {
-    {&dagger_esp, ui::Icon::skull, kAnyMode, nullptr, true},
-    {&dagger_margin, ui::Icon::heart, kAnyMode, nullptr, true, &dagger_esp},
-    {&dagger_range, ui::Icon::ruler, kAnyMode, nullptr, true, &dagger_esp},
 };
 const Extra kOwl[] = {
     {&owl_esp, ui::Icon::skull, kAnyMode, nullptr, true},
@@ -80,13 +77,17 @@ const Extra kStone[] = {
     {&stone_range, ui::Icon::ruler},
     {&stone_strength, ui::Icon::gauge},
     {&stone_lead, ui::Icon::arrow_up_right},
-    {&stone_reach, ui::Icon::map_pin, kAnyMode, nullptr, true},
+};
+
+// A card of its own beside the ability's, in the right column.
+struct Beside { const char* id; void (*draw)(); };
+const Beside kBeside[] = {
+    {"citadel_ability_tengu_stone_form", dodge::card},
 };
 
 struct Extras { const char* id; std::span<const Extra> rows; };
 const Extras kExtras[] = {
     {"citadel_ability_hornet_snipe", kSnipe},
-    {"ability_sleep_dagger", kDagger},
     {"ability_guided_arrow", kOwl},
     {"citadel_ability_shiv_killing_blow", kBlow},
     {"citadel_ability_tengu_stone_form", kStone},
@@ -162,7 +163,7 @@ void ability_card(const kit::Ability& a, const char* tag) {
         ui::end_disabled();
     }
     for (const Extra& e : extras_of(a)) {
-        const bool used = (e.indicator || !s || on) && (e.indicator || (e.modes >> mode & 1)) && (!e.gate || *e.gate);
+        const bool used = (e.own || !s || on) && (e.own || (e.modes >> mode & 1)) && (!e.gate || *e.gate);
         ui::begin_disabled(!used);
         control(e);
         ui::end_disabled();
@@ -214,6 +215,14 @@ void draw_hero() {
     }
     std::stable_sort(cards.begin(), cards.end(), [](const Entry& x, const Entry& y) { return x.size > y.size; });
     for (const Entry& e : cards) ability_card(*e.a, e.tag);
+    for (const Beside& b : kBeside)
+        for (const Entry& e : cards)
+            if (!strcmp(e.a->id, b.id)) {
+                ui::column(1);
+                b.draw();
+                ui::column(-1);
+                break;
+            }
 }
 
 bool has_settings(const kit::Hero& h) {

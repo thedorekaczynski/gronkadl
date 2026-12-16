@@ -60,6 +60,9 @@ Danger assess(const Swing& s, const Body& me);
 // One punch, given our path. Pure.
 Danger assess(const game::melee::Punch& p, const Track& target, const Body& me);
 
+// Our hull, from the pawn's collision bounds; a standing hero's size when
+// they don't read.
+Body body_of(const game::LocalPlayer& lp);
 // Whether a cone (from `eye`, along `dir`, `length` long, `half_angle`
 // degrees) reaches a capsule from `low` to `high` of `radius`. Pure.
 bool reaches(V3 eye, V3 dir, float length, float half_angle, V3 low, V3 high, float radius);

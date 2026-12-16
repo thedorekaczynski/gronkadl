@@ -2,7 +2,9 @@
 #include "core/log.h"
 #include "game/fields.h"
 #include "game/layout.h"
+#include "game/properties.h"
 #include "game/schema.h"
+#include "game/vdata.h"
 #include "platform/probe.h"
 #include <atomic>
 #include <cmath>
@@ -176,6 +178,27 @@ uintptr_t vdata(uintptr_t e) {
     if (!plausible(vd)) return 0;
     const char* cls = mem::rtti_name(vd);
     return cls && std::strstr(cls, "VData") ? vd : 0;
+}
+
+bool property(uintptr_t vd, const char* name, float& out) {
+    if (!vd || !name || !F::property_map.usable() || !F::property_value.usable()) return false;
+    const uintptr_t prop = vdata::find(vd, F::property_map, F::property_size, name);
+    const uintptr_t text = prop ? mem::rv<uintptr_t>(prop + F::property_value) : 0;
+    if (!plausible(text)) return false;
+    char buf[32]{};
+    if (!mem::read(text, buf, sizeof buf - 1) || !std::memchr(buf, 0, sizeof buf - 1)) return false;
+    return properties::parse(buf, out);
+}
+
+bool origin(uintptr_t e, V3& out) {
+    if (!e || !F::body.usable() || !F::body_node.usable() || !F::abs_origin.usable()) return false;
+    const uintptr_t body = mem::rv<uintptr_t>(e + F::body);
+    const uintptr_t node = plausible(body) ? mem::rv<uintptr_t>(body + F::body_node) : 0;
+    if (!plausible(node)) return false;
+    const V3 v = mem::rv<V3>(node + F::abs_origin);
+    if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) return false;
+    out = v;
+    return true;
 }
 
 float time() {

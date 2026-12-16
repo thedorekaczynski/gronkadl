@@ -182,8 +182,33 @@ in, the form ends with no damage. The impact gathers everyone whose centre is wi
 no line of sight) and deals the `Damage` view as spirit damage, then stuns.
 
 **Assist** (`features/abilities/stone.cpp`): while in Stone Form it steers over the target at her live
-MoveSpeedMax. Reach (`features/abilities/marks.cpp`) marks, before the cast, enemies within that flight
-plus the stun's Radius.
+MoveSpeedMax.
+
+**Invulnerability.** She is INVULNERABLE from the start of its cast delay (the server tick the press
+reaches), through the 0.25 s delay and the flight, until 0.6 s after landing: about 2.1 s on flat ground.
+While it holds, the server stops what an enemy aims at her:
+- damage: every TakeDamage call zeroes it on an invulnerable victim; no damage flag gets past;
+- debuffs: a modifier an enemy's ability applies is refused unless that ability's targeting carries
+  PENETRATE_INVULNERABLE or the modifier IGNORE_INVULNERABLE;
+- targeting: a unit-targeted cast can't pick her, and a projectile touching her has no effect.
+
+What still lands: melee, Bullet Dance, Vexing Bolt and the other abilities with PENETRATE_INVULNERABLE,
+and Hotel's modifiers (IGNORE_INVULNERABLE). A debuff already on her stays: nothing in the server's code
+was found to remove one as she turns to stone.
+
+**Dodge** (`features/abilities/dodge.cpp`, the Stone Form dodge card beside Stone Form's): casts Stone
+Form by itself just before an enemy ability or active item lands on her that its invulnerability stops,
+counting on 1.8 s of cover from the server's next tick. Each enemy cast comes from the server's own state
+(game/casting: its delay, its channel, the item's), the projectiles in flight from the world, and when
+each lands from game/threats (features/combat/threats):
+- Telekinesis lifts the hero Wraith picked as the cast started, when its 0.45 s delay ends: Stone Form
+  has to be up by then; running out of its range doesn't help;
+- Death Slam locks after LockonTime in its cone and keeps trying for its channel;
+- Knockdown stuns 2 s after the cast (its StunDelay), Mystical Piano 1.7 s;
+- a projectile is followed to where it meets her path.
+
+Against picks what counts (Ultimates, Disables, Everything); each icon on the card sets one ability or
+item apart from that, or back.
 
 <!-- /study -->
 

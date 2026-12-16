@@ -3,6 +3,7 @@
 // render thread through a Triple.
 #pragma once
 #include "core/base.h"
+#include "game/kit.h"
 #include "game/world.h"
 #include "gfx/renderer.h"
 #include "platform/snapshot.h"
@@ -11,15 +12,18 @@ namespace gk::game { struct Frame; }
 
 namespace gk::abilities {
 
+// One mark: the ability's own icon in the mark's colour, and a value under
+// it when there is a number ("62%"); none for a plain "kills" or "in reach".
 struct Tag {
-    char text[24]{};
+    const game::kit::Ability* kit = nullptr;   // whose icon; null draws "?"
+    char value[8]{};
     Color color{};
 };
 
 struct HeroMarks {
     uint32_t handle = 0;    // the enemy's pawn
     int n = 0;
-    Tag tag[4];
+    Tag tag[5];
 };
 
 struct MarksLive {

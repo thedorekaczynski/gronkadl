@@ -108,6 +108,7 @@ python tools\package.py <folder>           # the loader's folder (the loader, th
 powershell -File tools\live.ps1 reload     # unload and inject the newest build into the running game
 python tools\schema.py --check             # every field offset in the code against the installed client
 python tools\items.py --check              # the items table against the installed game's data
+python tools\threats.py --check            # how each ability and active item reaches an enemy, against the game's data
 python tools\schema.py <Class> | --grep X  # look a class or field up, from the DLL on disk
 ```
 
@@ -164,8 +165,8 @@ docs/architecture.md describe what exists.
   Dodge).
 - **Live ground orbs and owl**: built and harness-rendered (Visuals /
   World), not yet seen in a match: ground orbs under dead troopers, gone
-  when taken; an enemy Grey Talon's owl marked while it flies (Developer /
-  Probes / ESP and Game / Roster count them).
+  when taken; an enemy Grey Talon's owl drawn as the Guided Owl icon while
+  it flies (Developer / Probes / ESP and Game / Roster count them).
 - **Live upgrade pips**: built, unit-tested and harness-rendered (Visuals /
   Players, Ability cooldowns' gear), not yet seen in a match: Developer /
   Probes / Abilities / Your upgrade tiers against the game's own upgrade
@@ -176,11 +177,12 @@ docs/architecture.md describe what exists.
   edits and every one put back. Unknown until then: whether the client is
   sent enemy pawns it can't see (if not, it shows no more than the game
   does), and whether the game's own targeting rules still hide some.
-- **Dodge** (scoped, not started): enemy **ability** projectiles, not gun
-  fire: `C_CitadelProjectile` entities and ability bullets (Sleep Dagger
-  flies as a bullet), stepped forward against our own movement stepped
-  forward (`game/motion`); when one will hit, walk or dash out of its path
-  for a few ticks by overriding the move input. What is known:
+- **Dodge by moving** (scoped, not started): enemy **ability** projectiles,
+  not gun fire: when `features/combat/threats` says one will hit (its
+  projectiles and casts against our path, stepped forward with
+  `game/motion`), walk or dash out of its path for a few ticks by
+  overriding the move input, on the same counter decision as Stone Form's
+  dodge. What is known:
   - Ability bullets: one `CCitadelBulletManager` (its RTTI vtable), a map
     of handlers, each with a vector of live `CCitadel_Bullet_Base`; a bullet
     exists from its GE_FireBullets message at age 0 (no catch-up) and holds
@@ -225,11 +227,27 @@ docs/abilities. Left:
   Killing Blow) say what each is doing.
 - **Enemy resist**: whether the client's stat calculator gives an enemy's
   ETechArmorDamageReduction from their items is unknown until a bot holds
-  items, so lethal marks end in "?". Not in the damage: the caster's resist
+  items (each mark's setting says so). Not in the damage: the caster's resist
   pierce (MODIFIER_VALUE 35) and the target's taken increases and reductions
   (the aggregators' rules aren't decoded).
 - **Live Steer camera**: the turn through the game's SetViewAngles, seen in
   a match (smooth, onto the target, mouse still in charge).
+- **Live Stone Form dodge**: built and unit-tested (Heroes / Ivy, the Stone
+  Form dodge card; docs/abilities/tengu.md), not yet seen in a match: with
+  Dodge on, a Wraith bot's Telekinesis, a Knockdown from a bot holding it
+  (`shop give`), and Lash's Death Slam each met by Stone Form before they
+  land, Developer / Probes / Abilities / Stone Form dodge naming each cast
+  and its time. Unknown until then: whether an entity projectile's
+  m_abilityID is the token of its ability's name (unmatched ones count only
+  under Everything), and how close the forecast lands to the server's own
+  hit time.
+- **Paradoxical Swap's reach**: its card leads the swap as an ability
+  bullet (3500 u/s, radius 32.4); the bullet record's range is 10000 u.
+  The server sends each fired bullet its own max range (CMsgFireBullets
+  max_range), and Swap's target check has no distance test; whether that
+  max range is its 25 m AbilityCastRange is unproven. One Swap cast in a
+  match settles it (the client's bullet holds its range); until then a
+  target past 25 m can be cast at.
 
 ### Live ability values and prediction
 

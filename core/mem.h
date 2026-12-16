@@ -63,5 +63,9 @@ bool reads_disp(const uint8_t* code, size_t n, int32_t disp);
 uintptr_t rtti_vtable(Module m, const char* mangled, int this_offset = -1);
 // The demangled-ish class name of an object (from its vtable's RTTI), or null.
 const char* rtti_name(uintptr_t object);
+// Whether the object's class is `name` or derives from it ("C_CitadelProjectile"),
+// from its RTTI class hierarchy. Pass a string literal: the cache keys on the
+// pointer.
+bool rtti_is(uintptr_t object, const char* name);
 
 } // namespace gk::mem

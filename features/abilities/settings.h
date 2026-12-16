@@ -74,10 +74,7 @@ extern cfg::Float snipe_margin;    // HP on top of theirs the shot must deal
 extern cfg::Int snipe_dwell;       // ms a target must stay lethal before the shot
 extern cfg::Bool snipe_esp;        // indicator: the charge needed to kill
 extern cfg::Float snipe_range;     // metres: drawn only on enemies this close
-extern cfg::Bool dagger_esp;       // indicator: a ready dagger would kill
-extern cfg::Float dagger_margin;
-extern cfg::Float dagger_range;
-extern cfg::Bool owl_esp;          // indicator: a Guided Owl would kill them now
+extern cfg::Bool owl_esp;         // indicator: a Guided Owl would kill them now
 extern cfg::Bool owl_wide;         // ...anywhere on the map
 extern cfg::Float owl_range;       // metres, when not map-wide
 extern cfg::Bool owl_notify;       // a notice when someone becomes lethal to the owl
@@ -85,6 +82,9 @@ extern cfg::Bool blow_esp;         // indicator: Killing Blow would execute them
 extern cfg::Choice stone_target;   // StoneTarget: the closest enemy, or the one nearest the crosshair
 extern cfg::Float stone_range;     // units along the ground: no enemy farther is picked
 extern cfg::Float stone_strength, stone_lead;
-extern cfg::Bool stone_reach;      // indicator: who Stone Form can land on from here
+extern cfg::Bool stone_dodge;          // cast Stone Form against an enemy ability about to land
+extern cfg::Choice stone_dodge_against; // combat::counter::Against
+extern cfg::Int stone_dodge_early;     // ms before the hit
+extern cfg::Text stone_dodge_on, stone_dodge_off;   // features/abilities/dodge.h: the picks
 
 } // namespace gk::abilities

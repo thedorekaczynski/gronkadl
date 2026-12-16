@@ -34,6 +34,7 @@ enum : uint8_t {
     Toggle = 2,       // on and off
     Movement = 4,     // moves the caster (a dash, a leap)
     Place = 8,        // press to show the placement, then cast
+    Picture = 16,     // its icon is a picture, not a white glyph: draw it untinted
 };
 }
 
@@ -69,6 +70,9 @@ struct Hero {
 
 std::span<const Hero> heroes();         // by display name
 std::span<const Ability> abilities();
+// Every active item the shop sells, as an Ability with no hero (slot -1):
+// its name, the name the shop shows and its icon. ability(id) finds these too.
+std::span<const Ability> items();
 std::span<const Form> forms();
 
 const Hero* hero(const char* code);           // by internal name

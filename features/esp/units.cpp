@@ -1,4 +1,5 @@
-// features/esp/units.cpp - troopers, soul orbs and Grey Talon's owl.
+// features/esp/units.cpp - troopers, soul orbs and Grey Talon's owl (as the
+// Guided Owl icon).
 // Finding them costs the worker a walk over every entity (game/roster.h), so
 // ESP asks for them only while their switch is on, and the roster stops
 // looking a second after. Air orbs (CItemXP) are the ones a shot takes, a
@@ -7,12 +8,15 @@
 #include "core/clock.h"
 #include "features/esp/marks.h"
 #include "features/esp/settings.h"
+#include "game/kit.h"
 #include "game/roster.h"
 #include "game/screen.h"
 #include "platform/events.h"
 #include "platform/probe.h"
+#include "ui/art.h"
 #include "ui/theme.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace gk::esp {
@@ -33,16 +37,29 @@ void trooper(gfx::Renderer& r, const game::Unit& u, Rect b) {
     if (u.max_health > 0 && b.h >= 12) mark::health(r, b, (float)u.health / (float)u.max_health, 2);
 }
 
-// Grey Talon's owl: a ring where it is, its name over it and how far.
-void owl_mark(gfx::Renderer& r, Rect b, float range, Color c) {
+// An ability in flight: its icon on a dark tile where it is, how far under
+// it; a ring when the icon doesn't draw.
+void ability_mark(gfx::Renderer& r, Rect b, const game::kit::Ability* kit, float range, Color c) {
     const Point at = b.center();
-    const float radius = std::max(6.f, std::min(b.w, b.h) / 2);
-    r.circle(at, radius + 1, rgb(0x000000, .7f), 3.5f);
-    r.circle(at, radius, c, 2);
-    r.circle(at, 2, c);
-    char text[48] = "Guided Owl";
-    if (range > 0) snprintf(text, sizeof text, "Guided Owl  %.0f m", range / 39.37f);
-    mark::label(r, at.x, at.y - radius - 16, text, c, ui::F_Small);
+    constexpr float kTile = 24;
+    const Rect tile{std::round(at.x - kTile / 2), std::round(at.y - kTile / 2), kTile, kTile};
+    bool drawn = false;
+    if (kit) {
+        r.rect(expand(tile, 1), rgb(0x000000, .55f), 7);
+        r.rect(tile, rgb(0x16181d, .88f), 6);
+        r.rect(tile, alpha(c, .75f), 6, 1.5f);
+        const ui::Icon g = ui::art::icon(kit->icon.x, kit->icon.y, kit->icon.w, kit->icon.h, ui::art::Look::Glyph);
+        drawn = ui::art::draw(r, {tile.x + 3, tile.y + 3, kTile - 6, kTile - 6}, g, c);
+    }
+    if (!drawn) {
+        r.circle(at, 9, rgb(0x000000, .7f), 3.5f);
+        r.circle(at, 8, c, 2);
+    }
+    if (range > 0) {
+        char text[16];
+        snprintf(text, sizeof text, "%.0f m", range / 39.37f);
+        mark::label(r, at.x, tile.b() + 2, text, c, ui::F_Caption);
+    }
 }
 
 struct Counts { int troopers = 0, orbs = 0, ground_orbs = 0, owls = 0; };
@@ -74,12 +91,14 @@ void draw_units(gfx::Renderer& r, const game::Frame& f, Counts& n) {
             mark::orb(r, b, ground_orb_color, orb_style);
             ++n.ground_orbs;
             break;
-        case game::UnitKind::Owl:
+        case game::UnitKind::Owl: {
             // Only an enemy Grey Talon's: your own you are flying.
             if (!owl || !u.enemy || !game::unit_rect(f, u, b)) continue;
-            owl_mark(r, b, game::range_to(w, u.origin), owl_color);
+            static const game::kit::Ability* guided = game::kit::ability("ability_guided_arrow");
+            ability_mark(r, b, guided, game::range_to(w, u.origin), owl_color);
             ++n.owls;
             break;
+        }
         default: break;
         }
     }

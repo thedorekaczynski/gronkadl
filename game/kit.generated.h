@@ -4,7 +4,7 @@
 
 namespace gk::game::kit::data {
 
-constexpr int kAtlasW = 1024, kAtlasH = 1692;
+constexpr int kAtlasW = 1024, kAtlasH = 1848;
 
 // Each hero's abilities are a run in this table: the four signature
 // abilities in slot order (form 0), then each form's (form 1, 2, ...).
@@ -232,5 +232,57 @@ constexpr Hero kHeroes[] = {
     {"wraith", "Wraith", 7, {750, 1626, 64, 64}, {444, 594, 106, 144}, 163, 4, 1, 0},
     {"yamato", "Yamato", 27, {818, 1626, 64, 64}, {554, 594, 106, 144}, 167, 4, 1, 0},
 };
+
+// Every active item the shop sells: its name, the name the shop shows, its icon.
+constexpr Ability kItems[] = {
+    {"upgrade_ability_power_shard", "Echo Shard", "", -1, 0, {886, 1626, 48, 48}, Aim::Self, 0},
+    {"upgrade_ability_refresher", "Refresher", "", -1, 0, {938, 1626, 48, 48}, Aim::Self, 0},
+    {"upgrade_aoe_root", "Vortex Web", "", -1, 0, {2, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_arctic_blast", "Arctic Blast", "", -1, 0, {54, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_capacitor", "Capacitor", "", -1, 0, {106, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_celestial_guidance", "Celestial Blessing", "", -1, 0, {158, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_cloaking_device_active", "Shadow Weave", "", -1, 0, {210, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_cold_front", "Cold Front", "", -1, 0, {262, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_colossus", "Colossus", "", -1, 0, {314, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_containment", "Slowing Hex", "", -1, 0, {366, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_discord", "Scourge", "", -1, 0, {418, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_divine_barrier", "Divine Barrier", "", -1, 0, {470, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_dps_aura", "Heroic Aura", "", -1, 0, {522, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_fleetfoot_boots", "Fleetfoot", "", -1, 0, {574, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_focus_lens", "Focus Lens", "", -1, 0, {626, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_fury_trance", "Fury Trance", "", -1, 0, {678, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_glitch", "Cursed Relic", "", -1, 0, {730, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_goose_egg", "Golden Goose Egg", "", -1, 0, {782, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_greater_withering_whip", "Disarming Hex", "", -1, 0, {834, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_grit", "Grit", "", -1, 0, {886, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_guardian_ward", "Guardian Ward", "", -1, 0, {938, 1694, 48, 48}, Aim::Self, 0},
+    {"upgrade_health_nova", "Healing Nova", "", -1, 0, {2, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_health_stimpak", "Healing Rite", "", -1, 0, {54, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_infuser", "Infuser", "", -1, 0, {106, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_magic_carpet", "Magic Carpet", "", -1, 0, {158, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_metal_skin", "Metal Skin", "", -1, 0, {210, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_mystical_piano", "Mystical Piano", "", -1, 0, {262, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_nullification_aura", "Nullification Burst", "", -1, 0, {314, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_phantom_strike", "Phantom Strike", "", -1, 0, {366, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_prism_blast", "Prism Blast", "", -1, 0, {418, 1746, 48, 48}, Aim::Self, Flag::Picture},
+    {"upgrade_reduce_debuff_duration", "Dispel Magic", "", -1, 0, {470, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_rescue_beam", "Rescue Beam", "", -1, 0, {522, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_restorative_locket", "Restorative Locket", "", -1, 0, {574, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_return_fire", "Return Fire", "", -1, 0, {626, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_rocket_booster", "Majestic Leap", "", -1, 0, {678, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_rupture", "Decay", "", -1, 0, {730, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_self_bubble", "Ethereal Shift", "", -1, 0, {782, 1746, 48, 48}, Aim::Self, Flag::Picture},
+    {"upgrade_shrink_ray", "Shrink Ray", "", -1, 0, {834, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_spirit_sap", "Spirit Sap", "", -1, 0, {886, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_split_shot", "Split Shot", "", -1, 0, {938, 1746, 48, 48}, Aim::Self, 0},
+    {"upgrade_surging_power", "Vampiric Burst", "", -1, 0, {2, 1798, 48, 48}, Aim::Self, 0},
+    {"upgrade_target_stun", "Knockdown", "", -1, 0, {54, 1798, 48, 48}, Aim::Self, 0},
+    {"upgrade_targeted_silence", "Silence Wave", "", -1, 0, {106, 1798, 48, 48}, Aim::Self, 0},
+    {"upgrade_thermal_detonator", "Alchemical Fire", "", -1, 0, {158, 1798, 48, 48}, Aim::Self, 0},
+    {"upgrade_unstoppable", "Unstoppable", "", -1, 0, {210, 1798, 48, 48}, Aim::Self, 0},
+    {"upgrade_warp_stone", "Warp Stone", "", -1, 0, {262, 1798, 48, 48}, Aim::Self, 0},
+    {"upgrade_withering_whip", "Rusted Barrel", "", -1, 0, {314, 1798, 48, 48}, Aim::Self, 0},
+};
+constexpr int kItemCount = 47;
 
 } // namespace gk::game::kit::data

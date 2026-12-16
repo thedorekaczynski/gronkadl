@@ -1,0 +1,184 @@
+// features/combat/threats and features/combat/counter: when an enemy ability
+// lands on a hero, from the game's own rows (game/threats), and when Stone
+// Form's cover is pressed against it.
+#include "features/combat/counter.h"
+#include "features/combat/threats.h"
+#include "tools/tests/test.h"
+#include <cmath>
+
+using namespace gk;
+using namespace gk::test;
+namespace th = gk::combat::threats;
+namespace co = gk::combat::counter;
+namespace T = gk::game::threats;
+
+namespace {
+// A victim standing at `at`, or running at `vel` u/s.
+th::Victim victim(V3 at, V3 vel = {}) {
+    th::Victim v;
+    v.handle = 7;
+    v.body.radius = 16;
+    v.body.low = 0;
+    v.body.high = 72;
+    v.path.n = combat::Track::kMax;
+    for (int i = 0; i < v.path.n; ++i) v.path.p[i] = at + vel * (i * v.path.dt);
+    return v;
+}
+
+// A caster at the origin, eye 64 u up, facing +x (or `aim`).
+th::Caster caster(V3 aim = {1, 0, 0}) {
+    th::Caster c;
+    c.handle = 3;
+    c.feet = {0, 0, 0};
+    c.eye = {0, 0, 64};
+    c.aim = aim;
+    return c;
+}
+
+const T::Threat& row(const char* id) {
+    static const T::Threat none{"", 0, T::Delivery::None, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    const T::Threat* t = T::by_id(id);
+    return t ? *t : none;
+}
+
+bool about(float a, float b, float tol) { return std::fabs(a - b) <= tol; }
+} // namespace
+
+GK_TEST(106, "threats: Telekinesis lifts the hero Wraith picked, as its delay ends") {
+    const T::Threat& lift = row("citadel_ability_psychic_lift");
+    check(lift.delivery == T::Delivery::Unit, "the row is there");
+    th::Danger d;
+    const th::Victim v = victim({300, 0, 0});
+    check(th::from_cast(lift, caster(), {.45f, 1.25f}, v, d), "aimed at: it lands");
+    check(about(d.earliest, .45f, .001f) && about(d.latest, .45f, .001f), "once, as the delay ends", "%.3f %.3f",
+          d.earliest, d.latest);
+    check(d.stoppable && d.stage == th::Stage::Casting && d.attacker == 3 && d.victim == 7,
+          "invulnerability stops it; still casting");
+    // Picked as the cast starts: running out of its reach during the delay
+    // doesn't save you.
+    th::Danger run;
+    check(th::from_cast(lift, caster(), {.45f, 1.25f}, victim({300, 0, 0}, {346, 0, 0}), run) &&
+              about(run.earliest, .45f, .001f),
+          "running away doesn't save you", "%.3f s", run.earliest);
+    // 30 degrees off the aim: someone else is picked.
+    const float a = 30 * 3.14159265f / 180;
+    check(!th::from_cast(lift, caster(), {.45f, 1.25f}, victim({300 * std::cos(a), 300 * std::sin(a), 0}), d),
+          "off the aim: not picked");
+    // Out of its 10 m.
+    check(!th::from_cast(lift, caster(), {.45f, 1.25f}, victim({600, 0, 0}), d), "out of reach: nothing");
+}
+
+GK_TEST(106, "threats: Knockdown's stun lands 2 s after the cast") {
+    const T::Threat& knock = row("upgrade_target_stun");
+    th::Danger d;
+    check(th::from_cast(knock, caster(), {.1f, 0}, victim({1200, 0, 0}), d), "picked within 45 m");
+    check(about(d.earliest, 2.1f, .001f), "the cast delay, then its stun delay", "%.3f s", d.earliest);
+}
+
+GK_TEST(106, "threats: a straight shot misses a hero strafing out of its line") {
+    T::Threat shot = row("citadel_ability_psychic_lift");
+    shot.delivery = T::Delivery::Projectile;
+    shot.speed = 1200;
+    shot.size = 10;
+    shot.range = 2000;
+    th::Danger d;
+    check(th::from_cast(shot, caster(), {.2f, 0}, victim({900, 0, 0}), d), "standing in its line: hit");
+    check(about(d.earliest, .2f + (900 - 26) / 1200.f, .03f), "when it gets there", "%.3f s", d.earliest);
+    check(!th::from_cast(shot, caster(), {.2f, 0}, victim({900, 0, 0}, {0, 350, 0}), d), "strafing at 350 u/s: miss");
+}
+
+GK_TEST(106, "threats: Death Slam locks after its lock time, and keeps trying for its channel") {
+    const T::Threat& slam = row("citadel_ability_lash_ultimate");
+    th::Danger d;
+    check(th::from_cast(slam, caster(), {.3f, 2.3f}, victim({500, 100, 0}), d), "in front within 20 m");
+    check(about(d.earliest, 1.f, .01f) && about(d.latest, 2.6f, .01f) && about(d.grace, .7f, .01f),
+          "locked 0.7 s after it goes off, until the channel ends", "%.2f %.2f %.2f", d.earliest, d.latest, d.grace);
+    check(!th::from_cast(slam, caster({-1, 0, 0}), {.3f, 2.3f}, victim({500, 0, 0}), d), "behind Lash: no lock");
+}
+
+GK_TEST(106, "threats: Seismic Impact around Abrams, Bullet Dance through invulnerability") {
+    const T::Threat& leap = row("citadel_ability_bull_leap");
+    th::Danger d;
+    check(th::from_cast(leap, caster(), {.1f, 0}, victim({0, 300, 0}), d), "within its radius");
+    check(!th::from_cast(leap, caster(), {.1f, 0}, victim({0, 500, 0}), d), "outside it");
+    const T::Threat& dance = row("ability_bullet_flurry");
+    check(th::from_cast(dance, caster(), {.4f, 0}, victim({200, 0, 0}), d) && !d.stoppable,
+          "Bullet Dance lands, and invulnerability doesn't stop it");
+}
+
+GK_TEST(106, "threats: a projectile already flying, straight and homing") {
+    th::Flying f;
+    f.at = {0, 0, 40};
+    f.velocity = {1500, 0, 0};
+    f.radius = 12;
+    th::Danger d;
+    check(th::from_projectile(nullptr, f, victim({600, 0, 0}), d) && d.sure, "straight at us: sure");
+    check(about(d.earliest, (600 - 28) / 1500.f, .03f), "when", "%.3f s", d.earliest);
+    check(!th::from_projectile(nullptr, f, victim({600, 0, 0}, {0, 400, 0}), d), "sidestepped");
+    f.velocity = {675, 0, 0};
+    f.tracking = 1;
+    check(th::from_projectile(T::by_id("citadel_ability_psychic_lift"), f, victim({400, 60, 0}, {0, 300, 0}), d) &&
+              !d.sure,
+          "homing: follows the strafe");
+}
+
+GK_TEST(106, "counter: the rule, then each one set apart from it") {
+    const T::Threat* dagger = T::by_id("ability_sleep_dagger");
+    const T::Threat* sap = T::by_id("upgrade_spirit_sap");
+    const T::Threat* dance = T::by_id("ability_bullet_flurry");
+    if (!dagger || !sap || !dance) return skip("the table lacks Sleep Dagger, Spirit Sap or Bullet Dance");
+    co::Wants w{co::Against::Disables};
+    check(co::wanted(*dagger, w) && !co::wanted(*sap, w), "Disables: the dagger sleeps, Spirit Sap doesn't");
+    const uint32_t on[] = {sap->token, dance->token};
+    const uint32_t off[] = {dagger->token};
+    w.on = on;
+    w.n_on = 2;
+    w.off = off;
+    w.n_off = 1;
+    check(co::wanted(*sap, w), "Spirit Sap picked: dodged");
+    check(!co::wanted(*dagger, w), "Sleep Dagger set apart: not dodged");
+    check(!co::wanted(*dance, w), "Bullet Dance picked: still not, it goes through invulnerability");
+    check(co::stoppable(*sap) && !co::stoppable(*dance), "what invulnerability can stop");
+}
+
+GK_TEST(106, "counter: Stone Form's cover goes up just before the hit, never after") {
+    const T::Threat* lift = T::by_id("citadel_ability_psychic_lift");
+    const T::Threat* dance = T::by_id("ability_bullet_flurry");
+    const T::Threat* slam = T::by_id("citadel_ability_lash_ultimate");
+    if (!lift || !dance || !slam) return skip("the table lacks Telekinesis, Bullet Dance or Death Slam");
+    const co::Cover cover{2 / 64.f, 1.8f};
+    th::Danger d{};
+    d.threat = lift;
+    d.stoppable = true;
+    d.earliest = d.latest = .8f;
+    check(co::decide(&d, 1, cover, .15f, co::Against::Ultimates) < 0, "0.8 s out: not yet");
+    d.earliest = d.latest = .15f;
+    check(co::decide(&d, 1, cover, .15f, co::Against::Ultimates) == 0, "0.15 s out: now");
+    d.earliest = d.latest = .005f;
+    check(co::decide(&d, 1, cover, .15f, co::Against::Ultimates) < 0, "before the cover can start: too late");
+    // A lock-on: pressed before the lock fills, the cover outlasting all but
+    // less than a fresh lock of its channel.
+    th::Danger l{};
+    l.threat = slam;
+    l.stoppable = true;
+    l.earliest = .15f;
+    l.latest = .15f + 1.6f;
+    l.grace = .7f;
+    check(co::decide(&l, 1, cover, .15f, co::Against::Disables) == 0, "Death Slam: before the lock fills");
+    l.latest = .15f + 3;
+    check(co::decide(&l, 1, cover, .15f, co::Against::Disables) < 0, "a lock that could fill again after: wait");
+    // Through invulnerability: never.
+    th::Danger b{};
+    b.threat = dance;
+    b.stoppable = false;
+    b.earliest = b.latest = .1f;
+    check(co::decide(&b, 1, cover, .15f, co::Against::Everything) < 0, "Bullet Dance: no point");
+    // The filter: a non-ultimate disable only when Disables or Everything.
+    th::Danger s{};
+    s.threat = T::by_id("ability_sleep_dagger");
+    s.stoppable = true;
+    s.earliest = s.latest = .1f;
+    check(s.threat && co::decide(&s, 1, cover, .15f, co::Against::Ultimates) < 0 &&
+              co::decide(&s, 1, cover, .15f, co::Against::Disables) == 0,
+          "Sleep Dagger: a disable, not an ultimate");
+}

@@ -39,16 +39,7 @@ uintptr_t attack_data(uintptr_t vd, int type) {
     return 0;
 }
 
-// A property's VData text, parsed ("5m" in units): the server's own map.
-bool property(uintptr_t vd, const char* name, float& out) {
-    if (!vd || !F::property_map.usable() || !F::property_value.usable()) return false;
-    const uintptr_t prop = vdata::find(vd, F::property_map, F::property_size, name);
-    const uintptr_t text = prop ? mem::rv<uintptr_t>(prop + F::property_value) : 0;
-    if (text < 0x10000) return false;
-    char buf[32]{};
-    if (!mem::read(text, buf, sizeof buf - 1) || !std::memchr(buf, 0, sizeof buf - 1)) return false;
-    return properties::parse(buf, out);
-}
+using server::property;
 
 Phase phase_of(int v) {
     if (v == state::charging) return Phase::Charging;

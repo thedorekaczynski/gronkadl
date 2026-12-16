@@ -1,0 +1,104 @@
+#pragma once
+// features/combat/threats - each enemy ability that will land on a hero:
+// which, from whom, how soon, until when, and whether invulnerability on the
+// victim stops it. Built from the server's own cast state (game/casting: in
+// its cast delay or channelling, the caster's aim), the projectiles in
+// flight (game/world, UnitKind::Projectile and the owl), the victim's path
+// ahead, and each ability's row in the game's data (game/threats).
+//
+// How each delivery is judged (game/threats.h, Delivery):
+//   Unit, Homing   the hero the caster aims at within its reach when it goes
+//                  off: the one whose body is nearest its aim line, within
+//                  kPickAngle. Which hero the server picked isn't read, so
+//                  `sure` stays off. A homing projectile then flies at its
+//                  speed straight at the victim's chest each tick until it
+//                  touches them.
+//   Projectile, Bullet  straight along the caster's aim from its eye at its
+//                  speed: the first tick it touches the victim's body. Ones
+//                  already in flight: from where they are, along their own
+//                  velocity, or chasing the victim while a homing one tracks.
+//   Aimed          the victim's body within its reach along the aim and its
+//                  radius off the line, when it goes off and over its channel.
+//   Around         the victim within its radius of the caster's feet.
+//   LockOn         the victim within its reach and its cone (LockonConeAngle,
+//                  taken as the angle off the aim: the wider reading) of the
+//                  caster's aim: locked its lock time after it goes off, and
+//                  can lock again until the channel ends. A full lock isn't
+//                  lost to invulnerability, so it has to be up before then.
+//   Ground         the point isn't read: never reported.
+// The victim is a vertical capsule (incoming::Body). Gravity on a bullet
+// isn't counted (Sleep Dagger's 0.2 drops it under 2 u over its reach).
+#include "core/base.h"
+#include "features/combat/incoming.h"
+#include "features/combat/intercept.h"
+#include "game/kit.h"
+#include "game/threats.h"
+#include "game/world.h"
+#include <cstdint>
+
+namespace gk::combat::threats {
+
+enum class Stage : uint8_t { Casting, Channelling, Flying };
+const char* stage_name(Stage s);
+
+struct Danger {
+    uint32_t attacker = 0;                       // the caster's pawn handle
+    uint32_t victim = 0;
+    const game::threats::Threat* threat = nullptr;
+    const game::kit::Ability* kit = nullptr;     // for its name and icon
+    Stage stage = Stage::Casting;
+    float earliest = 0;                          // seconds from now it lands
+    float latest = 0;                            // seconds from now it can still land (a channel's end)
+    bool sure = false;                           // in flight and touching the victim's path: no pick to guess
+    bool stoppable = false;                      // invulnerability on the victim when it lands stops it
+    float distance = 0;                          // from the caster or the projectile to the victim, units
+    // A lock-on's time to lock: protection may end before `latest` by less
+    // than this, since no new lock can fill in what's left.
+    float grace = 0;
+};
+
+constexpr float kPickAngle = 12;                 // degrees off the aim a picked hero may be
+constexpr float kAhead = 3;                      // seconds looked ahead
+
+struct Victim {
+    uint32_t handle = 0;
+    Track path;                                  // feet, from now
+    incoming::Body body;
+};
+
+struct Caster {
+    uint32_t handle = 0;
+    V3 eye{};                                    // where it aims from
+    V3 aim{};                                    // unit vector it faces
+    V3 feet{};
+};
+
+// A cast's timing, seconds from now. `goes_off` is negative for one that
+// went off already (a bullet still flying from it).
+struct Timing {
+    float goes_off = 0;
+    float channel = 0;                           // the channel after it goes off; 0 for none
+};
+
+// One cast against one victim. Pure.
+bool from_cast(const game::threats::Threat& t, const Caster& c, const Timing& tm, const Victim& v, Danger& out);
+
+// One projectile in flight against one victim. Pure.
+struct Flying {
+    V3 at{}, velocity{};
+    float radius = 0;                            // its trigger radius
+    float life = kAhead;                         // seconds it has left
+    float tracking = 0;                          // seconds it still steers at its target
+};
+bool from_projectile(const game::threats::Threat* t, const Flying& p, const Victim& v, Danger& out);
+
+// Whether a sphere at `p` of `radius` touches the victim's body with its
+// feet at `feet`. Pure.
+bool touches(V3 p, float radius, V3 feet, const incoming::Body& b);
+
+// Game thread: every enemy ability that will land on the local player, the
+// soonest first. `casts` (may be null) gets how many enemy casts were under
+// way. 0 when none.
+int scan(const game::World& w, Danger* out, int max, int* casts = nullptr);
+
+} // namespace gk::combat::threats

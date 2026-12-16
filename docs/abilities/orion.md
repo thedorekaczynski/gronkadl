@@ -243,9 +243,11 @@ INVULNERABLE, the owl deals max health x pct / 100 as pure damage. The threshold
 **Flight.** While channelling, the owl turns toward the eye angles at up to 110 degrees a second; its
 speed goes from 590 to 1417 u/s with the forward key. It has no range limit other than the channel.
 
-**Assist** (`features/abilities/marks.cpp`): "Owl kills?" when the hit takes their health after your
-amplification, their resist and their barrier; "Owl executes?" when it leaves them under the threshold.
-In range or map-wide; a notice when an enemy becomes lethal while the ultimate is ready. The owl is
-flown by hand.
+**Assist** (`features/abilities/marks.cpp`): the owl's icon over an enemy when the hit takes their
+health after your amplification, their resist and their barrier, or leaves them under the threshold;
+green while the ultimate is ready, yellow while it cools down. In range or map-wide; a notice when an
+enemy becomes lethal while the ultimate is ready. The
+owl is flown by hand. An enemy Grey Talon's owl in flight is drawn as the same icon where it is
+(Visuals / World, `features/esp/units.cpp`).
 
 <!-- /study -->

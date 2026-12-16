@@ -27,8 +27,10 @@ const Hero* hero_by_id(int id) {
 const Ability* ability(const char* id) {
     if (!id || !*id) return nullptr;
     for (const Ability& a : data::kAbilities) if (!strcmp(a.id, id)) return &a;
+    for (const Ability& a : items()) if (!strcmp(a.id, id)) return &a;
     return nullptr;
 }
+std::span<const Ability> items() { return {data::kItems, (size_t)data::kItemCount}; }
 std::span<const Ability> kit_of(const Hero& h) { return {data::kAbilities + h.first, h.count}; }
 std::span<const Form> forms_of(const Hero& h) { return {data::kForms + h.form_first, h.form_count}; }
 const Ability* signature(const Hero& h, int slot) {

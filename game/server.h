@@ -20,6 +20,7 @@
 // Reads only. A match hosted elsewhere has no server.dll here: status()
 // says so, and what needs the server stays off.
 #pragma once
+#include "core/base.h"
 #include "core/mem.h"
 #include <cstdint>
 
@@ -60,6 +61,11 @@ uintptr_t from_handle(uint32_t handle);
 const char* class_name(uintptr_t entity);
 // A server entity's VData, checked by RTTI; 0 when none.
 uintptr_t vdata(uintptr_t entity);
+// An ability VData's property by name, its text parsed ("5m" in units): the
+// base, before items and upgrades. False when it has none.
+bool property(uintptr_t vdata, const char* name, float& out);
+// Where a server entity is (its scene node's absolute origin).
+bool origin(uintptr_t entity, V3& out);
 
 // The server's ability clock: what its abilities compare their own times
 // against. The globals' current time less the paused ticks, as the game

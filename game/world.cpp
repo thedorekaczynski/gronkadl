@@ -35,6 +35,25 @@ int g_dropped = 0, g_props = 0;   // the last build: units left out, crates and 
 
 constexpr int kMaxPool = 2048;
 
+// A projectile's last place, by handle: its velocity when the server sends
+// none is its move since then. Worker only.
+struct Last { uint32_t handle; V3 at; double time; };
+Last g_last[64];
+int g_last_next = 0;
+
+V3 moved_since(uint32_t handle, V3 at, double time) {
+    for (Last& l : g_last)
+        if (l.handle == handle) {
+            const double dt = time - l.time;
+            const V3 v = dt > 1e-3 && dt < .25 ? (at - l.at) * (float)(1 / dt) : V3{};
+            if (dt > 1e-3) { l.at = at; l.time = time; }
+            return v;
+        }
+    g_last[g_last_next] = {handle, at, time};
+    g_last_next = (g_last_next + 1) % 64;
+    return {};
+}
+
 } // namespace
 
 void keep_nearest(Unit* u, int n, V3 me) {
@@ -278,6 +297,7 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     case roster::Kind::Orb: u.kind = UnitKind::Orb; break;
     case roster::Kind::GroundOrb: u.kind = UnitKind::GroundOrb; break;
     case roster::Kind::Owl: u.kind = UnitKind::Owl; break;
+    case roster::Kind::Projectile: u.kind = UnitKind::Projectile; break;
     default: u.kind = UnitKind::Trooper; break;
     }
     if (u.kind == UnitKind::Orb && !read_window(e, clock, u)) return false;
@@ -291,6 +311,21 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     u.max_health = mem::rv<int>(e + f::entity::max_health);
     if (u.kind == UnitKind::Trooper && u.health <= 0) return false;
     if (u.kind == UnitKind::Trooper) u.velocity = velocity_of(e, false);
+    if (u.kind == UnitKind::Projectile || u.kind == UnitKind::Owl) {
+        namespace p = f::projectile;
+        u.owner = mem::rv<uint32_t>(e + f::entity::owner);
+        u.ability = mem::rv<uint32_t>(e + p::ability);
+        u.speed = mem::rv<float>(e + p::speed);
+        u.lifetime = mem::rv<float>(e + p::lifetime);
+        u.born = mem::rv<float>(e + f::entity::create_time);
+        if (!std::isfinite(u.speed) || u.speed < 0) u.speed = 0;
+        if (!std::isfinite(u.lifetime) || u.lifetime < 0) u.lifetime = 0;
+        if (!std::isfinite(u.born)) u.born = 0;
+        // As the server sent it, else its own move since the last build.
+        u.velocity = velocity_of(e, false);
+        const V3 moved = moved_since(r.handle, u.origin, g_time);
+        if (!finite(u.velocity) || length(u.velocity) < 1) u.velocity = moved;
+    }
     read_bounds(e, u.mins, u.maxs);
     return true;
 }

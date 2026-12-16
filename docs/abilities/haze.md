@@ -67,8 +67,7 @@ Modifiers:
 spirit damage, then applies the sleep. ExplosionRadius is 0 at base and no upgrade raises it.
 
 **Assist**: the cast assist (`features/abilities/cast.cpp`) aims it at the pelvis and leads it through the
-cast delay; Lethal dagger (`features/abilities/marks.cpp`) marks enemies in range a ready dagger kills,
-after your amplification, their resist and their barrier.
+cast delay.
 
 <!-- /study -->
 

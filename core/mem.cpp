@@ -350,4 +350,42 @@ const char* rtti_name(uintptr_t object) {
     return e.name;
 }
 
+bool rtti_is(uintptr_t object, const char* name) {
+    // The locator's class hierarchy descriptor lists the class and every
+    // base: +0x08 how many, +0x0C the array (RVAs of base class descriptors,
+    // each starting with its type descriptor's RVA). Cached per vtable and
+    // name pointer, re-decoded once a second, a failed read never cached.
+    struct Entry { uintptr_t vtable; const char* name; uint64_t until; bool is; };
+    static thread_local Entry cache[256]{};
+    if (!object || !name || !*name) return false;
+    const uintptr_t vt = rv<uintptr_t>(object);
+    if (vt < 0x10000) return false;
+    const uintptr_t col = rv<uintptr_t>(vt - 8);
+    if (col < 0x10000) return false;
+    Entry& e = cache[((vt >> 4) ^ (vt >> 12) ^ ((uintptr_t)name >> 3)) & 255];
+    const uint64_t t = now_ms();
+    if (e.vtable == vt && e.name == name && t < e.until) return e.is;
+    const uint32_t self_rva = rv<uint32_t>(col + 0x14), chd_rva = rv<uint32_t>(col + 0x10);
+    if (!self_rva || !chd_rva) return false;
+    const uintptr_t image = col - self_rva;
+    const uint32_t count = rv<uint32_t>(image + chd_rva + 0x08), array_rva = rv<uint32_t>(image + chd_rva + 0x0C);
+    if (!count || count > 64 || !array_rva) return false;
+    const size_t want = strlen(name);
+    bool is = false, read_all = true;
+    for (uint32_t i = 0; i < count && !is; ++i) {
+        const uint32_t bcd = rv<uint32_t>(image + array_rva + 4ull * i);
+        const uint32_t td = bcd ? rv<uint32_t>(image + bcd) : 0;
+        char raw[128];
+        if (!td || !read(image + td + 0x10, raw, sizeof raw)) { read_all = false; break; }
+        raw[sizeof raw - 1] = 0;
+        // ".?AVname@@" or ".?AUname@@"
+        if ((!strncmp(raw, ".?AV", 4) || !strncmp(raw, ".?AU", 4)) && !strncmp(raw + 4, name, want) &&
+            !strncmp(raw + 4 + want, "@@", 2))
+            is = true;
+    }
+    if (!is && !read_all) return false;
+    e = {vt, name, t + 1000, is};
+    return is;
+}
+
 } // namespace gk::mem

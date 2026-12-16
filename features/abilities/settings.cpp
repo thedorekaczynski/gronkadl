@@ -25,24 +25,18 @@ cfg::Float snipe_margin{"vindicta.margin_hp", "Kill margin", 15, {.lo = 0, .hi =
 cfg::Int snipe_dwell{"vindicta.dwell_ms", "Lethal dwell", 40, {.lo = 0, .hi = 300, .fmt = "%d ms"},
                      "How long the target must stay lethal before the shot."};
 cfg::Bool snipe_esp{"vindicta.esp", "Kill charge", true,
-                    "Above each enemy in range: the charge a body shot of Assassinate needs to kill them, after "
-                    "their spirit resistance and barrier. The ? is there because their resistance is the figure "
-                    "your game has for them, which may not count their items."};
+                    "Above each enemy in range: Assassinate's icon and the charge a body shot needs to kill them, "
+                    "after their spirit resistance and barrier. Yellow until you are scoped and charged that far, "
+                    "then green: Trigger fires at that charge. Nothing when a full charge won't kill. Their "
+                    "resistance is the "
+                    "figure your game has for them, which may not count their items."};
 cfg::Float snipe_range{"vindicta.esp_range", "Kill charge range", 100, {.lo = 10, .hi = 300, .fmt = "%.0f m"},
                        "Drawn only on enemies this close."};
-cfg::Bool dagger_esp{"haze.dagger_esp", "Lethal dagger", true,
-                     "Marks enemies in range that a ready Sleep Dagger would kill: its damage now, through your "
-                     "spirit amplification, their spirit resistance and their barrier. The ? is there because "
-                     "their resistance is the figure your game has for them, which may not count their items."};
-cfg::Float dagger_margin{"haze.margin_hp", "Kill margin", 10, {.lo = 0, .hi = 100, .fmt = "%.0f HP"},
-                         "Extra damage the dagger must deal on top of their health before it is marked."};
-cfg::Float dagger_range{"haze.dagger_range", "Lethal dagger range", 60, {.lo = 10, .hi = 200, .fmt = "%.0f m"},
-                        "Marked only on enemies this close."};
 cfg::Bool owl_esp{"talon.owl_esp", "Lethal to owl", true,
-                  "Marks enemies a Guided Owl would kill now: its damage at your spirit power against their health, "
-                  "spirit resistance and barrier, or, with its third upgrade, the execute when the hit leaves them "
-                  "under its threshold. The ? is there because their resistance is the figure your game has for "
-                  "them, which may not count their items."};
+                  "Guided Owl's icon over enemies it would kill now: the hit at your spirit power against their "
+                  "health, spirit resistance and barrier, or the execute of its third upgrade when the hit leaves "
+                  "them under its threshold. Green while your ultimate is ready, yellow while it cools down. "
+                  "Their resistance is the figure your game has for them, which may not count their items."};
 cfg::Bool owl_wide{"talon.owl_mapwide", "Map-wide", true,
                    "Marks them anywhere on the map, not only within the range below: the owl flies to them."};
 cfg::Float owl_range{"talon.owl_range", "Range", 100, {.lo = 10, .hi = 300, .fmt = "%.0f m"},
@@ -50,8 +44,8 @@ cfg::Float owl_range{"talon.owl_range", "Range", 100, {.lo = 10, .hi = 300, .fmt
 cfg::Bool owl_notify{"talon.owl_notify", "Notify when lethal", true,
                      "A notice when an enemy becomes lethal to the owl while your ultimate is ready."};
 cfg::Bool blow_esp{"shiv.blow_esp", "Executable", true,
-                   "While it's ready: marks enemies Killing Blow would execute now, under its health threshold, "
-                   "not immune, and within its leap and slash."};
+                   "While it's ready: Killing Blow's icon over enemies it would execute now, under its health "
+                   "threshold, not immune, and within its leap and slash."};
 cfg::Choice stone_target{"ivy.target", "Target", StoneClosest, {"Closest", "Crosshair"},
                          "Which enemy to land on: the closest to you, or the one nearest your crosshair."};
 cfg::Float stone_range{"ivy.range", "Range", 800, {.lo = 200, .hi = 3000, .fmt = "%.0f u", .step = 25},
@@ -64,10 +58,21 @@ cfg::Float stone_lead{"ivy.close_s", "Closing time", .25f, {.lo = .1f, .hi = .75
                       "How fast it closes the gap: about two-thirds of it in this time, while matching the "
                       "target's own movement. Shorter is snappier; close to them it slows down anyway, so you "
                       "don't sail past."};
-cfg::Bool stone_reach{"ivy.reach", "Reach", true,
-                      "Before you cast: marks the enemies Stone Form can land on from where you are if they stay "
-                      "put: its flight at its top speed, longer when they stand lower, and the stun around where "
-                      "you land."};
+cfg::Bool stone_dodge{"ivy.dodge", "Dodge", false,
+                      "Casts Stone Form by itself just before an enemy ability lands on you that its "
+                      "invulnerability stops: Telekinesis, Death Slam's lock, a stun. Invulnerability starts as "
+                      "you press and lasts until a little after you land."};
+cfg::Choice stone_dodge_against{"ivy.dodge.against", "Against", 1, {"Ultimates", "Disables", "Everything"},
+                                "Ultimates: enemy ultimates only. Disables: anything that stuns, sleeps, silences, "
+                                "lifts, pulls, roots, hexes or locks on to you. Everything: any ability or item its "
+                                "invulnerability stops."};
+cfg::Int stone_dodge_early{"ivy.dodge.early_ms", "Cast early by", 150, {.lo = 30, .hi = 600, .fmt = "%d ms"},
+                           "How long before the hit Stone Form goes up. Earlier is safer against a hit that comes "
+                           "sooner than forecast; later leaves more of its invulnerability for what follows."};
+cfg::Text stone_dodge_on{"ivy.dodge.on", "Also dodged", "",
+                         "Enemy abilities and items dodged whatever Against says: their icons, clicked on the card."};
+cfg::Text stone_dodge_off{"ivy.dodge.off", "Never dodged", "",
+                          "Enemy abilities and items never dodged: their icons, clicked on the card."};
 
 // ---- a switch, a mode and the aiming of each assisted ability ----
 namespace {

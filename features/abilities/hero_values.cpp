@@ -49,7 +49,6 @@ bool snipe(uintptr_t ability, float clock, Snipe& out) {
     return true;
 }
 
-bool dagger(uintptr_t ability, float& damage) { return ability && value(ability, "Damage", damage, 0); }
 
 bool owl(uintptr_t ability, float& damage, float& threshold_pct) {
     if (!ability || !value(ability, "Damage", damage, 0)) return false;

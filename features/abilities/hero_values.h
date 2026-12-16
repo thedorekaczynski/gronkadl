@@ -24,8 +24,6 @@ struct Snipe {
 };
 bool snipe(uintptr_t ability, float clock, Snipe& out);
 
-// Sleep Dagger (ability_sleep_dagger): Damage.
-bool dagger(uintptr_t ability, float& damage);
 
 // Guided Owl (ability_guided_arrow): Damage and the T3 execute threshold.
 bool owl(uintptr_t ability, float& damage, float& threshold_pct);

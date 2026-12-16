@@ -396,25 +396,29 @@ void marks_engaged() {
     scene::build(w);
     abilities::MarksLive L;
     L.time = now();
-    struct Want { const char* hero; const char* a; Color ca; const char* b; Color cb; };
+    // Each mark is its ability's icon in the mark's colour; a value under it
+    // when it has a number (features/abilities/marks.cpp).
+    struct Mark { const char* ability; Color color; const char* value; };
+    struct Want { const char* hero; Mark a, b; };
     const Want want[] = {
-        {"Haze", "Dagger kills?", rgb(0xff5d5d), "Execute", rgb(0xff8a3d)},
-        {"Abrams", "Kill at 74%?", rgb(0xffd166), "In reach", rgb(0x5ad6c8)},
-        {"Vyper", "Owl: unknown", rgb(0xb8c0cc, .8f), nullptr, {}},
+        {"Haze", {"citadel_ability_hornet_snipe", rgb(0x5ee07a), "48%"},
+         {"citadel_ability_shiv_killing_blow", rgb(0x5ee07a), ""}},
+        {"Abrams", {"citadel_ability_hornet_snipe", rgb(0xffd166), "62%"}, {"ability_guided_arrow", rgb(0xffd166), ""}},
+        {"Vyper", {"citadel_ability_hornet_snipe", rgb(0xffd166), "85%"}, {"ability_guided_arrow", rgb(0xb8c0cc, .8f), "?"}},
+    };
+    auto put = [](abilities::Tag& t, const Mark& m) {
+        t.kit = game::kit::ability(m.ability);
+        t.color = m.color;
+        snprintf(t.value, sizeof t.value, "%s", m.value);
     };
     for (int i = 0; i < w.heroes && L.n < game::kMaxHeroes; ++i)
         for (const Want& x : want) {
             if (std::strcmp(w.hero[i].name, x.hero) != 0) continue;
             abilities::HeroMarks& m = L.hero[L.n++];
             m.handle = w.hero[i].handle;
-            snprintf(m.tag[0].text, sizeof m.tag[0].text, "%s", x.a);
-            m.tag[0].color = x.ca;
-            m.n = 1;
-            if (x.b) {
-                snprintf(m.tag[1].text, sizeof m.tag[1].text, "%s", x.b);
-                m.tag[1].color = x.cb;
-                m.n = 2;
-            }
+            put(m.tag[0], x.a);
+            put(m.tag[1], x.b);
+            m.n = 2;
         }
     abilities::marks_live.back() = L;
     abilities::marks_live.publish();
@@ -706,6 +710,42 @@ int main(int argc, char** argv) {
             esp_scene(false);
         }},
         {"hero-list", [] { open_hero("Vindicta"); B.shot("hero-vindicta"); }},
+        {"hero-dodge", [] {
+            // Ivy's Stone Form dodge beside Stone Form: out of a match only the
+            // items, in one each enemy's abilities; an icon's tooltip, and a
+            // click setting it apart from Against.
+            set("ivy.dodge", "On");
+            open_hero("Ivy");
+            B.shot("Ivy-dodge");
+            esp_scene(true);
+            open_hero("Ivy");
+            B.shot("Ivy-dodge-match");
+            const ui::detail::Item* grid = nullptr;
+            for (const auto& it : ui::detail::g.items)
+                if (it.kind == 'v' && !strcmp(it.label, "dodge-grid")) grid = &it;
+            if (!grid) fprintf(stderr, "  ! no dodge grid on Ivy's page\n");
+            else {
+                // The first enemy's first ability: right of their portrait.
+                const Point first{grid->rect.x + 31 + 13, grid->rect.y + 13};
+                B.move(first);
+                B.frames(60);
+                B.shot("Ivy-dodge-tooltip");
+                B.click(first);
+                B.move({4, 4});
+                B.frames(20);
+                B.shot("Ivy-dodge-picked");
+                const cfg::Var* off = cfg::Var::find("ivy.dodge.off");
+                const cfg::Var* on = cfg::Var::find("ivy.dodge.on");
+                char a[160] = "", b[160] = "";
+                if (off) off->format(a, sizeof a);
+                if (on) on->format(b, sizeof b);
+                fprintf(stderr, "  dodge picks: off [%s] on [%s]\n", a, b);
+                B.click(first);   // back to the rule
+                B.frames(10);
+            }
+            esp_scene(false);
+            set("ivy.dodge", "Off");
+        }},
         {"hero-pages", [] {
             // Some abilities on, so both switch states and both of Assassinate's
             // modes show.
@@ -1006,7 +1046,8 @@ int main(int argc, char** argv) {
         {"esp", [] {
             esp_scene(true);
             for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::distance,
-                                 &esp::troopers, &esp::orbs, &esp::ground_orbs, &esp::owl, &esp::portrait, &esp::abilities})
+                                 &esp::troopers, &esp::orbs, &esp::ground_orbs, &esp::owl,
+                                 &esp::portrait, &esp::abilities})
                 b->set(true);
             esp::enemies_only.set(false);   // Dynamo too: an ally's cooldowns are all known
             ui::show_menu(false); B.frames(20);
@@ -1019,7 +1060,8 @@ int main(int argc, char** argv) {
             go("Visuals", "Players");
             B.shot("esp-menu");
             for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::distance, &esp::troopers,
-                                 &esp::orbs, &esp::ground_orbs, &esp::owl, &esp::portrait, &esp::abilities, &esp::enemies_only})
+                                 &esp::orbs, &esp::ground_orbs, &esp::owl, &esp::portrait,
+                                 &esp::abilities, &esp::enemies_only})
                 b->reset();
             esp_scene(false);
         }},

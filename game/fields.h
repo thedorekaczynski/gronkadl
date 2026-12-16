@@ -34,6 +34,7 @@ inline Offset net_velocity{"C_BaseEntity", "m_vecVelocity", 0x438};
 inline Offset flags{"C_BaseEntity", "m_fFlags", 0x3FC};                 // bit 0 FL_ONGROUND, sent for every pawn
 inline Offset gravity_scale{"C_BaseEntity", "m_flActualGravityScale", 0x55C};
 inline Offset owner{"C_BaseEntity", "m_hOwnerEntity", 0x51C};
+inline Offset create_time{"C_BaseEntity", "m_flCreateTime", 0x3E8};
 inline Offset collision{"C_BaseModelEntity", "m_Collision", 0x858};
 inline Offset modifier_prop{"C_BaseEntity", "m_pModifierProp", 0x348};     // CModifierProperty*
 inline Offset takes_damage{"C_BaseEntity", "m_bTakesDamage", 0x35D};
@@ -41,6 +42,16 @@ inline Offset takes_damage{"C_BaseEntity", "m_bTakesDamage", 0x35D};
 // the same time).
 inline Offset sim_time{"C_BaseEntity", "m_flSimulationTime", 0x3C0};
 } // namespace entity
+
+// An ability's entity projectile in flight (Telekinesis' homing orb, Nox
+// Nostra's bats): sent to every client.
+namespace projectile {
+inline Offset ability{"C_CitadelProjectile", "m_abilityID", 0xC40};
+inline Offset initial_velocity{"C_CitadelProjectile", "m_vInitialVelocity", 0xC28};
+inline Offset spawn{"C_CitadelProjectile", "m_vecSpawnPosition", 0xC50};
+inline Offset speed{"C_CitadelProjectile", "m_flProjectileSpeed", 0xC5C};
+inline Offset lifetime{"C_CitadelProjectile", "m_flMaxLifetime", 0xC60};
+} // namespace projectile
 
 // CNetworkVelocityVector: each axis a CNetworkedQuantizedFloat, its value first.
 namespace net_velocity {
@@ -311,6 +322,22 @@ inline Offset eye_angles{"CCitadelPlayerPawn", "m_angEyeAngles", 0xE68, "server.
 inline Offset property_map{"CitadelAbilityVData", "m_mapAbilityProperties", 0x3D0, "server.dll"};
 inline Size property_size{"CitadelAbilityProperty_t", 0xF8, "server.dll"};
 inline Offset property_value{"CitadelAbilityProperty_t", "m_strValue", 0x10, "server.dll"};
+// Where a server entity is: its body component's scene node.
+inline Offset body{"CBaseEntity", "m_CBodyComponent", 0x30, "server.dll"};
+inline Offset body_node{"CBodyComponent", "m_pSceneNode", 0x8, "server.dll"};
+inline Offset abs_origin{"CGameSceneNode", "m_vecAbsOrigin", 0xC8, "server.dll"};
+inline Offset team{"CBaseEntity", "m_iTeamNum", 0x348, "server.dll"};
+
+// Every ability's cast, as the server runs it (the client is sent its own).
+namespace cast {
+inline Offset channelling{"CCitadelBaseAbility", "m_bChanneling", 0x608, "server.dll"};
+inline Offset in_delay{"CCitadelBaseAbility", "m_bInCastDelay", 0x609, "server.dll"};
+inline Offset cooldown_end{"CCitadelBaseAbility", "m_flCooldownEnd", 0x62C, "server.dll"};
+inline Offset completed{"CCitadelBaseAbility", "m_flCastCompletedTime", 0x638, "server.dll"};
+inline Offset channel_start{"CCitadelBaseAbility", "m_flChannelStartTime", 0x63C, "server.dll"};
+inline Offset delay_start{"CCitadelBaseAbility", "m_flCastDelayStartTime", 0x640, "server.dll"};
+inline Offset delay_scale{"CCitadelBaseAbility", "m_flCastDelaySpeedScale", 0x644, "server.dll"};
+} // namespace cast
 
 // CCitadel_Ability_HoldMelee: every hero's melee (its VData sets the hero's
 // own). The client is sent these for its own pawn only: the client registers

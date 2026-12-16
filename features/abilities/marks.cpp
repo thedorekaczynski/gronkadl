@@ -1,17 +1,21 @@
-// features/abilities/marks.cpp - the marks a hero's card draws over enemies,
-// each behind its own switch on the card:
-//   Sleep Dagger: "Dagger kills" on enemies in range a ready dagger kills;
-//   Guided Owl: "Owl kills" / "Owl executes" (the T3 execute after the hit),
-//     in range or map-wide, and a notice when one becomes lethal while the
-//     ultimate is ready;
-//   Killing Blow: "Execute" on enemies under its health threshold within
-//     its leap;
-//   Assassinate: the charge that kills them;
-//   Stone Form: "In reach" on enemies it can land on from where you are.
+// features/abilities/marks.cpp - the kill marks a hero's card draws over
+// enemies: the ultimate's own icon above their head when it would kill them,
+// each behind its own switch on the card; green when you can do it now,
+// yellow when it would but not yet:
+//   Guided Owl: enemies the hit kills, or its T3 execute after the hit
+//     finishes, in range or map-wide; yellow while the ultimate cools down;
+//     and a notice when one becomes lethal while it is ready;
+//   Killing Blow: while ready, enemies under its health threshold within its
+//     leap;
+//   Assassinate: the charge that kills them under the icon ("62%"); yellow
+//     until you are scoped with the ultimate ready and charged that far (the
+//     charge Trigger fires at); none when a full charge doesn't kill.
+// An enemy that can't be hurt now gets none. A grey icon with "?" is a mark
+// whose numbers didn't read.
 // Spirit damage goes through combat/damage (your amplification, their
-// resist, their barrier). Their resist is the client's figure, which is
-// unproven for items: a mark built on it ends in "?". Killing Blow's needs
-// only their health, so it doesn't.
+// resist, their barrier). Their resist is the client's figure; whether it
+// holds an enemy's item resist is unproven (CLAUDE.md, Enemy resist).
+// Killing Blow's needs only their health.
 //
 // Built on the game's thread ten times a second (the evaluator and the stat
 // calculator are calls into the game); drawn on the render thread.
@@ -31,6 +35,7 @@
 #include "platform/events.h"
 #include "platform/notice.h"
 #include "platform/probe.h"
+#include "ui/art.h"
 #include "ui/theme.h"
 #include <algorithm>
 #include <cmath>
@@ -44,11 +49,11 @@ namespace {
 namespace ab = game::abilities;
 constexpr float kM = game::properties::kUnitsPerMetre;
 
-const Color kKill = rgb(0xff5d5d);
-const Color kExecute = rgb(0xff8a3d);
-const Color kReach = rgb(0x5ad6c8);
-const Color kCharge = rgb(0xffd166);
-const Color kNoKill = rgb(0xb8c0cc, .8f);
+// One meaning each: green, do it now; yellow, it would but not yet (still
+// charging, or on cooldown); grey, its numbers didn't read.
+const Color kReady = rgb(0x5ee07a);
+const Color kNotYet = rgb(0xffd166);
+const Color kUnknown = rgb(0xb8c0cc, .8f);
 
 Probe p_marks{"Abilities", "Marks"};
 
@@ -68,23 +73,25 @@ Seen& seen(uint32_t handle) {
     return spare;
 }
 
-void add(HeroMarks& m, Color c, const char* fmt, ...) {
-    if (m.n >= 4) return;
+// A mark: `kit`'s icon in `c`, and the value under it (null for none).
+void add(HeroMarks& m, const game::kit::Ability* kit, Color c, const char* fmt = nullptr, ...) {
+    if (m.n >= (int)(sizeof m.tag / sizeof m.tag[0])) return;
     Tag& t = m.tag[m.n++];
+    t = {};
+    t.kit = kit;
+    t.color = c;
+    if (!fmt) return;
     va_list a;
     va_start(a, fmt);
-    vsnprintf(t.text, sizeof t.text, fmt, a);
+    vsnprintf(t.value, sizeof t.value, fmt, a);
     va_end(a);
-    t.color = c;
 }
-
-float ground_distance(V3 a, V3 b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
 void build(const game::World& w) {
     MarksLive& L = marks_live.back();
     L = {};
     L.time = now();
-    const bool any = dagger_esp || owl_esp || owl_notify || blow_esp || snipe_esp || stone_reach;
+    const bool any = owl_esp || owl_notify || blow_esp || snipe_esp;
     if (!any || !w.in_match || !w.local.valid || !w.local.entity) {
         marks_live.publish();
         return;
@@ -96,15 +103,11 @@ void build(const game::World& w) {
         return;
     }
     // What each of yours can do now; -1 / false when you don't hold it.
-    const int s_dagger = values::slot_of(slots, "ability_sleep_dagger");
     const int s_owl = values::slot_of(slots, "ability_guided_arrow");
     const int s_blow = values::slot_of(slots, "citadel_ability_shiv_killing_blow");
     const int s_snipe = values::slot_of(slots, "citadel_ability_hornet_snipe");
-    const int s_stone = values::slot_of(slots, "citadel_ability_tengu_stone_form");
 
-    float dagger_dmg = 0, owl_dmg = 0, owl_pct = 0;
-    const bool dagger = dagger_esp && s_dagger >= 0 && values::ready(slots[s_dagger], w.clock) &&
-                        values::dagger(slots[s_dagger].entity, dagger_dmg);
+    float owl_dmg = 0, owl_pct = 0;
     const bool owl_ready = s_owl >= 0 && values::ready(slots[s_owl], w.clock);
     const bool owl = (owl_esp || owl_notify) && s_owl >= 0 && !slots[s_owl].locked &&
                      values::owl(slots[s_owl].entity, owl_dmg, owl_pct);
@@ -114,12 +117,7 @@ void build(const game::World& w) {
     values::Snipe snipe;
     const bool sniping = snipe_esp && s_snipe >= 0 && !slots[s_snipe].locked &&
                          values::snipe(slots[s_snipe].entity, w.clock, snipe);
-    values::Stone stone;
-    bool in_stone = false;
-    if (s_stone >= 0 && game::fields::stone_form::in_stone.usable())
-        in_stone = mem::rv<uint8_t>(slots[s_stone].entity + game::fields::stone_form::in_stone) == 1;
-    const bool reaching = stone_reach && s_stone >= 0 && !in_stone && values::ready(slots[s_stone], w.clock) &&
-                          values::stone(slots[s_stone].entity, stone);
+    const bool snipe_ready = sniping && values::ready(slots[s_snipe], w.clock);
 
     float out_pct = 0;
     const bool out_known = combat::outgoing(w.local.entity, out_pct);
@@ -139,13 +137,7 @@ void build(const game::World& w) {
                             h.states.has(game::states::no_incoming_damage);
 
         if (blowing && dist <= blow.reach && marks::executable(h.health, h.max_health, blow.pct, immune))
-            add(m, kExecute, "Execute");
-        if (dagger && dist <= dagger_range.get() * kM) {
-            if (!spirit_known) { add(m, kNoKill, "Dagger: unknown"); ++unknown; }
-            else if (combat::kills(combat::spirit_hit(dagger_dmg, out_pct, resist, barrier), h.health,
-                                   dagger_margin.get()))
-                add(m, kKill, "Dagger kills?");
-        }
+            add(m, slots[s_blow].kit, kReady);
         if (owl) {
             const bool near = owl_wide || dist <= owl_range.get() * kM;
             bool lethal = false;
@@ -154,9 +146,9 @@ void build(const game::World& w) {
                                                 h.max_health, owl_pct,
                                                 !h.states.known() || h.states.has(game::states::invulnerable), 0);
                 lethal = o.kills || o.executes;
-                if (owl_esp && near && lethal) add(m, kKill, o.kills ? "Owl kills?" : "Owl executes?");
+                if (owl_esp && near && lethal) add(m, slots[s_owl].kit, owl_ready ? kReady : kNotYet);
             } else if (owl_esp && near) {
-                add(m, kNoKill, "Owl: unknown");
+                add(m, slots[s_owl].kit, kUnknown, "?");
                 ++unknown;
             }
             Seen& s = seen(h.handle);
@@ -166,21 +158,20 @@ void build(const game::World& w) {
             }
             s.lethal = lethal;
         }
-        if (sniping && dist <= std::min(snipe_range.get() * kM, snipe.range)) {
-            if (!spirit_known) { add(m, kNoKill, "Kill: unknown"); ++unknown; }
+        if (sniping && !immune && dist <= std::min(snipe_range.get() * kM, snipe.range)) {
+            if (!spirit_known) { add(m, slots[s_snipe].kit, kUnknown, "?"); ++unknown; }
             else {
+                // The same charge the trigger fires at (snipe.cpp): body
+                // damage, your margin on top of their health.
                 marks::Snipe s = snipe.s;
                 s.damage = marks::snipe_damage(s.damage, snipe.low_bonus, snipe.low_pct, h.health, h.max_health);
-                const float need = marks::charge_needed(s, false, out_pct, resist, barrier, h.health, snipe_margin.get());
-                if (need <= s.min_charge) add(m, kKill, "Kills scoped?");
-                else if (need <= 1) add(m, kCharge, "Kill at %.0f%%?", need * 100);
-                else add(m, kNoKill, "No kill");
+                const float need = std::max(
+                    marks::charge_needed(s, false, out_pct, resist, barrier, h.health, snipe_margin.get()),
+                    s.min_charge);
+                const bool ready = snipe_ready && snipe.scope_start != 0 && snipe.charge >= need;
+                // Past a full charge it can't kill: no mark.
+                if (need <= 1) add(m, slots[s_snipe].kit, ready ? kReady : kNotYet, "%.0f%%", need * 100);
             }
-        }
-        if (reaching) {
-            const float drop = w.local.origin.z - h.origin.z;
-            const float r = marks::reach(stone.flight, drop) + stone.radius;
-            if (ground_distance(h.origin, w.local.origin) <= r) add(m, kReach, "In reach");
         }
         if (m.n) {
             ++L.n;
@@ -221,17 +212,36 @@ void draw_marks(gfx::Renderer& r, const game::Frame& f, const MarksLive& L) {
         if (!h || !h->alive || h->dormant) continue;
         const V3 top = h->has_head ? h->head + V3{0, 0, 26} : h->origin + V3{0, 0, h->maxs.z + 18};
         Point at;
-        if (!game::to_screen(f, top, at)) continue;
-        // Stacked upward from above the head, each a small pill.
-        float y = std::round(at.y);
+        if (!game::to_screen(f, top, at) || !m.n) continue;
+        // One row of tiles centred above the head, each the ability's icon
+        // in the mark's colour on the ESP's dark tile; a value under its
+        // tile when it has one.
+        constexpr float kTile = 22, kGap = 4, kValue = 16;
+        bool values = false;
+        for (int t = 0; t < m.n; ++t) values |= m.tag[t].value[0] != 0;
+        const float row = m.n * kTile + (m.n - 1) * kGap;
+        const float x0 = std::round(at.x - row * .5f);
+        const float y0 = std::round(at.y - kTile - (values ? kValue : 0));
         for (int t = 0; t < m.n; ++t) {
             const Tag& tag = m.tag[t];
-            const float w = r.text_width(tag.text, ui::F_Small) + 12, hgt = 17;
-            const Rect pill{std::round(at.x - w * .5f), y - hgt, std::round(w), hgt};
-            r.rect(pill, rgb(0x0b0e14, .78f), 8);
-            r.rect(pill, alpha(tag.color, .55f), 8, 1);
-            r.text({pill.x + 6, pill.y + 2}, tag.text, tag.color, ui::F_Small);
-            y -= hgt + 3;
+            const Rect tile{x0 + t * (kTile + kGap), y0, kTile, kTile};
+            r.rect(expand(tile, 1), rgb(0x000000, .55f), 6);
+            r.rect(tile, rgb(0x16181d, .88f), 5);
+            r.rect(tile, alpha(tag.color, .7f), 5, 1);
+            const Rect glyph{tile.x + 3, tile.y + 3, kTile - 6, kTile - 6};
+            bool drawn = false;
+            if (tag.kit) {
+                const ui::Icon g =
+                    ui::art::icon(tag.kit->icon.x, tag.kit->icon.y, tag.kit->icon.w, tag.kit->icon.h, ui::art::Look::Glyph);
+                drawn = ui::art::draw(r, glyph, g, tag.color);
+            }
+            if (!drawn) r.text_centered(tile, "?", tag.color, ui::F_Caption);
+            if (tag.value[0]) {
+                const Rect under{tile.x - 8, tile.b() + 1, kTile + 16, kValue};
+                r.text_centered({under.x + 1, under.y + 1, under.w, under.h}, tag.value, rgb(0x000000, .85f),
+                                ui::F_Small);
+                r.text_centered(under, tag.value, tag.color, ui::F_Small);
+            }
         }
     }
 }

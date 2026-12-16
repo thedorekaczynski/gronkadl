@@ -4,13 +4,14 @@
   "hero names": "daa5aa4808bf2ecbc299b4f1e6b459fc6d1ee6d47886bad8054812388f0fcf5c",
   "ability names": "bc5cbb0a7f96f7b51f3676e3213dced048aa8185624c0438ffb5277bc998b03c"
  },
- "atlas_sha256": "af5b39838f8820cb4029216464de1ef51aa759362472a571aed08eb9df3b04f0",
+ "atlas_sha256": "a63063dc4c016923bfa894ebb2804427f4a60db46e957d4bfe2ae5cc92bacdc9",
  "atlas": [
   1024,
-  1692
+  1848
  ],
  "heroes": 42,
  "abilities": 171,
+ "items": 47,
  "kit": {
   "Abrams": {
    "abilities": [

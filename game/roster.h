@@ -12,8 +12,8 @@
 
 namespace gk::game::roster {
 
-enum class Kind : uint8_t { Hero, Trooper, Orb, Crate, Sinner, GroundOrb, Owl };
-constexpr int kKinds = 7;
+enum class Kind : uint8_t { Hero, Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile };
+constexpr int kKinds = 8;
 
 // Crate variants, and a Sinner's Sacrifice in a hideout.
 enum Variant : uint8_t { kPlain = 0, kHideout = 1, kParade = 2, kTroll = 3 };
@@ -47,7 +47,11 @@ struct Entry {
 //            Sacrifice, the machine that pays souls per hit.
 //   Owl      C_Citadel_Projectile_Guided_Arrow: Grey Talon's Guided Owl
 //            (ability_guided_arrow) in flight.
+//   Projectile  any other C_CitadelProjectile or class derived from it (by
+//            its RTTI bases, not its name): an ability's entity projectile
+//            in flight, Telekinesis' homing orb, Nox Nostra's bats.
 bool classify(const char* cls, Kind& kind, uint8_t* variant = nullptr);
+inline constexpr const char* kProjectileBase = "C_CitadelProjectile";
 
 // The classes classify() names exactly, for the check against the
 // installed client (gk_tests).
@@ -69,7 +73,7 @@ void tick(uintptr_t local_pawn);
 std::span<const Entry> entries();
 void forget();
 
-struct Stats { int walked, heroes, troopers, orbs, ground_orbs, crates, sinners, owls; float ms; };
+struct Stats { int walked, heroes, troopers, orbs, ground_orbs, crates, sinners, owls, projectiles; float ms; };
 Stats stats();
 
 } // namespace gk::game::roster
