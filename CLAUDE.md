@@ -143,6 +143,10 @@ docs/architecture.md describe what exists.
   World), not yet seen in a match: ground orbs under dead troopers, gone
   when taken; an enemy Grey Talon's owl marked while it flies (Developer /
   Probes / ESP and Game / Roster count them).
+- **Live upgrade pips**: built, unit-tested and harness-rendered (Visuals /
+  Players, Ability cooldowns' gear), not yet seen in a match: Developer /
+  Probes / Abilities / Your upgrade tiers against the game's own upgrade
+  marks as you buy each tier, and an enemy bot's pips as it buys its own.
 - **Live minimap**: built and unit-tested (Visuals / World), not yet seen
   in a match: enemies on the game's map where they are, the death marker
   on a dead one, the icon back after a respawn, Developer / Minimap counting

@@ -27,6 +27,7 @@ const char* name(int element) {
     case Portrait: return "Portrait";
     case Abilities: return "Abilities";
     case HealthNumber: return "Health number";
+    case Distance: return "Distance";
     }
     return "?";
 }

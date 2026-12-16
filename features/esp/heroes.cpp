@@ -18,39 +18,39 @@ namespace gk::esp {
 namespace {
 
 Color color_for(const game::Hero& h, game::Sight s) {
-    if (s == game::Sight::Lost) return last_known_color;
     if (!h.enemy) return box_team;
-    switch (s) {
-    case game::Sight::Seen: return box_visible;
-    case game::Sight::Hidden: return box_hidden;
-    case game::Sight::Lost: return last_known_color;
-    }
-    return box_visible;
+    return s == game::Sight::Seen ? box_visible : box_hidden;
 }
 
+// A hero the client stopped hearing about (Sight::Lost) isn't drawn: where
+// it was is no longer where it is.
 bool wanted(const game::Hero& h, game::Sight s) {
-    if (!h.alive) return false;
+    if (!h.alive || s == game::Sight::Lost) return false;
     if (enemies_only && !h.enemy) return false;
     if (visible_only && s != game::Sight::Seen) return false;
-    if (s == game::Sight::Lost && !last_known) return false;
     return true;
+}
+
+// From your feet to its, in metres, as the rest of the ESP measures range;
+// -1 without a local hero.
+float metres_to(const game::World& w, const game::Hero& h) {
+    return w.local.valid ? game::range_to(w, h.origin) / kUnitsPerMetre : -1;
 }
 
 void draw_hero(gfx::Renderer& r, const game::Frame& f, const game::Hero& h, game::Sight s, Rect b) {
     const Color c = color_for(h, s);
-    const bool lost = s == game::Sight::Lost;
-    if (skeleton && !lost && h.segments) mark::figure(r, f, h, skeleton_color, 1.2f);
+    if (skeleton && h.segments) mark::figure(r, f, h, skeleton_color, 1.2f);
     if (box) mark::box(r, b, c, box_style);
-    // The rest where the user put it (features/esp/layout). A hero last seen
-    // a while ago has no bar or cooldowns: those numbers stopped being read.
+    // The rest where the user put it (features/esp/layout).
+    const float metres = metres_to(*f.world, h);
     Items items;
-    items_for(r, h, b, lost, f.world->clock, items);
+    items_for(r, h, b, metres, f.world->clock, items);
     // With the menu open they can be dragged on the hero (features/esp/edit).
     if (edit::live()) {
         edit::seen(h.handle, b, items);
         edit::adjust(items);
     }
-    draw_elements(r, h, b, c, lost, f.world->clock, items);
+    draw_elements(r, h, b, c, metres, f.world->clock, items);
 }
 
 // One place says what state ESP as a whole is in: heroes or units.

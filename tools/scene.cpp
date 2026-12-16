@@ -33,8 +33,12 @@ game::Hero hero(const char* who, const char* player, V3 feet, float tall, int hp
     name(h.player, sizeof h.player, player);
     figure(h, feet, tall);
     // Its kit's four, cooldowns unknown: what the client has of another player.
+    // No upgrades bought (the player data is sent for everyone).
     if (const game::kit::Hero* k = game::kit::hero_named(who))
-        for (int i = 0; i < 4; ++i) h.slot[i].kit = game::kit::signature(*k, i);
+        for (int i = 0; i < 4; ++i) {
+            h.slot[i].kit = game::kit::signature(*k, i);
+            h.slot[i].tiers = 0;
+        }
     return h;
 }
 
@@ -111,6 +115,8 @@ void build(game::World& w) {
     game::Hero haze = hero("Haze", "nightjar", {520, 170, 0}, 78, 430, 720, true);
     slot(haze, 0, 96, 104.4f);    // Sleep Dagger: 4.4 s of 8 left (another player's: the server would say only the ult)
     slot(haze, 3, 40, 162);       // the ultimate: 62 s left
+    haze.slot[0].tiers = 2;       // two upgrades on the first, one on the second
+    haze.slot[1].tiers = 1;
     w.hero[w.heroes++] = haze;
     game::Hero abrams = hero("Abrams", "tollbooth", {760, -260, 0}, 96, 1390, 1500, true);
     abrams.slot[3].known = abrams.slot[3].locked = true;   // not trained yet
@@ -121,6 +127,8 @@ void build(game::World& w) {
     game::Hero dynamo = hero("Dynamo", "ally", {640, -40, 0}, 88, 900, 1100, false);
     for (int i = 0; i < 4; ++i) slot(dynamo, i, 0, 0);    // all known and ready...
     slot(dynamo, 1, 92, 115);                              // ...but the second: 15 s left
+    dynamo.slot[0].tiers = 3;                              // fully upgraded
+    dynamo.slot[2].tiers = 1;
     w.hero[w.heroes++] = dynamo;
 
     const int hp[] = {275, 210, 120, 275};

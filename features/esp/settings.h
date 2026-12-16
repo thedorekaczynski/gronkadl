@@ -30,10 +30,11 @@ inline cfg::Bool skeleton{"esp.skeleton", "Skeleton", false};
 inline cfg::Color skeleton_color{"esp.color.skeleton", "Skeleton colour", rgb(0xffffff, .8f)};
 inline cfg::Bool portrait{"esp.portrait", "Hero portrait", false, "The hero's picture beside the box."};
 inline cfg::Bool abilities{"esp.abilities", "Ability cooldowns", true, "Their abilities, dimmed while on cooldown."};
+inline cfg::Bool upgrades{"esp.abilities.upgrades", "Upgrade pips", true,
+                          "Under each ability, a mark for each of its three upgrades: lit once bought."};
+inline cfg::Bool distance{"esp.distance", "Distance", false, "How far the hero is from you, in metres."};
 inline cfg::Bool enemies_only{"esp.enemies_only", "Enemies only", false};
 inline cfg::Bool visible_only{"esp.visible_only", "Only heroes in sight", false};
-inline cfg::Bool last_known{"esp.last_known", "Last known position", false, "Heroes out of sight stay where they were last seen."};
-inline cfg::Color last_known_color{"esp.color.last_known", "Last known colour", rgb(0x80868c, .7f)};
 inline cfg::Float hide_text_below{"esp.hide_text_below", "Hide labels below", 28, {.lo = 0, .hi = 160, .fmt = "%.0f px"},
                                   "Boxes shorter than this lose their labels. Boxes stay at any range."};
 inline cfg::Bool edit_on_screen{"esp.edit_on_screen", "Edit on the hero", true,
@@ -57,6 +58,9 @@ inline Spot spot[layout::kElements] = {
     // Beside the bar's top, in the lane past it.
     {{"esp.layout.health_number.side", "Health number side", layout::Left, {"Left", "Right", "Top", "Bottom"}},
      {"esp.layout.health_number.order", "Health number order", 1, {.lo = 0, .hi = 9}}},
+    // Under the abilities.
+    {{"esp.layout.distance.side", "Distance side", layout::Bottom, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.distance.order", "Distance order", 1, {.lo = 0, .hi = 9}}},
 };
 static_assert(sizeof spot / sizeof spot[0] == layout::kElements, "a saved spot for every element");
 

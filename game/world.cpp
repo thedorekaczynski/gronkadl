@@ -4,6 +4,7 @@
 #include "game/heroes.h"
 #include "game/kit.h"
 #include "game/local.h"
+#include "game/properties.h"
 #include "game/roster.h"
 #include "game/skeleton.h"
 #include "core/clock.h"
@@ -69,6 +70,9 @@ void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
         if (const kit::Hero* k = h.known ? kit::hero_named(h.name) : nullptr)
             for (int i = 0; i < 4; ++i)
                 if (!c->slot[i].kit) c->slot[i].kit = kit::signature(*k, i);
+        // The tiers bought, from the player data the server sends for everyone.
+        for (abilities::Slot& s : c->slot)
+            s.tiers = s.kit ? (int8_t)properties::upgrade_tiers(controller, properties::ability_id(s.kit->id)) : int8_t(-1);
         c->at = g_time;
     }
     for (int i = 0; i < 4; ++i) h.slot[i] = c->slot[i];
@@ -358,6 +362,26 @@ void probe_cooldowns(const World& w) {
     p_cooldowns.set("%s", buf);
 }
 
+// Your upgrade tiers per slot, as the ESP's pips read anyone's: against the
+// game's own ability upgrade display.
+Probe p_tiers{"Abilities", "Your upgrade tiers"};
+void probe_tiers(const World& w) {
+    if (!w.local.entity) { p_tiers.set("-"); return; }
+    const uintptr_t controller = controller_of(w.local.entity);
+    abilities::Slot s[4];
+    abilities::signature(w.local.entity, s);
+    char buf[160];
+    int used = 0;
+    buf[0] = 0;
+    for (int i = 0; i < 4 && used >= 0 && used < (int)sizeof buf; ++i) {
+        const char* name = s[i].kit ? s[i].kit->name : "?";
+        const int t = s[i].kit ? properties::upgrade_tiers(controller, properties::ability_id(s[i].kit->id)) : -1;
+        if (t < 0) used += snprintf(buf + used, sizeof buf - used, "%s%.12s ?", i ? "; " : "", name);
+        else used += snprintf(buf + used, sizeof buf - used, "%s%.12s %d", i ? "; " : "", name, t);
+    }
+    p_tiers.set("%s", buf);
+}
+
 void send(World& w, bool force_scripts = false) {
     w.serial = ++g_serial;
     g_render.back() = w;
@@ -417,6 +441,7 @@ void build(double time, bool in_match) {
                         in_match ? "" : ", no match");
         probe_states(w);
         probe_cooldowns(w);
+        probe_tiers(w);
         if (g_vault_seen || g_vault_odd != -1) {
             char buf[160];
             int used = snprintf(buf, sizeof buf, "m_iVaultState seen:");

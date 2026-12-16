@@ -33,6 +33,8 @@ namespace L = layout;
 
 namespace {
 
+constexpr float kSampleMetres = 27;   // how far the stage's hero stands
+
 // The hero on the stage: a made-up enemy wearing the picked hero's kit, one
 // ability counting down and the ultimate ready, as a match would show them.
 game::Hero sample(const game::kit::Hero& k, float clock) {
@@ -46,6 +48,7 @@ game::Hero sample(const game::kit::Hero& k, float clock) {
         game::abilities::Slot& s = h.slot[i];
         s.kit = game::kit::signature(k, i);
         s.known = true;
+        s.tiers = (int8_t)i;   // none bought on the first, all three on the ultimate
     }
     // The first ability: 8 s cooldowns, ready for 2 s between.
     const float start = std::floor(clock / 10) * 10;
@@ -138,7 +141,7 @@ void layout_card() {
     Rect b{0, 0, bw, bh};
     {
         Items at_origin;
-        items_for(r, h, b, false, clock, at_origin);
+        items_for(r, h, b, kSampleMetres, clock, at_origin);
         const L::Placed p = L::place(b, at_origin, kElementGap);
         Rect all = b;
         for (int e = 0; e < L::kElements; ++e)
@@ -194,7 +197,7 @@ void layout_card() {
 
     // The saved layout, and where a drag would put things.
     Items items;
-    items_for(r, h, b, false, clock, items);
+    items_for(r, h, b, kSampleMetres, clock, items);
     L::Placed saved;
     {
         // Laid out once without drawing, for hit tests and drop slots.
@@ -226,7 +229,7 @@ void layout_card() {
     }
 
     L::Placed placed;
-    draw_elements(r, h, b, c, false, clock, shown_items, &placed);
+    draw_elements(r, h, b, c, kSampleMetres, clock, shown_items, &placed);
 
     // What can be grabbed, and what is held.
     if (dragging && g_drag.element >= 0) {

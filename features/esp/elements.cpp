@@ -15,6 +15,12 @@ namespace {
 float portrait_side(Rect b) { return std::clamp(std::round(b.h * .2f), 18.f, 34.f); }
 float tile_size(Rect b) { return std::clamp(std::round(b.w * .2f), 14.f, 24.f); }
 
+// "27 m"; tenths under 10 m.
+void metres_text(float m, char (&out)[16]) {
+    if (m < 10) snprintf(out, sizeof out, "%.1f m", m);
+    else snprintf(out, sizeof out, "%.0f m", m);
+}
+
 } // namespace
 
 void read_spots(Items& items) {
@@ -31,14 +37,14 @@ void save_spots(const Items& items) {
     }
 }
 
-void items_for(gfx::Renderer& r, const game::Hero& h, Rect b, bool lost, float clock, Items& out) {
+void items_for(gfx::Renderer& r, const game::Hero& h, Rect b, float metres, float clock, Items& out) {
     for (auto& it : out) it = {};
     read_spots(out);
     // Small boxes keep their bar only: labels on a distant hero are noise.
     const bool text = b.h >= hide_text_below;
 
     L::Item& hp = out[L::Health];
-    hp.on = health && h.max_health > 0 && !lost;
+    hp.on = health && h.max_health > 0;
     hp.bar = true;
     const float w = std::max(1.f, std::round(health_width));
     hp.across = {std::round(b.w), w};
@@ -67,18 +73,26 @@ void items_for(gfx::Renderer& r, const game::Hero& h, Rect b, bool lost, float c
     pic.across = pic.along = {side, side};
 
     L::Item& ab = out[L::Abilities];
-    ab.on = text && abilities && !lost && clock > 0;
+    ab.on = text && abilities && clock > 0;
     const float t = tile_size(b);
-    const Point row = mark::abilities_size(t, false), column = mark::abilities_size(t, true);
+    const Point row = mark::abilities_size(t, false, upgrades), column = mark::abilities_size(t, true, upgrades);
     ab.across = {row.x, row.y};
     ab.along = {column.x, column.y};
+
+    L::Item& far = out[L::Distance];
+    far.on = text && distance && metres >= 0;
+    if (far.on) {
+        char m[16];
+        metres_text(metres, m);
+        far.across = far.along = {r.text_width(m, ui::F_Caption), r.font_height(ui::F_Caption)};
+    }
 }
 
-void draw_elements(gfx::Renderer& r, const game::Hero& h, Rect b, Color frame, bool lost, float clock, const Items& items,
+void draw_elements(gfx::Renderer& r, const game::Hero& h, Rect b, Color frame, float metres, float clock, const Items& items,
                    L::Placed* placed) {
     const L::Placed p = L::place(b, items, kElementGap);
     if (placed) *placed = p;
-    const Color name = lost ? last_known_color.get() : name_color.get();
+    const Color name = name_color.get();
 
     const float frac = h.max_health > 0 ? (float)h.health / (float)h.max_health : 0;
     if (p.shown[L::Health]) mark::health_bar(r, p.rect[L::Health], frac, p.vertical[L::Health]);
@@ -99,7 +113,13 @@ void draw_elements(gfx::Renderer& r, const game::Hero& h, Rect b, Color frame, b
     if (p.shown[L::Portrait]) mark::portrait(r, p.rect[L::Portrait], h, frame);
     if (p.shown[L::Abilities]) {
         const Rect a = p.rect[L::Abilities];
-        mark::abilities(r, {a.x, a.y}, tile_size(b), h, clock, p.vertical[L::Abilities]);
+        mark::abilities(r, {a.x, a.y}, tile_size(b), h, clock, p.vertical[L::Abilities], upgrades);
+    }
+    if (p.shown[L::Distance]) {
+        const Rect t = p.rect[L::Distance];
+        char m[16];
+        metres_text(metres, m);
+        mark::label(r, t.center().x, t.y, m, alpha(name, .75f), ui::F_Caption);
     }
 }
 

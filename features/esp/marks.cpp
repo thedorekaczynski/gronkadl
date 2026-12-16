@@ -123,20 +123,32 @@ void portrait(gfx::Renderer& r, Rect at, const game::Hero& h, Color frame) {
     r.rect(at, frame, rad, 1);
 }
 
-Point abilities_size(float size, bool vertical) {
+namespace {
+// Under each tile: its 2 px bar 2 px down, then, with pips, 2 px pips 2 px
+// under that.
+float under(bool pips) { return pips ? 8.f : 4.f; }
+} // namespace
+
+Point abilities_size(float size, bool vertical, bool pips) {
     size = std::round(size);
-    const float gap = std::max(2.f, std::round(size * .12f));
-    // Each tile has its 2 px bar 2 px under it.
-    return vertical ? Point{size, 4 * (size + 4) + 3 * gap} : Point{4 * size + 3 * gap, size + 4};
+    const float gap = std::max(2.f, std::round(size * .12f)), u = under(pips);
+    return vertical ? Point{size, 4 * (size + u) + 3 * gap} : Point{4 * size + 3 * gap, size + u};
 }
 
-float abilities(gfx::Renderer& r, Point at, float size, const game::Hero& h, float clock, bool vertical) {
+float abilities(gfx::Renderer& r, Point at, float size, const game::Hero& h, float clock, bool vertical, bool pips) {
     size = std::round(size);
-    const float gap = std::max(2.f, std::round(size * .12f));
+    const float gap = std::max(2.f, std::round(size * .12f)), u = under(pips);
     for (int i = 0; i < 4; ++i) {
         const game::abilities::Slot& s = h.slot[i];
-        const Rect tile = vertical ? Rect{std::round(at.x), std::round(at.y + i * (size + 4 + gap)), size, size}
+        const Rect tile = vertical ? Rect{std::round(at.x), std::round(at.y + i * (size + u + gap)), size, size}
                                    : Rect{std::round(at.x + i * (size + gap)), std::round(at.y), size, size};
+        // Its three upgrades: a mark each, lit once bought; none when the
+        // tiers weren't read.
+        if (pips && s.tiers >= 0) {
+            const float pw = std::floor((size - 4) / 3);
+            for (int t = 0; t < 3; ++t)
+                r.rect({tile.x + t * (pw + 2), tile.b() + 6, pw, 2}, t < s.tiers ? rgb(0xc9b6ff) : rgb(0x343740));
+        }
         const float rad = std::round(size * .2f);
         r.rect(expand(tile, 1), alpha(kRim, .8f), rad + 1);
         r.rect(tile, rgb(0x16181d, .85f), rad);
@@ -175,7 +187,7 @@ float abilities(gfx::Renderer& r, Point at, float size, const game::Hero& h, flo
             r.rect({track.x, track.y, std::round(size * p), 2}, cooling ? rgb(0xf5b83d) : rgb(0x4ade80));
         }
     }
-    return vertical ? abilities_size(size, true).y : 4 * size + 3 * gap;
+    return vertical ? abilities_size(size, true, pips).y : 4 * size + 3 * gap;
 }
 
 } // namespace gk::esp::mark

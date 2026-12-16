@@ -185,6 +185,23 @@ GK_TEST(99, "ability values with no entity: ids and upgrade bits") {
     check(pr::upgrade_info((uintptr_t)controller, 12345, &listed) == 0x00010000 && !listed,
           "not listed: bits 1, no upgrades, as the game takes it", "");
     check(pr::upgrade_info(0, 249410288u) == 0x00010000, "no controller: the same", "");
+
+    // Tiers, by the client's EAbilityUpgradeBits: TRAINED 1, TIER_1..3 2, 4, 8.
+    check(pr::tiers_of(0) == 0 && pr::tiers_of(1) == 0, "not trained, or trained with none bought: 0", "");
+    check(pr::tiers_of(3) == 1 && pr::tiers_of(7) == 2 && pr::tiers_of(15) == 3, "one, two, all three (FULLY_UPGRADED 15)", "");
+    check(pr::tiers_of(0x8001) == 0 && pr::tiers_of(1 | 16) == 0, "bits past the tiers don't count", "");
+    check(pr::upgrade_tiers((uintptr_t)controller, 249410288u) == 2, "bits 7 listed: two tiers", "%d",
+          pr::upgrade_tiers((uintptr_t)controller, 249410288u));
+    check(pr::upgrade_tiers((uintptr_t)controller, 33) == 1, "bits 3: one", "");
+    check(pr::upgrade_tiers((uintptr_t)controller, 12345) == 0, "not listed: none bought", "");
+    check(pr::upgrade_tiers(0, 249410288u) == -1, "no controller: unknown, not 0", "");
+    const int none = 0;
+    std::memcpy((void*)vec, &none, 4);
+    check(pr::upgrade_tiers((uintptr_t)controller, 249410288u) == 0, "an empty vector: none bought", "");
+    const int junk = -5;
+    std::memcpy((void*)vec, &junk, 4);
+    check(pr::upgrade_tiers((uintptr_t)controller, 249410288u) == -1, "a count that can't be: unknown", "");
+    std::memcpy((void*)vec, &count, 4);
     check(pr::source_name(pr::Source::Formula) == std::string("formula"), "the formula's figure says so", "");
 }
 

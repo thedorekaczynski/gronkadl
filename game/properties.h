@@ -99,6 +99,13 @@ uint32_t ability_id(const char* name);
 // their controller's m_vecAbilityUpgradeState: the bits in the high 16. Not
 // listed: bits 1 (no upgrades), as the game takes it. A memory read.
 uint32_t upgrade_info(uintptr_t controller, uint32_t id, bool* listed = nullptr);
+// The client's EAbilityUpgradeBits: TRAINED 1, then a bit for each tier
+// bought, TIER_1 2, TIER_2 4, TIER_3 8 (FULLY_UPGRADED is 15). How many
+// tiers the bits hold, 0-3. Pure.
+constexpr int tiers_of(uint32_t bits) { return (int)((bits >> 1) & 1) + (int)((bits >> 2) & 1) + (int)((bits >> 3) & 1); }
+// How many tiers that player bought for the ability, 0-3; -1 when their
+// upgrade state couldn't be read. A memory read.
+int upgrade_tiers(uintptr_t controller, uint32_t id);
 // The ability's VData by id: the game's own lookup. Game thread.
 uintptr_t vdata_by_id(uint32_t id);
 bool formula_ready();          // found, and not refused

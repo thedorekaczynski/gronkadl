@@ -1005,7 +1005,7 @@ int main(int argc, char** argv) {
         // ESP over the made-up match (tools/scene): what the game would show.
         {"esp", [] {
             esp_scene(true);
-            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::last_known,
+            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::distance,
                                  &esp::troopers, &esp::orbs, &esp::ground_orbs, &esp::owl, &esp::portrait, &esp::abilities})
                 b->set(true);
             esp::enemies_only.set(false);   // Dynamo too: an ally's cooldowns are all known
@@ -1018,7 +1018,7 @@ int main(int argc, char** argv) {
             ui::show_menu(true); B.frames(30);
             go("Visuals", "Players");
             B.shot("esp-menu");
-            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::last_known, &esp::troopers,
+            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::distance, &esp::troopers,
                                  &esp::orbs, &esp::ground_orbs, &esp::owl, &esp::portrait, &esp::abilities, &esp::enemies_only})
                 b->reset();
             esp_scene(false);

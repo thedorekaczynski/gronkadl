@@ -376,28 +376,50 @@ uint32_t ability_id(const char* name) {
     return h;
 }
 
-uint32_t upgrade_info(uintptr_t controller, uint32_t id, bool* listed) {
+namespace {
+
+// The ability's entry in the controller's m_vecAbilityUpgradeState: its info
+// and whether it is listed. False when the vector couldn't be read.
+bool upgrade_entry(uintptr_t controller, uint32_t id, uint32_t& info, bool& listed) {
     namespace u = fields::upgrade_state;
     namespace pd = fields::player_data;
-    if (listed) *listed = false;
-    constexpr uint32_t kNone = 1u << 16;   // bits 1: no upgrades, as the game takes a missing entry
-    if (!controller || !pd::ability_upgrades.usable() || !u::item_id.usable() || !u::info.usable()) return kNone;
+    listed = false;
+    if (!controller || !pd::ability_upgrades.usable() || !u::item_id.usable() || !u::info.usable()) return false;
     const uintptr_t vec = controller + fields::controller::player_data + pd::ability_upgrades;
     int count = 0;
     uintptr_t data = 0;
-    if (!mem::read(vec, &count, sizeof count) || !mem::read(vec + 8, &data, sizeof data)) return kNone;
+    if (!mem::read(vec, &count, sizeof count) || !mem::read(vec + 8, &data, sizeof data)) return false;
     const int stride = u::size;
-    if (count <= 0 || count > 64 || data < 0x10000 || stride <= 0) return kNone;
+    if (count == 0) return true;   // nothing upgraded yet
+    if (count < 0 || count > 64 || data < 0x10000 || stride <= 0) return false;
     for (int i = 0; i < count; ++i) {
         const uintptr_t e = data + (uintptr_t)i * (uintptr_t)stride;
-        uint32_t item = 0, info = 0;
-        if (!mem::read(e + u::item_id, &item, sizeof item)) return kNone;
+        uint32_t item = 0;
+        if (!mem::read(e + u::item_id, &item, sizeof item)) return false;
         if (item != id) continue;
-        if (!mem::read(e + u::info, &info, sizeof info)) return kNone;
-        if (listed) *listed = true;
-        return info;
+        if (!mem::read(e + u::info, &info, sizeof info)) return false;
+        listed = true;
+        return true;
     }
-    return kNone;
+    return true;
+}
+
+} // namespace
+
+uint32_t upgrade_info(uintptr_t controller, uint32_t id, bool* listed) {
+    constexpr uint32_t kNone = 1u << 16;   // bits 1: no upgrades, as the game takes a missing entry
+    uint32_t info = 0;
+    bool in = false;
+    const bool read = upgrade_entry(controller, id, info, in);
+    if (listed) *listed = in;
+    return read && in ? info : kNone;
+}
+
+int upgrade_tiers(uintptr_t controller, uint32_t id) {
+    uint32_t info = 0;
+    bool listed = false;
+    if (!upgrade_entry(controller, id, info, listed)) return -1;
+    return listed ? tiers_of(info >> 16) : 0;
 }
 
 uintptr_t vdata_by_id(uint32_t id) {

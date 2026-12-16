@@ -18,7 +18,7 @@
 namespace gk::esp::layout {
 
 // New elements go last: the saved spots (esp.layout.*) are by element.
-enum Element : int { Health, HeroName, PlayerName, Portrait, Abilities, HealthNumber, kElements };
+enum Element : int { Health, HeroName, PlayerName, Portrait, Abilities, HealthNumber, Distance, kElements };
 enum Side : int { Left, Right, Top, Bottom };
 
 const char* name(int element);   // "Health bar"

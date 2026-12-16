@@ -105,7 +105,10 @@ The evaluator calls it with the upgrade info from
   searched by `AbilityUpgradeState_t::m_ItemID` for the ability's id. It is
   sent for every player. An ability not listed has bits 1, no upgrades.
 
-The upgrade bits are the high 16 bits of `m_nUpgradeInfo`.
+The upgrade bits are the high 16 bits of `m_nUpgradeInfo`. They are the
+client's `EAbilityUpgradeBits` (its schema enum): `NOT_TRAINED` 0, `TRAINED`
+1, `TIER_1` 2, `TIER_2` 4, `TIER_3` 8, `FULLY_UPGRADED` 15. The ESP's
+upgrade pips count bits 1 to 3 (`properties::upgrade_tiers`).
 
 ### The stat context
 

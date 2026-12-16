@@ -12,7 +12,6 @@ void players() {
     ui::begin_disabled(!enabled);
     ui::toggle(enemies_only, ui::Icon::skull);
     ui::toggle(visible_only, ui::Icon::eye_off);
-    ui::toggle_color(last_known, last_known_color, ui::Icon::clock);
     ui::toggle(edit_on_screen, ui::Icon::move);
     ui::end_disabled();
 
@@ -37,6 +36,11 @@ void players() {
     ui::toggle_color(skeleton, skeleton_color, ui::Icon::person);
     ui::toggle(portrait, ui::Icon::user_secret);
     ui::toggle(abilities, ui::Icon::sparkles);
+    if (ui::gear("Ability cooldowns")) {
+        ui::toggle(upgrades);
+        ui::end_gear();
+    }
+    ui::toggle(distance, ui::Icon::ruler);
     ui::end_disabled();
 
     ui::card("Colours");

@@ -37,7 +37,7 @@ Each layer uses only the layers above it.
 | `screen`, `angles` | where a hero is on screen (only parts that don't swing set the box); view-angle maths |
 | `command` | the CreateMove seam: the newest command in the ring, bound and handed to features (`on_command`), every write read back |
 | `trace`, `los` | the engine's own point trace, and line of sight on the game's thread: self-tested, cached, budgeted |
-| `abilities` | what sits in each slot right now (forms, copied ultimates), cooldowns and charges, by class |
+| `abilities` | what sits in each slot right now (forms, copied ultimates), cooldowns, charges and upgrade tiers bought, by class |
 | `convars` | console variables by name through tier0's ICvar (`sv_gravity`, `sv_friction`, ...) |
 | `weapon`, `ballistics` | a gun's or an ability's bullet from its VData (`m_mapWeaponInfos`), an ability's entity projectile (`m_mapProjectileInfos`), and their flight: speed along the aim, gravity added each tick before the move, range and lifetime |
 | `vdata`, `properties` | an entity's VData and the keyed maps in it; an ability's property by name from the game's own evaluator, marked Live (your hero's), Client (another hero's: what the client knows of them), Formula (another hero's ability with no entity on the client: the evaluator's own GetValueWithUpgrades on a view of ours, with their networked upgrade bits and a stat context the game builds for their pawn) or Base (the VData's text, "8m" in units). Each ability class keeps a view per property its code reads, listed in one array: the initializer, the remover and the evaluator are found by shape, the array only walked when exactly one remover names it, and each view checked to be still in it before the call; the formula's pieces are found from the evaluator and its refresh (docs/abilities/values.md). A hero's stat (`stat`, ids by name in `stats.h`): the stat calculator GetValueWithUpgrades asks, on a context built for the pawn with ability id 0, as the game's movement code does |
@@ -52,7 +52,7 @@ Each layer uses only the layers above it.
 
 | folder | what |
 |---|---|
-| `esp` | boxes, health, names, portraits and ability cooldowns on heroes; troopers, air and ground orbs, an enemy Grey Talon's Guided Owl; a layout you drag (`layout` is pure, `elements` draws for both the world and the preview, `preview` is the stage with the hero's real mesh, `edit` is the same drag on real heroes) |
+| `esp` | boxes, health, names, portraits, distance, and ability cooldowns with their upgrades on heroes (a hero the client stopped hearing about isn't drawn); troopers, air and ground orbs, an enemy Grey Talon's Guided Owl; a layout you drag (`layout` is pure, `elements` draws for both the world and the preview, `preview` is the stage with the hero's real mesh, `edit` is the same drag on real heroes) |
 | `aim` | target pick, headshot ratio, the hand model (`motion`, `hand`), pSilent on the command, the FOV circle |
 | `trigger` | fires while a target is under the crosshair |
 | `reload` | active reload: presses reload once inside the window of each reload, on the game thread. The window is the client's (`m_flNextAttackDelayStartTime` + `m_flAttackDelayPauseTotalTime` to `m_flNextAttackDelayEndTime`, at the gun VData's `m_flActionReloadTimingStart` fraction, open for `m_flActionReloadTimingDuration` seconds), only while the gun is reloading, its `m_bCanActiveReload` is set and its owner holds `MODIFIER_STATE_CAN_ACTIVE_RELOAD`. What it did: Developer, probes, Reload |
