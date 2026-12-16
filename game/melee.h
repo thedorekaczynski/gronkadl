@@ -16,11 +16,11 @@
 //                  m_flCollisionDistance.
 //   Attacking      triggered: each victim it chose is queued as a pending
 //                  hit, dealt at its deadline.
-// A pending hit's deadline is the trigger plus a delay: none when the attack
-// can't be parried; for a human victim, that player's latency plus ticks,
-// capped by citadel_melee_hit_delay_max_time (0.16 s); for a bot, the cap or
-// none. Each tick the server tries a pending victim's parry before dealing
-// any damage: a parry active at any tick before the deadline blocks it.
+// A pending hit's deadline is the trigger plus a delay the server sets per
+// victim: none when the attack can't be parried, else at most
+// citadel_melee_hit_delay_max_time (0.16 s). Each tick the server tries a
+// pending victim's parry before dealing any damage: a parry active at any
+// tick before the deadline blocks it.
 //
 // The client is sent none of the melee state for another player (it is
 // owner-only); the attacker's position and velocity it does have.

@@ -1,6 +1,7 @@
 // game/server.h - the match's server, when it runs in this process.
 //
-// A bot match is a listen server: the game's server.dll runs beside the
+// A match this game hosts (the sandbox, or a map loaded from the console,
+// whoever plays in it) is a listen server: the game's server.dll runs beside the
 // client, and its entities hold what the client is only partly sent. An
 // enemy's melee (CCitadel_Ability_HoldMelee: its state, attack and times)
 // reaches only its owner and observers: the client registers each of those

@@ -158,7 +158,9 @@ int scan(const game::World& w, Danger* out, int max, int* seen) {
         Swing c;
         if (M::swing(pawn, c.swing)) {
             if (seen) ++*seen;
-            forecast(h, h.origin, kAhead, rules, c.attacker);
+            // Idle, charging or attacking: only its queued hits count, and
+            // those need no path. A dash needs the attacker's.
+            if (c.swing.phase == M::Phase::Dashing) forecast(h, h.origin, kAhead, rules, c.attacker);
             c.target = mine;
             c.eye = h.has_head ? std::max(32.f, h.head.z - h.origin.z) : h.maxs.z * .9f;
             c.delay_max = delay_max;

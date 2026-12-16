@@ -16,8 +16,9 @@ only: another player's charge, dash and attack never reach it. The parry's
 fields (`CCitadel_Ability_MeleeParry`) carry no such group and reach
 everyone.
 
-A bot match is a listen server: `server.dll` runs in the same process as the
-client. Its entities hold every melee's state, and auto parry reads them
+A match the game hosts itself (the sandbox, or a map loaded from the
+console, with any bots in it) is a listen server: `server.dll` runs in the
+same process as the client. Its entities hold every melee's state, and auto parry reads them
 there (`game/server`, `game/melee`). In a match hosted elsewhere there is no
 server to read, and auto parry waits with that reason.
 
@@ -44,14 +45,11 @@ The melee is a state machine (`EMeleeHold_AttackState`), its state in
    a pending hit: a 0x40-byte record on the ability with the deadline at +0,
    the victim's handle at +4 and the `AttackData_t` at +8.
 
-A pending hit's deadline is the trigger plus a delay:
-
-- none when the attack can't be parried (`m_bCanBeParried` off);
-- for a bot or a non-player victim, `citadel_melee_hit_delay_max_time`
-  (0.16 s);
-- for a human victim, that player's latency plus ticks, capped by the same
-  convar. The function that computes it logs "Melee lagcomp was clamped due
-  to excess latency" when the cap applies.
+A pending hit's deadline is the trigger plus a delay the server sets per
+victim: none when the attack can't be parried (`m_bCanBeParried` off), and
+otherwise at most `citadel_melee_hit_delay_max_time` (0.16 s). The function
+that computes it logs "Melee lagcomp was clamped due to excess latency" when
+that cap applies. Auto parry takes the cap as the latest the hit can land.
 
 Each tick, before any damage is dealt, the server tries each pending
 victim's parry. A parry up at any tick before the deadline blocks the hit.

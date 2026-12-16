@@ -3,7 +3,9 @@
 // a melee or a Puddle Punch will connect (features/combat/incoming).
 //
 // Every enemy's melee state is the server's (the client is sent only its
-// own), so this needs the match's server in this process: a bot match.
+// own), so this needs the match's server in this process: a match the game
+// hosts (the sandbox, a map loaded from the console). Every enemy pawn is
+// read the same way.
 // Our own parry is read from the client, in the server's time. A press
 // that starts no parry within kRetry is pressed again.
 #include "core/clock.h"
@@ -55,7 +57,7 @@ void on_command(game::Command& c) {
         return;
     }
     if (!game::server::ready()) {
-        feature.set(Health::Waiting, "needs the match's server in this process (a bot match)");
+        feature.set(Health::Waiting, "needs a match your game hosts (the sandbox, or a map you loaded)");
         return say("server: %s", game::server::status());
     }
     if (!held_key.usable()) {
