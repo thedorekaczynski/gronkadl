@@ -134,6 +134,33 @@ off: `console "sv_cheats 1" "givegold 5000"` for souls.
 The one list. Delete an item when it lands; the code and
 docs/architecture.md describe what exists.
 
+### Goal
+
+Finish every item below, one after another, without stopping between
+them. Stop only when each has landed or is blocked on something only the
+owner can do; name the block and go on to the next.
+
+1. Take the next item that can be done now, build work first. A "Live"
+   item needs a sandbox match: `tools\live.ps1 reload`, then its tests.
+2. Source of truth first (Rules above). When the owner states how the game
+   behaves, test it in the match at once, through the Developer probes
+   and `live.ps1 console`. Whether an ability can be cast comes from the
+   game's own check (`game/orders` through `values::ready`), never a
+   cooldown test of our own.
+3. Build it in the right layer: shared logic once in `game/` or
+   `features/combat/`, a feature in its own folder.
+4. QA it (Build and test above); run the long QA in the background and keep
+   working meanwhile; look at every new or changed shot.
+5. Update this list: delete what landed, rewrite what moved (what is left,
+   what is unknown). Update docs/ to match.
+6. Commit with a conventional prefix, push to the open pull request's
+   branch and bring its description up to date. Never push to master,
+   merge or force-push without the owner's word.
+
+When the list is done or every item left is blocked: a report of what
+landed (commits), what is blocked and why, and the live checks still
+owed.
+
 ### Combat and HUD
 
 - **Live active reload**: built and unit-tested (Combat / Trigger, Reload),
