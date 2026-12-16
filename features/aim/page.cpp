@@ -20,7 +20,6 @@ void general() {
     ui::choice(mode, ui::Icon::sliders);
     ui::end_disabled();
     ui::select(point, ui::Icon::crosshair_dot);
-    ui::toggle(lead, ui::Icon::running);
     ui::select(selection, ui::Icon::list);
     ui::slider(fov, ui::Icon::circle);
     ui::toggle(limit_heads, ui::Icon::gauge);

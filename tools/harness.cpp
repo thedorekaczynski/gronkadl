@@ -922,7 +922,7 @@ int main(int argc, char** argv) {
             B.frames(12);
             B.shot("keybind-hint");
         }},
-        {"scroll", [] { go("Combat", "Aim", "General"); B.wheel(B.center("Soul orbs"), -3); B.frames(30); B.shot("scrolled"); }},
+        {"scroll", [] { go("Visuals", "Players"); B.wheel(B.center("Hero name"), -3); B.frames(30); B.shot("scrolled"); }},
         {"search", [] {
             go("Combat", "Aim", "General");
             B.key('F', true); B.type("fov"); B.frames(30); B.shot("search");

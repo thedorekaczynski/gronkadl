@@ -194,8 +194,9 @@ void on_command(game::Command& c) {
             covered = "Only the head is visible, and this engagement isn't a headshot";
         }
     }
-    // Where the bullet meets it (combat/lead): the gun's own flight and the
-    // target's path a tick at a time. The point itself when either is unknown.
+    // Where the bullet meets it (combat/lead), always: the gun's own flight and
+    // the target's path a tick at a time, jumps and falls included. The point
+    // itself when either is unknown.
     V3 aim_at = tg.point;
     float bias = 0;
     if (i >= 0) {
@@ -203,13 +204,13 @@ void on_command(game::Command& c) {
         if (gun.known) bias = gun.vertical_bias;
         L.lead_why = gun.known ? "" : gun.why;
         combat::Lead ld;
-        if (lead && gun.known && combat::lead(w, tg, c.eye, gun.flight, ld)) {
+        if (gun.known && combat::lead(w, tg, c.eye, gun.flight, ld)) {
             aim_at = ld.aim;
             L.lead_time = (float)ld.time;
             L.lead_point = ld.meet;
         } else {
             L.lead_time = -1;
-            if (gun.known) L.lead_why = lead ? "the bullet can't reach it" : "off";
+            if (gun.known) L.lead_why = "the bullet can't reach it";
         }
         L.has_point = true;
         L.locked = active;

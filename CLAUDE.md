@@ -202,12 +202,6 @@ docs/architecture.md describe what exists.
   invisibility left out and marked Invisible, and one in Stone Form marked
   Invulnerable. Unknown until then: whether the client is sent an
   invisible enemy's states at all.
-- **Pages that read as designed**: Dodge (your dodges on the left, the
-  enemy attacks in one grid on the right) and Aim (how it aims and moves on
-  the left, who and what it draws on the right, no scroll at the default
-  size) are done; every other page next: grouping, hierarchy and spacing so
-  a page isn't a stack of identical rows, and nothing scrolls at the
-  default size that doesn't have to.
 - **Dodge by moving, what is known** (for the dash and anything after it):
   - Ability bullets: one `CCitadelBulletManager` (its RTTI vtable), a map
     of handlers, each with a vector of live `CCitadel_Bullet_Base`; a bullet

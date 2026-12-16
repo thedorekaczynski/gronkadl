@@ -43,9 +43,6 @@ inline cfg::Bool limit_heads{"aim.headshots.limit", "Limit headshots", false,
                              "Decides per engagement whether the head may be targeted; otherwise Head aims at the chest."};
 inline cfg::Float head_ceiling{"aim.headshots.ceiling", "Headshot ceiling", 45, {.lo = 0, .hi = 100, .fmt = "%.0f%%"},
                                "How often an engagement may target the head."};
-inline cfg::Bool lead{"aim.lead", "Lead moving targets", true,
-                      "Aims where your bullet meets the target: its speed and drop from your gun, the target's "
-                      "movement stepped forward a tick at a time, jumps and falls included."};
 inline cfg::Float fov{"aim.fov", "Field of view", 20, {.lo = .1f, .hi = 180, .fmt = "%.1f\xC2\xB0", .log = true},
                       "The full cone: 90\xC2\xB0 reaches 45\xC2\xB0 from the crosshair."};
 
