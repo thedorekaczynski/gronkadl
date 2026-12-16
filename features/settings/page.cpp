@@ -25,11 +25,6 @@ void menu() {
     ui::keybind(key, ui::Icon::keyboard);
     ui::toggle(take_input, ui::Icon::mouse);
     ui::toggle(developer, ui::Icon::code);
-
-    ui::card("About");
-    ui::stat("Build", "%s%s%s", build::hash(), build::dirty()[0] ? "+" : "", build::dirty());
-    ui::stat("Built", "%s", build::time());
-    if (log::path()[0]) ui::stat("Log", "%s", log::path());
 }
 
 // A profile action's result, on screen: "Saved profile ranked", or why not.
@@ -71,7 +66,6 @@ void profiles() {
     ui::end_disabled();
 
     ui::card("Everything");
-    ui::stat("Live config", "%s", config::status());
     if (ui::button("Reload the live config", ui::Style::Secondary, "Back to what is saved on disk.", ui::Icon::refresh)) config::load();
     if (ui::button(g_reset_armed ? "Click again to reset every setting" : "Reset every setting", ui::Style::Danger,
                    "Back to defaults, binds included. The live config is overwritten on the next autosave.", ui::Icon::trash)) {

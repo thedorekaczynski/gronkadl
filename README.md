@@ -1,7 +1,8 @@
 # gronkadl
 
 An overlay and assists for Deadlock (Source 2), for local `-insecure` bot
-matches: ESP, silent aim and trigger, and per-hero ability assists, on its own
+matches: ESP, enemies on the game's minimap, silent aim and trigger, and
+per-hero ability assists, on its own
 D3D11 renderer and menu (no ImGui).
 
 **Sandbox only.** The game is launched with `-insecure` (VAC off for the
@@ -56,7 +57,7 @@ from the installed game).
 |---|---|
 | `core/`, `gfx/`, `platform/`, `ui/` | logging and memory, the renderer, settings and events, the menu |
 | `game/` | everything read from the game |
-| `features/` | one folder per feature: ESP, aim, trigger, abilities, HUD, developer pages |
+| `features/` | one folder per feature: ESP, minimap, aim, trigger, abilities, HUD, developer pages |
 | `app/` | the DLL: hooks, threads, unload |
 | `launcher/`, `loader/` | the loader's decisions (tested in `gk_tests`), and its window |
 | `tools/` | the harness, tests, test host, injector, live script and the generators that read the game's data |

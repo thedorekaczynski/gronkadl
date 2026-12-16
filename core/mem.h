@@ -46,8 +46,20 @@ size_t function_size(Module m, uintptr_t at);
 uintptr_t function_start(Module m, uintptr_t at);
 // RIP-relative target: a 4-byte displacement at match+disp, instruction length len.
 uintptr_t rip(uintptr_t match, int disp, int len);
+// Every `lea r64,[rip+disp32]` in the image's executable sections that lands
+// on `target`, the first `max` of them into `out`; returns how many there are.
+int lea_refs(Module m, uintptr_t target, uintptr_t* out, int max);
+// The same for every `call rel32` to `target`. A byte that only looks like a
+// call (inside another instruction) can be counted: check what calls it.
+int call_refs(Module m, uintptr_t target, uintptr_t* out, int max);
+// Whether code bytes hold a [reg+disp32] operand with this displacement: a
+// ModRM with mod 10 right before it, or one with mod 10 and a SIB byte
+// before that.
+bool reads_disp(const uint8_t* code, size_t n, int32_t disp);
 
-// MSVC RTTI: the vtable of a class by its mangled name (".?AVCFoo@@").
+// MSVC RTTI: the vtable of a class by its mangled name (".?AVCFoo@@"). Also
+// on an image mapped as data (the tests): its pointers are still the ones
+// for its preferred base.
 uintptr_t rtti_vtable(Module m, const char* mangled, int this_offset = -1);
 // The demangled-ish class name of an object (from its vtable's RTTI), or null.
 const char* rtti_name(uintptr_t object);

@@ -29,6 +29,12 @@ HWND render_window();
 bool command_install();
 bool command_installed();
 
+// ---- minimap.cpp ----
+// Hooks the game's minimap update once client.dll and the schema are in.
+// Resolves once, like the command seam.
+bool minimap_install();
+bool minimap_installed();
+
 // ---- los.cpp ----
 // Resolves the engine trace once client.dll is in and attaches line of
 // sight (game/los.h); the tick refreshes its probes and runs the watchdog.

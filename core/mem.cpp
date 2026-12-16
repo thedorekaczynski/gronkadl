@@ -208,6 +208,69 @@ uintptr_t rip(uintptr_t match, int disp, int len) {
 }
 
 namespace {
+// Every instruction start in the image's executable sections that `match`
+// (bytes at `at`, `len` of them readable) says lands on `target`; the first
+// `max` into `out`, returning how many there are.
+template <class Match>
+int code_refs(Module m, uintptr_t target, uintptr_t* out, int max, Match match) {
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (!m || !read(m.base, &dos, sizeof dos) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
+        !read(m.base + dos.e_lfanew, &nt, sizeof nt) || nt.Signature != IMAGE_NT_SIGNATURE)
+        return 0;
+    const uintptr_t sections =
+        m.base + dos.e_lfanew + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) + nt.FileHeader.SizeOfOptionalHeader;
+    int n = 0;
+    uint8_t b[0x1000 + 8];
+    for (int s = 0; s < nt.FileHeader.NumberOfSections; ++s) {
+        IMAGE_SECTION_HEADER h{};
+        if (!read(sections + s * sizeof h, &h, sizeof h) || !(h.Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        const uintptr_t lo = m.base + h.VirtualAddress;
+        const uintptr_t hi = std::min<uintptr_t>(lo + h.Misc.VirtualSize, m.base + m.size);
+        for (uintptr_t page = lo; page < hi; page += 0x1000) {
+            // Each page with the next one's first bytes: an instruction across the edge.
+            const size_t take = (size_t)std::min<uintptr_t>(hi - page, sizeof b);
+            if (take < 7 || !read(page, b, take)) continue;
+            const size_t starts = std::min<size_t>(take - 6, 0x1000);
+            for (size_t i = 0; i < starts; ++i) {
+                if (!match(b + i, page + i, target)) continue;
+                if (n < max) out[n] = page + i;
+                ++n;
+            }
+        }
+    }
+    return n;
+}
+
+int32_t disp_at(const uint8_t* p) {
+    int32_t d;
+    memcpy(&d, p, 4);
+    return d;
+}
+} // namespace
+
+int lea_refs(Module m, uintptr_t target, uintptr_t* out, int max) {
+    return code_refs(m, target, out, max, [](const uint8_t* b, uintptr_t at, uintptr_t t) {
+        return (b[0] == 0x48 || b[0] == 0x4C) && b[1] == 0x8D && (b[2] & 0xC7) == 0x05 &&
+               at + 7 + (intptr_t)disp_at(b + 3) == t;
+    });
+}
+
+int call_refs(Module m, uintptr_t target, uintptr_t* out, int max) {
+    return code_refs(m, target, out, max,
+                     [](const uint8_t* b, uintptr_t at, uintptr_t t) { return b[0] == 0xE8 && at + 5 + (intptr_t)disp_at(b + 1) == t; });
+}
+
+bool reads_disp(const uint8_t* b, size_t n, int32_t disp) {
+    for (size_t p = 2; p + 4 <= n; ++p) {
+        if (disp_at(b + p) != disp) continue;
+        const uint8_t m1 = b[p - 1], m2 = b[p - 2];
+        if (((m1 & 0xC0) == 0x80 && (m1 & 7) != 4) || ((m2 & 0xC0) == 0x80 && (m2 & 7) == 4)) return true;
+    }
+    return false;
+}
+
+namespace {
 uintptr_t find_string(Module m, const char* s) {
     const size_t n = strlen(s) + 1;
     if (!m || n > 255 || n > m.size) return 0;
@@ -241,12 +304,20 @@ uintptr_t rtti_vtable(Module m, const char* mangled, int this_offset) {
         }
     }
     if (!col) return 0;
+    // The vtable's slot -1 holds the locator's address. Loaded, that is the
+    // relocated one; mapped as data, the one for the preferred base.
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    uintptr_t unrelocated = col;
+    if (read(m.base, &dos, sizeof dos) && dos.e_magic == IMAGE_DOS_SIGNATURE &&
+        read(m.base + dos.e_lfanew, &nt, sizeof nt) && nt.Signature == IMAGE_NT_SIGNATURE)
+        unrelocated = col - m.base + (uintptr_t)nt.OptionalHeader.ImageBase;
     for (uintptr_t page = m.base; page < m.base + m.size; page += 0x1000) {
         const size_t take = std::min<size_t>((m.base + m.size) - page, sizeof buf);
         if (!read(page, buf, take)) continue;
         for (size_t i = 0; i + 8 <= take; i += 8) {
             uintptr_t v; memcpy(&v, buf + i, 8);
-            if (v == col) return page + i + 8;
+            if (v == col || v == unrelocated) return page + i + 8;
         }
     }
     return 0;

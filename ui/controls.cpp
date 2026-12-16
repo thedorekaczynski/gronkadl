@@ -431,8 +431,11 @@ static bool select_impl(const char* label, const char* help, Icon icon, cfg::Var
     // As wide as its longest option needs, up to what the label leaves free.
     float widest = 0;
     for (int i = 0; i < count; ++i) widest = std::max(widest, tw(names[i], F_Body));
+    // Narrower than the usual control when that keeps the label whole and the
+    // longest option still fits.
     const float room = g.lay.w - std::ceil(tw(label, F_Label)) - (icon != Icon::None ? 23 : 0) - 20;
-    s.ctrl_w = std::max(M().ctrl_w, std::min(std::ceil(widest) + 9 + 30, room));
+    const float need = std::ceil(widest) + 9 + 30;
+    s.ctrl_w = need <= room ? std::min(std::max(M().ctrl_w, need), room) : std::max(M().ctrl_w, room);
     RowOut o;
     if (!row(s, o)) return false;
     return select_core(o.id ^ 0x5e1, o.ctrl, v, names, count, false);

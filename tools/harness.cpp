@@ -15,6 +15,9 @@
 #include "features/esp/edit.h"
 #include "features/esp/preview.h"
 #include "features/esp/settings.h"
+#include "features/crosshair/crosshair.h"
+#include "features/crosshair/settings.h"
+#include "features/minimap/settings.h"
 #include "features/scripts/scripts.h"
 #include "game/angles.h"
 #include "game/frame.h"
@@ -649,6 +652,46 @@ int main(int argc, char** argv) {
         {"players", [] { go("Visuals", "Players"); B.shot("players"); }},
         {"world", [] { go("Visuals", "World"); B.shot("world"); }},
         {"crosshair", [] { go("Visuals", "Crosshair"); B.shot("crosshair"); }},
+        // The crosshair over the made-up match, from a made-up gun: the ring
+        // at a 2 degree spread, each style, and a shotgun's circle.
+        {"crosshair-draw", [] {
+            esp_scene(true);
+            crosshair::enabled.set(true);
+            crosshair::Shot gun{.gun = true, .cone = 2, .pellets = 1};
+            crosshair::fake_shot(&gun);
+            ui::show_menu(false);
+            const Rect crop{(float)B.W / 2 - 110, (float)B.H / 2 - 110, 220, 220};
+            const char* names[] = {"dot", "cross", "circle", "t", "classic"};
+            for (int s = crosshair::Dot; s <= crosshair::Classic; ++s) {
+                crosshair::style.set(s);
+                B.frames(2);
+                char name[48];
+                snprintf(name, sizeof name, "crosshair-%s", names[s]);
+                B.shot(name, crop);
+            }
+            crosshair::dot.set(true);
+            gun.cone = .6f;
+            B.frames(2);
+            B.shot("crosshair-tight-dot", crop);
+            gun = {.gun = true, .cone = 4.5f, .pellets = 8};
+            B.frames(2);
+            B.shot("crosshair-shotgun", crop);
+            gun.gun = false;   // no gun in hand: the mark alone
+            B.frames(2);
+            B.shot("crosshair-no-gun", crop);
+            crosshair::fake_shot(nullptr);
+            for (cfg::Var* v : {(cfg::Var*)&crosshair::enabled, (cfg::Var*)&crosshair::style, (cfg::Var*)&crosshair::dot}) v->reset();
+            ui::show_menu(true);
+            B.frames(30);
+            esp_scene(false);
+        }},
+        {"minimap", [] {
+            go("Visuals", "World");
+            minimap::enabled.set(true);
+            B.frames(6);
+            B.shot("world-minimap-on");
+            minimap::enabled.set(false);
+        }},
         {"heroes", [] { open_hero("Shiv"); B.shot("heroes-shiv"); }},
         {"hero-haze", [] { open_hero("Haze"); B.shot("hero-haze"); }},
         {"hero-playing", [] {
@@ -958,7 +1001,7 @@ int main(int argc, char** argv) {
         {"esp", [] {
             esp_scene(true);
             for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::last_known,
-                                 &esp::troopers, &esp::orbs, &esp::portrait, &esp::abilities})
+                                 &esp::troopers, &esp::orbs, &esp::ground_orbs, &esp::owl, &esp::portrait, &esp::abilities})
                 b->set(true);
             esp::enemies_only.set(false);   // Dynamo too: an ally's cooldowns are all known
             ui::show_menu(false); B.frames(20);
@@ -970,8 +1013,8 @@ int main(int argc, char** argv) {
             ui::show_menu(true); B.frames(30);
             go("Visuals", "Players");
             B.shot("esp-menu");
-            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::last_known,
-                                 &esp::troopers, &esp::orbs, &esp::portrait, &esp::abilities, &esp::enemies_only})
+            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::last_known, &esp::troopers,
+                                 &esp::orbs, &esp::ground_orbs, &esp::owl, &esp::portrait, &esp::abilities, &esp::enemies_only})
                 b->reset();
             esp_scene(false);
         }},

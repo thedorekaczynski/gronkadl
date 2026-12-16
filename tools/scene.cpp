@@ -132,6 +132,10 @@ void build(game::World& w) {
     // The second is still rising out of its trooper: its window opens in half a second.
     w.unit[w.units - 3].from = 100.5f;
     w.unit[w.units - 3].until = 103.5f;
+    // Souls a trooper left on the ground, and an enemy Grey Talon's owl overhead.
+    const V3 ground[] = {{700, -340, 6}, {735, -310, 6}};
+    for (const V3& o : ground) w.unit[w.units++] = unit(game::UnitKind::GroundOrb, o, false, 0);
+    w.unit[w.units++] = unit(game::UnitKind::Owl, {900, 260, 260}, true, 0);
 }
 
 bool load_map_props(const std::string& path, MapProps& out) {

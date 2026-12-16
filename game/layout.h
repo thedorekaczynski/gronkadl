@@ -274,4 +274,24 @@ inline constexpr const char* kGetViewAngles =
     "48 83 C0 50 48 8D 14 49 48 C1 E2 05 48 03 C2 C3 48 8D 81 ? ? ? ? C3";
 inline constexpr int kGetCount = 17, kGetRecords = 33, kGetAngles = 56;
 
+// ---- the minimap (game/minimap) ----
+// C_NetworkUtlVectorBase: the count (int32) at +0, the elements at +8. The
+// minimap update compares its row index with [team + m_vecFOWEntities].
+inline constexpr int kNetVectorCount = 0x0, kNetVectorData = 0x8;
+// The update: the function CHudMinimap's constructor registers with the UI
+// scheduler. lea rdx,[rip+update] comes first, the call within this many
+// bytes (between them: the binding's address into rcx, the panel's fields).
+inline constexpr const char* kMinimapRegister = "48 8D 15";   // lea rdx,[rip+disp32]
+inline constexpr int kMinimapRegisterCall = 32;
+inline constexpr size_t kMinimapBodyMax = 0x4000;   // the update, the constructor: larger is something else
+inline constexpr int kMinimapTeamsMax = 16;         // team records (five in a match), not players
+inline constexpr int kMinimapRowsMax = 4096;        // more rows than this is not a row list
+
+// game/spread: where the spread fields are read, and the function that calls
+// the spread function for a shot (a short wrapper, not a fire routine).
+inline constexpr int kSpreadReadsMax = 256;
+inline constexpr int kSpreadCallersMax = 64;
+inline constexpr size_t kSpreadWrapperMax = 0x400;
+inline constexpr float kSpreadMaxDeg = 89;   // a spread at 90 degrees or more isn't a cone
+
 } // namespace gk::game::layout

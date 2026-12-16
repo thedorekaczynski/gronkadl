@@ -131,11 +131,23 @@ docs/architecture.md describe what exists.
   reloadStart`, window = reloadStart + span × `m_flActionReloadTimingStart`
   ± `m_flActionReloadTimingDuration` / 2 (a fraction of the live reload,
   then seconds).
-- **Crosshair**: our own crosshair, the live spread ring from the weapon's
-  `m_currentFireSpread`, shotgun mode.
+- **Live crosshair**: built and harness-rendered (Visuals / Crosshair), not
+  yet seen in a match: the ring against where shots land (`firetest` with
+  the ring on), Developer / Probes / Crosshair against the game's own
+  crosshair as it opens, and a shotgun's circle. Unknown until then:
+  whether pellets scatter past the cone (`m_flPelletScatterFactor`).
 - **Chams**: hero materials through walls, from the game's own shaders.
 - **Parry**: auto-parry on the contact timing, Puddle Punch included.
-- **Minimap**: enemies on the game's own minimap, fed before its FoW copy.
+- **Live ground orbs and owl**: built and harness-rendered (Visuals /
+  World), not yet seen in a match: ground orbs under dead troopers, gone
+  when taken; an enemy Grey Talon's owl marked while it flies (Developer /
+  Probes / ESP and Game / Roster count them).
+- **Live minimap**: built and unit-tested (Visuals / World), not yet seen
+  in a match: enemies on the game's map where they are, the death marker
+  on a dead one, the icon back after a respawn, Developer / Minimap counting
+  edits and every one put back. Unknown until then: whether the client is
+  sent enemy pawns it can't see (if not, it shows no more than the game
+  does), and whether the game's own targeting rules still hide some.
 - **Dodge** (scoped, not started): enemy **ability** projectiles, not gun
   fire: `C_CitadelProjectile` entities and ability bullets (Sleep Dagger
   flies as a bullet), stepped forward against our own movement stepped
@@ -158,7 +170,6 @@ docs/architecture.md describe what exists.
   - Unproven: an enemy ability bullet or entity projectile seen live on the
     client (the bots cast none in the run), homing targets (server only),
     and which command the default roll key sends.
-- **Essence Bomb**: Lady Geist's bomb trajectory and its live check.
 - **Hit evidence**: the BulletHit/Damage messages, to measure whether
   predicted shots and casts land.
 - **Chat**: send a chat message from the overlay

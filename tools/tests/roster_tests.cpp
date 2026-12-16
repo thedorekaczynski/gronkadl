@@ -25,10 +25,14 @@ GK_TEST(90, "roster: classes") {
     check(is("C_NPC_Trooper", roster::Kind::Trooper) && is("C_NPC_TrooperBoss", roster::Kind::Trooper),
           "lane troopers, the boss included");
     check(none("C_NPC_TrooperNeutral") && none("C_NPC_TrooperNeutralNodeMover"), "not the neutral camps");
-    check(is("CItemXP", roster::Kind::Orb), "the soul orb is CItemXP");
-    check(none("C_Citadel_Pickup_AssignedCurrencies"), "the missed bounty under a dead trooper is not an orb");
-    check(none("C_Citadel_Pickup_Gold") && none("C_Citadel_Pickup_Health") && none("C_Citadel_PickupItemSpawner"),
-          "nor any other pickup");
+    check(is("CItemXP", roster::Kind::Orb), "the air orb is CItemXP");
+    check(is("C_Citadel_Pickup_AssignedCurrencies", roster::Kind::GroundOrb),
+          "the ground orb is the missed bounty under a dead trooper");
+    check(none("C_Citadel_Pickup_Gold") && none("C_Citadel_Pickup_Health") && none("C_Citadel_PickupItemSpawner") &&
+              none("C_Citadel_Pickup_SoulBag"),
+          "no other pickup");
+    check(is("C_Citadel_Projectile_Guided_Arrow", roster::Kind::Owl), "Grey Talon's owl in flight");
+    check(none("C_Citadel_Projectile_Archer_ChargedShot") && none("C_CitadelProjectile"), "not his other projectiles");
 }
 
 GK_TEST(90, "roster: crates and Sinner's Sacrifices") {

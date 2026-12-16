@@ -113,13 +113,6 @@ const char* state_word(const View& v) {
     return "";
 }
 
-std::string bytes(size_t n) {
-    char buf[32];
-    if (n >= (1u << 20)) snprintf(buf, sizeof buf, "%.1f MB", n / 1048576.0);
-    else snprintf(buf, sizeof buf, "%zu KB", (n + 1023) / 1024);
-    return buf;
-}
-
 // A row for what it printed, the lines behind its gear.
 void output(const View& v) {
     if (v.output.empty()) return;
@@ -165,8 +158,6 @@ void script_card(const View& v) {
         if (ui::buttons("Allow it?", {"Allow"}) == 0) script::approve(v.file);
         break;
     case State::Running: {
-        ui::stat("Memory", "%s of 16 MB", bytes(v.memory).c_str());
-        ui::stat("Time", "%.2f ms a second", v.cost_ms);
         output(v);
         const int b = v.header.permissions.empty()
                           ? ui::buttons("Actions", {"Reload"})
@@ -186,11 +177,6 @@ void script_card(const View& v) {
         break;
     case State::Off: break;
     }
-
-    char file[160];
-    snprintf(file, sizeof file, "%s%s%s%s", v.file.c_str(), v.header.version.empty() ? "" : " · v",
-             v.header.version.c_str(), v.example ? " · example" : "");
-    ui::stat("File", "%s", file);
 }
 
 // What it may do, each as the person is asked it, in full (wrapped, never
@@ -214,13 +200,8 @@ void permissions_card(const View& v) {
 // ---- Scripts / Library ------------------------------------------------------------------------
 
 void library() {
-    int running = 0, waiting = 0, off = 0, broken = 0;
-    for (const auto& v : g_views) {
-        running += v->state == State::Running;
-        waiting += v->state == State::Waiting;
-        off += v->state == State::Off || v->state == State::Denied;
-        broken += v->state == State::Failed || v->state == State::Stopped || v->state == State::Invalid;
-    }
+    int waiting = 0;
+    for (const auto& v : g_views) waiting += v->state == State::Waiting;
     ui::column(0);
     if (ui::card("Scripts", script::all.get() ? "" : "All off")) {
         ui::toggle(script::all, ui::Icon::power);
@@ -233,13 +214,9 @@ void library() {
             const int own = (int)std::count_if(g_views.begin(), g_views.end(), [](const auto& v) { return !v->switched_off; });
             ui::callout(ui::Tone::Neutral, "Every script is switched off. Switch them on and each runs as its own switch "
                         "says (%d of %zu on).", own, g_views.size());
-        } else {
-            ui::stat_tone("Running", running ? ui::Tone::Good : ui::Tone::Neutral, "%d", running);
-            if (waiting) ui::stat_tone("Asking to run", ui::Tone::Warn, "%d", waiting);
-            if (off) ui::stat("Off", "%d", off);
-            if (broken) ui::stat_tone("Failed", ui::Tone::Bad, "%d", broken);
-            if (waiting) ui::callout(ui::Tone::Warn, "%s", waiting == 1 ? "A script is waiting for your answer: open it from the list."
-                                                                         : "Scripts are waiting for your answer: open each from the list.");
+        } else if (waiting) {
+            ui::callout(ui::Tone::Warn, "%s", waiting == 1 ? "A script is waiting for your answer: open it from the list."
+                                                            : "Scripts are waiting for your answer: open each from the list.");
         }
         if (ui::button("Refresh", ui::Style::Secondary,
                        "Reads every script in the folder again: new files show up, removed ones go, and the ones that run restart.",

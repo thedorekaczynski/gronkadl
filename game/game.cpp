@@ -5,11 +5,13 @@
 #include "game/entities.h"
 #include "game/enums.h"
 #include "game/local.h"
+#include "game/minimap.h"
 #include "game/players.h"
 #include "game/properties.h"
 #include "game/roster.h"
 #include "game/schema.h"
 #include "game/skeleton.h"
+#include "game/spread.h"
 #include "game/view.h"
 #include "game/world.h"
 #include "core/clock.h"
@@ -33,6 +35,7 @@ void say(const char* s) {
 void new_session(const char* why) {
     local::forget();
     roster::forget();
+    minimap::forget();
     view::reset();
     g_in_match.store(false);
     GK_INFO("[game] new session: %s", why);
@@ -55,6 +58,9 @@ void tick() {
     if (enums::summary().status == enums::Status::NotYet) enums::resolve();
     // The bullet speed resolver: one scan, its record fields from the schema.
     if (!bullet_speed::searched()) bullet_speed::find(engine::client());
+    // The spread of the next shot, for the crosshair: the same, from the
+    // weapon's spread fields.
+    if (!spread::searched()) spread::find(engine::client());
     // Ability values: the game's own evaluator and its property views.
     if (!properties::searched()) properties::find(engine::client());
     // The view the camera renders from, for Steer camera.

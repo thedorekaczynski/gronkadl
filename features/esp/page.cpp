@@ -15,7 +15,6 @@ void players() {
     ui::toggle_color(last_known, last_known_color, ui::Icon::clock);
     ui::toggle(edit_on_screen, ui::Icon::move);
     ui::end_disabled();
-    if (enabled) ui::stat("On screen", "%d of %d hero%s", live.drawn, live.heroes, live.heroes == 1 ? "" : "es");
 
     layout_card();
 
@@ -54,15 +53,17 @@ void players() {
 void world() {
     ui::card("Troopers");
     ui::toggle_color(troopers, trooper_color, ui::Icon::users);
-    if (troopers) ui::stat("On screen", "%d enemy trooper%s", live.troopers, live.troopers == 1 ? "" : "s");
 
     ui::card("Soul orbs");
     ui::toggle_color(orbs, orb_color, ui::Icon::circle_dot);
-    ui::begin_disabled(!orbs);
+    ui::toggle_color(ground_orbs, ground_orb_color, ui::Icon::circle);
+    ui::begin_disabled(!orbs && !ground_orbs);
     ui::choice(orb_style, ui::Icon::crosshair_dot);
     ui::slider(orb_range, ui::Icon::ruler);
     ui::end_disabled();
-    if (orbs) ui::stat("On screen", "%d in range", live.orbs);
+
+    ui::card("Abilities");
+    ui::toggle_color(owl, owl_color, ui::Icon::crow);
 }
 
 ui::Page p_players{"Visuals", "Players", "ESP", players, ui::Icon::users, 0, 10};

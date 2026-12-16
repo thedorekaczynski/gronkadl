@@ -96,6 +96,7 @@ void worker() {
         config::autosave_tick();
         game::tick();
         if (!command_installed()) command_install();   // once client.dll is in; tries once
+        if (!minimap_installed()) minimap_install();   // the same, after the schema
         los_install();                                 // the same; then its watchdog
         los_tick(t0);
         outside::tick(t0);

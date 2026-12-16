@@ -123,6 +123,9 @@ void read_player(uintptr_t controller, Hero& h) {
     const uintptr_t pd = controller + f::controller::player_data;
     const int max = mem::rv<int>(pd + f::player_data::health_max);
     if (max > 0 && max < 100000) h.max_health = max;
+    uint8_t alive = 2;
+    if (f::player_data::alive.usable() && mem::read(pd + f::player_data::alive, &alive, 1) && alive <= 1)
+        h.living = (int8_t)alive;
     h.level = mem::rv<int>(pd + f::player_data::level);
     char name[32]{};
     if (mem::read(controller + f::controller::player_name, name, sizeof name)) {
@@ -267,8 +270,15 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     if (mem::rv<uint8_t>(node + f::node::dormant)) return false;
     u = {};
     u.handle = r.handle;
-    u.kind = r.kind == roster::Kind::Orb ? UnitKind::Orb : UnitKind::Trooper;
+    switch (r.kind) {
+    case roster::Kind::Orb: u.kind = UnitKind::Orb; break;
+    case roster::Kind::GroundOrb: u.kind = UnitKind::GroundOrb; break;
+    case roster::Kind::Owl: u.kind = UnitKind::Owl; break;
+    default: u.kind = UnitKind::Trooper; break;
+    }
     if (u.kind == UnitKind::Orb && !read_window(e, clock, u)) return false;
+    // A ground orb already taken: flying to whoever took it.
+    if (u.kind == UnitKind::GroundOrb && ents::from_handle(mem::rv<uint32_t>(e + f::pickup::vacuum_target))) return false;
     u.origin = mem::rv<V3>(node + f::node::abs_origin);
     if (!finite(u.origin)) return false;
     u.team = mem::rv<uint8_t>(e + f::entity::team);

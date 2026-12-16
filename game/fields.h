@@ -104,6 +104,11 @@ inline Size info_size{"CCitadelWeaponInfo", 0x918};
 inline Offset shot_number{"CCitadel_Ability_PrimaryWeapon", "m_nShotNumber", 0x1858};   // counts the gun's shots
 inline Offset clip{"CCitadel_Ability_PrimaryWeapon", "m_iClip", 0x1830};                // rounds left in the magazine
 inline Offset in_reload{"CCitadel_Ability_PrimaryWeapon", "m_bInReload", 0x185C};
+// The spread, in degrees: the client's spread function scales the current
+// spread and adds the penalty and the fire spread (game/spread).
+inline Offset current_spread{"CCitadel_Ability_PrimaryWeapon", "m_currentSpread", 0x18D0};
+inline Offset spread_penalty{"CCitadel_Ability_PrimaryWeapon", "m_flSpreadPenalty", 0x1840};
+inline Offset fire_spread{"CCitadel_Ability_PrimaryWeapon", "m_currentFireSpread", 0x18D8};
 // An ability's entity projectiles (C_CitadelProjectile): the same ordered map.
 inline Offset projectiles{"CitadelAbilityVData", "m_mapProjectileInfos", 0x1A8};
 inline Size projectile_size{"CCitadelProjectileVData", 0x3D8};
@@ -142,6 +147,7 @@ inline Offset tracking{"CCitadelProjectileVData", "m_flTrackingDuration", 0x3BC}
 namespace weapon_info {
 inline Offset handler{"CCitadelWeaponInfo", "m_eBulletHandlerType", 0xC};
 inline Offset bullets{"CCitadelWeaponInfo", "m_iBullets", 0x18};
+inline Offset perfect_first{"CCitadelWeaponInfo", "m_bFirstShotPerfectAccuracy", 0x1AC};
 inline Offset range{"CCitadelWeaponInfo", "m_flRange", 0x50};
 inline Offset charges_up{"CCitadelWeaponInfo", "m_bChargesUp", 0xBA};
 inline Offset speed{"CCitadelWeaponInfo", "m_flBulletSpeed", 0xD8};
@@ -193,6 +199,11 @@ inline Offset attackable{"CItemXP", "m_flAttackableTime", 0xC14};
 inline Offset attackable_end{"CItemXP", "m_flEndAttackableTime", 0xC18};
 } // namespace xp_orb
 
+// A pickup (the ground orb): once taken, it flies to m_hVacuumTarget.
+namespace pickup {
+inline Offset vacuum_target{"C_Citadel_Pickup", "m_hVacuumTarget", 0xE18};
+} // namespace pickup
+
 // Sinner's Sacrifice, the soul machine a shot pays out from. m_iVaultState is
 // a bare int: the client has no enum naming its values (the world probe logs
 // the ones seen).
@@ -200,6 +211,27 @@ namespace sinner {
 inline Offset vault_state{"C_NPC_Neutral_SinnersSacrifice", "m_iVaultState", 0x1BA0};
 inline Offset gold_on_damage{"C_NPC_Neutral_SinnersSacrifice", "m_nGoldToGiveOnDamage", 0x1BA4};
 } // namespace sinner
+
+// The minimap (game/minimap.h). Each team record keeps a row per entity it
+// tracks on the map; the game's minimap update copies them into its icons.
+namespace team {
+inline Offset fow{"C_CitadelTeam", "m_vecFOWEntities", 0x6C8};   // C_NetworkUtlVectorBase<STeamFOWEntity>
+} // namespace team
+namespace fow {
+inline Offset index{"STeamFOWEntity", "m_nEntIndex", 0x30};
+inline Offset team{"STeamFOWEntity", "m_nTeam", 0x34};
+inline Offset cls{"STeamFOWEntity", "m_eClass", 0x38};             // Class_T
+inline Offset visible{"STeamFOWEntity", "m_bVisibleOnMap", 0x41};
+inline Offset health{"STeamFOWEntity", "m_nHealthPercent", 0x54};   // 0..255 of the maximum (the game divides by 255)
+inline Offset x{"STeamFOWEntity", "m_nPositionX", 0x55};            // 0..255 across the map's box
+inline Offset y{"STeamFOWEntity", "m_nPositionY", 0x56};
+inline Size size{"STeamFOWEntity", 0x60};
+} // namespace fow
+namespace rules {
+inline Offset of_proxy{"C_CitadelGameRulesProxy", "m_pGameRules", 0x5F0};
+inline Offset minimap_mins{"C_CitadelGameRules", "m_vMinimapMins", 0x84};
+inline Offset minimap_maxs{"C_CitadelGameRules", "m_vMinimapMaxs", 0x90};
+} // namespace rules
 
 namespace controller {
 inline Offset pawn{"CCitadelPlayerController", "m_hPawn", 0x6BC};

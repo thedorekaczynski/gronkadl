@@ -31,6 +31,9 @@ struct Hero {
     int level = 0;
     bool alive = false;
     bool dormant = false;              // not networked right now: origin is where it was last seen
+    // Alive by the player's data (m_bAlive), which the game sends for every
+    // player even while the pawn is dormant: 1 alive, 0 dead, -1 unread.
+    int8_t living = -1;
     bool enemy = false;
     bool form = false;                 // hexed into another model (rabbit, pigeon)
     bool known = false;                // the hero table knew the model
@@ -60,7 +63,9 @@ struct Hero {
 
 // Crates and Sinner's Sacrifices are read only while something asks for them
 // (roster::want): the scripts' game.world.
-enum class UnitKind : uint8_t { Trooper, Orb, Crate, Sinner };
+// game/roster's kinds: Orb is the air orb, GroundOrb the ground orb, Owl
+// Grey Talon's Guided Owl in flight.
+enum class UnitKind : uint8_t { Trooper, Orb, Crate, Sinner, GroundOrb, Owl };
 
 struct Unit {
     uint32_t handle = 0;

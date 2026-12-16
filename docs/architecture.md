@@ -44,12 +44,14 @@ Each layer uses only the layers above it.
 | `camera` | turning your view: a bounded, damped step toward a direction, written through CCitadelInput's own SetViewAngles and read back through GetViewAngles (the newest pending mouse sample's angles, else the input's), both found by shape and their displacements checked against each other; the input is the `this` of the CreateMove call in progress, so only the command hook turns the view |
 | `bullet_speed` | a gun's speed with the shooter's items and buffs (the speed override modifier, then `EBulletSpeedIncrease`), from the client's own resolver: found as the one function that names "BulletSpeed" and loads 0xB2, its reads checked against the schema, called with a bullet of our own that draws no random number |
 | `motion` | the game's walk move, one tick at a time: friction and acceleration on the ground; drag, air control and gravity in the air |
+| `spread` | the spread of a gun's next shot, in degrees, from the client's own functions: the sum of the scaled current spread, the penalty and the fire spread, through the wrapper a shot is fired from (0 for a perfect first shot at rest); each bullet's pitch and yaw move by up to that much, so it is the cone's edge |
+| `minimap` | the game's own minimap: each team record's rows (`m_vecFOWEntities`: entity, class, shown, health and position as bytes), the map's box from the game rules, a position as the row's bytes the way the game decodes them; CHudMinimap's update, found as the one function its constructor registers that reads the rows; a `Pass` of edits that hold for one update and are put back after it, each only where the row is still the same entity and holds what was written |
 
 ### Features
 
 | folder | what |
 |---|---|
-| `esp` | boxes, health, names, portraits and ability cooldowns on heroes; troopers and orbs; a layout you drag (`layout` is pure, `elements` draws for both the world and the preview, `preview` is the stage with the hero's real mesh, `edit` is the same drag on real heroes) |
+| `esp` | boxes, health, names, portraits and ability cooldowns on heroes; troopers, air and ground orbs, an enemy Grey Talon's Guided Owl; a layout you drag (`layout` is pure, `elements` draws for both the world and the preview, `preview` is the stage with the hero's real mesh, `edit` is the same drag on real heroes) |
 | `aim` | target pick, headshot ratio, the hand model (`motion`, `hand`), pSilent on the command, the FOV circle |
 | `trigger` | fires while a target is under the crosshair |
 | `combat` | what aim and trigger share: candidate targets, line of sight, the gate (game focused, menu closed); the prediction: a target's path stepped forward a tick at a time (`forecast`), the first meeting of a projectile with it (`intercept`), and the local gun's lead (`lead`); whether a shot can't miss (`sure`): the target stepped forward under every input it could hold from now on (as it moves, stopping, running toward 16 directions at its top speed from the game's stat calculator, four jumps at the jump's VerticalSpeed), each path checked against the projectile's flight, a hit being the projectile's sphere touching the hero's core (the middle 70 % of its collision box's height, 60 % of its half-width). A dash, a movement ability, an item or a wall isn't counted. Spirit damage as it reaches health (`damage`), in the server's order: the caster's ETechDamageScale, the target's ETechArmorDamageReduction (both from the stat calculator), then the target's barrier (the barrier tracker in its modifier list). Who draws the circle at the crosshair (`circle`) |
@@ -59,7 +61,9 @@ Each layer uses only the layers above it.
 | `scoreboard` | every player's avatar, hero, K/D/A, souls, damage, healing and objective damage, a card per team, and a button to their Steam profile |
 | `developer` | status, probes, events, log, the live tests (movement, fire, lead, cast); each hero's top speed from the stat calculator next to the fastest you ran (Movement) |
 | `settings` | menu look, config profiles, unload |
-| `crosshair`, `parry` | pages for features still to build |
+| `minimap` | enemy heroes on the game's own minimap, its icons and death markers: an enemy the client has networked and alive is shown where it is now; one dead by its player's data is marked dead, not revealed; one the client isn't sent stays the game's (`logic` is the pure rule). What it did in the last update: Developer, probes, Minimap |
+| `crosshair` | our own crosshair (dot, cross, circle, T, classic) at the screen's centre and the spread ring: the gun's spread read on the game thread each command through `game/spread`, its radius tan(spread) x the live focal length; a gun with several pellets a shot (its record's `m_iBullets`) draws a circle on the cone's edge in shotgun mode. What it reads: Developer, probes, Crosshair |
+| `parry` | the page for a feature still to build |
 
 ## Threads
 
@@ -75,6 +79,10 @@ Each layer uses only the layers above it.
 - **game** (CreateMove): after the game builds the command, `on_command` hands
   it to features to edit. Every line-of-sight trace runs here too, where the
   game itself traces; other threads read what it published.
+- **the game's main thread** (its UI scheduler): the minimap update, where
+  `game::minimap::on_update` hands features the rows to edit before the
+  game's code copies them. The minimap feature gets the enemies from the
+  worker through a Triple of its own.
 
 The worker publishes each `World` through a lock-free triple buffer
 (`platform/snapshot.h`), one per reading thread, so a reader always gets a
@@ -95,11 +103,13 @@ Developer page:
 | what | how it is found | a game update that changes it |
 |---|---|---|
 | field offsets (health, team, position, ...) | by class and field name in the game's SchemaSystem, on every load | is picked up; the log says what moved |
-| what an entity is (hero, trooper, soul orb) | its exact RTTI class name (`roster::classify`) | a rename drops that kind; `gk_tests` checks each name is in the installed client |
+| what an entity is (hero, trooper, soul orb, the owl) | its exact RTTI class name (`roster::classify`) | a rename drops that kind; `gk_tests` checks each name is in the installed client |
 | enum values (modifier states, buttons, observer modes) | by name in the client's enumerator records; a scoped enum (`PlayerConnectedState::`) by the enum's own name and its table | is picked up; the log says what moved |
 | Steam (avatars, profiles) | the game's `steam_api64.dll` exports by name, the interface accessors by prefix (`SteamAPI_SteamFriends_v`) | a new interface version is picked up; without the DLL, no avatars and profiles open in the browser |
 | the entity system, the view, CreateMove | byte patterns with wildcards over addresses and displacements (`layout.h`) | is picked up unless the fixed bytes change; then that part is off |
 | CreateMove's helpers (input context, GetUserCmd, the ring) | from CreateMove's body, accepted by shape and by the constants they use | the same |
+| the minimap update | CHudMinimap's vtable by its RTTI name, the code that loads it (its constructor), the functions it registers there (`lea rdx,[rip+fn]` before a call), and of those the one that reads `m_vecFOWEntities` at the schema's offset | is picked up unless the class is renamed or no longer registers it; more than one match and it isn't hooked |
+| a gun's spread | the one function that computes `mulss x,[r+m_currentSpread]; addss x,[r+m_flSpreadPenalty]; addss x,[r+m_currentFireSpread]` at the schema's offsets, then the one function that calls it and compares the record's `m_bFirstShotPerfectAccuracy` | is picked up unless the sum or the check changes shape; none or more than one and the crosshair draws no ring |
 | the trace chain | one native caller by pattern, then calls at fixed offsets, each function's whole body hashed | **any** change in those bodies turns line of sight off (fails closed) |
 | ring size, entry stride, protobuf offsets, the screen matrix offset | constants, cross-checked where the code allows (the ring's against GetUserCmd's own constants) | needs a new value by hand |
 
@@ -113,21 +123,27 @@ class with its inherited fields, `--grep <regex>` finds a field anywhere: the
 way to look a new field up. Nothing re-derives a broken pattern by itself
 yet; the updater is in CLAUDE.md's tasks.
 
-## Soul orbs and what isn't one
+## Air orbs and ground orbs
 
-A soul orb is `CItemXP` (entity `item_xp`; prefabs `xp_orb`, `xp_orb_trooper`
+The player data books the two kinds of soul orb apart, `m_iCreepGoldAirOrb`
+and `m_iCreepGoldGroundOrb`, and the menu uses those names.
+
+An air orb is `CItemXP` (entity `item_xp`; prefabs `xp_orb`, `xp_orb_trooper`
 and others in `scripts/misc.vdata`): the orb a trooper, hero or objective
 sends up, which a shot secures or denies. A shot takes it only between
 `m_flAttackableTime` and `m_flEndAttackableTime`: before, it is rising out of
 the body (drawn faint, never shot); after, it is spent, though the entity can
-linger (dropped from the world).
+linger (dropped from the world). Aim and trigger target only these.
 
-Under a dead trooper there is a second thing: `C_Citadel_Pickup_AssignedCurrencies`,
-prefab `dropped_soul_orb`, which the server's trooper-death code spawns with
-the missed bounty. It is vacuumed up by its own team from 659 units and
-expires (`m_bSameTeamOnly`, `m_eCollectionMethod = VacuumTrigger`); it can't
-be shot, so nothing here shows or targets it. The player data books the two
-apart: `m_iCreepGoldAirOrb` and `m_iCreepGoldGroundOrb`.
+A ground orb is `C_Citadel_Pickup_AssignedCurrencies`, prefab
+`dropped_soul_orb`, which the server's trooper-death code spawns under the
+trooper with the missed bounty. It is vacuumed up by its own team from 659
+units and expires (`m_bSameTeamOnly`, `m_eCollectionMethod = VacuumTrigger`);
+once taken it flies to its `m_hVacuumTarget` and is dropped from the world.
+It can't be shot: ESP shows it (World, Ground orbs), nothing targets it.
+
+Grey Talon's Guided Owl in flight is `C_Citadel_Projectile_Guided_Arrow`,
+a networked projectile of its own class: ESP marks an enemy's where it is.
 
 ## Hexed heroes
 
