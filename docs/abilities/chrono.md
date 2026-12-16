@@ -233,4 +233,6 @@ Its target check (`CCitadel_Ability_ChronoSwap`) takes an enemy hero with no dis
 bullet goes is the max range the server sends with each fired bullet (CMsgFireBullets `max_range`), not
 yet matched to its AbilityCastRange (25 m) or its record's m_flRange (10000).
 
+**Cast check.** `CCitadel_Ability_ChronoSwap` refuses it while rooted (IMMOBILIZED) or chained (CHAINED), then runs the common check.
+
 <!-- /study -->

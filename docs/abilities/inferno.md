@@ -218,6 +218,6 @@ Modifiers:
 - `modifier_slow_base` (m_DebuffModifier)
 
 <!-- study:ability_fire_bomb -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_FireBomb` is busy (BusyWithAction) while its own time at +0x1850 (not in the schema) is ahead of the clock, then runs the common check.
 
 <!-- /study -->

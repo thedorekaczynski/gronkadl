@@ -135,6 +135,7 @@ lands that what it grants stops. Invulnerable stops whatever invulnerability doe
 stops only what disables. The cover starts after the cast delay plus the server's next tick and lasts
 the trip less a tick, both from the live values (range over speed, items and upgrades in). The trip
 carries him 20 m the way he faces; the dodge doesn't turn him first.
+
 <!-- /study -->
 
 ### 3. Djinn's Mark (`mirage_sand_phantom`)
@@ -188,7 +189,7 @@ Modifiers:
 - `modifier_base` (m_AutoIntrinsicModifiers[0].m_PassiveVictimModifier.m_RevealModifier): MODIFIER_STATE_VISIBLE_TO_ENEMY
 
 <!-- study:mirage_sand_phantom -->
-_Not studied yet._
+**Cast check.** `CAbility_Mirage_SandPhantom` is NotActive until its marks are on someone (`m_bHasVictims`), then runs the common check. The HUD greys the icon until then.
 
 <!-- /study -->
 
@@ -238,6 +239,6 @@ Modifiers:
 - `modifier_mirage_traveler_movement_speed` (m_BuffModifier)
 
 <!-- study:mirage_teleport -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Mirage_Teleport` is UnableToTeleport while the owner is INVALID_TELEPORT_TARGET, then runs the common check.
 
 <!-- /study -->

@@ -36,30 +36,33 @@ namespace pr = game::properties;
 Probe p_views{"Abilities", "Property views"};
 Probe p_slot[4] = {{"Abilities", "Slot 1"}, {"Abilities", "Slot 2"}, {"Abilities", "Slot 3"}, {"Abilities", "Slot 4"}};
 Probe p_formula{"Abilities", "Formula check"};
-Probe p_cast{"Abilities", "Can cast (the game's check)"};
+Probe p_cast[4] = {{"Abilities", "Can cast, slot 1"}, {"Abilities", "Can cast, slot 2"},
+                   {"Abilities", "Can cast, slot 3"}, {"Abilities", "Can cast, slot 4"}};
 
 // Each slot as the game's own cast check answers it (game/orders), next to
 // the cooldown and charges as read: where they disagree, the check knows a
 // requirement the fields don't show.
 void can_cast(const game::abilities::Slot (&slots)[4]) {
     if (!game::orders::usable()) {
-        p_cast.set("not used: %s", game::orders::status());
+        p_cast[0].set("not used: %s", game::orders::status());
+        for (int s = 1; s < 4; ++s) p_cast[s].clear();
         return;
     }
     const float clock = game::world::for_command().clock;
-    char text[320];
-    int at = 0;
-    text[0] = 0;
-    for (int s = 0; s < 4 && at >= 0 && at < (int)sizeof text; ++s) {
+    for (int s = 0; s < 4; ++s) {
         const game::abilities::Slot& sl = slots[s];
-        const char* name = sl.kit ? sl.kit->name : "?";
         const int o = sl.entity ? game::orders::check(sl.entity) : game::orders::kUnknown;
         char words[48];
         game::orders::words(o, words, sizeof words);
-        at += snprintf(text + at, sizeof text - at, "%s%.12s: %s (%d), cooldown %.1f s, charges %d", s ? "; " : "", name,
-                       words, o, sl.known ? sl.remaining(clock) : -1.f, sl.charges);
+        // The trained bit two ways: the entity's m_nUpgradeInfo (what the
+        // check reads) and the controller's player data (the HUD's).
+        const uint16_t own = sl.entity ? mem::rv<uint16_t>(sl.entity + game::fields::ability::upgrade_info.get() + 2) : 0;
+        const uintptr_t controller = game::ents::from_handle(
+            mem::rv<uint32_t>(game::local::get().pawn + game::fields::pawn::controller.get()));
+        const uint32_t player = sl.kit && controller ? pr::upgrade_info(controller, pr::ability_id(sl.kit->id)) >> 16 : 0;
+        p_cast[s].set("%.16s: %s (%d); cd %.1f s, charges %d, bits %X/%X%s", sl.kit ? sl.kit->name : "?", words, o,
+                      sl.known ? sl.remaining(clock) : -1.f, sl.charges, own, player, sl.locked ? ", locked" : "");
     }
-    p_cast.set("%s", text);
 }
 double g_next = 0;
 char g_last[4][512];

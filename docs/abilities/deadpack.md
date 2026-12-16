@@ -150,7 +150,7 @@ Modifiers:
 - `modifier_base` (m_JetpackingVTOLModifier)
 
 <!-- study:ability_deadpack_rocketeer -->
-_Not studied yet._
+**Cast check.** The press is the early dive. `CCitadel_Ability_Deadpack_Rocketeer` passes at once while its own flag at +0x1F21 (not in the schema) is set. Otherwise it is busy unless the owner is DEADPACK_OVERHEATING; then the common check; then Silence_Movement_Abilities under SILENCE_MOVEMENT_ABILITES or CHAINED, busy under DEADPACK_JETPACK_LOCKOUT, and busy on the ground (the owner has a ground entity).
 
 <!-- /study -->
 

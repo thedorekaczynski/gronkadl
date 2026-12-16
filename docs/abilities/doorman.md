@@ -109,7 +109,7 @@ Modifiers:
 - `modifier_base` (m_DoorwayTimerModifier)
 
 <!-- study:ability_doorman_doorway -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Doorman_Doorway` casts in two stages (its stage at +0x67C, not in the schema). The first tests where the door would go and returns that test's reason when it fails. The second is Hidden until the first door (`m_hDoor1`) exists. Then the common check.
 
 <!-- /study -->
 

@@ -59,7 +59,7 @@ Modifiers:
 - `modifier_frank_shockfullycharged` (m_FullyChargedFXModifier)
 
 <!-- study:ability_frank_shocktarget2 -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Frank_ShockTarget2` has NoCharges until fully charged (`m_bIsFullyCharged`), then runs the common check.
 
 <!-- /study -->
 
@@ -230,6 +230,6 @@ Modifiers:
 - `modifier_frank_zombie` (m_ZombieModifier)
 
 <!-- study:ability_frank_revive -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Frank_Revive` never runs the common check. It is CantCastPassive unless it is trained, its virtual 260 says yes, it sits in a slot (not ESlot_None), the owner isn't FRANK_ZOMBIE, and a virtual of the owner (at +0x4D8) says yes; then it can be cast.
 
 <!-- /study -->

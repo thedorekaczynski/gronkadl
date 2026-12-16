@@ -42,6 +42,19 @@ GK_TEST(112, "orders: the cast check found in the installed client.dll") {
     if (!found) return;
     printf("        %s\n", found.why);
     check(mem::function_start(img.m, found.fn) == found.fn, "a function's start");
+    // Its virtual: each class puts its own rules there. Djinn's Mark's is
+    // not the base's (not active until its marks are on someone).
+    check(found.slot > 0, "its virtual slot in C_CitadelBaseAbility", "%d", found.slot);
+    if (found.slot <= 0) return;
+    const uintptr_t base = mem::rtti_vtable(img.m, ".?AVC_CitadelBaseAbility@@", 0);
+    const uintptr_t djinn = mem::rtti_vtable(img.m, ".?AVCAbility_Mirage_SandPhantom@@", 0);
+    const auto entry = [&](uintptr_t vt) {
+        uintptr_t v = 0;
+        mem::read(vt + 8ull * found.slot, &v, sizeof v);
+        return mem::image_address(img.m, v);
+    };
+    check(base && djinn && entry(djinn) && entry(djinn) != entry(base), "Djinn's Mark has its own");
+    check(mem::is_code(img.m, entry(djinn)) && !mem::is_code(img.m, base), "code, and the vtable isn't");
 }
 
 GK_TEST(112, "orders: another layout finds nothing") {

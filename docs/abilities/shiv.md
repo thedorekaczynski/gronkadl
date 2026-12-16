@@ -154,7 +154,7 @@ Modifiers:
 - `modifier_base` (m_AutoCastDelayModifier)
 
 <!-- study:citadel_ability_shiv_defer_damage -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Shiv_Defer_Damage` is NoDamageToClear while `m_flTotalPendingDamage` is 0, then runs the common check.
 
 <!-- /study -->
 

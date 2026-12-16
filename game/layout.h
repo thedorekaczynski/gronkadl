@@ -302,6 +302,7 @@ inline constexpr float kSpreadMaxDeg = 89;   // a spread at 90 degrees or more i
 inline constexpr int kOrdersReadsMax = 256;
 inline constexpr size_t kOrdersBodyMax = 0x4000;
 inline constexpr int kOrdersTrainedAt = 2;
+inline constexpr int kOrdersSlotsMax = 1024;   // past any vtable C_CitadelBaseAbility has
 
 // ---- the match's server, in this process (server.dll; game/server) ----
 // A bot match is a listen server: server.dll runs beside the client. Its

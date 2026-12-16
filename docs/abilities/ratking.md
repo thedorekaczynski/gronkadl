@@ -77,7 +77,7 @@ Modifiers:
 - `modifier_slow_base` (m_BigExplosionSlowModifier)
 
 <!-- study:ability_ratking_scrap_grenade -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Ratking_ScrapGrenade` is busy while the owner has RATKING_HOLDING_BANNER, then runs the common check.
 
 <!-- /study -->
 
@@ -143,7 +143,7 @@ Modifiers:
 - `modifier_ratking_rat_tracker` (m_MarkModifier)
 
 <!-- study:ability_ratking_ratnibble -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_RatKing_RatNibble` is busy while the owner has RATKING_HOLDING_BANNER, then runs the common check.
 
 <!-- /study -->
 

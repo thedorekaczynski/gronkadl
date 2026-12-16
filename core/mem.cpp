@@ -208,6 +208,40 @@ uintptr_t rip(uintptr_t match, int disp, int len) {
 }
 
 namespace {
+bool nt_headers(Module m, IMAGE_DOS_HEADER& dos, IMAGE_NT_HEADERS64& nt) {
+    return m && read(m.base, &dos, sizeof dos) && dos.e_magic == IMAGE_DOS_SIGNATURE &&
+           read(m.base + dos.e_lfanew, &nt, sizeof nt) && nt.Signature == IMAGE_NT_SIGNATURE;
+}
+} // namespace
+
+bool is_code(Module m, uintptr_t at) {
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (!nt_headers(m, dos, nt) || at < m.base || at >= m.base + m.size) return false;
+    const uintptr_t sections =
+        m.base + dos.e_lfanew + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) + nt.FileHeader.SizeOfOptionalHeader;
+    const uint32_t rva = (uint32_t)(at - m.base);
+    for (int s = 0; s < nt.FileHeader.NumberOfSections; ++s) {
+        IMAGE_SECTION_HEADER h{};
+        if (!read(sections + s * sizeof h, &h, sizeof h)) return false;
+        if (rva >= h.VirtualAddress && rva < h.VirtualAddress + h.Misc.VirtualSize)
+            return (h.Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0;
+    }
+    return false;
+}
+
+uintptr_t image_address(Module m, uintptr_t stored) {
+    if (!m) return 0;
+    if (stored >= m.base && stored < m.base + m.size) return stored;
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (!nt_headers(m, dos, nt)) return 0;
+    const uintptr_t preferred = (uintptr_t)nt.OptionalHeader.ImageBase;
+    if (preferred == m.base || stored < preferred || stored >= preferred + m.size) return 0;
+    return stored - preferred + m.base;
+}
+
+namespace {
 // Every instruction start in the image's executable sections that `match`
 // (bytes at `at`, `len` of them readable) says lands on `target`; the first
 // `max` into `out`, returning how many there are.

@@ -215,8 +215,8 @@ Modifiers:
 <!-- study:citadel_ability_hornet_snipe -->
 **Scope.** Pressing the ability makes it the hero's active ability: the client and the server both set
 `m_flScopeStartTime` to the entity clock and apply `modifier_citadel_hornet_snipe`. Switching away
-unscopes and sets it back to 0, so scoped is `m_flScopeStartTime != 0`. The cast check refuses the
-ability while unscoped; the shot is its cast while scoped, on the attack button.
+unscopes and sets it back to 0, so scoped is `m_flScopeStartTime != 0`. The shot is its cast while
+scoped, on the attack button (what the cast check adds unscoped: Cast check below).
 
 **Charge.** `RemapValClamped(now - m_flScopeStartTime, MinScopeTimeToShoot, MinScopeTimeToShoot +
 TimeToFullCharge, MinChargeDamagePercent / 100, 1)`: 50 % at the scope, 100 % one second later. The
@@ -237,5 +237,7 @@ applied as spirit (ability) damage, so it goes through the target's resist and b
 enemy the charge kills (a body shot is assumed); pSilent aims the shot at the visible enemy in the cone,
 the head when it can be seen. A kill has to hold for Lethal dwell; Hold shots until lethal takes your
 attack out until the charge kills or is full. Kill charge draws `charge_needed` over each enemy in range.
+
+**Cast check.** Unscoped (`m_flScopeStartTime` 0), `CCitadel_Ability_Hornet_Snipe` is busy (BusyWithAction) while the owner holds the handle at +0xCC (as Riposte; not in the schema); otherwise, and always when scoped, the common check.
 
 <!-- /study -->

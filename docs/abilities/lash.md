@@ -223,6 +223,6 @@ Modifiers:
 - `modifier_lash_grapple_target` (m_TargetModifier)
 
 <!-- study:citadel_ability_lash_ultimate -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Lash_Ultimate` refuses it while rooted (IMMOBILIZED), then runs the common check.
 
 <!-- /study -->

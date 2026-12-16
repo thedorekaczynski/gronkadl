@@ -268,7 +268,7 @@ Modifiers:
 - `modifier_base` (m_KillCreditModifier)
 
 <!-- study:ability_werewolf_transformation -->
-_Not studied yet._
+**Cast check.** `CCitadel_Werewolf_Transformation` never runs the common check. It can be cast when the owner is WEREWOLF_READY, or when two of its own values at +0x758 and +0x75A (not in the schema) are set; then NoCharges while in its cast delay. Otherwise NoCharges.
 
 <!-- /study -->
 

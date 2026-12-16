@@ -57,7 +57,7 @@ Modifiers:
 - `modifier_diminishing_slow` (m_EffectModifier)
 
 <!-- study:ability_familiar_ability02 -->
-_Not studied yet._
+**Cast check.** The common check first; then `CCitadel_Ability_Familiar_Ability02` is NotActive while attached (FAMILIAR_ATTACHED).
 
 <!-- /study -->
 
@@ -136,7 +136,7 @@ Modifiers:
 - `modifier_citadel_familiar_replicatedbarrier` (m_DeathBarrierModifier)
 
 <!-- study:ability_familiar_attach -->
-_Not studied yet._
+**Cast check.** The common check first; then `CCitadel_Ability_Familiar_Attach` is NotActive during FAMILIAR_ATTACH_LOCKOUT and while already attached (FAMILIAR_ATTACHED).
 
 <!-- /study -->
 
@@ -216,7 +216,7 @@ Modifiers:
 - `modifier_neutral_aggro` (m_AIAggroModifier)
 
 <!-- study:ability_familiar_helpinghands -->
-_Not studied yet._
+**Cast check.** The common check first; then `CCitadel_Ability_Familiar_HelpingHands` has NoCharges while `m_nAvailableHelperCount` is 0 or less.
 
 <!-- /study -->
 
@@ -287,6 +287,6 @@ Modifiers:
 - `modifier_base` (m_AutoChannelModifier)
 
 <!-- study:ability_familiar_ability01 -->
-_Not studied yet._
+**Cast check.** The common check first; then `CCitadel_Ability_Familiar_Ability01` is NotActive while attached (FAMILIAR_ATTACHED).
 
 <!-- /study -->

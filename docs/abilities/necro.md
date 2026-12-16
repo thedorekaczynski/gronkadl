@@ -178,7 +178,7 @@ Modifiers:
 - `modifier_necro_zombiewall_tether` (m_TetherModifier)
 
 <!-- study:ability_necro_zombiewall -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Necro_ZombieWall` is busy while its wall is still going up (the clock before a set `m_tWallDeployFinishTime`), then runs the common check.
 
 <!-- /study -->
 

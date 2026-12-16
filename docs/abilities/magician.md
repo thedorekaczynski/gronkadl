@@ -121,7 +121,7 @@ Modifiers:
 - `modifier_base` (m_BuffModifier)
 
 <!-- study:ability_magician_cloneturret -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_TurretClone` is UnableToTeleport while the owner is INVALID_TELEPORT_TARGET, then runs the common check.
 
 <!-- /study -->
 

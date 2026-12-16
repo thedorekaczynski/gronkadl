@@ -52,6 +52,12 @@ int lea_refs(Module m, uintptr_t target, uintptr_t* out, int max);
 // The same for every `call rel32` to `target`. A byte that only looks like a
 // call (inside another instruction) can be counted: check what calls it.
 int call_refs(Module m, uintptr_t target, uintptr_t* out, int max);
+// Whether `at` lies in one of the image's executable sections.
+bool is_code(Module m, uintptr_t at);
+// A pointer as the image stores it (a vtable entry): loaded, the relocated
+// address; mapped as data, the one for its preferred base. The address it
+// names in `m`, or 0 when it isn't inside the image.
+uintptr_t image_address(Module m, uintptr_t stored);
 // Whether code bytes hold a [reg+disp32] operand with this displacement: a
 // ModRM with mod 10 right before it, or one with mod 10 and a SIB byte
 // before that.

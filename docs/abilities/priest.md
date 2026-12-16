@@ -68,7 +68,7 @@ Modifiers:
 - `modifier_priest_flashbangburn` (m_EnemyDebuffModifier.m_modifierProvidedByAura)
 
 <!-- study:ability_priest_flashbang -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Priest_Flashbang` is busy while the owner has the WEAPONSWAP state, then runs the common check.
 
 <!-- /study -->
 

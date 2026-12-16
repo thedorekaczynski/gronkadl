@@ -286,8 +286,12 @@ docs/abilities. Left:
   one isn't dodged), and how close the forecast lands to the server's own
   hit time.
 - **The cast check under a disable**: `game/orders` (Developer / Probes /
-  Abilities / Can cast) seen ready and in cooldown in a match; not yet seen
-  refusing a slot for a stun, a silence or another cast in progress.
+  Abilities / Can cast, slot 1..4) runs each class's own rules through the
+  ability's vtable. Seen in a match: ready, in cooldown, and Djinn's Mark
+  not active until Mirage's shots mark an enemy, then ready. Not yet seen:
+  a slot refused for a stun, a silence or another cast in progress; Djinn's
+  Mark's icon lit while the check says ready, and its press dealing the
+  marks' damage (two presses through `live.ps1 console` dealt none).
 - **Live ready marks**: built and harness-rendered (each aimed card's Ready
   mark, its gear's Only when it kills), not yet seen in a match: the green
   icon over an enemy exactly while the cast assist would cast and land (in

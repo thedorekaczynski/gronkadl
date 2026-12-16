@@ -15,7 +15,14 @@
 //   - its own cast delay (m_bInCastDelay), then its cooldown and charges.
 // A toggle that is on (m_bToggleState) passes, to be turned off. Each class
 // answers its own parts (charges, the resource, passive) through its own
-// virtual functions, so one call covers every hero's kit and item.
+// virtual functions.
+//
+// It is the base of a virtual function, and about 150 classes put their own
+// rules in front of it: Djinn's Mark isn't active until its marks are on
+// someone (m_bHasVictims), Refresher has nothing to refresh, a melee or a
+// zipline has its own. So the check is called through the ability's own
+// vtable, at the slot whose base entry is this function or one jump to it,
+// and each class's rules come with it.
 //
 // Not checked there: a target (range, line of sight, a hero under the
 // crosshair) and stamina. Callers check those.
@@ -41,6 +48,7 @@ struct Shape {
 };
 struct Found {
     uintptr_t fn = 0;
+    int slot = -1;   // its virtual in C_CitadelBaseAbility's vtable; -1 when not found
     char why[192] = "";
     explicit operator bool() const { return fn != 0; }
 };

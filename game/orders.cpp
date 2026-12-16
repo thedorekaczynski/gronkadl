@@ -29,6 +29,7 @@ enums::Value v_no_charges{kPrefix, "Invalid_NoCharges", 7};
 enums::Value v_max{kPrefix, "Max", 67};
 
 std::atomic<uintptr_t> g_fn{0};
+std::atomic<int> g_slot{-1};
 std::atomic<bool> g_searched{false};
 char g_status[192] = "not looked for yet";
 
@@ -51,6 +52,31 @@ bool returns(const std::vector<uint8_t>& b, int code) {
 }
 
 uintptr_t rel(mem::Module m, uintptr_t at) { return at - m.base; }
+
+// The check's slot in C_CitadelBaseAbility's vtable: the one entry that is
+// the check itself or a single `jmp rel32` to it. The vtable ends at its
+// first entry that isn't code.
+int virtual_slot(mem::Module m, uintptr_t fn, int& matches) {
+    matches = 0;
+    const uintptr_t vt = mem::rtti_vtable(m, ".?AVC_CitadelBaseAbility@@", 0);
+    if (!vt) return -1;
+    int slot = -1;
+    for (int i = 0; i < L::kOrdersSlotsMax; ++i) {
+        uintptr_t stored = 0;
+        if (!mem::read(vt + 8ull * i, &stored, sizeof stored)) break;
+        const uintptr_t at = mem::image_address(m, stored);
+        if (!at || !mem::is_code(m, at)) break;
+        uintptr_t target = at;
+        uint8_t b[5];
+        if (mem::read(at, b, sizeof b) && b[0] == 0xE9) {
+            int32_t d;
+            std::memcpy(&d, b + 1, 4);
+            target = at + 5 + (intptr_t)d;
+        }
+        if (target == fn && matches++ == 0) slot = i;
+    }
+    return matches == 1 ? slot : -1;
+}
 } // namespace
 
 Shape shape() {
@@ -106,7 +132,13 @@ Found locate(mem::Module m, const Shape& s) {
         return out;
     }
     out.fn = matches[0];
-    say(out.why, "client+0x%llX", (unsigned long long)rel(m, out.fn));
+    int slots = 0;
+    out.slot = virtual_slot(m, out.fn, slots);
+    if (out.slot >= 0)
+        say(out.why, "client+0x%llX, virtual slot %d", (unsigned long long)rel(m, out.fn), out.slot);
+    else
+        say(out.why, "client+0x%llX; %s, so each class's own rules are left out", (unsigned long long)rel(m, out.fn),
+            slots ? "several vtable slots lead to it" : "no vtable slot of C_CitadelBaseAbility leads to it");
     return out;
 }
 
@@ -122,8 +154,10 @@ void find(mem::Module m) {
     const Found f = locate(m, shape());
     std::memcpy(g_status, f.why, sizeof g_status);
     if (f) {
+        g_slot.store(f.slot, std::memory_order_relaxed);
         g_fn.store(f.fn, std::memory_order_release);
-        GK_INFO("[orders] the cast check: %s", f.why);
+        if (f.slot >= 0) GK_INFO("[orders] the cast check: %s", f.why);
+        else GK_WARN("[orders] the cast check: %s", f.why);
     } else GK_WARN("[orders] not used: %s. Readiness comes from the cooldown and charges alone.", f.why);
     g_searched = true;
 }
@@ -163,7 +197,13 @@ int check(uintptr_t ability) {
     const uintptr_t fn = g_fn.load(std::memory_order_acquire);
     if (!fn || ability < 0x10000) return kUnknown;
     void* r = nullptr;
-    if (!engine::call3(fn, (void*)ability, nullptr, nullptr, &r)) return kUnknown;
+    const int slot = g_slot.load(std::memory_order_relaxed);
+    if (slot >= 0) {
+        // Through its own vtable, so its class's rules come first; only on
+        // an ability, as anything else's slot is some other function.
+        if (!mem::rtti_is(ability, "C_CitadelBaseAbility")) return kUnknown;
+        if (!engine::vcall((void*)ability, slot, nullptr, nullptr, &r)) return kUnknown;
+    } else if (!engine::call3(fn, (void*)ability, nullptr, nullptr, &r)) return kUnknown;
     const int code = (int)(uint32_t)(uintptr_t)r;   // an enum: eax
     return code >= 0 && code < v_max.get() ? code : kUnknown;
 }

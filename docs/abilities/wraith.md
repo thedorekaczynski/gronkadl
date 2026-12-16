@@ -112,7 +112,7 @@ Modifiers:
 - `modifier_wraith_project_mind_shield` (m_ProjectMindModifier.m_ShieldModifier)
 
 <!-- study:citadel_ability_projectmind -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_ProjectMind` refuses it while rooted (IMMOBILIZED) or chained (CHAINED), then runs the common check.
 
 <!-- /study -->
 
