@@ -3,12 +3,13 @@
 // sure-hit gate (features/combat/sure) takes as how far a target can run.
 //
 // Your own top speed from the stats next to the fastest your hero actually
-// ran on the ground in the last three seconds: running flat out, the two
-// agree when the stat is read in the unit the gate assumes (metres a second,
-// 39.37 units to a metre), with sprint counted.
+// ran on the ground in the last three seconds: running flat out with sprint,
+// the two agree (the stats are in units a second).
 #include "core/clock.h"
+#include "core/mem.h"
 #include "game/command.h"
 #include "game/entities.h"
+#include "game/fields.h"
 #include "game/properties.h"
 #include "game/stats.h"
 #include "game/world.h"
@@ -37,12 +38,10 @@ void on_command(game::Command&) {
     const double t = now();
     const game::World& w = game::world::for_command();
     if (!w.in_match || !w.local.valid) return;
-    // Your flat speed on the ground, every command.
-    for (int i = 0; i < w.heroes; ++i) {
-        const game::Hero& h = w.hero[i];
-        if (h.handle != w.local.pawn || !h.ground) continue;
-        g_samples[g_next++ % 256] = {t, std::hypot(w.local.velocity.x, w.local.velocity.y)};
-    }
+    // Your flat speed on the ground, every command (`local` is you; the
+    // heroes are the others).
+    const bool ground = w.local.entity && (mem::rv<uint32_t>(w.local.entity + game::fields::entity::flags) & 1) != 0;
+    if (ground) g_samples[g_next++ % 256] = {t, std::hypot(w.local.velocity.x, w.local.velocity.y)};
     if (t < g_report) return;
     g_report = t + 1;
     if (!pr::stat_ready()) {
@@ -53,6 +52,16 @@ void on_command(game::Command&) {
     float fastest = 0;
     for (const Sample& s : g_samples)
         if (t - s.t < 3) fastest = std::fmax(fastest, s.speed);
+    {
+        float run = 0, sprint = 0, accel = 0;
+        const uintptr_t pawn = w.local.entity;
+        if (pawn && pr::stat(pawn, game::stats::max_move_speed, run) && pr::stat(pawn, game::stats::sprint_speed, sprint) &&
+            pr::stat(pawn, game::stats::move_acceleration, accel))
+            p_you.set("stats %.0f + %.0f sprint = %.0f u/s, acceleration %.1f; fastest on the ground in 3 s: %.0f u/s",
+                      run, sprint, run + sprint, accel, fastest);
+        else
+            p_you.set("your stats can't be read");
+    }
     char them[256] = "";
     size_t at = 0;
     for (int i = 0; i < w.heroes; ++i) {
@@ -62,16 +71,8 @@ void on_command(game::Command&) {
         const bool ok = pawn && pr::stat(pawn, game::stats::max_move_speed, run) &&
                         pr::stat(pawn, game::stats::sprint_speed, sprint) &&
                         pr::stat(pawn, game::stats::move_acceleration, accel);
-        if (h.handle == w.local.pawn) {
-            if (ok)
-                p_you.set("stats %.2f + %.2f sprint m/s = %.0f u/s, acceleration %.1f; fastest on the ground in 3 s: "
-                          "%.0f u/s",
-                          run, sprint, (run + sprint) * pr::kUnitsPerMetre, accel, fastest);
-            else
-                p_you.set("your stats can't be read");
-        } else if (at < sizeof them - 48) {
-            at += ok ? (size_t)snprintf(them + at, sizeof them - at, "%s%s %.0f u/s", at ? ", " : "", h.name,
-                                        (run + sprint) * pr::kUnitsPerMetre)
+        if (at < sizeof them - 48) {
+            at += ok ? (size_t)snprintf(them + at, sizeof them - at, "%s%s %.0f u/s", at ? ", " : "", h.name, run + sprint)
                      : (size_t)snprintf(them + at, sizeof them - at, "%s%s ?", at ? ", " : "", h.name);
         }
     }

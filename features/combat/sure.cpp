@@ -199,7 +199,8 @@ bool escape_of(const game::Hero& h, Escape& out, const char** why) {
         jump = pr::base_by_id(pr::ability_id("citadel_ability_jump"), "VerticalSpeed", v) && v > 0 ? v : -1;
     }
     if (jump <= 0) return fail("the jump's speed can't be read");
-    out.speed = std::max((run + sprint) * pr::kUnitsPerMetre, flat_len(h.velocity));
+    // The calculator gives both in units a second (game/properties, stat).
+    out.speed = std::max(run + sprint, flat_len(h.velocity));
     out.accel = accel;
     out.jump = jump;
     if (why) *why = "";

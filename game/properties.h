@@ -122,8 +122,10 @@ bool base_by_id(uint32_t id, const char* name, float& out);
 
 // What the game's movement code reads for a pawn: the stat calculator on a
 // context built for the pawn with ability id 0, over the modifiers the client
-// keeps for that hero (items and buffs, as far as they reach the client). In
-// the stat's own unit: EMaxMoveSpeed in metres a second. False when the
+// keeps for that hero (items and buffs, as far as they reach the client).
+// EMaxMoveSpeed and ESprintSpeed come out in units a second, not the VData's
+// metres: Ivy's reads 283.46 (her 7.2 m/s x 39.37) and 62.99, and running
+// flat out with sprint she measures 346 u/s, their sum. False when the
 // calculator wasn't found or the pawn has no modifier property. Game thread.
 bool stat(uintptr_t pawn, int stat_id, float& out);
 bool stat_ready();

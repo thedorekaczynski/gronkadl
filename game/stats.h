@@ -10,7 +10,8 @@ namespace gk::game::stats {
 using enums::Value;
 inline constexpr const char* kEnum = "EStatsType::";
 
-// Running: metres a second, before and on top of sprinting.
+// Running: units a second as the calculator gives them (the VData's metres
+// x 39.37), before and on top of sprinting.
 inline Value max_move_speed{kEnum, "EMaxMoveSpeed", 7};
 inline Value sprint_speed{kEnum, "ESprintSpeed", 8};
 // How quickly it gets there: the movement step's acceleration.
