@@ -338,6 +338,10 @@ inline Offset body{"CBaseEntity", "m_CBodyComponent", 0x30, "server.dll"};
 inline Offset body_node{"CBodyComponent", "m_pSceneNode", 0x8, "server.dll"};
 inline Offset abs_origin{"CGameSceneNode", "m_vecAbsOrigin", 0xC8, "server.dll"};
 inline Offset team{"CBaseEntity", "m_iTeamNum", 0x348, "server.dll"};
+inline Offset sim_time{"CBaseEntity", "m_flSimulationTime", 0x330, "server.dll"};
+// What the server keeps of a player's settings for its rewind (game/lagcomp).
+inline Offset lerp_time{"CBasePlayerController", "m_fLerpTime", 0x5B0, "server.dll"};
+inline Offset lag_compensation{"CBasePlayerController", "m_bLagCompensation", 0x5B4, "server.dll"};
 
 // Every ability's cast, as the server runs it (the client is sent its own).
 namespace cast {

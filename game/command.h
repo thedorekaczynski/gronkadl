@@ -90,6 +90,11 @@ struct Command {
     // A button (layout's k*Key) held and pressed this command, in both
     // records, with the has-bits that make them count. Read back.
     bool press_key(uint64_t key);
+    // Writes the command's client tick (CBaseUserCmdPB client_tick), read
+    // back: the tick the server rewinds other players to for this command's
+    // shots (game/lagcomp). The game sets it on every command, so its
+    // has-bit is already on.
+    bool set_tick(int tick);
     // Takes the primary attack out of this command (hold fire), read back.
     // Only the protobuf's first bitplane. True when
     // there was nothing to take.

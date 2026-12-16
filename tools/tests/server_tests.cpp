@@ -120,6 +120,47 @@ GK_TEST(102, "server: a copy whose AddToTail grows by another size is refused") 
     check(!s.ok() && strstr(s.why, "pending"), "refused", "%s", s.why);
 }
 
+GK_TEST(102, "server: the networked handle's serial, from every encoder") {
+    Image img;
+    if (!img.load_server()) { skip(kNoServer); return; }
+    const server::Shapes s = server::find(img.m);
+    if (!s.ok()) { skip("the shapes aren't found in the installed server"); return; }
+    check(s.serial_mask && !(s.serial_mask & (s.serial_mask + 1)), "a run of low bits", "0x%X", s.serial_mask);
+    check(s.serial_mask < (1u << 17), "it fits above a 15-bit index", "0x%X", s.serial_mask);
+    // The client's own entity handles keep the same serial: its handle table
+    // lookups shift by 15 and mask by the same width.
+    Image client;
+    if (client.load()) {
+        int found = 0;
+        const uintptr_t at = mem::find_in(client.m.base, client.m.size, L::kNetHandleEncoderSig);
+        found = at ? 1 : 0;
+        check(found && mem::rv<uint32_t>(at + L::kNetHandleSerialMask) == s.serial_mask,
+              "the client encodes the same serial", "0x%X", found ? mem::rv<uint32_t>(at + L::kNetHandleSerialMask) : 0);
+    }
+}
+
+GK_TEST(102, "server: a copy whose encoders disagree on the serial is refused") {
+    Image img;
+    if (!img.load_server()) { skip(kNoServer); return; }
+    img.duplicate();
+    const uintptr_t at = mem::find_in(img.c.base, img.c.size, L::kNetHandleEncoderSig);
+    check(at != 0, "an encoder is in the copy");
+    if (!at) return;
+    *(uint8_t*)(at + L::kNetHandleSerialMask + 1) ^= 0x04;   // 0x3FF -> 0x7FF in one of them
+    const server::Shapes s = server::find(img.c);
+    check(!s.ok() && strstr(s.why, "serial"), "refused, and the reason names the serial", "%s", s.why);
+}
+
+GK_TEST(102, "server: handles match on the index and the networked serial") {
+    const uint32_t mask = 0x3FF;
+    // The server's handle for the local pawn, and the client's for the same one.
+    check(server::same_handle(0x56EA8DFAu, 0x00EA8DFAu, mask), "the wider server serial still matches");
+    check(!server::same_handle(0x56EA8DFAu, 0x00EA8DFAu, 0), "no mask: nothing matches");
+    check(!server::same_handle(0x56EA8DFAu, 0x00EA8DFBu, mask), "another index");
+    check(!server::same_handle(0x56EA8DFAu, 0x00EB0DFAu, mask), "another serial in the networked bits");
+    check(server::same_handle(0x00EA8DFAu, 0x00EA8DFAu, mask), "the same handle");
+}
+
 GK_TEST(102, "melee: phase and kind names") {
     check(!strcmp(melee::phase_name(melee::Phase::Dashing), "dashing"), "dashing");
     check(!strcmp(melee::phase_name(melee::Phase::None), "idle"), "idle");

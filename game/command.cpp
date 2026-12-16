@@ -320,6 +320,16 @@ bool Command::set_move(float f, float l) {
     return true;
 }
 
+bool Command::set_tick(int t) {
+    if (!writable || !base) return false;
+    int32_t back = 0;
+    if (!mem::write(base + layout::kBaseClientTick, &t, sizeof t) ||
+        !mem::read(base + layout::kBaseClientTick, &back, sizeof back) || back != t)
+        return false;
+    tick = t;   // not `wrote`: the watchdog checks written angles
+    return true;
+}
+
 bool Command::set_angles(float p, float y) {
     if (!writable || !angles || !std::isfinite(p) || !std::isfinite(y)) return false;
     y = wrap180(y);

@@ -21,6 +21,9 @@ void general() {
     ui::end_disabled();
     ui::select(point, ui::Icon::crosshair_dot);
     ui::select(selection, ui::Icon::list);
+    ui::begin_disabled(!visible_only);   // out of sight only counts with Visible only
+    ui::toggle(backtrack, ui::Icon::clock);
+    ui::end_disabled();
     ui::slider(fov, ui::Icon::circle);
     ui::toggle(limit_heads, ui::Icon::gauge);
     if (ui::gear("Limit headshots")) {

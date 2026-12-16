@@ -100,6 +100,22 @@ inline constexpr int kChunkSlots = 512;
 // The resolver compares the handle with the uint32 just before
 // m_nameStringTableIndex: identity + (nameStringableIndex - 4).
 inline constexpr int kIdentityHandleBeforeName = 4;
+// A handle as the server sends it: and ecx,7FFFh; shr eax,15; and eax,<serial
+// mask>; shl eax,<index bits>; or eax,ecx. The client keeps the same serial
+// bits above its own 15-bit index, so a server handle matches a client one
+// on its index and its serial cut to the mask (game/server).
+inline constexpr const char* kNetHandleEncoderSig = "81 E1 FF 7F 00 00 C1 E8 0F 25 ? ? 00 00 C1 E0 ?";
+inline constexpr int kNetHandleSerialMask = 10;   // the and's imm32
+inline constexpr int kNetHandleIndexBits = 16;    // the shl's imm8
+
+// The server's rewind target for a player's command (CLagCompensationManager,
+// the target-time virtual): the command's client_tick when it lies within a
+// window of the server's tick less the player's latency, else that tick less
+// latency. The window test: andps xmm6,[abs mask]; mulss xmm6,[1000.0];
+// cvttss2si eax,xmm6; cmp eax,<ms>; cmovle rbx,rcx (game/server).
+inline constexpr const char* kRewindWindowSig = "0F 54 35 ? ? ? ? F3 0F 59 35 ? ? ? ? F3 0F 2C C6 3D ? ? ? ? 48 0F 4E D9";
+inline constexpr int kRewindWindowScale = 11;   // the mulss's rip disp32: the float that makes milliseconds
+inline constexpr int kRewindWindowMs = 20;      // the cmp's imm32
 
 // ---- CModelState / CModel (bones) ----
 // CModelState's runtime CTransform array: a pointer at m_modelState + 0x80,

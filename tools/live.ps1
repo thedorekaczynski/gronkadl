@@ -14,6 +14,9 @@
 #   powershell -File tools\live.ps1 firetest [n]    fire n shots at the closest visible enemy hero,
 #                                                   led and straight in turn: fired, hit, flight time
 #                                                   (features/developer/firetest.cpp)
+#   powershell -File tools\live.ps1 backtest [n]    fire n shots at where a moving enemy hero was a few
+#                                                   ticks ago, the command's tick moved back to then and
+#                                                   not, in turn: fired, hit (features/developer/backtest.cpp)
 #   powershell -File tools\live.ps1 leadtest [s]    for s seconds, score each hero's forecast against
 #                                                   where it went, next to standing still and a straight
 #                                                   line (features/developer/leadtest.cpp)
@@ -39,7 +42,7 @@
 # the game's window: requests go through files in the data folder
 # (app/outside.h), and the screenshot runs as a one-shot task on the desktop.
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('inject', 'unload', 'reload', 'probes', 'shot', 'log', 'movetest', 'stonetest', 'firetest', 'leadtest', 'casttest', 'set', 'menu', 'console', 'shop', 'type')][string]$Do,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('inject', 'unload', 'reload', 'probes', 'shot', 'log', 'movetest', 'stonetest', 'firetest', 'backtest', 'leadtest', 'casttest', 'set', 'menu', 'console', 'shop', 'type')][string]$Do,
     [Parameter(Position = 1)][string]$Arg,
     [Parameter(Position = 2)][string]$Value,
     [Parameter(Position = 3, ValueFromRemainingArguments = $true)][string[]]$More
@@ -178,6 +181,22 @@ switch ($Do) {
         }
         $lines
         'no result in 35 s'
+    }
+    'backtest' {
+        # Fires Arg shots (12 by default) at where the visible enemy hero
+        # closest to the crosshair was a few ticks ago, the command's tick
+        # moved back to then and not, in turn (features/developer/backtest.cpp).
+        $shots = if ($Arg) { $Arg } else { '12' }
+        if ($shots -notmatch '^[0-9]+$') { throw 'usage: live.ps1 backtest [shots]' }
+        $since = (Get-Content $log).Count
+        [IO.File]::WriteAllText("$home2\backtest.request", $shots)
+        $wait = [int]$shots * 8 + 100
+        for ($i = 0; $i -lt $wait; $i++) {
+            Start-Sleep -Milliseconds 250
+            $lines = Get-Content $log | Select-Object -Skip $since | Where-Object { $_ -match '\[backtest\]' }
+            if ($lines -match '\[backtest\] (done|stopped)') { $lines; return }
+        }
+        $lines
     }
     'firetest' {
         # Fires Arg shots (12 by default) at the visible enemy hero closest to

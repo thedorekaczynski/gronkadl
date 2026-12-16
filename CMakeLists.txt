@@ -74,7 +74,7 @@ add_library(gk_game OBJECT
   game/command.cpp game/angles.cpp game/trace.cpp game/los.cpp game/kit.cpp game/enums.cpp game/modifiers.cpp game/abilities.cpp
   game/convars.cpp game/weapon.cpp game/bullet_speed.cpp game/ballistics.cpp game/motion.cpp game/vdata.cpp
   game/properties.cpp game/camera.cpp game/minimap.cpp game/spread.cpp game/chat.cpp game/orders.cpp
-  game/server.cpp game/melee.cpp game/items.cpp game/console.cpp game/casting.cpp game/threats.cpp)
+  game/server.cpp game/melee.cpp game/items.cpp game/console.cpp game/casting.cpp game/threats.cpp game/lagcomp.cpp)
 target_link_libraries(gk_game PUBLIC gk_platform)
 
 # Luau (MIT), the script VM: the compiler and VM of release 0.750, vendored in
@@ -144,7 +144,8 @@ set(GK_COMBAT_LOGIC
   features/combat/sure.cpp features/combat/damage.cpp features/abilities/cast_logic.cpp
   features/abilities/marks_logic.cpp features/minimap/logic.cpp features/reload/logic.cpp
   features/combat/incoming.cpp features/parry/logic.cpp features/combat/threats.cpp features/combat/counter.cpp
-  features/combat/sidestep.cpp features/combat/guards.cpp features/dodge/gate.cpp)
+  features/combat/sidestep.cpp features/combat/guards.cpp features/dodge/gate.cpp features/combat/history.cpp
+  features/combat/backtrack.cpp)
 add_executable(gk_tests ${GK_TEST_SOURCES} ${GK_COMBAT_LOGIC} launcher/model.cpp tools/scene.cpp)
 target_link_libraries(gk_tests PRIVATE gk_platform gk_game gk_script)
 # The kit test reads the atlas that ships (assets/game_art.png) from the tree.

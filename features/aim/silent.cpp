@@ -22,11 +22,15 @@
 #include "features/aim/live.h"
 #include "features/aim/pick.h"
 #include "features/aim/settings.h"
+#include "features/combat/backtrack.h"
 #include "features/combat/gate.h"
 #include "features/combat/lead.h"
 #include "features/combat/sight.h"
 #include "features/combat/targets.h"
 #include "game/command.h"
+#include "game/lagcomp.h"
+#include "game/los.h"
+#include "game/server.h"
 #include "platform/events.h"
 #include "platform/probe.h"
 #include <windows.h>
@@ -41,7 +45,63 @@ Picker g_pick;
 Hand g_hand;
 HeadshotLimit g_heads;
 Live g_live;
-struct Last { uint32_t number = 0; bool wrote = false; game::Angles angles{}; } g_last;
+struct Last { uint32_t number = 0; bool wrote = false; game::Angles angles{}; int tick = 0; } g_last;
+combat::backtrack::Hold g_hold;
+Probe p_back{"Aim", "Backtrack"};
+
+// Candidates `shot` ticks back (combat/backtrack): heroes gathered but out
+// of sight now, at a record that is in sight; and while a moved shot's
+// bullet flies, every hero at that shift, so the next shot is judged as
+// its command says. `shots[i]` is t[i]'s (not ok: shoot it now).
+int backtrack_candidates(const game::World& w, const game::Command& c, int tick, const combat::Target* all, int n_all,
+                         combat::Target* t, int n, combat::backtrack::Shot* shots, float half_fov) {
+    for (int i = 0; i < 64; ++i) shots[i] = {};
+    if (!backtrack || !visible_only) return n;
+    const game::lagcomp::Rules rules = game::lagcomp::rules(tick);
+    const int deepest = game::lagcomp::deepest(rules);
+    static double next = 0;
+    if (g_live.time >= next) {
+        next = g_live.time + .25;
+        if (!rules.known) p_back.set("off: %s", rules.why);
+        else p_back.set("up to %d ticks back (%.0f ms); %s", deepest, deepest * rules.interval * 1000,
+                        g_hold.active(tick) ? "holding a moved shot" : "no shot held");
+    }
+    if (deepest <= 0 && !g_hold.active(tick)) return n;
+    const combat::Gun& gun = combat::local_gun(w);
+    if (!gun.known || !(gun.flight.speed > 0)) return n;
+    const int shift = g_hold.active(tick) ? g_hold.shift : deepest;
+    const game::Angles cam{c.pitch, c.yaw};
+    const auto off = [&](V3 p) {
+        game::Angles a;
+        if (!game::angles_to(c.eye, p, a)) return 1e9f;
+        const game::Angles d = game::delta(cam, a);
+        return std::hypot(d.pitch, d.yaw);
+    };
+    // While a moved shot flies, the visible ones too.
+    if (g_hold.active(tick))
+        for (int i = 0; i < n; ++i) {
+            if (t[i].kind != combat::Kind::Hero) continue;
+            const combat::backtrack::Shot s =
+                combat::backtrack::at(w.hero[t[i].index], t[i].point, c.eye, gun.flight.speed, rules.interval, tick, shift);
+            if (s.ok) shots[i] = s, t[i].point = s.point, t[i].off = off(s.point);
+        }
+    // The ones out of sight now, at a record in sight.
+    for (int a = 0; a < n_all && n < 64; ++a) {
+        if (all[a].kind != combat::Kind::Hero) continue;
+        bool seen = false;
+        for (int i = 0; i < n && !seen; ++i) seen = t[i].handle == all[a].handle;
+        if (seen) continue;
+        const combat::backtrack::Shot s = combat::backtrack::at(w.hero[all[a].index], all[a].point, c.eye,
+                                                                gun.flight.speed, rules.interval, tick, shift);
+        if (!s.ok || off(s.point) > half_fov) continue;
+        if (game::los::check(all[a].handle, game::los::Part::Center, s.point) != game::los::Seen::Visible) continue;
+        t[n] = all[a];
+        t[n].point = s.point;
+        t[n].off = off(s.point);
+        shots[n++] = s;
+    }
+    return n;
+}
 
 // The feel from the two settings that shape it (feel_of, in feel.h).
 Feel feel() { return feel_of(smoothing.get(), humanize.get()); }
@@ -119,9 +179,14 @@ void on_command(game::Command& c) {
     // The same command again (a backup): replay what was written, don't step.
     if (c.number == g_last.number) {
         if (g_last.wrote) c.set_angles(g_last.angles.pitch, g_last.angles.yaw);
+        if (g_last.tick != c.tick) c.set_tick(g_last.tick);
         return;
     }
     g_last = {c.number};
+    // A moved shot's bullet is judged by each command's tick until it lands.
+    const int built = c.tick;
+    if (g_hold.active(built) && !c.set_tick(built - g_hold.shift)) g_hold.clear();
+    g_last.tick = c.tick;
     Live& L = g_live;
     L.time = now;
     L.state = "Idle";
@@ -174,12 +239,16 @@ void on_command(game::Command& c) {
     const game::Angles cam{c.pitch, c.yaw};
     const combat::Filter flt = filter();
     combat::want(flt);
-    combat::Target t[64];
-    const int n = combat::sight::filter(w, t, combat::gather(w, c.eye, cam, flt, t, 64), flt.point,
-                                        {visible_only, kWithout});
+    combat::Target all[64], t[64];
+    const int n_all = combat::gather(w, c.eye, cam, flt, all, 64);
+    for (int k = 0; k < n_all; ++k) t[k] = all[k];
+    int n = combat::sight::filter(w, t, n_all, flt.point, {visible_only, kWithout});
+    combat::backtrack::Shot shots[64];
+    n = backtrack_candidates(w, c, built, all, n_all, t, n, shots, flt.half_fov);
     L.in_fov = n;
     if (!retain) g_pick.reset();   // choose afresh every command: the closest now
     int i = g_pick.choose(t, n, active, now, {(Priority)selection.get()});
+    const combat::backtrack::Shot shot = i >= 0 ? shots[i] : combat::backtrack::Shot{};
 
     // The headshot decision comes before the point, once per engagement.
     g_heads.engage(limit_heads && active && i >= 0, i >= 0 ? t[i].handle : 0, head_ceiling.get(),
@@ -187,9 +256,11 @@ void on_command(game::Command& c) {
     combat::Target tg = i >= 0 ? t[i] : combat::Target{};
     const char* covered = nullptr;
     if (i >= 0 && tg.kind == combat::Kind::Hero && limit_heads && !g_heads.head_allowed() && tg.head) {
-        tg.point = combat::point_on(w.hero[tg.index], flt.point, c.eye, cam, true, &tg.head);
-        // The body point may be the covered one: another visible one, not the head.
-        if (visible_only && combat::sight::available() && !combat::sight::see(w, tg, combat::Point::Chest, false)) {
+        tg.point = combat::point_on(w.hero[tg.index], flt.point, c.eye, cam, true, &tg.head) + shot.offset;
+        // The body point may be the covered one: another visible one, not the
+        // head. (A moved shot's record was seen as a whole: its body stands.)
+        if (!shot.ok && visible_only && combat::sight::available() &&
+            !combat::sight::see(w, tg, combat::Point::Chest, false)) {
             i = -1;
             covered = "Only the head is visible, and this engagement isn't a headshot";
         }
@@ -204,7 +275,12 @@ void on_command(game::Command& c) {
         if (gun.known) bias = gun.vertical_bias;
         L.lead_why = gun.known ? "" : gun.why;
         combat::Lead ld;
-        if (gun.known && combat::lead(w, tg, c.eye, gun.flight, ld)) {
+        if (shot.ok) {
+            // Where it was: a record, no forecast (combat/backtrack).
+            aim_at = tg.point;
+            L.lead_time = shot.flight * game::server::interval();
+            L.lead_point = tg.point;
+        } else if (gun.known && combat::lead(w, tg, c.eye, gun.flight, ld)) {
             aim_at = ld.aim;
             L.lead_time = (float)ld.time;
             L.lead_point = ld.meet;
@@ -260,6 +336,17 @@ void on_command(game::Command& c) {
         g_hand.reset();
     }
     if (!write(c, out)) return publish();
+    // A moved shot: this command and every one until its bullet lands say
+    // the tick it was aimed at.
+    if (shot.ok && !c.released) {
+        if (c.tick != built - shot.shift && !c.set_tick(built - shot.shift)) {
+            ++L.refusals;
+            L.state = "The command's tick didn't read back";
+            return publish();
+        }
+        g_hold.fired(tg.handle, shot, built);
+        g_last.tick = c.tick;
+    }
     ++L.writes;
     if (limit_heads) g_heads.observe(tg.head);
     L.state = c.released ? "Turning; holding fire" : f.smooth ? "Aiming" : "Aiming (direct)";

@@ -115,6 +115,8 @@ python tools\schema.py <Class> | --grep X  # look a class or field up, from the 
 `tools\live.ps1` also does `log`, `probes`, `shot`, `set <path> <value>`,
 `menu <Category/Page>` and the live tests: `firetest [shots]` (led and
 straight shots at the closest visible enemy hero: fired, hit),
+`backtest [shots]` (shots at where a moving enemy was a few ticks ago,
+the command's tick moved back and not: fired, hit),
 `leadtest [seconds]` (the forecast scored against where heroes went),
 `casttest [slot] [casts]` (a slot cast through the cast assist: hit or
 missed, sure or not), `movetest`, `stonetest`, `console "<line>" ...` (each
@@ -128,6 +130,10 @@ menu builds commands too): `console "map dl_midtown"`, then `console
 "changeteam 2" "selecthero hero_tengu"` (team 2 The Hidden King, 3 The
 Archmother; the hero by its internal name). A new map turns `sv_cheats`
 off: `console "sv_cheats 1" "givegold 5000"` for souls.
+
+A moving enemy to shoot at: in the hideout, `console "citadel_bot_drill 1"`
+spawns a bot drill target that flies, dives at you and goes back to its
+start. The hideout's own Abrams stands still.
 
 ## Tasks
 
@@ -184,9 +190,14 @@ owed.
   (it copies your melee back at you) and the gym bot. Unknown until then: whether a
   parry stops Puddle Punch, and whether a dash collects along the
   attacker's facing or its m_vGoalDir.
-- **Lag compensation and backtrack**: the server's rewind for a shot and a
-  melee (its limit, the command field it reads), and each enemy's history
-  kept on the prediction layer.
+- **Live Backtrack**: built and unit-tested (Combat / Aim, Backtrack;
+  docs/lagcomp.md), the server honouring a moved tick proven by
+  `live.ps1 backtest` (moved 4/4 hit, unmoved 1/4). Not yet seen: the aim
+  option itself firing at a hero that just went behind cover and hitting,
+  Aim / Backtrack holding the shot. Unknown until then: whether the server
+  rewinds across a teleport (one test shot across the drill's teleport
+  missed; backtrack never shoots across one), and the latency it subtracts
+  (two ticks kept off the window's edge).
 - **Received net messages**: the client's incoming message dispatch hooked,
   protobuf decoded (enemy melee and ability cues; GE_FireBullets for
   Dodge).

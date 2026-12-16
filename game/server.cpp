@@ -38,6 +38,42 @@ uintptr_t find_text(mem::Module m, const char* text) {
     return at ? at + 1 : 0;
 }
 
+bool same(uint32_t server_handle, uint32_t client_handle, uint32_t serial_mask) {
+    return same_handle(server_handle, client_handle, serial_mask);
+}
+
+// The serial mask every networked-handle encoder uses; 0 when there is none
+// or two disagree.
+uint32_t serial_mask(mem::Module m, const char** why) {
+    uint32_t mask = 0;
+    int seen = 0;
+    for (uintptr_t from = m.base; from < m.base + m.size;) {
+        const uintptr_t at = mem::find_in(from, m.base + m.size - from, L::kNetHandleEncoderSig);
+        if (!at) break;
+        const uint32_t here = mem::rv<uint32_t>(at + L::kNetHandleSerialMask);
+        if (seen++ && here != mask) { *why = "the networked handle encoders disagree on the serial"; return 0; }
+        mask = here;
+        from = at + 1;
+    }
+    if (!seen) { *why = "no networked handle encoder found"; return 0; }
+    if (!mask || (mask & (mask + 1))) { *why = "the networked handle's serial mask isn't a run of low bits"; return 0; }
+    return mask;
+}
+
+// The rewind's window in seconds: its test's whole milliseconds (cvttss2si
+// truncates, so the test passes below limit + 1 of them) over its scale.
+float rewind_window(mem::Module m) {
+    int found = 0;
+    const uintptr_t at = mem::scan_unique(m, L::kRewindWindowSig, &found);
+    if (!at) return -1;
+    const uintptr_t scale_at = at + L::kRewindWindowScale + 4 + mem::rv<int32_t>(at + L::kRewindWindowScale);
+    if (scale_at < m.base || scale_at + 4 > m.base + m.size || mem::is_code(m, scale_at)) return -1;
+    const float scale = mem::rv<float>(scale_at);
+    const int limit = mem::rv<int32_t>(at + L::kRewindWindowMs);
+    if (!(scale > 0) || limit <= 0 || limit > 10000) return -1;
+    return (float)limit / scale;
+}
+
 // Handle -> entity in the table at `sys`, by the server's identity layout.
 uintptr_t lookup(uintptr_t sys, uint32_t h) {
     if (!sys || h == 0 || h == 0xFFFFFFFFu) return 0;
@@ -45,7 +81,7 @@ uintptr_t lookup(uintptr_t sys, uint32_t h) {
     const uintptr_t chunk = mem::rv<uintptr_t>(sys + L::kChunkTable + 8ull * (index >> 9));
     if (!plausible(chunk)) return 0;
     const uintptr_t id = chunk + (uintptr_t)(index & (L::kChunkSlots - 1)) * (uintptr_t)F::identity_size.get();
-    if (mem::rv<uint32_t>(id + (F::name_index - L::kIdentityHandleBeforeName)) != h) return 0;
+    if (!same(mem::rv<uint32_t>(id + (F::name_index - L::kIdentityHandleBeforeName)), h, g_shapes.serial_mask)) return 0;
     const uintptr_t e = mem::rv<uintptr_t>(id);
     return plausible(e) && plausible(mem::rv<uintptr_t>(e)) ? e : 0;
 }
@@ -107,6 +143,9 @@ Shapes find(mem::Module m) {
 
     s.pending = find_pending(m);
     if (s.pending < 0) { s.why = "the pending-hit vector wasn't found"; return s; }
+
+    s.serial_mask = serial_mask(m, &s.why);
+    s.rewind_window = rewind_window(m);
     return s;
 }
 
@@ -126,9 +165,10 @@ void refresh(uint32_t local_pawn) {
         g_base = m.base;
         g_shapes = find(m);
         if (g_shapes.ok())
-            GK_INFO("[server] server.dll at %p: entities +0x%llX, clock now +0x%X tick +0x%X, timeout +0x%X, pending +0x%X",
+            GK_INFO("[server] server.dll at %p: entities +0x%llX, clock now +0x%X tick +0x%X, timeout +0x%X, pending +0x%X, "
+                    "handle serial 0x%X",
                     (void*)m.base, (unsigned long long)(g_shapes.entities - m.base), g_shapes.now, g_shapes.interval,
-                    g_shapes.timeout, g_shapes.pending);
+                    g_shapes.timeout, g_shapes.pending, g_shapes.serial_mask);
         else
             GK_ERROR("[server] server.dll: %s", g_shapes.why);
     }
@@ -154,7 +194,24 @@ void refresh(uint32_t local_pawn) {
     if (!local_pawn) { g_ready.store(false); return say("waiting for your pawn to check the server's entities"); }
     if (g_checked != local_pawn) {
         // The server's identity at our index must carry our handle.
-        if (!lookup(sys, local_pawn)) { g_ready.store(false); return say("the server's entities don't match the client's"); }
+        if (!lookup(sys, local_pawn)) {
+            // What the server holds at our index instead, once per pawn.
+            static uint32_t told = 0;
+            if (told != local_pawn) {
+                told = local_pawn;
+                const uint32_t index = local_pawn & 0x7FFF;
+                const uintptr_t chunk = mem::rv<uintptr_t>(sys + L::kChunkTable + 8ull * (index >> 9));
+                const uint32_t there =
+                    plausible(chunk)
+                        ? mem::rv<uint32_t>(chunk + (uintptr_t)(index & (L::kChunkSlots - 1)) * (uintptr_t)F::identity_size.get() +
+                                            (F::name_index - L::kIdentityHandleBeforeName))
+                        : 0;
+                GK_WARN("[server] the server's entity %u holds handle %08X, the client's pawn is %08X%s", index, there,
+                        local_pawn, plausible(chunk) ? "" : " (no chunk there)");
+            }
+            g_ready.store(false);
+            return say("the server's entities don't match the client's");
+        }
         g_checked = local_pawn;
         GK_INFO("[server] entity table checked against the local pawn (handle 0x%X)", local_pawn);
     }
@@ -216,6 +273,16 @@ float time() {
         if (start > 0 && now >= start * tick) return (float)(start - total) * tick;
     }
     return now - (float)total * tick;
+}
+
+int tick() {
+    if (!ready()) return -1;
+    const uintptr_t globals = mem::rv<uintptr_t>(g_shapes.globals);
+    if (!plausible(globals)) return -1;
+    const float now = mem::rv<float>(globals + g_shapes.now);
+    const float interval = mem::rv<float>(globals + g_shapes.interval);
+    if (!std::isfinite(now) || !(interval > 0 && interval < 1)) return -1;
+    return (int)std::lround(now / interval);
 }
 
 float interval() {
