@@ -236,6 +236,42 @@ local function row_text(coin)
     return { m = m, day = day, price = m and money(m.current_price) or "", change = percent(day) }
 end
 
+-- A coin's full readout, for hovering its text. The last row's value is the
+-- age of the data, set as it is drawn.
+local function tip_for(coin, m)
+    local day = m.price_change_percentage_24h_in_currency
+    local ath_from = m.ath_change_percentage
+    return {
+        title = coin.name .. " (" .. coin.symbol .. ")",
+        rows = {
+            { "Price", money(m.current_price) },
+            { "1 hour", percent(m.price_change_percentage_1h_in_currency), color = tint(m.price_change_percentage_1h_in_currency) },
+            { "24 hours", percent(day), color = tint(day) },
+            { "7 days", percent(m.price_change_percentage_7d_in_currency), color = tint(m.price_change_percentage_7d_in_currency) },
+            { "24 h high", money(m.high_24h) },
+            { "24 h low", money(m.low_24h) },
+            { "Market cap", big_money(m.market_cap) .. (m.market_cap_rank and ("  #" .. m.market_cap_rank) or "") },
+            { "24 h volume", big_money(m.total_volume) },
+            { "All-time high", money(m.ath) },
+            { "From the high", percent(ath_from), color = tint(ath_from) },
+            { "Updated", "" },
+        },
+    }
+end
+
+-- What a coin's row and readout say, made again only when its market entry
+-- changes (each answer brings new ones, and a new currency empties them):
+-- on_draw runs 30 times a second, the prices change once a minute.
+local shown = {}            -- coin id -> { m = its entry, text = row_text, tip = tip_for }
+local function shown_for(coin)
+    local m = market[coin.id]
+    local s = shown[coin.id]
+    if s and s.m == m then return s end
+    s = { m = m, text = row_text(coin), tip = m and tip_for(coin, m) or nil }
+    shown[coin.id] = s
+    return s
+end
+
 -- The text column's width for these rows: the widest line, in the two-line
 -- layout (symbol + price, name + change) or the one-line one.
 local function column_width(coins, texts, tall)
@@ -257,8 +293,9 @@ end
 -- One coin's row: its text on the left, the graph on the right. A tall row
 -- has two lines (symbol and price, name and 24 h change); a short one, when
 -- the panel is resized small, puts it all on one.
-local function draw_coin(coin, t, y, row_h, left, w, show_graph, tall)
-    local m, day = t.m, t.day
+local function draw_coin(coin, s, ago, y, row_h, left, w, show_graph, tall)
+    local t = s.text
+    local day = t.day
     local title_h, small_h, number_h = hud.font_height("title"), hud.font_height("small"), hud.font_height("number")
     local change_w = hud.text_width(t.change, "small")
     local symbol_w = hud.text_width(coin.symbol, "title")
@@ -282,24 +319,10 @@ local function draw_coin(coin, t, y, row_h, left, w, show_graph, tall)
     end
 
     -- Hovering the text shows the whole readout.
-    if m then
-        local ath_from = m.ath_change_percentage
-        hud.tip(0, y, left, row_h, {
-            title = coin.name .. " (" .. coin.symbol .. ")",
-            rows = {
-                { "Price", money(m.current_price) },
-                { "1 hour", percent(m.price_change_percentage_1h_in_currency), color = tint(m.price_change_percentage_1h_in_currency) },
-                { "24 hours", percent(day), color = tint(day) },
-                { "7 days", percent(m.price_change_percentage_7d_in_currency), color = tint(m.price_change_percentage_7d_in_currency) },
-                { "24 h high", money(m.high_24h) },
-                { "24 h low", money(m.low_24h) },
-                { "Market cap", big_money(m.market_cap) .. (m.market_cap_rank and ("  #" .. m.market_cap_rank) or "") },
-                { "24 h volume", big_money(m.total_volume) },
-                { "All-time high", money(m.ath) },
-                { "From the high", percent(ath_from), color = tint(ath_from) },
-                { "Updated", updated_at and fmt.ago(time.unix() - updated_at) or "" },
-            },
-        })
+    if s.tip then
+        local rows = s.tip.rows
+        rows[#rows][2] = ago
+        hud.tip(0, y, left, row_h, s.tip)
     end
 
     if not show_graph then return end
@@ -334,8 +357,13 @@ function on_draw()
     -- The layout follows the panel's size: rows share the height (two lines
     -- each when they fit), the footer comes when there's room, and the
     -- graphs take what the text column leaves, when that's enough for one.
-    local texts = {}
-    for _, coin in ipairs(coins) do texts[coin.id] = row_text(coin) end
+    local texts, shows = {}, {}
+    for _, coin in ipairs(coins) do
+        local s = shown_for(coin)
+        shows[coin.id] = s
+        texts[coin.id] = s.text
+    end
+    local ago = updated_at and fmt.ago(time.unix() - updated_at) or ""
     local tall_h = hud.font_height("title") + 3 + hud.font_height("small") + 8
     local footer_h = hud.font_height("caption") + 4
     local footer = h >= #coins * tall_h + footer_h
@@ -348,14 +376,14 @@ function on_draw()
 
     for i, coin in ipairs(coins) do
         local y = (i - 1) * row_h
-        draw_coin(coin, texts[coin.id], y, row_h, left, w, show_graph, tall)
+        draw_coin(coin, shows[coin.id], ago, y, row_h, left, w, show_graph, tall)
         if i < #coins then
             hud.line(0, y + row_h, w, y + row_h, { color = "faint", alpha = 0.3 })
         end
     end
 
     if footer then
-        local text = updated_at and ("CoinGecko · updated " .. fmt.ago(time.unix() - updated_at))
+        local text = updated_at and ("CoinGecko · updated " .. ago)
             or ("CoinGecko · " .. string.lower(ui.get("status")))
         hud.text(0, h - hud.font_height("caption"), text, { font = "caption", color = "faint", max_w = w })
     end

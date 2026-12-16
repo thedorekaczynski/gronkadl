@@ -515,7 +515,7 @@ bool input(const char* label, char* buf, size_t cap, const char* placeholder, co
 }
 
 // ---- buttons ---------------------------------------------------------------------------------------------------
-static bool button_at(uint64_t id, Rect r, const char* label, Style style, Icon ic) {
+bool detail::button_at(uint64_t id, Rect r, const char* label, Style style, Icon ic) {
     const Palette& c = C();
     record(id, r, 'b', label, false);
     const Press p = behave(id, r);

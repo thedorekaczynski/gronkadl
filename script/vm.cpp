@@ -105,8 +105,10 @@ bool Vm::run(int nargs, double budget, std::string& error) {
 
 bool Vm::load(std::string_view source, const char* chunk_name, std::string& error) {
     if (!thread_) { error = "the VM isn't ready"; return false; }
+    // Level 2 adds inlining of local functions and loop unrolling to level
+    // 1's folding; errors still carry line numbers (debug level 1).
     lua_CompileOptions opts{};
-    opts.optimizationLevel = 1;
+    opts.optimizationLevel = 2;
     opts.debugLevel = 1;
     size_t size = 0;
     char* bytecode = luau_compile(source.data(), source.size(), &opts, &size);

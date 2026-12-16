@@ -14,9 +14,9 @@ Each layer uses only the layers above it.
 | **core** | `log` (bounded file, ring buffer, crash reports), `crash`, `clock`, `mem` (guarded reads and writes, pattern scan, RTTI), `build` (commit, uncommitted-changes id, build time) |
 | **gfx** | the D3D11 renderer: SDF shapes, Gaussian shadows, layers, clip stacks, image atlases, outside textures; DirectWrite text (Figtree, kerning, sub-pixel phases); the input normaliser; `mesh`, a hero's skinned mesh with its idle loop drawn into a texture of its own |
 | **platform** | the settings registry (`cfg::*`), JSON config and profiles, Hold/Toggle binds, the event bus (`GK_SUBSCRIBE`: ordered, timed, fault-isolated), the feature registry, probes, lifecycle (unload requests), `Triple<T>` snapshots, `steam` (avatars and profiles through the game's own Steam API) |
-| **ui** | design tokens (`theme`), immediate-mode controls bound to settings, popovers, context menu, tooltips, search, the menu shell and its page registry, game art as icons |
+| **ui** | design tokens (`theme`), immediate-mode controls bound to settings, popovers, context menu, tooltips, search, the menu shell and its page registry, game art as icons; things switched on and off (`items`: a row with its switch, what it asks for or its details set in under it, a row of buttons, output) |
 | **game** | everything read from the game: modules, schema offsets by name, entities, the local player, the view matrix, projection, heroes, rigs and skeletons, the roster, the world snapshot, screen boxes, the command, traces and line of sight, every hero's kit, abilities and modifier states |
-| **script** | Lua scripts (Luau, vendored in `third_party/luau`): the header and its permissions read without running the file, one VM per script with a 16 MB cap and a 2 ms budget per callback, the API (`api.cpp`), HTTPS GETs (`net`), the per-script store, all on a thread of its own; what a script draws is a recorded frame the render thread replays ([scripting.md](scripting.md)) |
+| **script** | Lua scripts (Luau, vendored in `third_party/luau`): the header and its permissions read without running the file, one VM per script with a 16 MB cap and a 10 ms budget per callback, only for the scripts turned on, the API (`api.cpp`), HTTPS GETs (`net`), the per-script store, all on a thread of its own; what a script draws is a recorded frame the render thread replays ([scripting.md](scripting.md)) |
 | **features** | one folder per feature, each registering its own settings, page and event handlers |
 | **app** | `DllMain` and the init thread; MinHook detours on Present, ResizeBuffers and CreateMove; the window procedure; the worker; unload |
 | **tools** | the offline harness, the tests, the test host, the injector, the live-session script and the data generators |
@@ -59,7 +59,7 @@ Each layer uses only the layers above it.
 | `combat` | what aim and trigger share: candidate targets, line of sight, the gate (game focused, menu closed); the prediction: a target's path stepped forward a tick at a time (`forecast`), the first meeting of a projectile with it (`intercept`), and the local gun's lead (`lead`); whether a shot can't miss (`sure`): the target stepped forward under every input it could hold from now on (as it moves, stopping, running toward 16 directions at its top speed from the game's stat calculator, four jumps at the jump's VerticalSpeed), each path checked against the projectile's flight, a hit being the projectile's sphere touching the hero's core (the middle 70 % of its collision box's height, 60 % of its half-width). A dash, a movement ability, an item or a wall isn't counted. Spirit damage as it reaches health (`damage`), in the server's order: the caster's ETechDamageScale, the target's ETechArmorDamageReduction (both from the stat calculator), then the target's barrier (the barrier tracker in its modifier list). Who draws the circle at the crosshair (`circle`) |
 | `abilities` | the hero pages, every setting on its ability's card; the aimed-ability cast (`cast_logic` is the pure request: a press held back until it can go, then pressed with the aim written until the cast completes; `cast` picks the target and leads it through the cast delay, and with Sure hits only waits until `combat/sure` says nothing the target does takes it out; `cast_overlay` draws the cone and the prediction marker, green when sure, amber with the way out when not; `cast_test` lets the live test drive one slot); Ivy's Stone Form steering, at her live MoveSpeedMax; Vindicta's Assassinate (`snipe`: Trigger and pSilent on the charge that kills, the scoped cone); Shiv's Killing Blow (`blow`: the press or Auto kill pointed at an executable enemy until the leap lands); the marks over enemies (`marks`: Lethal dagger, Lethal to owl with its notice, Executable, Kill charge, Reach), each ability's numbers read once in `hero_values`, the rules pure in `marks_logic` |
 | `hud` | keybind list, spectator list, notices |
-| `scripts` | the Scripts pages (the library with Allow / Deny, a page per script), and the replay of each script's panels and world marks |
+| `scripts` | the Scripts pages (the Library, where each script is turned on once what it asks for is allowed, and a page per script that is on), and the replay of each script's panels and world marks |
 | `scoreboard` | every player's avatar, hero, K/D/A, souls, damage, healing and objective damage, a card per team, and a button to their Steam profile |
 | `developer` | status, probes, events, log, the live tests (movement, fire, lead, cast); each hero's top speed from the stat calculator next to the fastest you ran (Movement) |
 | `settings` | menu look, config profiles, unload |
@@ -76,8 +76,9 @@ Each layer uses only the layers above it.
   plus the view matrix read now, so drawing follows the camera exactly. Then
   `ev::draw_world` (pixels), `ev::draw_hud` and the menu (logical units).
 - **scripts**: every script's callbacks (`on_tick`, `on_draw`, `on_key`), each
-  under its time budget; never the render or game thread. Web requests run on
-  a background thread of their own.
+  under its time budget; never the render or game thread. It sleeps until
+  something is due or the menu wakes it. Web requests run on a background
+  thread of their own.
 - **game** (CreateMove): after the game builds the command, `on_command` hands
   it to features to edit. Every line-of-sight trace runs here too, where the
   game itself traces; other threads read what it published.

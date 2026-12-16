@@ -236,7 +236,7 @@ bool fake_net(const std::string& host, const std::string& path, int& status, std
 
 } // namespace
 
-GK_TEST(96, "script host: approval, settings, requests, errors") {
+GK_TEST(96, "script host: turning on, settings, requests, errors") {
     const fs::path dir = fs::path(folder()) / "scripts-test";
     std::error_code ec;
     fs::remove_all(dir, ec);
@@ -272,8 +272,18 @@ GK_TEST(96, "script host: approval, settings, requests, errors") {
     script::start_manual(dir.string());
     run_host(.3);
 
+    // Nothing runs until it is turned on: each is listed, none loaded.
+    bool none = true;
+    for (const char* f : {"plain.lua", "asks.lua", "broken.lua", "syntax.lua"}) {
+        auto v = view_of(f);
+        none &= v && v->state == script::State::Off && !v->on && !v->box && v->output.empty();
+    }
+    check(none, "every script is off until turned on, and none ran");
+    for (const char* f : {"plain.lua", "broken.lua", "syntax.lua", "bad-header.lua"}) script::turn_on(f);
+    run_host(.3);
+
     auto plain = view_of("plain.lua");
-    check(plain && plain->state == script::State::Running, "a script asking for nothing runs", "%s",
+    check(plain && plain->state == script::State::Running && plain->on, "turned on, a script asking for nothing runs", "%s",
           plain ? plain->error.c_str() : "missing");
     if (plain) {
         check(output_has(*plain, "loaded\ttrue\tSlow\t1,234,567.89\t915.12B\t[1,2,{\"a\":true}]"), "its top level ran with the API",
@@ -283,19 +293,21 @@ GK_TEST(96, "script host: approval, settings, requests, errors") {
               "%zu", plain->box ? plain->box->widgets.size() : 0);
     }
     auto asks = view_of("asks.lua");
-    check(asks && asks->state == script::State::Waiting && asks->unapproved.size() == 2, "one asking for permissions waits");
+    check(asks && asks->state == script::State::Off && asks->unapproved.size() == 2 && !asks->changed_permissions,
+          "one that is off lists what turning it on would grant");
     check(g_requests == 0, "and nothing it would send went out");
     auto bad = view_of("bad-header.lua");
-    check(bad && bad->state == script::State::Invalid && bad->error.find("teleport") != std::string::npos,
-          "an unknown permission makes the header unusable", "%s", bad ? bad->error.c_str() : "");
+    check(bad && bad->state == script::State::Invalid && !bad->on && bad->error.find("teleport") != std::string::npos,
+          "an unknown permission makes the header unusable, and it can't be turned on", "%s", bad ? bad->error.c_str() : "");
     auto syntax = view_of("syntax.lua");
     check(syntax && syntax->state == script::State::Failed && !syntax->error.empty(), "a syntax error fails the load");
 
-    // Approve: it runs with exactly what it asked.
-    script::approve("asks.lua");
+    // Turned on: it runs with exactly what it asked.
+    script::turn_on("asks.lua");
     run_host(1.3);
     asks = view_of("asks.lua");
-    check(asks && asks->state == script::State::Running, "approved, it runs", "%s", asks ? asks->error.c_str() : "");
+    check(asks && asks->state == script::State::Running && asks->unapproved.empty(), "turned on, it runs", "%s",
+          asks ? asks->error.c_str() : "");
     if (asks) {
         check(output_has(*asks, "got\ttrue\t200\t45463.78\t3"), "its request came back to its callback");
         check(output_has(*asks, "false") && output_has(*asks, "other.example.org isn't one of its hosts"),
@@ -305,9 +317,10 @@ GK_TEST(96, "script host: approval, settings, requests, errors") {
     check(g_requests == 1 && g_last_path == "/v1/price?c=usd", "exactly one request, to the path asked", "%d %s", g_requests,
           g_last_path.c_str());
     const std::string grants = slurp((dir / "grants.json").string());
-    check(grants.find("net.get api.example.org") != std::string::npos, "the grant is saved");
+    check(grants.find("net.get api.example.org") != std::string::npos && grants.find("\"on\": true") != std::string::npos,
+          "it is saved on, with what it was granted", "%s", grants.c_str());
 
-    // A changed file with a new permission asks again; the same set runs.
+    // A changed file with a new permission stops and asks; the same set runs.
     write(dir / "asks.lua", "--@name Asks\n--@permission net.get api.example.org\n--@permission notify\nprint('v2')\n");
     run_host(1.3);
     asks = view_of("asks.lua");
@@ -315,12 +328,26 @@ GK_TEST(96, "script host: approval, settings, requests, errors") {
     write(dir / "asks.lua", "--@name Asks\n--@permission net.get api.example.org\n--@permission store\nprint('v3')\n");
     run_host(1.3);
     asks = view_of("asks.lua");
-    check(asks && asks->state == script::State::Waiting && asks->changed_permissions && asks->unapproved.size() == 1,
-          "a new permission waits, and only it is new");
-    script::deny("asks.lua");
-    run_host(.1);
+    check(asks && asks->state == script::State::Asking && asks->on && !asks->box && asks->changed_permissions &&
+              asks->unapproved.size() == 1 && asks->unapproved[0].kind == script::Perm::Store,
+          "a new permission stops it and asks, and only it is new");
+    script::turn_on("asks.lua");
+    run_host(.2);
     asks = view_of("asks.lua");
-    check(asks && asks->state == script::State::Denied, "denied, it stays off");
+    check(asks && asks->state == script::State::Running && output_has(*asks, "v3"), "turned on again, it runs with it");
+
+    // Off keeps what it was granted; forgotten, it asks from nothing.
+    script::turn_off("asks.lua");
+    run_host(.2);
+    asks = view_of("asks.lua");
+    check(asks && asks->state == script::State::Off && !asks->on && !asks->box && asks->unapproved.empty(),
+          "turned off: not running, still granted");
+    script::forget("asks.lua");
+    run_host(.2);
+    asks = view_of("asks.lua");
+    check(asks && asks->state == script::State::Off && asks->unapproved.size() == 2 &&
+              slurp((dir / "grants.json").string()).find("asks.lua") == std::string::npos,
+          "forgotten: off, and nothing granted");
 
     // Three errors and it stops.
     run_host(.6);
@@ -360,60 +387,55 @@ GK_TEST(96, "script host: approval, settings, requests, errors") {
     script::net::fake(nullptr);
 }
 
-GK_TEST(96, "script host: the switch for every script") {
+GK_TEST(96, "script host: only the scripts turned on run, across restarts") {
     const fs::path dir = fs::path(folder()) / "scripts-switch";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir, ec);
     const char* body = "ui.card('Things')\nprint('loaded')\nfunction on_unload(why) print('unload ' .. why) end\n";
     write(dir / "one.lua", std::string("--@name One\n") + body);
-    write(dir / "two.lua", std::string("--@name Two\n") + body);
+    write(dir / "two.lua", std::string("--@name Two\n--@permission notify\n") + body);
     write(dir / "three.lua", std::string("--@name Three\n") + body);
-    script::all.set(true);
     script::start_manual(dir.string());
     run_host(.3);
-    script::enable("three.lua", false);   // its own switch off
-    run_host(.2);
     auto state = [](const char* f) { auto v = view_of(f); return v ? v->state : script::State::Invalid; };
+    script::turn_on("one.lua");
+    script::turn_on("two.lua");
+    run_host(.3);
     check(state("one.lua") == script::State::Running && state("two.lua") == script::State::Running &&
               state("three.lua") == script::State::Off,
-          "with every script on: each as its own switch says");
+          "the two turned on run, the third doesn't");
     auto three = view_of("three.lua");
-    check(three && three->switched_off && output_has(*three, "unload off"), "its own switch: on_unload(\"off\")");
+    check(three && !output_has(*three, "loaded"), "and the third never loaded");
 
-    script::all.set(false);
+    // A restart: what was on comes back on, the rest stays off.
+    script::start_manual(dir.string());
     run_host(.3);
-    bool all_off = true, told = true;
-    for (const char* f : {"one.lua", "two.lua"}) {
-        auto v = view_of(f);
-        all_off &= v && v->state == script::State::Off && !v->box;
-        told &= v && output_has(*v, "unload off");
-        check(v && !v->switched_off, "its own switch still reads on", "%s", f);
-    }
-    check(all_off, "every script off: none runs, none draws");
-    check(told, "and each got on_unload(\"off\")");
-
-    // Its own switch while every script is off: saved, and it stays off.
-    script::enable("three.lua", true);
-    run_host(.2);
-    three = view_of("three.lua");
-    check(three && three->state == script::State::Off && !three->switched_off,
-          "switched on by itself while every script is off: stays off, its switch reads on");
-
-    script::all.set(true);
-    run_host(.4);
     check(state("one.lua") == script::State::Running && state("two.lua") == script::State::Running &&
-              state("three.lua") == script::State::Running,
-          "every script on again: each runs as its own switch says");
-    script::enable("two.lua", false);
+              state("three.lua") == script::State::Off,
+          "after a restart, the same two run");
+
+    script::turn_off("two.lua");
     run_host(.2);
-    script::all.set(false);
+    auto two = view_of("two.lua");
+    check(two && two->state == script::State::Off && !two->on && !two->box && output_has(*two, "unload off"),
+          "turned off: on_unload(\"off\"), nothing left drawing");
+    script::turn_on("two.lua");
     run_host(.2);
-    script::all.set(true);
-    run_host(.4);
-    check(state("one.lua") == script::State::Running && state("two.lua") == script::State::Off,
-          "and one switched off by itself stays off");
-    script::all.set(true);
+    check(state("two.lua") == script::State::Running, "on again with what it was granted");
+
+    script::turn_all_off();
+    run_host(.3);
+    bool all_off = true;
+    for (const char* f : {"one.lua", "two.lua", "three.lua"}) {
+        auto v = view_of(f);
+        all_off &= v && v->state == script::State::Off && !v->on && !v->box;
+    }
+    check(all_off, "turn all off: none runs, none draws");
+    script::start_manual(dir.string());
+    run_host(.3);
+    check(state("one.lua") == script::State::Off && state("two.lua") == script::State::Off,
+          "and they stay off after a restart");
     script::step(now());
 }
 
@@ -454,7 +476,7 @@ GK_TEST(96, "script host: game.players and the store from a script") {
           "print('seen', seen + 1, #store.tail('log', 10))\n");
     script::start_manual(dir.string());
     run_host(.2);
-    script::approve("who.lua");
+    script::turn_on("who.lua");
     run_host(.3);
     auto v = view_of("who.lua");
     check(v && v->state == script::State::Running, "it runs", "%s", v ? v->error.c_str() : "");
@@ -475,7 +497,7 @@ GK_TEST(96, "script host: game.players and the store from a script") {
           "print('was', store.get('why'))\n"
           "function on_unload(why) store.set('why', why) end\n");
     run_host(1.3);
-    script::approve("last.lua");
+    script::turn_on("last.lua");
     run_host(.3);
     script::reload("last.lua");
     run_host(1.3);
@@ -557,7 +579,7 @@ GK_TEST(96, "script host: game.world, world markers and distances") {
           "end\n");
     script::start_manual(dir.string());
     run_host(.2);
-    script::approve("radar.lua");
+    script::turn_on("radar.lua");
     run_host(.4);
     auto v = view_of("radar.lua");
     check(v != nullptr, "the script is there");
@@ -600,6 +622,8 @@ GK_TEST(96, "script host: game.world, world markers and distances") {
 
     write(dir / "nope.lua", "--@name Nope\nprint(pcall(game.world))\n");
     run_host(1.3);
+    script::turn_on("nope.lua");
+    run_host(.2);
     auto nope = view_of("nope.lua");
     check(nope && output_has(*nope, "--@permission game.world"), "game.world needs its permission");
 
@@ -633,7 +657,7 @@ GK_TEST(98, "script host: a shipped script's memory levels off in a match") {
 
     script::start_manual(dir.string());
     run_host(.2);
-    for (const char* f : kFiles) script::approve(f);
+    for (const char* f : kFiles) script::turn_on(f);
     constexpr int kSeconds = 16;
     size_t mem[std::size(kFiles)][kSeconds]{};
     for (int s = 0; s < kSeconds; ++s) {
@@ -689,7 +713,7 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
 
     script::start_manual(dir.string());
     run_host(.2);
-    for (const std::string& f : files) script::approve(f);
+    for (const std::string& f : files) script::turn_on(f);
     // Long enough for every periodic path: soul-lead samples each 5 s, and
     // crypto's four requests go out one a second.
     run_host(6.5);
@@ -707,6 +731,10 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
         }
     };
     healthy("in a match");
+    // What each one costs the script thread, and what it holds.
+    for (const std::string& f : files)
+        if (auto v = view_of(f))
+            printf("      %-20s %6.3f ms a second, %5zu KB\n", f.c_str(), v->cost_ms, (size_t)(v->memory >> 10));
     for (const std::string& f : files) {
         auto v = view_of(f);
         if (!v) continue;
@@ -807,7 +835,7 @@ GK_TEST(99, "script host: game.abilities and rings on the ground") {
           "end\n");
     script::start_manual(dir.string());
     run_host(.2);
-    script::approve("abilities.lua");
+    script::turn_on("abilities.lua");
     run_host(.4);
     auto v = view_of("abilities.lua");
     check(v != nullptr, "the script is there");
@@ -833,6 +861,8 @@ GK_TEST(99, "script host: game.abilities and rings on the ground") {
 
     write(dir / "nope.lua", "--@name Nope\nprint(pcall(game.abilities))\n");
     run_host(1.3);
+    script::turn_on("nope.lua");
+    run_host(.2);
     auto nope = view_of("nope.lua");
     check(nope && output_has(*nope, "--@permission game.abilities"), "game.abilities needs its permission");
 

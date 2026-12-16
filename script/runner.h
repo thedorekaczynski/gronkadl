@@ -47,8 +47,9 @@ struct Runner {
     std::map<uint64_t, Timer> timers;
     uint64_t next_timer = 1;
 
-    // The drawing being made by on_draw.
+    // The drawing being made by on_draw, reserved to the last one's sizes.
     std::unique_ptr<Frame> building;
+    struct Sizes { size_t panels = 0, markers = 0, rings = 0, ops = 0, tips = 0, values = 0, times = 0, chars = 0; } last;
     int drawing_panel = -1;            // index into building->panels, or -1 outside hud.begin
     std::map<int, double> pulses;      // panel index -> when hud.pulse was last called
 

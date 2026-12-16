@@ -414,6 +414,13 @@ void draw_content(Rect area, uint64_t view) {
         target -= In().wheel * 72;
         g.anims[sk ^ 2] = {(float)g.time, 0, g.frame};
     }
+    // Something that unfolded asked to be seen: scroll until its bottom is
+    // in view, never so far that its top leaves.
+    if (g.reveal_set) {
+        g.reveal_set = false;
+        const float need = g.reveal.b() + 2 + 10 - area.h, cap = g.reveal.y - 10;
+        if (need > target) target = std::max(target, std::min(need, cap));
+    }
     target = std::clamp(target, 0.f, max_scroll);
     snap(sk ^ 1, target);
     const float scroll = std::round(spring(sk, target, .14f) * R().scale()) / R().scale();
@@ -423,6 +430,7 @@ void draw_content(Rect area, uint64_t view) {
     g.lay.clip = area;
     const int ncols = inner_w >= 440 ? 2 : 1;
     const float top = area.y + 2 - scroll;
+    g.content_top = top;
     const gfx::Renderer::Mark mark = R().mark();
 
     if (g_search[0]) {

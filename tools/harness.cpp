@@ -194,6 +194,12 @@ struct Bench {
         return {};
     }
     Point center(const char* label, char kind = 0) const { return item(label, kind).center(); }
+    // Whether the last frame's page column lists `name`.
+    bool listed(const char* name) const {
+        for (const auto& it : ui::detail::g.items)
+            if (it.kind == 'p' && !strcmp(it.label, name)) return true;
+        return false;
+    }
 
     // Saves the frame, cropped to the menu window plus its shadow (or `crop`).
     void shot(const char* name, Rect crop = {}) {
@@ -486,9 +492,9 @@ void seed_script_data(const std::filesystem::path& dir) {
 }
 
 // Every shipped script installed into an empty folder (as on a first run),
-// the scene's match published as the game's, CoinGecko made up. `approve`:
-// allowed, and run until their first answers are in.
-void scripts_on(bool approve) {
+// the scene's match published as the game's, CoinGecko made up. `on`: each
+// turned on, and run until their first answers are in.
+void scripts_on(bool on) {
     std::error_code ec;
     const std::filesystem::path dir = std::filesystem::path(B.out) / "scripts";
     std::filesystem::remove_all(dir, ec);
@@ -509,18 +515,16 @@ void scripts_on(bool approve) {
     g_script_steps = true;
     B.frames(4);
     seed_script_data(dir);
-    if (!approve) return;
+    if (!on) return;
     std::vector<std::shared_ptr<const script::View>> list;
     script::views(list);
-    for (const auto& v : list) script::approve(v->file);
+    for (const auto& v : list) script::turn_on(v->file);
     // Crypto's four requests go out one a second.
     run_for(5);
 }
 
 void scripts_off() {
-    std::vector<std::shared_ptr<const script::View>> list;
-    script::views(list);
-    for (const auto& v : list) script::enable(v->file, false);
+    script::turn_all_off();
     B.frames(4);
     g_script_steps = false;
     script::net::fake(nullptr);
@@ -1058,51 +1062,83 @@ int main(int argc, char** argv) {
             esp_scene(false);
         }},
         {"scripts-library", [] {
-            // First run: every shipped script installed, each asking before it runs.
+            // First run: every shipped script installed, none of them on.
             scripts_on(false);
             ui::show_menu(true);
             B.frames(30);
             go("Scripts", "Library");
-            B.shot("scripts-library-waiting");
-            // A script's page: what it asks, then allowed by its own button.
-            go("Scripts", "Crypto prices");
-            B.shot("scripts-page-asking");
+            B.shot("scripts-library-off");
+            // What a script may use, in full, over the short names at its row's right.
+            const Rect row = B.item("Crypto prices", 'i');
+            B.move({row.r() - 30, row.y + 12}, 50);
+            B.shot("scripts-library-permissions-tip");
+            // A switch: what it asks for shows under its row, nothing runs yet.
+            B.click(B.center("Crypto prices", 't'));
+            B.move({4, 4});
+            B.frames(20);
+            B.shot("scripts-library-ask");
+            B.click(B.center("Allow", 'b'));
+            B.move({4, 4});
+            run_for(1.5);
+            B.shot("scripts-library-one-on");
+            // The chat presets: what sending chat is called when it asks.
+            B.click(B.center("Chat presets", 't'));
+            B.move({4, 4});
+            B.frames(20);
+            B.shot("scripts-library-chat-ask");
             B.click(B.center("Allow", 'b'));
             B.move({4, 4});
             run_for(1);
-            B.shot("scripts-page-allowed");
-            // Another still asking, with less to ask.
-            go("Scripts", "Clock");
-            B.shot("scripts-page-clock-asking");
-            // The chat presets: what sending chat is called when it asks.
-            go("Scripts", "Chat presets");
-            B.shot("scripts-page-chat-asking");
-            // The rest as the user would, one by one: the list's icons follow.
-            std::vector<std::shared_ptr<const script::View>> list;
-            script::views(list);
-            for (const auto& v : list) script::approve(v->file);
-            run_for(2);
             go("Scripts", "Chat presets");
             B.shot("scripts-page-chat-running");
+            // A row opens its details: cost, what it may do, what it printed;
+            // Settings opens its page, which has only what the script declared.
             go("Scripts", "Library");
-            B.shot("scripts-library-running");
-            // Refresh: every script read again; they come back running.
-            B.click(B.center("Refresh", 'u'));
+            B.click(B.center("Crypto prices", 'i'));
             B.move({4, 4});
-            run_for(2);
-            B.shot("scripts-library-refreshed");
-            // The switch for every script, off: all of them stop.
-            B.click(B.center("Scripts", 't'));
+            B.frames(20);
+            B.shot("scripts-library-details");
+            B.click(B.center("Settings", 'b'));
             B.move({4, 4});
-            run_for(1);
+            B.frames(20);
+            B.shot("scripts-page-crypto-opened");
+            // Its file now asks for more: it stops, its open row asks, and its
+            // page leaves the page column.
+            const std::filesystem::path dir = std::filesystem::path(B.out) / "scripts";
+            std::string text, error;
+            script::read_file(dir / "crypto.lua", text, 1 << 20);
+            text.insert(text.find('\n') + 1, "--@permission store\n");
+            script::write_atomic(dir / "crypto.lua", text, error);
+            run_for(1.5);
+            go("Scripts", "Library");
+            B.shot("scripts-library-asking");
+            if (B.listed("Crypto prices")) fprintf(stderr, "  ! a script that is off is still in the page column\n");
+            // One that doesn't compile, switched on: it asks for nothing, so it
+            // starts at once, and fails.
+            script::write_atomic(dir / "broken.lua", "--@name Broken\n--@about Doesn't compile.\nlocal = 1\n", error);
+            run_for(1.5);
+            go("Scripts", "Library");
+            B.click(B.center("Broken", 't'));
+            B.move({4, 4});
+            run_for(.5);
+            B.click(B.center("Broken", 'i'));
+            B.move({4, 4});
+            B.frames(20);
+            B.shot("scripts-library-trouble");
+            if (B.listed("Broken")) fprintf(stderr, "  ! a script that didn't start is in the page column\n");
+            if (!B.listed("Chat presets")) fprintf(stderr, "  ! a running script is missing from the page column\n");
+            // Turn all off.
+            go("Scripts", "Library");
+            B.click(B.center("Turn all off", 'b'));
+            B.move({4, 4});
+            run_for(.5);
             B.shot("scripts-library-all-off");
-            go("Scripts", "Crypto prices");
-            B.shot("scripts-page-all-off");
-            // Back on from a script's own page: they run again.
-            B.click(B.center("Switch scripts on", 'b'));
-            B.move({4, 4});
-            run_for(2);
-            B.shot("scripts-page-all-on-again");
+            // An empty folder.
+            std::error_code ec;
+            for (const auto& e : std::filesystem::directory_iterator(dir, ec))
+                if (e.path().extension() == ".lua") std::filesystem::remove(e.path(), ec);
+            run_for(1.5);
+            B.shot("scripts-library-empty");
             scripts_off();
         }},
         {"scripts-pages", [] {

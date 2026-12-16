@@ -1,8 +1,9 @@
-// The Scripts category: the Library (what the scripts are, how many run, the
-// folder) and a page per script in the folder, listed in the page column with
-// its state as the icon. A script's page has the script on the left (allow,
-// switch off, reload, what went wrong, what it may do) and what it declared
-// (settings, panels) on the right.
+// The Scripts category. The Library lists every script in the folder, each
+// with its switch: nothing runs until it is turned on there, and turning one
+// on first lists what it asks for under its row; clicking a row shows how it
+// is doing, what it was allowed and what it printed. A script that runs and
+// declared settings or panels gets a page of its own in the page column,
+// holding only those.
 //
 // Also starts and stops the script host with the program, and hands key
 // presses to the scripts whose own key settings they match.
@@ -11,6 +12,7 @@
 #include "ui/menu.h"
 #include "ui/ui.h"
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <string>
@@ -18,6 +20,7 @@
 namespace gk::scripts {
 namespace {
 
+using script::Perm;
 using script::State;
 using script::View;
 
@@ -26,7 +29,48 @@ using script::View;
 std::vector<std::shared_ptr<const View>> g_views;
 uint64_t g_views_version = ~0ull;
 
-// ---- a page per script -------------------------------------------------------------------
+// In the Library, by file: the script whose permissions are listed because
+// its switch was flipped on, and the one whose details are open. Empty: none.
+std::string g_review, g_open;
+
+// ---- what a permission is called ----------------------------------------------------------
+
+struct PermLook { ui::Icon icon; const char* name; };
+PermLook look_of(Perm p) {
+    switch (p) {
+    case Perm::NetGet: return {ui::Icon::cloud, "Web"};
+    case Perm::DrawHud: return {ui::Icon::display, "Screen"};
+    case Perm::Notify: return {ui::Icon::bell, "Notices"};
+    case Perm::GamePlayers: return {ui::Icon::users, "Players"};
+    case Perm::Store: return {ui::Icon::save, "Storage"};
+    case Perm::GameWorld: return {ui::Icon::map, "World"};
+    case Perm::GameAbilities: return {ui::Icon::wand, "Abilities"};
+    case Perm::ChatSend: return {ui::Icon::comments, "Chat"};
+    }
+    return {ui::Icon::code, "?"};
+}
+
+bool is_new(const View& v, const script::Permission& p) {
+    return v.changed_permissions && std::find(v.unapproved.begin(), v.unapproved.end(), p) != v.unapproved.end();
+}
+
+// "Storage and Chat": the short names of what it asks for and wasn't given.
+std::string new_names(const View& v) {
+    std::vector<const char*> names;
+    for (const script::Permission& p : v.unapproved) {
+        const char* n = look_of(p.kind).name;
+        if (std::find_if(names.begin(), names.end(), [&](const char* x) { return !strcmp(x, n); }) == names.end())
+            names.push_back(n);
+    }
+    std::string out;
+    for (size_t i = 0; i < names.size(); ++i) {
+        if (i) out += i + 1 == names.size() ? " and " : ", ";
+        out += names[i];
+    }
+    return out;
+}
+
+// ---- a page per script that is on ----------------------------------------------------------
 
 // Held by pointer: the ui::Page keeps a pointer to `name`'s characters.
 struct ScriptPage {
@@ -39,35 +83,33 @@ std::map<std::string, std::unique_ptr<ScriptPage>> g_pages;   // by file
 
 void draw_script_page();
 
-// Its icon in the list: its own (--@icon) while it runs, else what needs you.
-ui::Icon list_icon(const View& v) {
-    switch (v.state) {
-    case State::Running: return v.header.icon ? (ui::Icon)v.header.icon : ui::Icon::terminal;
-    case State::Off: return ui::Icon::power;
-    case State::Waiting: return ui::Icon::bell;
-    case State::Denied: return ui::Icon::ban;
-    case State::Failed:
-    case State::Stopped:
-    case State::Invalid: return ui::Icon::warning;
-    }
-    return ui::Icon::terminal;
+ui::Icon own_icon(const View& v) { return v.header.icon ? (ui::Icon)v.header.icon : ui::Icon::terminal; }
+
+// Its icon in the list: its own while it runs, else what needs you.
+// Whether it has a page: running, with settings or panels of its own.
+bool has_page(const View& v) {
+    return v.state == State::Running && v.box && (v.box->has_page() || !v.box->panels.empty());
 }
 
-// Pages follow the views: one per script in the folder, in the folder's
-// order, named as the script names itself (a name two scripts share gets the
-// file added). A page's icon is fixed when it is made, so a script that
-// changes state, or a script that comes or goes, has the list made again;
-// the menu finds the open page again by its name.
+// Its name in the menu, as the script names itself (a name two scripts share
+// gets the file added).
+std::string page_name_of(const View& v) {
+    int uses = 0;
+    for (const auto& o : g_views) uses += o->header.name == v.header.name;
+    std::string name = v.header.name.empty() ? v.file : v.header.name;
+    if (!v.header.name.empty() && uses > 1) name += " (" + v.file + ")";
+    return name;
+}
+
+// Pages follow the views: one per script that is on, in the folder's order.
+// A page's icon is fixed when it is made, so a script that changes state, or
+// one turned on or off, has the list made again; the menu finds the open
+// page again by its name.
 void sync_pages() {
-    std::map<std::string, int> uses;
-    for (const auto& v : g_views) ++uses[v->header.name];
     struct Want { const std::shared_ptr<const View>* view; std::string name; ui::Icon icon; };
     std::vector<Want> want;
-    for (const auto& v : g_views) {
-        std::string name = v->header.name.empty() ? v->file : v->header.name;
-        if (!v->header.name.empty() && uses[v->header.name] > 1) name += " (" + v->file + ")";
-        want.push_back({&v, std::move(name), list_icon(*v)});
-    }
+    for (const auto& v : g_views)
+        if (has_page(*v)) want.push_back({&v, page_name_of(*v), own_icon(*v)});
     bool same = want.size() == g_pages.size();
     for (size_t i = 0; same && i < want.size(); ++i) {
         auto it = g_pages.find((*want[i].view)->file);
@@ -85,7 +127,7 @@ void sync_pages() {
         p->icon = w.icon;
         p->view = *w.view;
         p->page = std::make_unique<ui::Page>("Scripts", p->name.c_str(), "Script", draw_script_page, p->icon, 0, order++);
-        p->page->section = "Installed";
+        p->page->section = "On";
         g_pages[p->view->file] = std::move(p);
     }
 }
@@ -95,167 +137,195 @@ void on_frame(const ev::Frame&) {
     if (v == g_views_version) return;
     g_views_version = v;
     sync_pages();
+    // What it asks for closes once the script went away or was turned on
+    // meanwhile; its details close when it went away.
+    auto find = [](const std::string& file) {
+        return std::find_if(g_views.begin(), g_views.end(), [&](const auto& x) { return x->file == file; });
+    };
+    if (!g_review.empty()) {
+        auto it = find(g_review);
+        if (it == g_views.end() || ((*it)->on && (*it)->state != State::Asking)) g_review.clear();
+    }
+    if (!g_open.empty() && find(g_open) == g_views.end()) g_open.clear();
 }
 GK_SUBSCRIBE(ev::frame, on_frame, ev::order::first);
 
 // ---- shared bits ----------------------------------------------------------------------------
 
-const char* state_word(const View& v) {
+// What is wrong, in a sentence, or empty.
+std::string trouble_of(const View& v) {
     switch (v.state) {
-    case State::Off: return "Off";
-    case State::Invalid: return "Can't read";
-    case State::Waiting: return "Needs approval";
-    case State::Denied: return "Denied";
-    case State::Running: return "Running";
-    case State::Failed: return "Failed";
-    case State::Stopped: return "Stopped";
-    }
-    return "";
-}
-
-// A row for what it printed, the lines behind its gear.
-void output(const View& v) {
-    if (v.output.empty()) return;
-    if (v.output.size() == 1) ui::stat("Output", "1 line");
-    else ui::stat("Output", "%zu lines", v.output.size());
-    if (ui::gear("The last lines it printed, and its errors.")) {
-        ui::heading("Output");
-        const size_t from = v.output.size() > 12 ? v.output.size() - 12 : 0;
-        for (size_t i = from; i < v.output.size(); ++i) ui::note("%s", v.output[i].c_str());
-        ui::end_gear();
+    case State::Invalid: return "Can't be read: " + v.error;
+    case State::Failed: return "Didn't start: " + v.error;
+    case State::Stopped: return "Stopped after 3 errors. The last: " + v.error;
+    case State::Asking: return "Changed, and now also asks for " + new_names(v) + ". Off until you allow it.";
+    default: return {};
     }
 }
 
-// ---- a script's own page: the script ------------------------------------------------------------
-
-// Its state, the switch, and what can be done about it now.
-void script_card(const View& v) {
-    if (!ui::card("Script", state_word(v))) return;
-    if (!v.header.about.empty()) ui::note("%s", v.header.about.c_str());
-
-    // Its own switch. The one for every script is on Library; while that is
-    // off this one still says what the script does once scripts are on.
-    bool on = !v.switched_off;
-    if (ui::toggle("Enabled", &on, "Off: it doesn't run at all, whatever it was allowed.", ui::Icon::power))
-        script::enable(v.file, on);
-    if (!script::all.get()) {
-        ui::callout(ui::Tone::Neutral, "Every script is switched off, this one too.");
-        if (ui::buttons("Scripts", {"Switch scripts on"}, "The switch for every script, also on the Library page.") == 0)
-            script::all.set(true);
+// Under its row (or on its page): what turning it on allows. Allow turns it
+// on; the other answer closes this, or turns off one that is on and now asks
+// for more.
+void ask_for(const View& v) {
+    std::vector<std::string> texts;
+    std::vector<ui::AskLine> lines;
+    texts.reserve(v.header.permissions.size());
+    for (const script::Permission& p : v.header.permissions) texts.push_back(script::describe(p));
+    for (size_t i = 0; i < v.header.permissions.size(); ++i) {
+        const script::Permission& p = v.header.permissions[i];
+        lines.push_back({look_of(p.kind).icon, texts[i].c_str(), is_new(v, p)});
     }
-
-    switch (v.state) {
-    case State::Waiting: {
-        ui::callout(ui::Tone::Warn, v.changed_permissions ? "It changed and now asks for more. It won't run until you allow it."
-                                                          : "It asks for what is listed under Permissions. It won't run until you allow it.");
-        const int b = ui::buttons("Allow it?", {"Allow", "Deny"}, "Allow runs it with exactly these. Deny keeps it off and stops asking.");
-        if (b == 0) script::approve(v.file);
-        if (b == 1) script::deny(v.file);
-        break;
-    }
-    case State::Denied:
-        ui::callout(ui::Tone::Neutral, "You denied it, so it stays off. Allow it whenever you want it.");
-        if (ui::buttons("Allow it?", {"Allow"}) == 0) script::approve(v.file);
-        break;
-    case State::Running: {
-        output(v);
-        const int b = v.header.permissions.empty()
-                          ? ui::buttons("Actions", {"Reload"})
-                          : ui::buttons("Actions", {"Reload", "Revoke"}, "Revoke takes back what you allowed: it stops and asks again.");
-        if (b == 0) script::reload(v.file);
-        if (b == 1) script::revoke(v.file);
-        break;
-    }
-    case State::Failed:
-    case State::Stopped:
-    case State::Invalid:
-        ui::callout(ui::Tone::Bad, "%s%s", v.state == State::Stopped ? "Stopped after 3 errors. The last: " : "",
-                    v.error.c_str());
-        output(v);
-        if (ui::button("Reload", ui::Style::Secondary, "Reads the file again and starts it.", ui::Icon::refresh))
-            script::reload(v.file);
-        break;
-    case State::Off: break;
-    }
-}
-
-// What it may do, each as the person is asked it, in full (wrapped, never
-// cut); the card's tag says where they stand, and one new since the last
-// approval says so.
-void permissions_card(const View& v) {
-    const bool asking = v.state == State::Waiting || v.state == State::Denied;
-    const char* tag = v.header.permissions.empty() ? "" : v.state == State::Denied ? "Denied" : asking ? "Asked for" : "Allowed";
-    if (!ui::card("Permissions", tag)) return;
-    if (v.header.permissions.empty()) {
-        ui::note("It asks for nothing: it can only put settings on its page here and print.");
-        return;
-    }
-    for (const script::Permission& p : v.header.permissions) {
-        const bool fresh = v.changed_permissions && std::find(v.unapproved.begin(), v.unapproved.end(), p) != v.unapproved.end();
-        if (fresh) ui::callout(ui::Tone::Warn, "New: %s.", script::describe(p).c_str());
-        else ui::note("%s.", script::describe(p).c_str());
-    }
+    const bool asking = v.state == State::Asking;
+    const int answer = ui::ask(v.file.c_str(), asking ? "It now asks to:" : "Turning it on lets it:", lines.data(),
+                               (int)lines.size(), "Allow", asking ? "Turn off" : "Cancel");
+    if (answer == 0) script::turn_on(v.file);
+    if (answer == 1 && asking) script::turn_off(v.file);
+    if (answer >= 0) g_review.clear();
 }
 
 // ---- Scripts / Library ------------------------------------------------------------------------
 
-void library() {
-    int waiting = 0;
-    for (const auto& v : g_views) waiting += v->state == State::Waiting;
-    ui::column(0);
-    if (ui::card("Scripts", script::all.get() ? "" : "All off")) {
-        ui::toggle(script::all, ui::Icon::power);
-        ui::note("Lua scripts from the scripts folder, each on its own page in the list on the left. A script says in "
-                 "its first lines what it wants to do; it runs only once you allow exactly that, in a sandbox of its "
-                 "own (16 MB, no files, no programs).");
-        if (g_views.empty()) {
-            ui::callout(ui::Tone::Info, "No scripts yet. Put .lua files in the folder, or restore the examples.");
-        } else if (!script::all.get()) {
-            const int own = (int)std::count_if(g_views.begin(), g_views.end(), [](const auto& v) { return !v->switched_off; });
-            ui::callout(ui::Tone::Neutral, "Every script is switched off. Switch them on and each runs as its own switch "
-                        "says (%d of %zu on).", own, g_views.size());
-        } else if (waiting) {
-            ui::callout(ui::Tone::Warn, "%s", waiting == 1 ? "A script is waiting for your answer: open it from the list."
-                                                            : "Scripts are waiting for your answer: open each from the list.");
-        }
-        if (ui::button("Refresh", ui::Style::Secondary,
-                       "Reads every script in the folder again: new files show up, removed ones go, and the ones that run restart.",
-                       ui::Icon::refresh))
-            script::reload_all();
-    }
-    ui::column(1);
-    if (ui::card("Folder")) {
-        const int b = ui::buttons("Files", {"Open folder", "Restore examples"},
-                                  "Restore examples writes the example scripts back as they shipped, over your changes to them.");
-        if (b == 0) script::open_folder();
-        if (b == 1) script::restore_examples();
-        ui::note("Saving a script's file reloads it. Writing your own: docs/scripting.md in the repository.");
-    }
-}
-ui::Page p_library{"Scripts", "Library", "Scripts", library, ui::Icon::book, 0, 0};
+// Under its row when clicked: its state and cost, what it may do, what it
+// printed, and Reload, Take back and its page.
+void details(const View& v) {
+    ui::begin_inset(v.file.c_str());
+    if (v.state == State::Running)
+        ui::note("Running: %.2f ms a second on the scripts' thread, %zu KB.", v.cost_ms, (size_t)(v.memory >> 10));
+    // The row's line is cut to one; the whole of it here, unless its output
+    // below already has it.
+    const bool console = v.on || !v.output.empty();
+    if ((v.state == State::Failed || v.state == State::Stopped || v.state == State::Invalid) &&
+        (!console || v.output.empty()))
+        ui::callout(ui::Tone::Bad, "%s", trouble_of(v).c_str());
 
-// ---- a script's own page: what it declared -----------------------------------------------------
+    const bool allowed = !v.header.permissions.empty() && v.unapproved.empty();
+    if (v.header.permissions.empty()) ui::note("It asks for nothing: it can only show settings and print.");
+    else {
+        ui::note("%s", allowed ? "Allowed to:" : "Turning it on lets it:");
+        for (const script::Permission& p : v.header.permissions)
+            ui::fact(look_of(p.kind).icon, "%s", script::describe(p).c_str());
+    }
+    if (console) ui::console(v.output.data(), (int)v.output.size(), 6);
+
+    // The buttons that apply to it now.
+    struct Cmd { ui::Action a; int what; };
+    Cmd cmds[3];
+    int n = 0;
+    const auto page = g_pages.find(v.file);
+    if (page != g_pages.end())
+        cmds[n++] = {{"Settings", ui::Icon::chevron_right, "Opens its page."}, 0};
+    if (v.on) cmds[n++] = {{"Reload", ui::Icon::refresh, "Reads the file again and starts it over."}, 1};
+    if (allowed)
+        cmds[n++] = {{"Take back", ui::Icon::lock, "Turns it off and forgets what it was allowed: turning it on asks again."}, 2};
+    int hit = -1;
+    switch (n) {
+    case 1: hit = ui::actions({cmds[0].a}); break;
+    case 2: hit = ui::actions({cmds[0].a, cmds[1].a}); break;
+    case 3: hit = ui::actions({cmds[0].a, cmds[1].a, cmds[2].a}); break;
+    default: break;
+    }
+    if (hit >= 0) {
+        const int what = cmds[hit].what;
+        if (what == 0) {
+            const std::string where = "Scripts/" + page->second->name;
+            ui::open_page(where.c_str());
+        }
+        if (what == 1) script::reload(v.file);
+        if (what == 2) script::forget(v.file);
+    }
+    ui::end_inset();
+}
+
+void script_row(const View& v) {
+    // What it may use, by short name ("Web, Screen"); in full in the tooltip.
+    std::string side, help;
+    std::vector<Perm> kinds;
+    for (const script::Permission& p : v.header.permissions) {
+        help += (help.empty() ? "" : "\n") + script::describe(p);
+        if (std::find(kinds.begin(), kinds.end(), p.kind) != kinds.end()) continue;
+        kinds.push_back(p.kind);
+        side += (side.empty() ? "" : ", ") + std::string(look_of(p.kind).name);
+    }
+
+    const std::string trouble = trouble_of(v);
+    ui::Item it{v.file.c_str()};
+    it.icon = own_icon(v);
+    it.title = v.header.name.c_str();
+    it.meta = v.header.version.empty() ? nullptr : v.header.version.c_str();
+    it.line = v.header.about.empty() ? nullptr : v.header.about.c_str();
+    it.trouble = trouble.empty() ? nullptr : trouble.c_str();
+    it.trouble_tone = v.state == State::Asking ? ui::Tone::Warn : ui::Tone::Bad;
+    it.side = side.empty() ? nullptr : side.c_str();
+    it.side_help = help.empty() ? nullptr : help.c_str();
+    it.on = v.on && v.state != State::Asking;
+    it.openable = true;
+    it.open = g_open == v.file;
+    it.locked = v.state == State::Invalid;
+    const ui::ItemResult r = ui::item(it);
+
+    if (r.flipped) {
+        if (it.on) {
+            script::turn_off(v.file);
+            if (g_review == v.file) g_review.clear();
+        } else if (v.header.permissions.empty()) {
+            script::turn_on(v.file);
+        } else {
+            g_review = g_review == v.file ? std::string() : v.file;
+        }
+    }
+    if (r.opened) g_open = g_open == v.file ? std::string() : v.file;
+    // What it asks for, when turning it on is waiting on that; else its
+    // details, when its row was clicked.
+    if (g_review == v.file || (g_open == v.file && v.state == State::Asking)) ask_for(v);
+    else if (g_open == v.file) details(v);
+}
+
+constexpr ui::Action kOpenFolder{"Open folder", ui::Icon::folder, "Opens the scripts folder."};
+constexpr ui::Action kRefresh{"Refresh", ui::Icon::refresh,
+                              "Reads every file again: new ones show up, removed ones go, the ones that are on restart."};
+constexpr ui::Action kRestore{"Restore examples", ui::Icon::book,
+                              "Writes the example scripts back as they shipped, over your changes to them."};
+constexpr ui::Action kAllOff{"Turn all off", ui::Icon::power, "Turns every script off. What each was allowed is kept."};
+
+void library() {
+    // As many as show their switch on (one waiting on what it asks for doesn't).
+    int on = 0;
+    for (const auto& v : g_views) on += v->on && v->state != State::Asking;
+    char tag[16] = "";
+    if (on) snprintf(tag, sizeof tag, "%d on", on);
+    if (!ui::card("Scripts", tag)) return;
+    if (g_views.empty()) {
+        ui::note("No scripts in the folder.");
+        const int a = ui::actions({kOpenFolder, kRestore});
+        if (a == 0) script::open_folder();
+        if (a == 1) script::restore_examples();
+        return;
+    }
+    for (const auto& v : g_views) script_row(*v);
+    const int a = on ? ui::actions({kOpenFolder, kRefresh, kRestore, kAllOff}) : ui::actions({kOpenFolder, kRefresh, kRestore});
+    if (a == 0) script::open_folder();
+    if (a == 1) script::reload_all();
+    if (a == 2) script::restore_examples();
+    if (a == 3) script::turn_all_off();
+    ui::note("A script runs only while it is on. Saving its file reloads it. Writing one: docs/scripting.md.");
+}
+ui::Page p_library{"Scripts", "Library", "Scripts", library, ui::Icon::book, ui::Wide, 0};
+
+// ---- a script's own page ------------------------------------------------------------------------
 
 void declared(const View& view);
 
+// Only what the script declared: its settings and its panels. How it is
+// doing, what it may do and what it printed are under its row in the
+// Library.
 void draw_script_page() {
     const char* name = ui::page_name();
     const ScriptPage* sp = nullptr;
     for (const auto& [file, p] : g_pages)
         if (p->name == name) sp = p.get();
     if (!sp || !sp->view) return;
-    const View& v = *sp->view;
-    const bool has = v.box && (v.box->has_page() || !v.box->panels.empty());
-    // The script on the left; what it declared beside it. With nothing
-    // declared, its permissions take the right.
-    ui::column(0);
-    script_card(v);
-    if (!has) ui::column(1);
-    permissions_card(v);
-    if (has) {
-        ui::column(1);
-        declared(v);
-    }
+    // Its page goes with the next change to the views once it stops.
+    if (has_page(*sp->view)) declared(*sp->view);
 }
 
 // Its settings, as it laid them out (its own cards, or one "Settings" card),

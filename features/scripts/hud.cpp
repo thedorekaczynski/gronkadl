@@ -16,7 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
-#include <map>
+#include <unordered_map>
 
 namespace gk::scripts {
 namespace {
@@ -103,8 +103,11 @@ void draw_graph(gfx::Renderer& r, const Frame& f, const Op& op, Point o, Hover& 
     };
     auto py = [&](int i) { return g.b() - std::clamp((v[i] - op.lo) / (span > 0 ? span : 1), 0.f, 1.f) * g.h; };
 
-    // More points than pixels: keep each pixel column's extremes, so a spike stays visible.
-    std::vector<Point> pts;
+    // More points than pixels: keep each pixel column's extremes, so a spike
+    // stays visible. One buffer for every graph (render thread only), so
+    // drawing allocates nothing once it has grown.
+    static std::vector<Point> pts;
+    pts.clear();
     pts.reserve((size_t)std::min(n, (int)g.w * 2 + 2));
     if (n > g.w * 2) {
         int i = 0;
@@ -340,8 +343,10 @@ void share_metrics(const gfx::Renderer& r) {
     script::set_text_metrics(std::move(m));
 }
 
-// Each canvas panel's body as last drawn (render thread): for the harness.
-std::map<std::pair<std::string, int>, Rect> g_bodies;
+// Each canvas panel's body as last drawn (render thread), by its panel key:
+// for the harness.
+std::unordered_map<uint64_t, Rect> g_bodies;
+uint64_t panel_key(const std::string& file, int panel) { return std::hash<std::string>{}(file) * 31 + (uint64_t)panel; }
 
 void draw(gfx::Renderer& r) {
     share_metrics(r);
@@ -387,10 +392,10 @@ void draw(gfx::Renderer& r) {
                 size.min = {s.min_w, s.min_h};
                 size.max = {s.max_w, s.max_h};
             }
-            const uint64_t key = std::hash<std::string>{}(v->file) * 31 + (uint64_t)pd.panel;
+            const uint64_t key = panel_key(v->file, pd.panel);
             const Point body{std::clamp((float)s.w->get(), s.min_w, s.max_w), std::clamp((float)s.h->get(), s.min_h, s.max_h)};
             const Rect at = ui::panel_body(key, s.title.c_str(), icon, body, *s.x, *s.y, look, s.resizable ? &size : nullptr);
-            g_bodies[{v->file, pd.panel}] = at;
+            g_bodies[key] = at;
             if (!at.empty()) replay(r, *frame, pd, at, hover);
         }
     }
@@ -401,7 +406,7 @@ GK_SUBSCRIBE(ev::draw_hud, draw, 2);
 } // namespace
 
 Rect panel_body_of(const std::string& file, int panel) {
-    auto it = g_bodies.find({file, panel});
+    auto it = g_bodies.find(panel_key(file, panel));
     return it == g_bodies.end() ? Rect{} : it->second;
 }
 } // namespace gk::scripts

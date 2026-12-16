@@ -20,15 +20,14 @@ sandbox and can only do what its header asks for and you allowed.
 ## Where scripts live
 
 `%APPDATA%\gronkadl\scripts\`: every `.lua` file there is a script. The
-**Scripts** category lists them, a page each, and **Open folder** on its
-Library page opens the folder. The folder is
-checked every second: a new or saved file is picked up on its own, no reload
-needed.
+**Library** page of the **Scripts** category lists them, and **Open folder**
+there opens the folder. The folder is checked every second: a new or saved
+file is picked up on its own, no reload needed.
 
 ```
 scripts\
   clock.lua               a script
-  grants.json             what you allowed or denied, per file
+  grants.json             which scripts are on, and what each was allowed
   data\<file name>\
     settings.json         its page's values, its panels' places and sizes
     store.json            its store (keyed tables)
@@ -38,18 +37,30 @@ scripts\
 The examples are copied in the first time the folder is made; **Restore
 examples** in the Library copies back any that were deleted or changed.
 
-Each script in the folder has its own page under the **Scripts** category of
-the menu, named after it. Its icon in the list is its own (`--@icon`) while
-it runs, and its state while it asks, is off, was denied or failed. On the left
-of the page: what it does, a switch, its state, **Allow** and **Deny** while
-it asks, **Reload**, **Revoke**, its output (what it `print`ed, and its
-errors) behind the gear on the Output row, and the permissions it asks for.
-On the right: what it declared, its settings and the switches for its panels.
-The Library page has the switch for every script (**Scripts**, the config's
-`scripts.enabled`): off, none of them runs, whatever its own switch says;
-on again, each runs as its own switch says. It counts how many run, wait or
-failed, has **Refresh** (every script read again now: new files show up,
-removed ones go, running ones restart), and holds the folder.
+**Nothing runs until you turn it on.** The Library has a row per script: its
+icon, name and version, what it does, the short names of what it asks for
+(hover them for each in full), and its switch. A script that is off is only
+read for its header; it is never loaded. Turning on one that asks for
+nothing starts it. Turning on one that asks for permissions lists them under
+its row first, in plain words, with **Allow** and **Cancel**: it starts only
+on Allow, with exactly those. Turning it off keeps what it was allowed, so
+turning it on again starts it at once. Under the list: **Open folder**,
+**Refresh** (every file read again: new files show up, removed ones go, the
+ones that are on restart), **Restore examples** (the shipped scripts written
+back) and **Turn all off**.
+
+Clicking a row opens its details under it: what it costs the script thread
+(milliseconds a second) and its memory while it runs, why it failed when it
+did, what it was allowed (or asks for), the last lines it `print`ed (its
+errors in red), and **Settings** (its page), **Reload** and **Take back**
+(turns it off and forgets what it was allowed, so turning it on asks
+again).
+
+A script that is running and declared settings or panels gets its own page
+in the page column, under **On**, named after it, with its own icon
+(`--@icon`). The page holds only what the script declared: its settings, and
+the switches for its panels. A script that is off, didn't start, stopped or
+asks for more has no page; its row in the Library says why.
 
 ## The header and permissions
 
@@ -69,14 +80,14 @@ without running the script.
 | Field | |
 |---|---|
 | `--@name` | Shown in the menu (up to 48 characters). Without one, the file's name. |
-| `--@version` | Shown on its page. |
-| `--@icon` | Its icon in the Scripts list while it runs: one of the names under [Panels](#panels). Without one, a terminal. |
+| `--@version` | Shown after its name in the Library. |
+| `--@icon` | Its icon in the Library and the page column while it runs: one of the names under [Panels](#panels). Without one, a terminal. |
 | `--@about` | What it does, in a sentence or two. Several lines are joined. |
 | `--@permission` | One per line. |
 
 The header is every comment line before the first line of code; plain `--`
 comments among them are fine. An unknown `--@` field or permission makes the
-script invalid (its page says which line).
+script invalid (its row in the Library says which line).
 
 | Permission | What it allows | Shown to you as |
 |---|---|---|
@@ -93,17 +104,20 @@ script invalid (its page says which line).
 lines. Everything else (`ui`, `time`, `fmt`, `json`, `color`, `timer`,
 `print`) needs no permission.
 
-**Asking.** A new script, or one whose permissions changed, doesn't run: its
-page shows what it asks for in plain words with **Allow** and **Deny**, and
-a notice says it's waiting. An edit that keeps the same permissions runs at
-once. **Revoke** takes the permissions back (the script stops and asks again).
-Calling something the header didn't ask for is an error that names the line
-to add.
+**Asking.** A script is allowed exactly what its header asks for when you
+turn it on. An edit that keeps the same permissions runs at once. An edit
+that asks for more stops a script that is on: a notice says so, its row
+says what is new, clicking it lists what it asks for again with the new ones
+marked, and it runs again only once you allow it (or **Turn off**). Calling something the header didn't
+ask for is an error that names the line to add.
 
 ## How a script runs
 
 Scripts run on their own thread, never the game's or the renderer's. A slow
-script can't stall a frame: the screen shows its last finished frame.
+script can't stall a frame: the screen shows its last finished frame. The
+thread sleeps until a script has something due (a tick, a draw, a timer, an
+answer) or the menu sends it something; with no script on it wakes once a
+second, to look at the folder.
 
 1. **The top level** runs once, when the script loads (or reloads). This is
    where its page (`ui.*`) and panels (`hud.panel`, `hud.list`) are declared;
@@ -115,7 +129,7 @@ script can't stall a frame: the screen shows its last finished frame.
 | `on_tick()` | 10 times a second. Work that isn't drawing: reading the game, deciding when to fetch. |
 | `on_draw()` | 30 times a second, with `draw.hud`. Everything the script shows on screen, drawn fresh each time. |
 | `on_key(key)` | A key bound in one of its `ui.key` settings went down; `key` is that setting's key. |
-| `on_unload(why)` | The script is about to go away. `why`: `"reload"` (the file changed, its permissions changed, or **Reload**), `"removed"` (the file was deleted), `"off"` (its own switch, or the one for every script, was switched off), `"stopped"` (too many errors) or `"exit"` (gronkadl is unloading). Its last chance to `store.set` what it wants kept: the store is written after it returns. |
+| `on_unload(why)` | The script is about to go away. `why`: `"reload"` (the file changed, its permissions changed, or **Reload**), `"removed"` (the file was deleted), `"off"` (turned off, or its permissions taken back), `"stopped"` (too many errors) or `"exit"` (gronkadl is unloading). Its last chance to `store.set` what it wants kept: the store is written after it returns. |
 
 Plus whatever it set up: `timer.after` / `timer.every` functions, `net.get`
 answers and `ui.button` presses, all on the same thread, one at a time.
@@ -125,10 +139,15 @@ at the next load pick it up again if it's recent (session.lua and
 met-before.lua do this, so an edit mid-match neither loses the match nor
 counts anyone twice).
 
-**Errors.** An error in a callback is shown in the script's output and on
-its page; the script keeps running. After 3 errors it stops, with a
-notice, until you reload it. An error in the top level stops it at once. An
-error in `on_unload` is shown but not counted.
+**Errors.** An error in a callback is shown in the script's output (a line
+starting `error:`) under its row in the Library; the script keeps running. After 3 errors
+it stops, with a notice, until you reload it. An error in the top level
+stops it at once. An error in `on_unload` is shown but not counted.
+
+**Cost.** `on_draw` runs 30 times a second, so work there is multiplied by
+30: build what only changes with the data (a readout's rows, formatted
+numbers) when the data changes, and draw from that. The script's page shows
+what it costs the script thread.
 
 **The language.** Luau: Lua 5.1 plus `+=`-style operators, `continue`,
 string interpolation (`` `{a} and {b}` ``), integer division `//`, and
@@ -608,7 +627,7 @@ script can show 5 in a burst, then one every 2 seconds; past that,
 
 ### `print(...)`
 
-Adds a line to the script's output (the gear on the Output row of its page).
+Adds a line to the script's output, under its row in the Library.
 
 ### `script`
 
@@ -616,13 +635,13 @@ Adds a line to the script's output (the gear on the Output row of its page).
 
 ## The shipped scripts
 
-Each is a worked example; each still asks before it runs.
+Each is a worked example; each is off until you turn it on.
 
 | File | Shows how to |
 |---|---|
 | `clock.lua` | The smallest useful script: a setting, a key with `on_key`, a panel, `hud.visible`, centring with `hud.font_height`. Start here. |
 | `chat-presets.lua` | `chat.say` and `chat.team`: four lines, each with a key and who it goes to, built in a loop of cards; a button per line; `ui.stat` for what happened. |
-| `crypto.lua` | Fetch JSON from an API on a schedule with back-off; a resizable panel whose layout is measured with `hud.text_width` and follows its size; graphs with times; a full readout on hover. |
+| `crypto.lua` | Fetch JSON from an API on a schedule with back-off; a resizable panel whose layout is measured with `hud.text_width` and follows its size; graphs with times; a full readout on hover, its rows built once per answer instead of every draw. |
 | `met-before.lua` | Record people across matches and accounts in the store; a log line per match; combine several finds into one notice; a list panel that pulses; keep a match across a reload with `on_unload`. |
 | `session.lua` | Totals per day and all time in the store, a log with `store.tail`, a button that prints to the output, `on_unload`. |
 | `soul-lead.lua` | Sample the scoreboard; a graph around zero with `change = "difference"`; a per-player readout. |

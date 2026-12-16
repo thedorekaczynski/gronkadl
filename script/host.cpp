@@ -22,10 +22,6 @@ namespace gk::script {
 
 namespace fs = std::filesystem;
 
-cfg::Bool all{"scripts.enabled", "Scripts", true,
-              "The switch for every script. Off: none of them runs, whatever its own switch says; on: each one "
-              "runs as its own switch says."};
-
 // ---- Box ----------------------------------------------------------------------------------------
 
 uint32_t Box::settings_version() const {
@@ -48,6 +44,7 @@ constexpr VmLimits kLimits{16u << 20, .010, .25};
 constexpr size_t kMaxSource = 512u << 10;
 constexpr int kMaxScripts = 64;
 constexpr double kTickEvery = .1, kDrawEvery = 1.0 / 30, kScanEvery = 1, kNetEvery = 1;
+constexpr double kAnswerPoll = .02, kLongestSleep = .25;
 
 struct Example { const char* file; int resource; };
 constexpr Example kExamples[] = {
@@ -76,7 +73,7 @@ struct Entry {
     int errors = 0;
     std::vector<Permission> unapproved;
     bool changed_permissions = false;
-    bool asked_notice = false;           // "asks for permission" posted this session
+    bool asked_notice = false;           // "now asks for more" posted for this change
     std::deque<std::string> output;      // kept across a failed load, for the page
     std::unique_ptr<Runner> runner;
 };
@@ -88,7 +85,6 @@ nlohmann::json g_grants = nlohmann::json::object();
 double g_next_scan = 0, g_next_publish = 0;
 uint64_t g_next_owner = 1;
 bool g_dirty = true;
-bool g_all_was = true;   // `all` as the host last acted on it
 
 // Shared.
 std::mutex g_cmd_mu;
@@ -99,10 +95,20 @@ uint64_t g_views_version = 0;
 std::thread g_thread;
 std::atomic<bool> g_stop{false};
 std::string g_folder_text;
+// Set by the menu (commands, clicks, key presses) to wake the script thread
+// before its next due time.
+HANDLE g_wake = nullptr;
+
+void wake() {
+    if (g_wake) SetEvent(g_wake);
+}
 
 void command(std::function<void()> f) {
-    std::lock_guard lk(g_cmd_mu);
-    g_cmds.push_back(std::move(f));
+    {
+        std::lock_guard lk(g_cmd_mu);
+        g_cmds.push_back(std::move(f));
+    }
+    wake();
 }
 
 // ---- files ----------------------------------------------------------------------------------------
@@ -120,14 +126,21 @@ void load_grants() {
     if (read_file(g_dir / "grants.json", text, 1u << 20)) {
         nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
         if (j.is_object()) g_grants = std::move(j);
-        else GK_WARN("[script] grants.json isn't valid JSON: every script asks again");
+        else GK_WARN("[script] grants.json isn't valid JSON: every script is off");
     }
 }
 
+// A file's entry, made when written to.
 nlohmann::json& grant(const std::string& file) {
     nlohmann::json& g = g_grants[file];
     if (!g.is_object()) g = nlohmann::json::object();
     return g;
+}
+// A file's entry to read: an empty one when it has none.
+const nlohmann::json& granted(const std::string& file) {
+    static const nlohmann::json kNone = nlohmann::json::object();
+    auto it = g_grants.find(file);
+    return it != g_grants.end() && it->is_object() ? *it : kNone;
 }
 
 std::vector<Permission> perms_of(const nlohmann::json& g, const char* key) {
@@ -145,14 +158,6 @@ nlohmann::json perms_json(const std::vector<Permission>& ps) {
     nlohmann::json a = nlohmann::json::array();
     for (const Permission& p : ps) a.push_back(to_text(p));
     return a;
-}
-
-bool same_set(std::vector<Permission> a, std::vector<Permission> b) {
-    auto key = [](const Permission& p) { return to_text(p); };
-    auto less = [&](const Permission& x, const Permission& y) { return key(x) < key(y); };
-    std::sort(a.begin(), a.end(), less);
-    std::sort(b.begin(), b.end(), less);
-    return a == b;
 }
 
 void install_examples(bool overwrite) {
@@ -195,9 +200,8 @@ void save_settings(Runner& r) {
 }
 
 // `why`, as on_unload(why) gets it: "reload" (the file, its permissions or
-// the Reload button), "removed" (the file is gone), "off" (its switch or the
-// one for every script), "stopped" (too many errors) or "exit" (gronkadl is
-// unloading).
+// the Reload button), "removed" (the file is gone), "off" (turned off),
+// "stopped" (too many errors) or "exit" (gronkadl is unloading).
 void unload(Entry& e, const char* why = "reload") {
     if (!e.runner) return;
     Runner& r = *e.runner;
@@ -261,7 +265,7 @@ void load(Entry& e, double now) {
     r->spent += gk::now() - t0;
     r->loading = false;
     if (!ok) {
-        say(*r, error);
+        say(*r, "error: " + error);
         e.output = r->output;
         fail(e, State::Failed, error);
         return;
@@ -284,32 +288,30 @@ void load(Entry& e, double now) {
     GK_INFO("[script] %s running (%s)", e.file.c_str(), e.header.name.c_str());
 }
 
-// What the header asks against what was granted: run, wait, or stay off.
+// What the user chose and what the header asks against what was granted:
+// stay off, run, or stop and ask (it was on, and now asks for more).
 void evaluate(Entry& e, double now) {
-    const nlohmann::json& g = grant(e.file);
-    const bool off = g.value("off", false) || !g_all_was;
-    unload(e, off ? "off" : "reload");
+    const nlohmann::json& g = granted(e.file);
+    const bool on = g.value("on", false);
+    unload(e, on ? "reload" : "off");
     e.unapproved.clear();
     e.changed_permissions = false;
-    if (!e.header.ok()) { fail(e, State::Invalid, e.header.error); return; }
-    if (off) { fail(e, State::Off, ""); return; }
-    if (e.errors >= kMaxErrors) { e.state = State::Stopped; g_dirty = true; return; }
     const auto granted = perms_of(g, "granted");
     for (const Permission& p : e.header.permissions)
         if (std::find(granted.begin(), granted.end(), p) == granted.end()) e.unapproved.push_back(p);
+    e.changed_permissions = !e.unapproved.empty() && g.contains("granted");
+    if (!e.header.ok()) { fail(e, State::Invalid, e.header.error); return; }
+    if (!on) { fail(e, State::Off, ""); return; }
+    if (e.errors >= kMaxErrors) { e.state = State::Stopped; g_dirty = true; return; }
     if (e.unapproved.empty()) {
+        e.asked_notice = false;
         load(e, now);
         return;
     }
-    e.changed_permissions = !granted.empty();
-    if (same_set(perms_of(g, "denied"), e.header.permissions)) {
-        fail(e, State::Denied, "");
-        return;
-    }
-    fail(e, State::Waiting, "");
+    fail(e, State::Asking, "");
     if (!e.asked_notice) {
         e.asked_notice = true;
-        notice::post(notice::Kind::Info, "Script \"%s\" asks for permission: Scripts / Library", e.header.name.c_str());
+        notice::post(notice::Kind::Warn, "Script \"%s\" now asks for more and stopped: Scripts / Library", e.header.name.c_str());
     }
 }
 
@@ -317,7 +319,7 @@ void error_in(Entry& e, const std::string& error) {
     Runner& r = *e.runner;
     ++e.errors;
     r.last_error = error;
-    say(r, error);
+    say(r, "error: " + error);
     e.error = error;
     g_dirty = true;
     if (e.errors >= kMaxErrors) {
@@ -441,7 +443,15 @@ void service(Entry& e, double now) {
     }
 
     if (r->has_draw && due(r->next_draw, kDrawEvery)) {
+        // A new frame each time (the render thread may still hold the last),
+        // sized like the last so drawing doesn't grow it piece by piece.
         r->building = std::make_unique<Frame>();
+        {
+            Frame& f = *r->building;
+            const Runner::Sizes& s = r->last;
+            f.panels.reserve(s.panels); f.markers.reserve(s.markers); f.rings.reserve(s.rings); f.ops.reserve(s.ops);
+            f.tips.reserve(s.tips); f.values.reserve(s.values); f.times.reserve(s.times); f.chars.reserve(s.chars);
+        }
         r->drawing_panel = -1;
         const bool ok = call_global(e, "on_draw");
         if (!e.runner) return;
@@ -453,6 +463,8 @@ void service(Entry& e, double now) {
             }
             for (PanelDraw& pd : f.panels)
                 if (auto it = r->pulses.find(pd.panel); it != r->pulses.end()) pd.pulse_at = it->second;
+            r->last = {f.panels.size(), f.markers.size(), f.rings.size(), f.ops.size(),
+                       f.tips.size(), f.values.size(), f.times.size(), f.chars.size()};
             std::shared_ptr<const Frame> done(r->building.release());
             std::lock_guard lk(r->box->mu);
             r->box->frame = std::move(done);
@@ -530,7 +542,7 @@ void publish(double now) {
         v->unapproved = e.unapproved;
         v->changed_permissions = e.changed_permissions;
         v->example = is_example(file);
-        v->switched_off = grant(file).value("off", false);
+        v->on = granted(file).value("on", false);
         if (e.runner) {
             Runner& r = *e.runner;
             v->memory = r.vm->memory();
@@ -551,23 +563,32 @@ void publish(double now) {
     (void)now;
 }
 
-void pass(double now) {
+// When the thread next has something to do: the earliest tick, draw, timer,
+// save, flush or held-back request of a running script, and the scan and
+// publish. With nothing on it wakes once a second.
+double next_due(double now) {
+    double t = std::min(g_next_scan, g_next_publish);
+    for (const auto& [file, e] : g_entries) {
+        if (!e.runner || e.state != State::Running) continue;
+        const Runner& r = *e.runner;
+        if (r.has_tick) t = std::min(t, r.next_tick);
+        if (r.has_draw) t = std::min(t, r.next_draw);
+        for (const auto& [id, tm] : r.timers) t = std::min(t, tm.due);
+        t = std::min(t, r.next_save);
+        if (r.store) t = std::min(t, r.next_flush);
+        if (!r.net_waiting.empty()) t = std::min(t, r.next_net);
+        if (!r.net_callbacks.empty()) t = std::min(t, now + kAnswerPoll);   // answers land on the net thread
+    }
+    return t;
+}
+
+double pass(double now) {
     std::vector<std::function<void()>> cmds;
     {
         std::lock_guard lk(g_cmd_mu);
         cmds.swap(g_cmds);
     }
     for (auto& c : cmds) c();
-    // The switch for every script: each one stops (on_unload("off")) or
-    // starts again as its own switch says.
-    if (all.get() != g_all_was) {
-        g_all_was = all.get();
-        GK_INFO("[script] every script switched %s", g_all_was ? "on" : "off");
-        for (auto& [file, e] : g_entries) {
-            e.errors = 0;
-            evaluate(e, now);
-        }
-    }
     if (now >= g_next_scan) {
         g_next_scan = now + kScanEvery;
         scan(now);
@@ -590,6 +611,7 @@ void pass(double now) {
         g_dirty = false;
         publish(now);
     }
+    return next_due(now);
 }
 
 void unload_all() {
@@ -625,11 +647,14 @@ void start() {
     if (g_thread.joinable()) return;
     setup(fs::path(config::folder()) / "scripts");
     g_stop = false;
+    if (!g_wake) g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     g_thread = std::thread([] {
         SetThreadDescription(GetCurrentThread(), L"gronkadl scripts");
         while (!g_stop.load()) {
-            pass(now());
-            Sleep(5);
+            const double due = pass(now());
+            // Asleep until the next thing is due, or the menu wakes it.
+            const double wait = std::clamp(due - now(), 0.0, kLongestSleep);
+            if (wait > 0) WaitForSingleObject(g_wake, (DWORD)std::ceil(wait * 1000));
         }
         unload_all();
     });
@@ -637,8 +662,13 @@ void start() {
 
 void stop() {
     g_stop = true;
+    wake();
     if (g_thread.joinable()) g_thread.join();
     net::stop();
+    if (g_wake) {
+        CloseHandle(g_wake);
+        g_wake = nullptr;
+    }
 }
 
 void start_manual(const std::string& dir) { setup(fs::path(dir)); }
@@ -652,44 +682,51 @@ uint64_t views(std::vector<std::shared_ptr<const View>>& out) {
 
 std::string folder() { return g_folder_text.empty() ? (fs::path(config::folder()) / "scripts").string() : g_folder_text; }
 
-void approve(const std::string& file) {
+// grants.json, per file: {"on": true, "granted": ["draw.hud", ...]}. A file
+// with no entry, or "on" false, is off.
+void turn_on(const std::string& file) {
     with_entry(file, [](Entry& e) {
+        if (!e.header.ok()) return;
         nlohmann::json& g = grant(e.file);
+        g["on"] = true;
         g["granted"] = perms_json(e.header.permissions);
-        g.erase("denied");
+        save_grants();
+        e.errors = 0;
+        e.asked_notice = false;
+        GK_INFO("[script] %s turned on", e.file.c_str());
+        evaluate(e, now());
+    });
+}
+
+void turn_off(const std::string& file) {
+    with_entry(file, [](Entry& e) {
+        grant(e.file)["on"] = false;
         save_grants();
         e.errors = 0;
         evaluate(e, now());
     });
 }
 
-void deny(const std::string& file) {
+void forget(const std::string& file) {
     with_entry(file, [](Entry& e) {
-        grant(e.file)["denied"] = perms_json(e.header.permissions);
-        save_grants();
-        evaluate(e, now());
-    });
-}
-
-void revoke(const std::string& file) {
-    with_entry(file, [](Entry& e) {
-        nlohmann::json& g = grant(e.file);
-        g.erase("granted");
-        g.erase("denied");
-        save_grants();
-        e.asked_notice = true;   // the user just did this: no notice about it
-        evaluate(e, now());
-    });
-}
-
-void enable(const std::string& file, bool on) {
-    with_entry(file, [on](Entry& e) {
-        nlohmann::json& g = grant(e.file);
-        if (on) g.erase("off");
-        else g["off"] = true;
+        g_grants.erase(e.file);
         save_grants();
         e.errors = 0;
         evaluate(e, now());
+    });
+}
+
+void turn_all_off() {
+    command([] {
+        bool any = false;
+        for (auto& [file, e] : g_entries) {
+            if (!granted(file).value("on", false)) continue;
+            grant(file)["on"] = false;
+            any = true;
+            e.errors = 0;
+            evaluate(e, now());
+        }
+        if (any) save_grants();
     });
 }
 
@@ -734,14 +771,20 @@ void open_folder() {
 
 void click(const std::shared_ptr<Box>& box, int widget) {
     if (!box) return;
-    std::lock_guard lk(box->mu);
-    if (box->clicks.size() < 16) box->clicks.push_back(widget);
+    {
+        std::lock_guard lk(box->mu);
+        if (box->clicks.size() < 16) box->clicks.push_back(widget);
+    }
+    wake();
 }
 
 void press(const std::shared_ptr<Box>& box, int widget) {
     if (!box) return;
-    std::lock_guard lk(box->mu);
-    if (box->presses.size() < 16) box->presses.push_back(widget);
+    {
+        std::lock_guard lk(box->mu);
+        if (box->presses.size() < 16) box->presses.push_back(widget);
+    }
+    wake();
 }
 
 } // namespace gk::script

@@ -151,6 +151,10 @@ struct Ctx {
     // two-column masonry; a page may name the column (ui::column), -1 = the shorter
     int ncols = 1; float colx[2]{}, coly[2]{}, colw = 0;
     int force_col = -1;
+    // The page's scroll: where its content's top is drawn this frame, and a
+    // part of it (content coordinates) to scroll into view next frame.
+    float content_top = 0;
+    Rect reveal{}; bool reveal_set = false;
     Card card;
     const char* filter = nullptr;
     const char* title_prefix = nullptr;
@@ -242,6 +246,8 @@ void end_popover();
 
 // ---- shared controls (controls.cpp) ------------------------------------------------------
 bool switch_at(uint64_t id, Rect r, bool on, const Press& p);
+// A button in `r`: its plate in `style`, the label and icon centred.
+bool button_at(uint64_t id, Rect r, const char* label, Style style, Icon ic);
 // `zero`: the value's text at 0 ("Off"), or null for the number.
 bool slider_core(uint64_t id, const RowOut& row, float* v, float lo, float hi, bool log, float step, bool integer,
                  const char* fmt, const char* zero = nullptr);
