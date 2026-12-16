@@ -1,5 +1,6 @@
 --@name        Crypto prices
 --@version     1.0
+--@icon        coins
 --@about       Bitcoin, Ethereum and Monero from CoinGecko: the price, how it moved over the last hour, day and week, and a graph of each.
 --@about       Hover a graph for the price at that moment, or a coin's name for its full readout (the menu must be open: that's when there is a pointer).
 --@permission  net.get api.coingecko.com

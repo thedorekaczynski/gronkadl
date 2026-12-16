@@ -8,9 +8,12 @@
 #include "core/crash.h"
 #include "core/log.h"
 #include "core/clock.h"
+#include "features/abilities/cast_live.h"
+#include "features/abilities/marks_live.h"
 #include "features/aim/live.h"
 #include "features/aim/settings.h"
 #include "features/esp/edit.h"
+#include "features/esp/preview.h"
 #include "features/esp/settings.h"
 #include "features/scripts/scripts.h"
 #include "game/angles.h"
@@ -45,7 +48,10 @@
 using Microsoft::WRL::ComPtr;
 using namespace gk;
 
-namespace gk::hud { extern cfg::Int keybinds_x, keybinds_y, notices_x, notices_y, spectators_x, spectators_y; }
+namespace gk::hud {
+extern cfg::Int keybinds_x, keybinds_y, notices_x, notices_y, spectators_x, spectators_y;
+extern cfg::Bool keybinds_active_only, spectators_always;
+}
 
 namespace {
 
@@ -344,6 +350,67 @@ void aim_engaged() {
     aim::live.publish();
 }
 
+// The cast assist going out at the scene's Haze, its prediction marker on:
+// with Sure hits only off, sure, or not sure with its way out.
+void cast_engaged(bool sure_on, bool sure, const char* miss) {
+    static game::World w;
+    scene::build(w);
+    abilities::CastLive L;
+    L.time = now();
+    L.state = "waiting";
+    L.open = true;
+    snprintf(L.ability, sizeof L.ability, "Sleep Dagger");
+    L.cone = 20;
+    L.circle = true;
+    L.color = rgb(0xffffff, .35f);
+    L.prediction = true;
+    for (int i = 0; i < w.heroes; ++i) {
+        if (std::strcmp(w.hero[i].name, "Haze") != 0) continue;
+        L.has_point = L.led = true;
+        L.target_point = w.hero[i].pelvis;
+        L.meet = w.hero[i].pelvis + V3{0, 70, 0};   // where she will be: she is strafing
+        L.point = L.meet + V3{0, 0, 6};
+    }
+    L.sure_on = sure_on;
+    L.sure = sure;
+    L.ways = 22;
+    L.hits = sure ? 22 : 9;
+    L.miss = miss;
+    abilities::cast_live.back() = L;
+    abilities::cast_live.publish();
+}
+
+// The hero cards' marks over the scene's enemies: one each kind, and a
+// stack of two.
+void marks_engaged() {
+    static game::World w;
+    scene::build(w);
+    abilities::MarksLive L;
+    L.time = now();
+    struct Want { const char* hero; const char* a; Color ca; const char* b; Color cb; };
+    const Want want[] = {
+        {"Haze", "Dagger kills?", rgb(0xff5d5d), "Execute", rgb(0xff8a3d)},
+        {"Abrams", "Kill at 74%?", rgb(0xffd166), "In reach", rgb(0x5ad6c8)},
+        {"Vyper", "Owl: unknown", rgb(0xb8c0cc, .8f), nullptr, {}},
+    };
+    for (int i = 0; i < w.heroes && L.n < game::kMaxHeroes; ++i)
+        for (const Want& x : want) {
+            if (std::strcmp(w.hero[i].name, x.hero) != 0) continue;
+            abilities::HeroMarks& m = L.hero[L.n++];
+            m.handle = w.hero[i].handle;
+            snprintf(m.tag[0].text, sizeof m.tag[0].text, "%s", x.a);
+            m.tag[0].color = x.ca;
+            m.n = 1;
+            if (x.b) {
+                snprintf(m.tag[1].text, sizeof m.tag[1].text, "%s", x.b);
+                m.tag[1].color = x.cb;
+                m.n = 2;
+            }
+        }
+    abilities::marks_live.back() = L;
+    abilities::marks_live.publish();
+}
+
 // A Developer page. The category is hidden until its preference is on, so
 // each scenario turns it on: any of them can run alone.
 void dev(const char* page, const char* tab = nullptr) {
@@ -355,6 +422,7 @@ void dev(const char* page, const char* tab = nullptr) {
 // ---- scripts: the shipped examples, installed fresh, over the scene ----
 
 game::World g_script_world;
+game::properties::Snapshot g_script_values;
 game::players::Snapshot g_script_players;
 game::Matrix g_script_matrix;
 
@@ -427,6 +495,8 @@ void scripts_on(bool approve) {
     game::players::fake(&g_script_players);
     scene::build(g_script_world);
     scene::props(g_script_world);
+    scene::abilities(g_script_world, g_script_values);
+    game::properties::publish(g_script_values);
     g_script_world.time = now();
     game::world::publish(g_script_world);
     const scene::Camera c = scene::camera();
@@ -455,6 +525,8 @@ void scripts_off() {
     game::fake_frame(nullptr, nullptr);
     game::World empty;
     game::world::publish(empty);
+    g_script_values = {};
+    game::properties::publish(g_script_values);
     B.frames(4);
 }
 
@@ -577,7 +649,7 @@ int main(int argc, char** argv) {
         {"players", [] { go("Visuals", "Players"); B.shot("players"); }},
         {"world", [] { go("Visuals", "World"); B.shot("world"); }},
         {"crosshair", [] { go("Visuals", "Crosshair"); B.shot("crosshair"); }},
-        {"heroes", [] { open_hero("Assist"); B.shot("heroes-assist"); }},
+        {"heroes", [] { open_hero("Shiv"); B.shot("heroes-shiv"); }},
         {"hero-haze", [] { open_hero("Haze"); B.shot("hero-haze"); }},
         {"hero-playing", [] {
             // The scene's local player is Silver: pinned first, under "Playing".
@@ -598,20 +670,35 @@ int main(int argc, char** argv) {
             set("abilities.ability_werewolf_frenzy.mode", "Steer camera");
             set("abilities.citadel_ability_tengu_stone_form.on", "On");
             set("abilities.ability_sleep_dagger.on", "On");
-            set("assist.enabled", "On");
-            for (const char* hero : {"Vindicta", "Silver", "Ivy", "Haze", "Grey Talon"}) {
+            set("abilities.citadel_ability_shiv_dagger.on", "On");
+            for (const char* hero : {"Vindicta", "Silver", "Ivy", "Haze", "Grey Talon", "Shiv"}) {
                 open_hero(hero);
                 B.shot(hero);
             }
+            // An aimed ability's secondary aiming, behind the gear on its switch.
+            open_hero("Haze");
+            B.click(B.center("Sleep Dagger", 'g')); B.frames(20); B.shot("Haze-gear");
+            B.key(VK_ESCAPE); B.frames(10);
+            set("abilities.ability_sleep_dagger.sure", "On");
+            open_hero("Haze");
+            B.click(B.center("Sleep Dagger", 'g')); B.frames(20); B.shot("Haze-gear-sure");
+            B.key(VK_ESCAPE); B.frames(10);
+            set("abilities.ability_sleep_dagger.sure", "Off");
+            set("abilities.ability_sleep_dagger.mode", "Steer camera");
+            open_hero("Haze");
+            B.click(B.center("Sleep Dagger", 'g')); B.frames(20); B.shot("Haze-gear-steer");
+            B.key(VK_ESCAPE); B.frames(10);
+            set("abilities.ability_sleep_dagger.mode", "pSilent");
             set("abilities.citadel_ability_hornet_snipe.mode", "Trigger");
             open_hero("Vindicta");
             B.shot("Vindicta-trigger");
             B.click(B.center("Mode", 'c')); B.frames(20); B.shot("Vindicta-mode-open");
             B.key(VK_ESCAPE); B.frames(10);
             set("abilities.citadel_ability_hornet_snipe.mode", "pSilent");
-            set("assist.enabled", "Off");
+            set("abilities.citadel_ability_hornet_snipe.on", "Off");
             open_hero("Vindicta");
-            B.shot("Vindicta-assist-off");   // the indicator rows wait on Ability assist
+            B.shot("Vindicta-off");   // the indicator rows don't wait on the switch
+            set("abilities.citadel_ability_hornet_snipe.on", "On");
 
             // Every hero page fits the default menu without scrolling.
             int pages = 0, over = 0;
@@ -631,7 +718,7 @@ int main(int argc, char** argv) {
             }
             fprintf(stderr, "  %s %d hero pages, %d scroll\n", over ? "FAIL" : "PASS", pages, over);
 
-            open_hero("Assist");
+            open_hero("Haze");
             B.key('F', true); B.type("dagger"); B.frames(30); B.shot("search-dagger");
             B.key(VK_ESCAPE); B.frames(20);
         }},
@@ -665,8 +752,23 @@ int main(int argc, char** argv) {
             B.drag({70, 425}, {330, 250}, 12); B.frames(10);
             B.shot("hud-dragged", {0, 0, 1920, 1080});
             hud::keybinds_x.set(-1); hud::keybinds_y.set(-1); B.frames(2);
+            // Only the binds that are on: the panel lists those, and with the
+            // menu closed hides while none is.
+            hud::keybinds_active_only.set(true);
+            ui::show_menu(false); B.frames(30);
+            B.shot("hud-keybinds-active-only", {0, 340, 460, 200});
+            hud::keybinds_active_only.set(false); B.frames(2);
         }},
-        {"interface", [] { go("Interface", "HUD"); B.shot("interface-hud"); }},
+        {"interface", [] {
+            go("Interface", "HUD");
+            B.shot("interface-hud");
+            B.click(B.center("Keybinds list", 'g')); B.frames(20);
+            B.shot("interface-keybinds-gear");
+            B.key(VK_ESCAPE); B.frames(10);
+            B.click(B.center("Spectator list", 'g')); B.frames(20);
+            B.shot("interface-spectators-gear");
+            B.key(VK_ESCAPE); B.frames(10);
+        }},
         {"scoreboard", [] {
             // Profile buttons are never clicked here: that would open a browser.
             static game::players::Snapshot s;
@@ -699,6 +801,9 @@ int main(int argc, char** argv) {
             game::players::fake(&s);
             ui::show_menu(false); B.frames(10);
             B.shot("spectators-nobody", crop);   // nothing drawn
+            hud::spectators_always.set(true); B.frames(6);
+            B.shot("spectators-nobody-always", crop);
+            hud::spectators_always.set(false); B.frames(2);
             scene::players(s, 1); B.frames(6);
             B.shot("spectators-arrived", crop);
             scene::players(s, 2); B.frames(4);
@@ -765,9 +870,24 @@ int main(int argc, char** argv) {
             // The mesh is read on a thread of its own: give it a moment.
             for (int i = 0; i < 150; ++i) { B.frames(1); Sleep(10); }
             B.shot("esp-layout");
-            const Rect st = B.item("esp-layout-stage", 'v');
-            const float floor_y = std::round(st.y + st.h * .78f), bh = std::round(st.h * .5f), bw = std::round(bh * .42f);
-            const Rect box{std::round(st.center().x - bw * .5f), floor_y - bh, bw, bh};
+            // At the smallest menu size the hero still stands in its box.
+            ui::prefs::scale.set(.75f); B.frames(20);
+            B.shot("esp-layout-small");
+            ui::prefs::scale.set(1); B.frames(20);
+            // The health number, then dragged on its own to the right of the box.
+            esp::health_text.set(true); B.frames(4);
+            B.shot("esp-layout-health-number");
+            {
+                const Rect box = esp::layout_box();
+                // Its default spot: beside the top of the bar, a lane past it.
+                const Point num{box.x - 4 - std::round(esp::health_width.get()) - 3 - 8, box.y + 6};
+                B.drag(num, {box.r() + 30, box.center().y}, 12); B.frames(10);
+                B.shot("esp-layout-health-number-moved");
+            }
+            esp::health_text.reset();
+            for (auto& s : esp::spot) { s.side.reset(); s.order.reset(); }
+            B.frames(4);
+            const Rect box = esp::layout_box();
             const Point name{box.center().x, box.y - 10}, right{box.r() + 60, box.y + 30};
             B.hold(name, right, 12);
             B.shot("esp-layout-dragging");
@@ -777,9 +897,8 @@ int main(int argc, char** argv) {
             B.drag({box.x - 5, box.center().y}, {box.center().x, box.b() + 40}, 12);
             B.frames(10);
             B.shot("esp-layout-health-bottom");
-            // The next hero, by the arrow on the floor.
-            const float pick_y = std::round(floor_y + (st.b() - floor_y) * .62f);
-            B.click({st.r() - 22, pick_y});
+            // The next hero, by the picker's arrow.
+            B.click(esp::layout_next_arrow());
             for (int i = 0; i < 150; ++i) { B.frames(1); Sleep(10); }
             B.shot("esp-layout-next-hero");
             for (auto& s : esp::spot) { s.side.reset(); s.order.reset(); }
@@ -868,6 +987,32 @@ int main(int argc, char** argv) {
             B.shot("aim-overlay");
             esp_scene(false);
         }},
+        // The cast assist's marker: Sure hits only off, then sure, then not.
+        {"cast-marker", [] {
+            esp_scene(true);
+            ui::show_menu(false);
+            B.frames(20);
+            cast_engaged(false, false, "");
+            B.frames(2);
+            B.shot("cast-marker");
+            cast_engaged(true, true, "");
+            B.frames(2);
+            B.shot("cast-marker-sure");
+            cast_engaged(true, false, "if they run left");
+            B.frames(2);
+            B.shot("cast-marker-not-sure");
+            esp_scene(false);
+        }},
+        // The hero cards' marks over enemies.
+        {"hero-marks", [] {
+            esp_scene(true);
+            ui::show_menu(false);
+            B.frames(20);
+            marks_engaged();
+            B.frames(2);
+            B.shot("hero-marks");
+            esp_scene(false);
+        }},
         {"scripts-library", [] {
             // First run: every shipped script installed, each asking before it runs.
             scripts_on(false);
@@ -875,16 +1020,40 @@ int main(int argc, char** argv) {
             B.frames(30);
             go("Scripts", "Library");
             B.shot("scripts-library-waiting");
-            // Allow the first one by its own button, the rest as the user would one by one.
+            // A script's page: what it asks, then allowed by its own button.
+            go("Scripts", "Crypto prices");
+            B.shot("scripts-page-asking");
             B.click(B.center("Allow", 'b'));
             B.move({4, 4});
             run_for(1);
-            B.shot("scripts-library-one-allowed");
+            B.shot("scripts-page-allowed");
+            // Another still asking, with less to ask.
+            go("Scripts", "Clock");
+            B.shot("scripts-page-clock-asking");
+            // The rest as the user would, one by one: the list's icons follow.
             std::vector<std::shared_ptr<const script::View>> list;
             script::views(list);
             for (const auto& v : list) script::approve(v->file);
             run_for(2);
+            go("Scripts", "Library");
             B.shot("scripts-library-running");
+            // Refresh: every script read again; they come back running.
+            B.click(B.center("Refresh", 'u'));
+            B.move({4, 4});
+            run_for(2);
+            B.shot("scripts-library-refreshed");
+            // The switch for every script, off: all of them stop.
+            B.click(B.center("Scripts", 't'));
+            B.move({4, 4});
+            run_for(1);
+            B.shot("scripts-library-all-off");
+            go("Scripts", "Crypto prices");
+            B.shot("scripts-page-all-off");
+            // Back on from a script's own page: they run again.
+            B.click(B.center("Switch scripts on", 'b'));
+            B.move({4, 4});
+            run_for(2);
+            B.shot("scripts-page-all-on-again");
             scripts_off();
         }},
         {"scripts-pages", [] {
@@ -942,6 +1111,35 @@ int main(int argc, char** argv) {
             const Rect radar = scripts::panel_body_of("world-radar.lua", 0);
             B.move({radar.x + radar.w * .5f, radar.y + radar.h * .35f}, 12);
             B.shot("scripts-radar-hover", {0, 40, 560, 620});
+            scripts_off();
+        }},
+        // The radar over a real map's crates and Sinner's Sacrifices: the
+        // file tools/map_props.py writes, named by GK_MAP_PROPS.
+        {"scripts-radar-map", [] {
+            const char* path = getenv("GK_MAP_PROPS");
+            scene::MapProps mp;
+            if (!path || !scene::load_map_props(path, mp)) {
+                printf("  skipped: GK_MAP_PROPS names no map props (python tools/map_props.py <out.json>)\n");
+                return;
+            }
+            scripts_on(true);
+            put_panel("world-radar.lua", 0, 16, 90);
+            put_panel("world-radar.lua", 1, 245, 90);
+            ui::show_menu(false);
+            const float range = 60 * 39.37f;
+            V3 sinner{};
+            for (const game::Unit& u : mp.units)
+                if (u.kind == game::UnitKind::Sinner) { sinner = u.origin; break; }
+            const struct { const char* name; V3 at; } spots[] = {
+                {"densest", scene::densest(mp, range)}, {"median", scene::median(mp, range)}, {"sinner", sinner}};
+            for (const auto& s : spots) {
+                // Beside it, not on it: the nearest is then a few metres off.
+                scene::place(mp, g_script_world, {s.at.x + 90, s.at.y + 60, s.at.z}, 0);
+                g_script_world.time = now();
+                game::world::publish(g_script_world);
+                run_for(.6);
+                B.shot((std::string("scripts-radar-map-") + s.name).c_str(), {0, 70, 620, 260});
+            }
             scripts_off();
         }},
     };

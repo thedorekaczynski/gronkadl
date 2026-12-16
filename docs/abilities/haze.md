@@ -62,7 +62,13 @@ Modifiers:
 - `modifier_base` (m_SleepModifier.m_PostSleepBulletShredModifier)
 
 <!-- study:ability_sleep_dagger -->
-_Not studied yet._
+**The dagger** is an ability bullet (3500 u/s, gravity 0.2, radius 24.5 against units), aimed when its
+0.2 s cast delay completes. On a hit it deals the `Damage` view unchanged (65 + 2.2 x spirit power) as
+spirit damage, then applies the sleep. ExplosionRadius is 0 at base and no upgrade raises it.
+
+**Assist**: the cast assist (`features/abilities/cast.cpp`) aims it at the pelvis and leads it through the
+cast delay; Lethal dagger (`features/abilities/marks.cpp`) marks enemies in range a ready dagger kills,
+after your amplification, their resist and their barrier.
 
 <!-- /study -->
 

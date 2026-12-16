@@ -22,6 +22,10 @@ namespace gk::script {
 
 namespace fs = std::filesystem;
 
+cfg::Bool all{"scripts.enabled", "Scripts", true,
+              "The switch for every script. Off: none of them runs, whatever its own switch says; on: each one "
+              "runs as its own switch says."};
+
 // ---- Box ----------------------------------------------------------------------------------------
 
 uint32_t Box::settings_version() const {
@@ -53,6 +57,7 @@ constexpr Example kExamples[] = {
     {"session.lua", GK_RES_SCRIPT_SESSION},
     {"clock.lua", GK_RES_SCRIPT_CLOCK},
     {"world-radar.lua", GK_RES_SCRIPT_RADAR},
+    {"dynamo-ult.lua", GK_RES_SCRIPT_DYNAMO},
 };
 
 bool is_example(const std::string& file) {
@@ -82,6 +87,7 @@ nlohmann::json g_grants = nlohmann::json::object();
 double g_next_scan = 0, g_next_publish = 0;
 uint64_t g_next_owner = 1;
 bool g_dirty = true;
+bool g_all_was = true;   // `all` as the host last acted on it
 
 // Shared.
 std::mutex g_cmd_mu;
@@ -188,8 +194,9 @@ void save_settings(Runner& r) {
 }
 
 // `why`, as on_unload(why) gets it: "reload" (the file, its permissions or
-// the Reload button), "removed" (the file is gone), "stopped" (too many
-// errors) or "exit" (gronkadl is unloading).
+// the Reload button), "removed" (the file is gone), "off" (its switch or the
+// one for every script), "stopped" (too many errors) or "exit" (gronkadl is
+// unloading).
 void unload(Entry& e, const char* why = "reload") {
     if (!e.runner) return;
     Runner& r = *e.runner;
@@ -278,12 +285,13 @@ void load(Entry& e, double now) {
 
 // What the header asks against what was granted: run, wait, or stay off.
 void evaluate(Entry& e, double now) {
-    unload(e);
+    const nlohmann::json& g = grant(e.file);
+    const bool off = g.value("off", false) || !g_all_was;
+    unload(e, off ? "off" : "reload");
     e.unapproved.clear();
     e.changed_permissions = false;
     if (!e.header.ok()) { fail(e, State::Invalid, e.header.error); return; }
-    const nlohmann::json& g = grant(e.file);
-    if (g.value("off", false)) { fail(e, State::Off, ""); return; }
+    if (off) { fail(e, State::Off, ""); return; }
     if (e.errors >= kMaxErrors) { e.state = State::Stopped; g_dirty = true; return; }
     const auto granted = perms_of(g, "granted");
     for (const Permission& p : e.header.permissions)
@@ -521,6 +529,7 @@ void publish(double now) {
         v->unapproved = e.unapproved;
         v->changed_permissions = e.changed_permissions;
         v->example = is_example(file);
+        v->switched_off = grant(file).value("off", false);
         if (e.runner) {
             Runner& r = *e.runner;
             v->memory = r.vm->memory();
@@ -548,6 +557,16 @@ void pass(double now) {
         cmds.swap(g_cmds);
     }
     for (auto& c : cmds) c();
+    // The switch for every script: each one stops (on_unload("off")) or
+    // starts again as its own switch says.
+    if (all.get() != g_all_was) {
+        g_all_was = all.get();
+        GK_INFO("[script] every script switched %s", g_all_was ? "on" : "off");
+        for (auto& [file, e] : g_entries) {
+            e.errors = 0;
+            evaluate(e, now);
+        }
+    }
     if (now >= g_next_scan) {
         g_next_scan = now + kScanEvery;
         scan(now);
@@ -681,6 +700,19 @@ void reload(const std::string& file) {
         e.errors = 0;
         e.output.clear();
         g_next_scan = 0;
+    });
+}
+
+void reload_all() {
+    command([] {
+        for (auto& [file, e] : g_entries) {
+            unload(e);
+            e.mtime = {};
+            e.source.clear();
+            e.errors = 0;
+            e.output.clear();
+        }
+        g_next_scan = 0;   // the folder too: new files now, gone ones dropped
     });
 }
 

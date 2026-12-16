@@ -99,22 +99,62 @@ uintptr_t scan(Module m, std::span<const int> pat, uintptr_t from) {
 
 uintptr_t scan(Module m, const char* ida) { return scan(m, parse(ida), 0); }
 
-size_t function_size(Module m, uintptr_t at) {
-    if (!m || at < m.base || at >= m.base + m.size) return 0;
+namespace {
+// The image's unwind table (.pdata): RUNTIME_FUNCTION entries sorted by
+// BeginAddress (the loader relies on it).
+struct Pdata {
+    uintptr_t at = 0;
+    size_t count = 0;
+};
+bool pdata(Module m, Pdata& out) {
     IMAGE_DOS_HEADER dos{};
     IMAGE_NT_HEADERS64 nt{};
     if (!read(m.base, &dos, sizeof dos) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
         !read(m.base + dos.e_lfanew, &nt, sizeof nt) || nt.Signature != IMAGE_NT_SIGNATURE)
-        return 0;
+        return false;
     const IMAGE_DATA_DIRECTORY dir = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
     if (!dir.VirtualAddress || dir.Size < sizeof(RUNTIME_FUNCTION) || dir.VirtualAddress + (uint64_t)dir.Size > m.size)
-        return 0;
-    // Sorted by BeginAddress (the loader relies on it): a binary search.
+        return false;
+    out.at = m.base + dir.VirtualAddress;
+    out.count = dir.Size / sizeof(RUNTIME_FUNCTION);
+    return true;
+}
+} // namespace
+
+uintptr_t function_start(Module m, uintptr_t at) {
+    Pdata p;
+    if (!m || at < m.base || at >= m.base + m.size || !pdata(m, p)) return 0;
     const uint32_t rva = (uint32_t)(at - m.base);
-    const size_t count = dir.Size / sizeof(RUNTIME_FUNCTION);
-    const auto entry = [&](size_t i, RUNTIME_FUNCTION& f) {
-        return read(m.base + dir.VirtualAddress + i * sizeof f, &f, sizeof f);
-    };
+    // The last entry that begins at or before `at`.
+    size_t lo = 0, hi = p.count;
+    while (lo < hi) {
+        const size_t mid = (lo + hi) / 2;
+        RUNTIME_FUNCTION f{};
+        if (!read(p.at + mid * sizeof f, &f, sizeof f)) return 0;
+        if (f.BeginAddress <= rva) lo = mid + 1;
+        else hi = mid;
+    }
+    RUNTIME_FUNCTION f{};
+    if (!lo || !read(p.at + (lo - 1) * sizeof f, &f, sizeof f) || rva >= f.EndAddress) return 0;
+    // A chained entry (UNW_FLAG_CHAININFO) names its parent after its unwind
+    // codes (their count rounded up to even): follow it to the root.
+    for (int depth = 0; depth < 32; ++depth) {
+        const uintptr_t info = m.base + (f.UnwindData & ~1u);
+        uint8_t head[4]{};
+        if (!read(info, head, sizeof head)) return 0;
+        if (!((head[0] >> 3) & UNW_FLAG_CHAININFO)) return m.base + f.BeginAddress;
+        if (!read(info + 4 + ((head[2] + 1u) & ~1u) * 2, &f, sizeof f)) return 0;
+    }
+    return 0;
+}
+
+size_t function_size(Module m, uintptr_t at) {
+    Pdata p;
+    if (!m || at < m.base || at >= m.base + m.size || !pdata(m, p)) return 0;
+    // Sorted by BeginAddress: a binary search.
+    const uint32_t rva = (uint32_t)(at - m.base);
+    const size_t count = p.count;
+    const auto entry = [&](size_t i, RUNTIME_FUNCTION& f) { return read(p.at + i * sizeof f, &f, sizeof f); };
     size_t lo = 0, hi = count;
     while (lo < hi) {
         const size_t mid = (lo + hi) / 2;
@@ -146,6 +186,21 @@ uintptr_t scan_unique(Module m, const char* ida, int* found) {
     const uintptr_t second = first ? scan(m, pat, first + 1) : 0;
     if (found) *found = !first ? 0 : !second ? 1 : 2;
     return first && !second ? first : 0;
+}
+
+int scan_all(Module m, const char* ida, uintptr_t* out, int max) {
+    const std::vector<int> pat = parse(ida);
+    int n = 0;
+    for (uintptr_t at = scan(m, pat, 0); at; at = scan(m, pat, at + 1)) {
+        if (n < max) out[n] = at;
+        ++n;
+    }
+    return n;
+}
+
+uintptr_t find_in(uintptr_t at, size_t n, const char* ida) {
+    // A range is a small module of its own: the same guarded page reads.
+    return at && n ? scan(Module{at, n}, parse(ida), at) : 0;
 }
 
 uintptr_t rip(uintptr_t match, int disp, int len) {

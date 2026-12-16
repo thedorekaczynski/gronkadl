@@ -27,7 +27,7 @@ Each layer uses only the layers above it.
 |---|---|
 | `engine` | the game's modules and when they are loaded |
 | `schema`, `fields`, `layout` | field offsets resolved from the game's SchemaSystem by class and name, with the dumped value as fallback and check (`fields.h`); what the schema doesn't publish: signatures, container ABI, private structs (`layout.h`) |
-| `enums`, `modifiers` | enum values (modifier states, buttons) resolved by name in the client; a pawn's modifier-state mask |
+| `enums`, `modifiers` | enum values (modifier states, buttons) resolved by name in the client; a pawn's modifier-state mask; its barrier left (the barrier tracker found in its modifier list by class) |
 | `entities`, `local` | the entity system and handles; the local controller and pawn |
 | `view`, `projection` | the view matrix, found and checked against where the pawn looks; world to screen |
 | `heroes`, `kit` | model name to hero; every released hero's abilities from the game's own data (`kit.generated.h`) |
@@ -38,6 +38,12 @@ Each layer uses only the layers above it.
 | `command` | the CreateMove seam: the newest command in the ring, bound and handed to features (`on_command`), every write read back |
 | `trace`, `los` | the engine's own point trace, and line of sight on the game's thread: self-tested, cached, budgeted |
 | `abilities` | what sits in each slot right now (forms, copied ultimates), cooldowns and charges, by class |
+| `convars` | console variables by name through tier0's ICvar (`sv_gravity`, `sv_friction`, ...) |
+| `weapon`, `ballistics` | a gun's or an ability's bullet from its VData (`m_mapWeaponInfos`), an ability's entity projectile (`m_mapProjectileInfos`), and their flight: speed along the aim, gravity added each tick before the move, range and lifetime |
+| `vdata`, `properties` | an entity's VData and the keyed maps in it; an ability's property by name from the game's own evaluator, marked Live (your hero's), Client (another hero's: what the client knows of them), Formula (another hero's ability with no entity on the client: the evaluator's own GetValueWithUpgrades on a view of ours, with their networked upgrade bits and a stat context the game builds for their pawn) or Base (the VData's text, "8m" in units). Each ability class keeps a view per property its code reads, listed in one array: the initializer, the remover and the evaluator are found by shape, the array only walked when exactly one remover names it, and each view checked to be still in it before the call; the formula's pieces are found from the evaluator and its refresh (docs/abilities/values.md). A hero's stat (`stat`, ids by name in `stats.h`): the stat calculator GetValueWithUpgrades asks, on a context built for the pawn with ability id 0, as the game's movement code does |
+| `camera` | turning your view: a bounded, damped step toward a direction, written through CCitadelInput's own SetViewAngles and read back through GetViewAngles (the newest pending mouse sample's angles, else the input's), both found by shape and their displacements checked against each other; the input is the `this` of the CreateMove call in progress, so only the command hook turns the view |
+| `bullet_speed` | a gun's speed with the shooter's items and buffs (the speed override modifier, then `EBulletSpeedIncrease`), from the client's own resolver: found as the one function that names "BulletSpeed" and loads 0xB2, its reads checked against the schema, called with a bullet of our own that draws no random number |
+| `motion` | the game's walk move, one tick at a time: friction and acceleration on the ground; drag, air control and gravity in the air |
 
 ### Features
 
@@ -46,12 +52,12 @@ Each layer uses only the layers above it.
 | `esp` | boxes, health, names, portraits and ability cooldowns on heroes; troopers and orbs; a layout you drag (`layout` is pure, `elements` draws for both the world and the preview, `preview` is the stage with the hero's real mesh, `edit` is the same drag on real heroes) |
 | `aim` | target pick, headshot ratio, the hand model (`motion`, `hand`), pSilent on the command, the FOV circle |
 | `trigger` | fires while a target is under the crosshair |
-| `combat` | what aim and trigger share: candidate targets, line of sight, the gate (game focused, menu closed) |
-| `abilities` | the hero pages and per-ability assists (Ivy's Stone Form steering) |
+| `combat` | what aim and trigger share: candidate targets, line of sight, the gate (game focused, menu closed); the prediction: a target's path stepped forward a tick at a time (`forecast`), the first meeting of a projectile with it (`intercept`), and the local gun's lead (`lead`); whether a shot can't miss (`sure`): the target stepped forward under every input it could hold from now on (as it moves, stopping, running toward 16 directions at its top speed from the game's stat calculator, four jumps at the jump's VerticalSpeed), each path checked against the projectile's flight, a hit being the projectile's sphere touching the hero's core (the middle 70 % of its collision box's height, 60 % of its half-width). A dash, a movement ability, an item or a wall isn't counted. Spirit damage as it reaches health (`damage`), in the server's order: the caster's ETechDamageScale, the target's ETechArmorDamageReduction (both from the stat calculator), then the target's barrier (the barrier tracker in its modifier list). Who draws the circle at the crosshair (`circle`) |
+| `abilities` | the hero pages, every setting on its ability's card; the aimed-ability cast (`cast_logic` is the pure request: a press held back until it can go, then pressed with the aim written until the cast completes; `cast` picks the target and leads it through the cast delay, and with Sure hits only waits until `combat/sure` says nothing the target does takes it out; `cast_overlay` draws the cone and the prediction marker, green when sure, amber with the way out when not; `cast_test` lets the live test drive one slot); Ivy's Stone Form steering, at her live MoveSpeedMax; Vindicta's Assassinate (`snipe`: Trigger and pSilent on the charge that kills, the scoped cone); Shiv's Killing Blow (`blow`: the press or Auto kill pointed at an executable enemy until the leap lands); the marks over enemies (`marks`: Lethal dagger, Lethal to owl with its notice, Executable, Kill charge, Reach), each ability's numbers read once in `hero_values`, the rules pure in `marks_logic` |
 | `hud` | keybind list, spectator list, notices |
 | `scripts` | the Scripts pages (the library with Allow / Deny, a page per script), and the replay of each script's panels and world marks |
 | `scoreboard` | every player's avatar, hero, K/D/A, souls, damage, healing and objective damage, a card per team, and a button to their Steam profile |
-| `developer` | status, probes, events, log, the movement test |
+| `developer` | status, probes, events, log, the live tests (movement, fire, lead, cast); each hero's top speed from the stat calculator next to the fastest you ran (Movement) |
 | `settings` | menu look, config profiles, unload |
 | `crosshair`, `parry` | pages for features still to build |
 
@@ -179,13 +185,52 @@ shader.
 
 `%APPDATA%\gronkadl\` holds `config.json` (autosaved), `configs\<name>.json`
 (profiles), `logs\gronkadl.log` (rotated), `hero-models\` and `scripts\` (the
-Lua scripts, what was allowed, and each script's data). `GRONKADL_HOME`
-moves everything but the meshes (the test host uses it).
+Lua scripts, what was allowed, and each script's data). The loader keeps
+`loader.ini` and `logs\loader.log` there. `GRONKADL_HOME` moves everything but
+the meshes (the test host uses it).
 
 Requests from outside the game are files there (`app/outside.h`):
 `unload.request`, `probes.request`, `set.request`, `menu.request`. A file and
 not an event, because a shell in another session can't open the game's
 `Local\` objects. `tools/live.ps1` writes them.
+
+## The loader
+
+`gk_loader.exe` is a separate program and uses none of the DLL's layers. Its
+window is borderless with its own rounded corners and shadow: Direct2D draws
+into a premultiplied swap chain on DirectComposition, text in Geist (embedded
+by `loader/loader.rc`). Per-monitor DPI, one instance (a second start brings
+the first forward), its place remembered.
+
+| part | what it is |
+|---|---|
+| `launcher/model` | the decisions, with no Windows in them: the load's phases (Ready, Launching, Waiting, Replacing, Loading, Loaded, Failed, Cancelled), when the game is up, the options file, build manifests, a DLL's header; tested in `gk_tests` |
+| `loader/system` | Steam and the game's install (the registry, `libraryfolders.vdf`, the app manifest), one look at the game's process and modules, launching through Steam, loading and unloading |
+| `loader/app` | the lists and the threads: the watcher (the game's process, its modules and window, our module, every 400 ms), the hasher (each build's SHA-256), the injector; it carries out what the model asks for and writes the log |
+| `loader/screens`, `ui`, `paint` | Home, Builds, Options, Log; the controls; shapes, text, the G mark and icons |
+
+- **Builds** come from `builds\<name>\build.json` and its DLL, `current.ini`
+  next to the loader, a `gronkadl.dll` next to it, and files picked or
+  dropped on the window. A release's DLL must match the SHA-256 in its
+  manifest, or it can't be loaded.
+- **When** it loads: as soon as the game is up, meaning its process,
+  `client.dll`, a render system (`rendersystemdx11.dll` or
+  `rendersystemvulkan.dll`) and a visible window. There is no timer: the DLL
+  waits inside the game for what each part needs (D3D11 for the overlay,
+  `client.dll` and its schema for the rest). A game on Vulkan stops the load
+  with a note to add `-dx11`, since the overlay draws through DirectX 11. The
+  game is started through Steam when it isn't running, unless Options says
+  not to.
+- **Loading** copies the build to `%TEMP%\gronkadl-live\gronkadl-<12 hex of
+  its SHA-256>.dll` and calls `LoadLibraryW` on a thread in the game. The
+  copy's name says which build is in the game, and the build's own file is
+  never locked.
+- **Unloading** sets the DLL's `Local\gronkadl-unload-<pid>` event (the loader
+  runs in the user's session), or writes `unload.request` when it can't.
+- **Settings** are the DLL's alone: the loader never reads or writes
+  `config.json` or the profiles; the in-game menu owns them.
+- `gk_loader.exe --shots <dir> [names]` draws every screen and state offscreen,
+  including the mark's animations frame by frame.
 
 ## Testing
 
@@ -194,6 +239,11 @@ not an event, because a shell in another session can't open the game's
 | `gk_tests` | pure logic by area, plus the resolvers against the installed client | `build\gk_tests.exe <scratch> [filter]` |
 | `gk_host` | a stand-in game (a window and a D3D11 swap chain) that loads the DLL, opens the menu, unloads, and does it again, checking Present and the window procedure are restored | `build\gk_host.exe <scratch>` |
 | `gk_harness` | renders the menu and world features offscreen (WARP) through scripted input, against a made-up match (`tools/scene`), one PNG per state | `build\gk_harness.exe <out> [scenario]` |
+| loader shots | every loader screen and state from made-up lists, one PNG each, and the mark turning into a check, an X and back, frame by frame | `build\gk_loader.exe --shots <out> [names]` |
+| loader stand-in | the loader's way into a game, against `gk_host --external`: the copy named by its hash, `LoadLibraryW` on a remote thread, the build seen in the game's modules, the unload event, twice; the stand-in checks the overlay, the menu and a clean unload each time, and must not count as up (it has none of the game's modules) | `build\gk_loader.exe --standin <scratch>` |
+| loader look | what the watcher sees of a process once: its window, `client.dll`, the render system, our build, and whether the game counts as up | `build\gk_loader.exe --look [exe]` |
+| loader folder | packages the loader and the build into a folder (`builds\<version>\` with its manifest, `current.ini`), then reads it back: every DLL against its SHA-256 | `python tools\package.py <folder> [--version v]`, `--check` |
+| live tests | in a running match, with no one at the controls: `movetest` (written movement moves the hero), `firetest` (shots led and straight at an enemy hero: fired, hit, flight time), `leadtest` (each hero's forecast against where it went, next to standing still and a straight line), `casttest` (a slot cast through the cast assist at enemy heroes, pSilent whatever its card says: hit or missed, split by the sure-hit check's verdict), `stonetest` (Ivy's Stone Form steering). Each writes a request file and reads its answer from the log (`features/developer`) | `powershell -File tools\live.ps1 <test> [arg]` |
 
 ## Conventions
 

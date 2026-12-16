@@ -53,7 +53,11 @@ inline Spot spot[layout::kElements] = {
      {"esp.layout.portrait.order", "Portrait order", 0, {.lo = 0, .hi = 9}}},
     {{"esp.layout.abilities.side", "Abilities side", layout::Bottom, {"Left", "Right", "Top", "Bottom"}},
      {"esp.layout.abilities.order", "Abilities order", 0, {.lo = 0, .hi = 9}}},
+    // Beside the bar's top, in the lane past it.
+    {{"esp.layout.health_number.side", "Health number side", layout::Left, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.health_number.order", "Health number order", 1, {.lo = 0, .hi = 9}}},
 };
+static_assert(sizeof spot / sizeof spot[0] == layout::kElements, "a saved spot for every element");
 
 // ---- troopers and soul orbs ----
 inline cfg::Bool troopers{"esp.troopers", "Troopers", false};

@@ -168,7 +168,22 @@ Modifiers:
 - `modifier_drag` (m_DragModifier)
 
 <!-- study:citadel_ability_tengu_stone_form -->
-_Not studied yet._
+**Movement.** Cast completion registers a movement override that rebuilds the velocity every tick, with
+no momentum:
+- rising, until LiftTime: vz = (start height + LiftHeight - z) / m_flRisingTime (0.5, a VData default);
+- falling: vz = -min(5000 x (time since LiftTime), 10000);
+- along the ground: exactly MoveSpeedMax along the stick's direction (its size is ignored), 0 with no stick.
+
+So the rise reaches 180 x (1 - e^-2) = 155.6 u, the fall from there takes about 0.25 s, and she is in the
+air about 1.25 s: about 394 u of ground at 8 m/s, more when the landing is lower.
+
+**Landing.** Lands on ground contact (a failsafe after LiftTime + 0.1 s with vz >= 0); still falling 5 s
+in, the form ends with no damage. The impact gathers everyone whose centre is within Radius (a sphere,
+no line of sight) and deals the `Damage` view as spirit damage, then stuns.
+
+**Assist** (`features/abilities/stone.cpp`): while in Stone Form it steers over the target at her live
+MoveSpeedMax. Reach (`features/abilities/marks.cpp`) marks, before the cast, enemies within that flight
+plus the stun's Radius.
 
 <!-- /study -->
 

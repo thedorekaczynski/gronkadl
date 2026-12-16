@@ -34,6 +34,11 @@ int words();
 // property isn't readable or belongs to another entity. Any thread.
 bool read(uintptr_t entity, States& out);
 
+// The barrier the unit has left: its CCitadel_Modifier_BarrierTracker's
+// m_flCurrentHealth, found in its modifier list by class (RTTI). 0 when it
+// has no tracker. False when the list isn't readable. Any thread.
+bool barrier(uintptr_t entity, float& out);
+
 // Every state that's on, by the game's name, comma-separated, for people
 // reading: "SCOPED, IN_FRIENDLY_BASE" ("#212" when the name isn't known).
 // "?" when unknown, "-" when none.

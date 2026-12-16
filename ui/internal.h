@@ -148,8 +148,9 @@ struct Ctx {
     std::unordered_map<uint64_t, Anim> anims;
 
     Layout lay;
-    // two-column masonry
+    // two-column masonry; a page may name the column (ui::column), -1 = the shorter
     int ncols = 1; float colx[2]{}, coly[2]{}, colw = 0;
+    int force_col = -1;
     Card card;
     const char* filter = nullptr;
     const char* title_prefix = nullptr;

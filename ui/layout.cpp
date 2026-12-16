@@ -12,6 +12,7 @@ void begin_columns(float x, float w, float y, int ncols, float gap) {
     g.colw = std::floor((w - gap * (g.ncols - 1)) / g.ncols);
     for (int i = 0; i < 2; ++i) { g.colx[i] = x + i * (g.colw + gap); g.coly[i] = y; }
     g.card = {};
+    g.force_col = -1;
 }
 float columns_bottom() { return g.ncols == 2 ? std::max(g.coly[0], g.coly[1]) : g.coly[0]; }
 bool card_visible() { return true; }
@@ -141,7 +142,7 @@ bool card(const char* title, const char* tag) {
     Card& c = g.card;
     c = {};
     c.open = true;
-    c.col = g.ncols == 2 && g.coly[1] < g.coly[0] - .5f ? 1 : 0;
+    c.col = g.ncols < 2 ? 0 : g.force_col >= 0 ? g.force_col : g.coly[1] < g.coly[0] - .5f ? 1 : 0;
     c.x = g.colx[c.col]; c.w = g.colw; c.top = g.coly[c.col];
     snprintf(c.title, sizeof c.title, "%s", title);
     if (tag) snprintf(c.tag, sizeof c.tag, "%s", tag);
@@ -154,6 +155,8 @@ bool card(const char* title, const char* tag) {
     if (!g.filter) card_title();
     return true;
 }
+
+void column(int c) { g.force_col = c < 0 ? -1 : std::min(c, 1); }
 
 void heading(const char* s) {
     flush_label();

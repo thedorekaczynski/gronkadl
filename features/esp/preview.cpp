@@ -65,6 +65,8 @@ Drag g_drag;
 
 gfx::Mesh g_mesh;
 int g_hero = -1;   // into kit::heroes(); -1 = not picked yet (Haze)
+Rect g_box{};      // the last drawn box, and the next-hero arrow (layout_box)
+Point g_next{};
 
 const game::kit::Hero* stage_hero() {
     const auto all = game::kit::heroes();
@@ -116,26 +118,46 @@ void layout_card() {
     const ui::Palette& pal = ui::colors();
     const Rect st = a.rect;
 
-    // The stage: a dark room with a floor.
+    // The stage: a dark room, with the hero picker on a strip at the bottom.
     r.rect(st, rgb(0x15171b), 8);
-    const float floor_y = std::round(st.y + st.h * .78f);
-    r.rect({st.x, floor_y, st.w, st.b() - floor_y}, rgb(0x1d2026), 8);
+    constexpr float kHint = 28, kPicker = 46;
+    const float strip_y = st.b() - kPicker;
+    r.rect({st.x, strip_y, st.w, kPicker}, rgb(0x1d2026), 8);
 
     const game::kit::Hero* k = stage_hero();
     if (!k) { ui::end_area(); return; }
     const float clock = (float)std::fmod(now(), 1000.0);
     const game::Hero h = sample(*k, clock);
 
-    // The hero standing on the floor, its box around it: feet on the box's
-    // bottom edge, head on its top, as the ESP frames a real one.
-    const float bh = std::round(st.h * .5f), bw = std::round(bh * .42f);
-    const Rect b{std::round(st.center().x - bw * .5f), floor_y - bh, bw, bh};
+    // The hero in its box (feet on the bottom edge, head on the top, as the
+    // ESP frames a real one), with everything around it centred in the room
+    // between the hint and the picker: elements put under the box or beside
+    // it take their room from the space, not from the picker.
+    const Rect room{st.x + 8, st.y + kHint, st.w - 16, strip_y - 8 - (st.y + kHint)};
+    const float bh = std::round(std::fmin(st.h * .5f, room.h * .62f)), bw = std::round(bh * .42f);
+    Rect b{0, 0, bw, bh};
+    {
+        Items at_origin;
+        items_for(r, h, b, false, clock, at_origin);
+        const L::Placed p = L::place(b, at_origin, kElementGap);
+        Rect all = b;
+        for (int e = 0; e < L::kElements; ++e)
+            if (p.shown[e]) all = unite(all, p.rect[e]);
+        float dx = room.center().x - all.center().x, dy = room.center().y - all.center().y;
+        // Too big for the room: keep the box's top and left edges in it first.
+        dx = std::fmax(dx, room.x - all.x);
+        dy = std::fmax(std::fmin(dy, room.b() - all.b()), room.y - all.y);
+        b = {std::round(b.x + dx), std::round(b.y + dy), bw, bh};
+    }
+    g_box = b;
+    // A soft shadow where the feet stand.
+    r.rect({b.center().x - bw * .75f, b.b() - 3, bw * 1.5f, 6}, rgb(0x000000, .35f), 3);
     g_mesh.load(mesh_path(k->code).c_str());
     const float s = r.scale();
     gfx::MeshShot shot;
     shot.yaw = .45f;   // a three-quarter turn reads as 3D
     shot.height = bh * s;
-    shot.foot = {(b.center().x - st.x) * s, (floor_y - st.y) * s};
+    shot.foot = {(b.center().x - st.x) * s, (b.b() - st.y) * s};
     shot.clear = rgb(0x15171b);
     shot.time = now();
     if (ID3D11ShaderResourceView* view = g_mesh.render(r, (int)std::lround(st.w * s), (int)std::lround(st.h * s), shot)) {
@@ -148,11 +170,12 @@ void layout_card() {
         ui::art::draw(r, card, pic, {1, 1, 1, g_mesh.state() == gfx::Mesh::State::Loading ? .35f : .9f}, 6);
     }
 
-    // The hero picker on the floor: < name >.
+    // The hero picker on its strip: < name >.
     const auto all = game::kit::heroes();
-    const float pick_y = std::round(floor_y + (st.b() - floor_y) * .62f);
+    const float pick_y = std::round(strip_y + kPicker * .5f);
     for (int side = 0; side < 2; ++side) {
         const Rect arrow{side ? st.r() - 34 : st.x + 10, pick_y - 12, 24, 24};
+        if (side) g_next = arrow.center();
         const bool over = a.hovered && arrow.contains(a.mouse);
         if (over) r.rect(arrow, alpha(pal.text, .08f), 6);
         const float cx = arrow.center().x, cy = arrow.center().y, d = side ? 1.f : -1.f;
@@ -220,5 +243,8 @@ void layout_card() {
     }
     ui::end_area();
 }
+
+Rect layout_box() { return g_box; }
+Point layout_next_arrow() { return g_next; }
 
 } // namespace gk::esp

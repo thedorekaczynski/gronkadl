@@ -35,7 +35,11 @@ struct Hero {
     bool form = false;                 // hexed into another model (rabbit, pigeon)
     bool known = false;                // the hero table knew the model
     V3 origin{};                       // feet
-    V3 velocity{};                     // units/s (m_vecAbsVelocity); 0 when unreadable
+    V3 velocity{};                     // units/s, as the server sent it (velocity_of); 0 when unreadable
+    bool ground = false;               // standing on something (m_fFlags FL_ONGROUND)
+    float floor = 0;                   // in the air: the height it last stood at (has_floor)
+    bool has_floor = false;
+    float gravity_scale = 1;           // m_flActualGravityScale
     V3 mins{}, maxs{};                 // collision bounds, relative to origin
     V3 head{};                         // the head bone, or origin + maxs.z when no rig
     bool has_head = false;
@@ -72,6 +76,7 @@ struct Unit {
     int state = -1;                    // a Sinner's Sacrifice's m_iVaultState (values not named by the client); -1 otherwise
     int souls_per_hit = 0;             // a Sinner's Sacrifice's m_nGoldToGiveOnDamage
     V3 origin{}, mins{}, maxs{};
+    V3 velocity{};                     // a trooper's, as the server sent it; 0 for the rest
     // A soul orb's window, in World::clock's time: a shot takes it from
     // `from` until `until` (fields::xp_orb). 0 when it couldn't be read.
     float from = 0, until = 0;
@@ -109,6 +114,12 @@ struct World {
     Unit unit[kMaxUnits];
 };
 
+// A pawn's velocity in units/s, read now (any thread that may read the
+// game). The local pawn's is the predicted one, what it does this tick;
+// anyone else's is what the server sent, since the predicted field is 0 on
+// every pawn but your own. {} when unreadable.
+V3 velocity_of(uintptr_t pawn, bool local);
+
 namespace world {
 // Worker: builds this tick's world and publishes it to every reader.
 void build(double time, bool in_match);
@@ -127,6 +138,10 @@ void want_scripts();
 const World& for_worker();
 // Tests and the harness: publish a world built elsewhere.
 void publish(const World& w);
+// When `n` units won't fit a snapshot: reorders `u` so its first kMaxUnits
+// are the ones kept, troopers and orbs before crates and Sinner's
+// Sacrifices, and those nearest to `me` first. Pure.
+void keep_nearest(Unit* u, int n, V3 me);
 } // namespace world
 
 } // namespace gk::game

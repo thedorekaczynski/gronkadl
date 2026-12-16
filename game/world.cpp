@@ -10,8 +10,10 @@
 #include "core/mem.h"
 #include "platform/probe.h"
 #include "platform/snapshot.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <utility>
 #include <cstdio>
 #include <cstring>
 
@@ -28,6 +30,23 @@ Probe p_world{"Game", "World"};
 bool finite(V3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
 double g_time = 0;   // this build's time (worker)
+int g_dropped = 0, g_props = 0;   // the last build: units left out, crates and Sacrifices read
+
+constexpr int kMaxPool = 2048;
+
+} // namespace
+
+void keep_nearest(Unit* u, int n, V3 me) {
+    auto key = [&](const Unit& x) {
+        const bool prop = x.kind == UnitKind::Crate || x.kind == UnitKind::Sinner;
+        const float dx = x.origin.x - me.x, dy = x.origin.y - me.y, dz = x.origin.z - me.z;
+        return std::pair<int, float>{prop ? 1 : 0, dx * dx + dy * dy + dz * dz};
+    };
+    if (n <= kMaxUnits) return;
+    std::nth_element(u, u + kMaxUnits, u + n, [&](const Unit& a, const Unit& b) { return key(a) < key(b); });
+}
+
+namespace {
 
 // A hero's signature slots, re-read ten times a second: a cooldown shown to
 // the tenth needs no more, and the worker builds far more often than that.
@@ -141,6 +160,27 @@ void hull_points(Hero& h) {
     }
 }
 
+// The height each hero last stood at, for the floor under it in the air
+// (the worker only).
+void floor_of(Hero& h) {
+    struct Stood { uint32_t handle; float z; };
+    static Stood stood[kMaxHeroes * 2];
+    Stood* s = nullptr;
+    for (Stood& k : stood)
+        if (k.handle == h.handle) { s = &k; break; }
+    if (h.ground) {
+        if (!s)
+            for (Stood& k : stood)
+                if (!k.handle || !ents::from_handle(k.handle)) { s = &k; break; }
+        if (s) *s = {h.handle, h.origin.z};
+        return;
+    }
+    if (s) {
+        h.floor = s->z;
+        h.has_floor = true;
+    }
+}
+
 bool read_hero(uint32_t handle, int local_team, Hero& h) {
     const uintptr_t e = ents::from_handle(handle);
     if (!e) return false;
@@ -150,8 +190,11 @@ bool read_hero(uint32_t handle, int local_team, Hero& h) {
     h.handle = handle;
     h.origin = mem::rv<V3>(node + f::node::abs_origin);
     if (!finite(h.origin)) return false;
-    h.velocity = mem::rv<V3>(e + f::entity::velocity);
-    if (!finite(h.velocity)) h.velocity = {};
+    h.velocity = velocity_of(e, false);
+    h.ground = (mem::rv<uint32_t>(e + f::entity::flags) & 1) != 0;
+    h.gravity_scale = mem::rv<float>(e + f::entity::gravity_scale);
+    if (!std::isfinite(h.gravity_scale) || h.gravity_scale < 0 || h.gravity_scale > 10) h.gravity_scale = 1;
+    floor_of(h);
     h.team = mem::rv<uint8_t>(e + f::entity::team);
     h.enemy = local_team && h.team != local_team;
     h.health = mem::rv<int>(e + f::entity::health);
@@ -233,6 +276,7 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     u.health = mem::rv<int>(e + f::entity::health);
     u.max_health = mem::rv<int>(e + f::entity::max_health);
     if (u.kind == UnitKind::Trooper && u.health <= 0) return false;
+    if (u.kind == UnitKind::Trooper) u.velocity = velocity_of(e, false);
     read_bounds(e, u.mins, u.maxs);
     return true;
 }
@@ -243,8 +287,7 @@ void read_local(uintptr_t pawn, LocalPlayer& l) {
     l.entity = pawn;
     const uintptr_t node = mem::rv<uintptr_t>(pawn + f::entity::scene_node);
     l.origin = node > 0x10000 ? mem::rv<V3>(node + f::node::abs_origin) : V3{};
-    l.velocity = mem::rv<V3>(pawn + f::entity::velocity);
-    if (!finite(l.velocity)) l.velocity = {};
+    l.velocity = velocity_of(pawn, true);
     l.eye = l.origin + mem::rv<V3>(pawn + f::pawn::view_offset);
     const V3 ang = mem::rv<V3>(pawn + f::pawn::eye_angles);
     l.pitch = ang.x; l.yaw = ang.y;
@@ -333,18 +376,35 @@ void build(double time, bool in_match) {
     }
     const int team = w.local.valid ? w.local.team : 0;
     w.heroes = w.units = 0;
+    // Units are read into a pool first: a map holds more crates than a
+    // snapshot (dl_midtown places 681). When they don't all fit, troopers
+    // and orbs go in first, then the crates and Sinner's Sacrifices nearest
+    // to you, so "the nearest crate" is never one left out.
+    static Unit pool[kMaxPool];
+    int pooled = 0, props = 0;
     for (const roster::Entry& r : roster::entries()) {
         if (r.kind == roster::Kind::Hero) {
             if (w.heroes < kMaxHeroes && read_hero(r.handle, team, w.hero[w.heroes])) ++w.heroes;
-        } else if (w.units < kMaxUnits && read_unit(r, team, w.clock, w.unit[w.units])) {
-            ++w.units;
+        } else if (pooled < kMaxPool && read_unit(r, team, w.clock, pool[pooled])) {
+            props += pool[pooled].kind == UnitKind::Crate || pool[pooled].kind == UnitKind::Sinner;
+            ++pooled;
         }
     }
+    if (pooled > kMaxUnits) keep_nearest(pool, pooled, w.local.valid ? w.local.origin : V3{});
+    w.units = pooled < kMaxUnits ? pooled : kMaxUnits;
+    std::copy(pool, pool + w.units, w.unit);
+    g_dropped = pooled - w.units;
+    g_props = props;
     send(w);
     static double next_probe = 0;
     if (time >= next_probe) {
         next_probe = time + .25;
-        p_world.set("#%llu: %d heroes, %d units%s", (unsigned long long)w.serial, w.heroes, w.units, in_match ? "" : ", no match");
+        if (g_dropped)
+            p_world.set("#%llu: %d heroes, %d units (%d crates and Sacrifices read, the %d farthest left out)%s",
+                        (unsigned long long)w.serial, w.heroes, w.units, g_props, g_dropped, in_match ? "" : ", no match");
+        else
+            p_world.set("#%llu: %d heroes, %d units%s", (unsigned long long)w.serial, w.heroes, w.units,
+                        in_match ? "" : ", no match");
         probe_states(w);
         probe_cooldowns(w);
         if (g_vault_seen || g_vault_odd != -1) {
@@ -379,3 +439,21 @@ void want_scripts() { g_scripts_wanted.store(now(), std::memory_order_relaxed); 
 const World& for_worker() { return g_build; }
 
 } // namespace gk::game::world
+
+namespace gk::game {
+
+V3 velocity_of(uintptr_t pawn, bool local) {
+    namespace f = fields;
+    if (pawn < 0x10000) return {};
+    V3 v;
+    if (local) {
+        v = mem::rv<V3>(pawn + f::entity::abs_velocity);
+    } else {
+        const uintptr_t n = pawn + f::entity::net_velocity;
+        v = {mem::rv<float>(n + f::net_velocity::x), mem::rv<float>(n + f::net_velocity::y),
+             mem::rv<float>(n + f::net_velocity::z)};
+    }
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) ? v : V3{};
+}
+
+} // namespace gk::game

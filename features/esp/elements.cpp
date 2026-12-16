@@ -44,6 +44,15 @@ void items_for(gfx::Renderer& r, const game::Hero& h, Rect b, bool lost, float c
     hp.across = {std::round(b.w), w};
     hp.along = {w, std::round(b.h)};
 
+    // The number is its own element, so it can be dragged apart from the bar.
+    L::Item& num = out[L::HealthNumber];
+    num.on = hp.on && health_text && text;
+    if (num.on) {
+        char n[16];
+        snprintf(n, sizeof n, "%d", h.health);
+        num.across = num.along = {r.text_width(n, ui::F_Caption), r.font_height(ui::F_Caption)};
+    }
+
     L::Item& hero = out[L::HeroName];
     hero.on = text && hero_name && h.name[0];
     if (hero.on) hero.across = hero.along = {r.text_width(h.name, ui::F_Small), r.font_height(ui::F_Small)};
@@ -71,18 +80,13 @@ void draw_elements(gfx::Renderer& r, const game::Hero& h, Rect b, Color frame, b
     if (placed) *placed = p;
     const Color name = lost ? last_known_color.get() : name_color.get();
 
-    if (p.shown[L::Health]) {
-        const Rect bar = p.rect[L::Health];
-        const float frac = h.max_health > 0 ? (float)h.health / (float)h.max_health : 0;
-        mark::health_bar(r, bar, frac, p.vertical[L::Health]);
-        if (health_text && b.h >= hide_text_below) {
-            char n[16];
-            snprintf(n, sizeof n, "%d", h.health);
-            const float fh = r.font_height(ui::F_Caption), tw = r.text_width(n, ui::F_Caption);
-            // Standing: over its top. Lying: at its outer end, clear of the box.
-            if (p.vertical[L::Health]) mark::label(r, bar.center().x, bar.y - fh - 2, n, mark::health_color(frac), ui::F_Caption);
-            else mark::label(r, bar.x - tw * .5f - 4, bar.center().y - fh * .5f, n, mark::health_color(frac), ui::F_Caption);
-        }
+    const float frac = h.max_health > 0 ? (float)h.health / (float)h.max_health : 0;
+    if (p.shown[L::Health]) mark::health_bar(r, p.rect[L::Health], frac, p.vertical[L::Health]);
+    if (p.shown[L::HealthNumber]) {
+        const Rect t = p.rect[L::HealthNumber];
+        char n[16];
+        snprintf(n, sizeof n, "%d", h.health);
+        mark::label(r, t.center().x, t.y, n, mark::health_color(frac), ui::F_Caption);
     }
     if (p.shown[L::HeroName]) {
         const Rect t = p.rect[L::HeroName];

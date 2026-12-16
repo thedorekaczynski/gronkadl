@@ -148,7 +148,13 @@ void Hand::release(double now, const Feel& f) {
 
 bool Hand::settle(Angles game, double now, const Feel& f, Angles& out) {
     if (!settling_) return false;
-    rebase(game);
+    // Not rebased: the shooting is over, so your own turns go straight through
+    // and only what is left of the correction eases home. Rebasing here held
+    // the sent aim, and the hero facing it, still in the world while the
+    // camera turned. The camera is still noted, so a new engagement doesn't
+    // count this turn.
+    game_ = game;
+    have_game_ = true;
     if (now < release_at_ || now - release_at_ > f.release_ms * .001 || size(off_) < f.settle_deg) {
         reset();
         return false;

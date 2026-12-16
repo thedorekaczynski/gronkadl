@@ -110,13 +110,13 @@ void on_command(game::Command& c) {
         g.variant = v;
         g.left = kCommands;
         g.after = 20;
-        const V3 vel = mem::rv<V3>(w.local.entity + f::entity::velocity);
+        const V3 vel = game::velocity_of(w.local.entity, true);
         g.before = std::hypot(vel.x, vel.y);
         GK_INFO("[movetest] variant %d (%.2f, %.2f): game's move %.2f/%.2f, keys %llx", v, g_pair[0], g_pair[1],
                 c.forward, c.left, (unsigned long long)c.buttons);
     }
     if (!w.local.entity) { g = {}; return; }
-    const V3 vel = mem::rv<V3>(w.local.entity + f::entity::velocity);
+    const V3 vel = game::velocity_of(w.local.entity, true);
     const float speed = std::hypot(vel.x, vel.y);
     const float yaw = c.yaw * 3.14159265f / 180;
     if (speed > g.most) {

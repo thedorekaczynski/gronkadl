@@ -28,6 +28,11 @@ inline Rect intersect(Rect a, Rect b) {
     const float x = std::max(a.x, b.x), y = std::max(a.y, b.y);
     return {x, y, std::max(0.f, std::min(a.r(), b.r()) - x), std::max(0.f, std::min(a.b(), b.b()) - y)};
 }
+// The smallest rect holding both.
+inline Rect unite(Rect a, Rect b) {
+    const float x = std::min(a.x, b.x), y = std::min(a.y, b.y);
+    return {x, y, std::max(a.r(), b.r()) - x, std::max(a.b(), b.b()) - y};
+}
 inline Rect inset(Rect r, float dx, float dy) { return {r.x + dx, r.y + dy, r.w - 2 * dx, r.h - 2 * dy}; }
 inline Rect inset(Rect r, float d) { return inset(r, d, d); }
 inline Rect expand(Rect r, float d) { return inset(r, -d, -d); }

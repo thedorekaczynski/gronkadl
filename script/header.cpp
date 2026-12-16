@@ -42,6 +42,7 @@ constexpr Kind kKinds[] = {
     {Perm::GamePlayers, "game.players", false},
     {Perm::Store, "store", false},
     {Perm::GameWorld, "game.world", false},
+    {Perm::GameAbilities, "game.abilities", false},
 };
 
 } // namespace
@@ -80,8 +81,41 @@ std::string describe(const Permission& p) {
     case Perm::GamePlayers: return "See who is in your match: names, Steam ids, heroes and stats, and your own";
     case Perm::Store: return "Keep its own data on this PC between sessions";
     case Perm::GameWorld: return "See where heroes, crates and Sinner's Sacrifices are, and where you are and look";
+    case Perm::GameAbilities:
+        return "See each hero's abilities as your game has them (cooldowns, charges and their numbers) and where that hero is";
     }
     return "?";
+}
+
+namespace {
+// Glyphs in the menu's icon font (ui/icon_codes.generated.h has the same
+// code points), by the names scripts use.
+struct NamedIcon { std::string_view name; uint32_t code; };
+constexpr NamedIcon kIcons[] = {
+    {"code", 0xf121},     {"chart", 0xf201},   {"coins", 0xf51e},    {"users", 0xf0c0},     {"user", 0xf007},
+    {"clock", 0xf017},    {"bell", 0xf0f3},    {"star", 0xf005},     {"info", 0xf05a},      {"list", 0xf03a},
+    {"eye", 0xf06e},      {"skull", 0xf54c},   {"bolt", 0xf0e7},     {"heart", 0xf004},     {"gem", 0xf3a5},
+    {"stopwatch", 0xf2f2}, {"signal", 0xf012}, {"terminal", 0xf120}, {"map", 0xf279},       {"fire", 0xf06d},
+    {"target", 0xf140},   {"shield", 0xf3ed},  {"ghost", 0xf6e2},    {"wand", 0xe2ca},      {"sparkles", 0xf72b},
+    {"gauge", 0xf625},    {"camera", 0xf030},  {"comments", 0xf086}, {"bomb", 0xf1e2},      {"feather", 0xf52d},
+    {"gun", 0xe19b},      {"map_pin", 0xf5a0}, {"cloud", 0xf0c2},    {"cube", 0xf1b2},      {"radar", 0xf7c0},
+    {"flask", 0xf0c3},    {"book", 0xf02d},    {"robot", 0xf544},
+};
+} // namespace
+
+uint32_t icon_code(std::string_view name) {
+    for (const NamedIcon& n : kIcons)
+        if (name == n.name) return n.code;
+    return 0;
+}
+
+const std::vector<std::string_view>& icon_names() {
+    static const std::vector<std::string_view> names = [] {
+        std::vector<std::string_view> v;
+        for (const NamedIcon& n : kIcons) v.push_back(n.name);
+        return v;
+    }();
+    return names;
 }
 
 bool Header::has(Perm p) const {
@@ -116,6 +150,13 @@ Header parse_header(std::string_view source, std::string_view file_name) {
         if (key == "name") h.name = value;
         else if (key == "version") h.version = value;
         else if (key == "about") h.about = h.about.empty() ? std::string(value) : h.about + " " + std::string(value);
+        else if (key == "icon") {
+            h.icon = icon_code(value);
+            if (!h.icon) {
+                h.error = "line " + std::to_string(line_no) + ": \"" + std::string(value) + "\" is not an icon";
+                return h;
+            }
+        }
         else if (key == "permission") {
             Permission p;
             if (!from_text(value, p)) {

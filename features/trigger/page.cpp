@@ -23,6 +23,7 @@ void page() {
     ui::toggle(troopers, ui::Icon::users);
     ui::toggle(orbs, ui::Icon::circle_dot);
     ui::toggle(visible_only, ui::Icon::eye);
+    ui::toggle(lead, ui::Icon::running);
     ui::end_disabled();
 }
 ui::Page p{"Combat", "Trigger", "General", page, ui::Icon::bolt, 0, 20};

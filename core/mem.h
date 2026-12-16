@@ -30,11 +30,20 @@ uintptr_t scan(Module m, const char* ida);
 // must not be the first of several look-alikes. `found`: 0, 1, or 2 for
 // "more than one".
 uintptr_t scan_unique(Module m, const char* ida, int* found = nullptr);
+// Every match, up to `max` of them into `out`; returns how many there are
+// (more than `max` when the pattern is that common).
+int scan_all(Module m, const char* ida, uintptr_t* out, int max);
+// The first match inside [at, at + n): a shape inside one function's body.
+uintptr_t find_in(uintptr_t at, size_t n, const char* ida);
 
 // The function (from the image's unwind table, .pdata) that starts exactly at
 // `at`: its size including the chained entries right behind it, or 0 if no
 // function begins there. A leaf function (no stack frame) has no entry: 0.
 size_t function_size(Module m, uintptr_t at);
+// The start of the function `at` is inside, by the same table, following
+// chained entries back to the one that owns them; 0 when no entry covers
+// `at` (a leaf function, data).
+uintptr_t function_start(Module m, uintptr_t at);
 // RIP-relative target: a 4-byte displacement at match+disp, instruction length len.
 uintptr_t rip(uintptr_t match, int disp, int len);
 

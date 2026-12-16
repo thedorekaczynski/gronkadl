@@ -75,6 +75,17 @@ struct Marker {
     uint32_t str = 0, str_len = 0;
 };
 
+// A circle lying flat in the world (a radius on the ground), projected on the
+// render thread each frame.
+struct Ring {
+    V3 at{};                       // its centre
+    float radius = 0;              // units
+    Ink ink;
+    float width = 2;               // pixels
+    float fill = 0;                // 0..1: the inside shaded at this fraction of the colour's alpha
+    uint32_t str = 0, str_len = 0; // a label at its nearest edge to you
+};
+
 // One panel's drawing, in body coordinates (0,0 = the body's top left).
 struct PanelDraw {
     int panel = -1;                    // index into Box::panels
@@ -88,6 +99,7 @@ struct PanelDraw {
 struct Frame {
     std::vector<PanelDraw> panels;
     std::vector<Marker> markers;
+    std::vector<Ring> rings;
     std::vector<Op> ops;
     std::vector<TipRow> tips;
     std::vector<float> values;
@@ -158,6 +170,7 @@ struct View {
     std::vector<Permission> unapproved;       // what approval would add (Waiting, Denied)
     bool changed_permissions = false;         // it was approved before with a different set
     bool example = false;                     // shipped with gronkadl
+    bool switched_off = false;                // its own switch is off (Off may also be `all`)
     size_t memory = 0;                        // bytes in its VM
     float cost_ms = 0;                        // its calls, ms per second (averaged)
     std::vector<std::string> output;          // its last lines of print()
@@ -165,6 +178,10 @@ struct View {
 };
 
 // ---- the host -------------------------------------------------------------------------
+
+// The switch for every script (the config's scripts.enabled). Off: none runs
+// and each gets on_unload("off"); on again: each runs as its own switch says.
+extern cfg::Bool all;
 
 // The worker: on ev::startup and ev::shutdown (app/main wires them).
 void start();
@@ -180,6 +197,7 @@ void deny(const std::string& file);
 void revoke(const std::string& file);     // back to Waiting
 void enable(const std::string& file, bool on);
 void reload(const std::string& file);
+void reload_all();                        // every script read again, the folder scanned now
 void restore_examples();                  // writes the shipped scripts back (overwrites changes to them)
 void open_folder();                       // Explorer on the scripts folder
 void click(const std::shared_ptr<Box>& box, int widget);

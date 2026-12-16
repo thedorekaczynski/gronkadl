@@ -43,6 +43,8 @@ struct Slot {
     bool known = false;                         // the cooldown below was read
     bool locked = false;                        // the ultimate isn't trained yet
     const kit::Ability* kit = nullptr;          // what sits there; null when nothing says
+    uintptr_t entity = 0;                       // the ability entity, when the client has it
+    uint32_t handle = 0;
     float cooldown_start = 0, cooldown_end = 0; // game time (m_flSimulationTime's clock)
     bool cooling = false;
     int charges = -1;                           // m_iRemainingCharges; -1 when it has none

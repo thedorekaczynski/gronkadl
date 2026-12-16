@@ -54,6 +54,32 @@ GK_TEST(64, "trigger: what is under the crosshair") {
     check(trigger::under(two, 2, {0, 0, 40}, {0, 0}, 1) == 1, "two on one line: the nearer one");
 }
 
+GK_TEST(64, "trigger: a runner is on target where the bullet meets it") {
+    // A slow bullet (2000 u/s, 640 u/s² of drop) at a hero 2000 u ahead
+    // running sideways at 300 u/s: a second of flight, 300 u of run, 320 u
+    // of drop at the meeting.
+    combat::Target r;
+    r.handle = 7;
+    r.point = {2000, 0, 40};
+    r.lo = {1984, -16, 0};
+    r.hi = {2016, 16, 80};
+    const V3 eye{0, 0, 40};
+    const float drop = 320;
+    const combat::Target led = trigger::ahead(r, {0, 300, 0}, drop);
+    check(led.point.y == 300 && led.point.z == 40 + drop && led.lo.y == 284 && led.hi.z == 80 + drop,
+          "the box moves with the run and up by the drop");
+    // The crosshair on the runner itself: on target unled, not once led.
+    game::Angles on_him;
+    game::angles_to(eye, r.point, on_him);
+    check(trigger::under(&r, 1, eye, on_him, 1) == 0, "unled, the crosshair on him is on target");
+    check(trigger::under(&led, 1, eye, on_him, 1) < 0, "led, the same crosshair misses: the bullet arrives late and low");
+    // The crosshair where he'll be, raised by the drop: on target once led.
+    game::Angles ahead_of_him;
+    game::angles_to(eye, led.point, ahead_of_him);
+    check(trigger::under(&led, 1, eye, ahead_of_him, 1) == 0, "led, the crosshair ahead and above him is on target");
+    check(trigger::under(&r, 1, eye, ahead_of_him, 1) < 0, "unled, that crosshair would wait");
+}
+
 GK_TEST(64, "trigger: when it clicks") {
     trigger::Clicker k;
     const trigger::Rules r;   // .1 s reaction, .09 s interval, .04 s hold

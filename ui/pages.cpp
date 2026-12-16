@@ -105,6 +105,7 @@ void draw_pages(const char* category, const char* page, const char* tab) {
         p->draw();
         g_drawing = nullptr;
         flush_label();
+        g.force_col = -1;   // a page's column choice ends with it
         pop_id();
         pop_id();
     }

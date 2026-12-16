@@ -18,9 +18,21 @@ powershell -File build.ps1                        # -> build\gronkadl.dll and th
 build\gk_tests.exe   <scratch-dir>                # logic, and the installed game's code checked offline
 build\gk_host.exe    <scratch-dir>                # loads, draws, unloads and reloads the DLL in a stand-in window
 build\gk_harness.exe <out-dir> [scenario]         # the menu and ESP over a made-up match, as PNGs
+build\gk_loader.exe --shots <out-dir> [names]     # every loader screen and state, as PNGs
+build\gk_loader.exe --standin <scratch-dir>       # the loader loads and unloads the build in the stand-in, twice
+python tools\package.py <folder> [--version v]    # the loader's folder: the loader, the build and its manifest
 ```
 
 ## Use
+
+`build\gk_loader.exe` is the loader: a small window that starts Deadlock
+through Steam, or finds it running, and loads a build into it the moment the
+game is up. It lists
+the builds it finds (a `gronkadl.dll` next to it, packaged builds, files picked
+or dropped on it) and checks each against its release's SHA-256. Settings
+and config profiles live in the in-game menu. `tools\package.py` makes the
+loader's folder: the loader, each build in `builds\<version>\` with its
+manifest, and `current.ini` naming the one it selects.
 
 In a sandbox bot match, `tools\live.ps1` drives it from a shell:
 
@@ -46,6 +58,7 @@ from the installed game).
 | `game/` | everything read from the game |
 | `features/` | one folder per feature: ESP, aim, trigger, abilities, HUD, developer pages |
 | `app/` | the DLL: hooks, threads, unload |
+| `launcher/`, `loader/` | the loader's decisions (tested in `gk_tests`), and its window |
 | `tools/` | the harness, tests, test host, injector, live script and the generators that read the game's data |
 | `docs/` | [architecture.md](docs/architecture.md) and `abilities/` (every hero's abilities, from the game's data) |
 | `third_party/` | MinHook, nlohmann/json |
@@ -54,6 +67,6 @@ from the installed game).
 
 ## License
 
-[The Unlicense](LICENSE): public domain. MinHook (BSD 2-clause), Figtree and
-Font Awesome Free (SIL OFL 1.1) and nlohmann/json (MIT) keep their own licences,
-next to them.
+[The Unlicense](LICENSE): public domain. MinHook (BSD 2-clause), Figtree, Geist
+and Font Awesome Free (SIL OFL 1.1) and nlohmann/json (MIT) keep their own
+licences, next to them.

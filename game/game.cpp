@@ -1,9 +1,12 @@
 #include "game/game.h"
+#include "game/bullet_speed.h"
+#include "game/camera.h"
 #include "game/engine.h"
 #include "game/entities.h"
 #include "game/enums.h"
 #include "game/local.h"
 #include "game/players.h"
+#include "game/properties.h"
 #include "game/roster.h"
 #include "game/schema.h"
 #include "game/skeleton.h"
@@ -50,6 +53,12 @@ void tick() {
     if (s == schema::Status::NotYet) { say("waiting for the schema system"); return; }
     // Enum values come from the image itself: one read, as soon as it's there.
     if (enums::summary().status == enums::Status::NotYet) enums::resolve();
+    // The bullet speed resolver: one scan, its record fields from the schema.
+    if (!bullet_speed::searched()) bullet_speed::find(engine::client());
+    // Ability values: the game's own evaluator and its property views.
+    if (!properties::searched()) properties::find(engine::client());
+    // The view the camera renders from, for Steer camera.
+    if (!camera::searched()) camera::find(engine::client());
 
     if (ents::refresh()) {
         skeleton::forget();   // models reload with a map

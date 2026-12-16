@@ -224,6 +224,47 @@ void replay(gfx::Renderer& r, const Frame& f, const script::PanelDraw& pd, Rect 
     r.pop_clip();
 }
 
+// hud.ring: a circle flat on the ground, as segments between the points of
+// it that are in front of the camera; the label at its edge nearest to you.
+void draw_ring(gfx::Renderer& r, const game::Frame& gf, const script::Frame& frame, const script::Ring& g) {
+    constexpr int kSides = 72;
+    Point p[kSides];
+    bool on[kSides];
+    for (int i = 0; i < kSides; ++i) {
+        const float a = (float)i / kSides * 6.2831853f;
+        on[i] = game::to_screen(gf, {g.at.x + g.radius * std::cos(a), g.at.y + g.radius * std::sin(a), g.at.z}, p[i]);
+    }
+    const Color col = resolve(g.ink);
+    Point centre;
+    if (g.fill > 0 && game::to_screen(gf, g.at, centre)) {
+        const Color inside = alpha(col, g.fill * col.a);
+        for (int i = 0; i < kSides; ++i) {
+            const int j = (i + 1) % kSides;
+            if (on[i] && on[j]) r.triangle(centre, p[i], p[j], inside);
+        }
+    }
+    const Color shade = alpha(rgb(0x000000), .5f * col.a);
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i < kSides; ++i) {
+            const int j = (i + 1) % kSides;
+            if (on[i] && on[j]) r.line(p[i], p[j], pass ? col : shade, pass ? g.width : g.width + 2);
+        }
+    const std::string_view label = frame.text(g.str, g.str_len);
+    if (label.empty() || !gf.world) return;
+    const V3 me = gf.world->local.origin;
+    float dx = me.x - g.at.x, dy = me.y - g.at.y;
+    const float d = std::sqrt(dx * dx + dy * dy);
+    if (d < 1) dx = 1, dy = 0;
+    else dx /= d, dy /= d;
+    Point at;
+    if (!game::to_screen(gf, {g.at.x + dx * g.radius, g.at.y + dy * g.radius, g.at.z}, at)) return;
+    const std::string s(label);
+    const float w = r.text_width(s, ui::F_Small);
+    const Point t{std::round(at.x - w * .5f), std::round(at.y - r.font_height(ui::F_Small) - 4)};
+    r.text(t + Point{1, 1}, s, alpha(rgb(0x000000), .8f * col.a), ui::F_Small);
+    r.text(t, s, mix(col, ui::colors().text, .35f), ui::F_Small);
+}
+
 // hud.marker: marks at world points, projected with this frame's view.
 void draw_markers(gfx::Renderer& r) {
     const game::Frame& gf = game::frame();
@@ -237,6 +278,7 @@ void draw_markers(gfx::Renderer& r) {
             frame = v->box->frame;
         }
         if (!frame) continue;
+        for (const script::Ring& g : frame->rings) draw_ring(r, gf, *frame, g);
         for (const script::Marker& m : frame->markers) {
             Point p;
             if (!game::to_screen(gf, {m.at.x, m.at.y, m.at.z + m.lift}, p)) continue;

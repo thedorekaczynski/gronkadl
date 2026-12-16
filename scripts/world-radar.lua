@@ -1,5 +1,6 @@
 --@name        World radar
 --@version     1.0
+--@icon        radar
 --@about       A radar of what's around you: heroes, breakable crates and Sinner's Sacrifices. Marks the nearest crate and
 --@about       Sinner's Sacrifice in the world, and lists the nearest of each with how far and which way.
 --@permission  game.world
@@ -23,13 +24,17 @@
 -- ---- the page -------------------------------------------------------------------------------------
 
 ui.card("Radar")
-ui.slider("range", "Range", 60, { min = 15, max = 250, step = 5, format = "%.0f m", help = "The distance from the centre to the edge." })
+ui.slider("range", "Range", 40, { min = 15, max = 150, step = 5, format = "%.0f m",
+          help = "The distance from the centre to the edge. Only what's within it is shown." })
 ui.toggle("enemies", "Enemy heroes", true)
 ui.toggle("allies", "Allied heroes", true)
 ui.toggle("crates", "Crates", true)
+ui.toggle("floor", "Crates on your floor only", true, "Within 6 m above or below you. Off: every crate in range.")
+ui.slider("crate_max", "Most crates shown", 15, { min = 5, max = 60, step = 1, format = "%.0f",
+          help = "The nearest ones in range." })
 ui.toggle("sinners", "Sinner's Sacrifices", true)
 ui.toggle("broken", "Broken crates and spent Sacrifices", false, "Drawn hollow. Off: left out.")
-ui.toggle("edge", "Pin the ones out of range to the edge", true)
+ui.toggle("edge", "Pin enemy heroes out of range to the edge", false, "Faint, at the edge in their direction.")
 ui.key("toggle", "Show / hide the radar")
 
 ui.card("In the world")
@@ -55,6 +60,9 @@ local UNITS_PER_METRE = 1 / 0.0254
 local CRATE_HEIGHT = 40
 local SINNER_HEIGHT = 90
 local ABOVE = 12
+-- "Your floor": within this many metres above or below you. The map is built
+-- in storeys (streets, rooftops, the sewers): a crate 6 m up is another one.
+local FLOOR = 6
 
 local CRATE_NAMES = { crate = "Crate", hideout = "Hideout crate", parade = "Parade box", troll = "Troll" }
 
@@ -122,18 +130,21 @@ end
 
 -- ---- drawing ----------------------------------------------------------------------------------------
 
--- One thing on the radar. kind: "hero", "crate" or "sinner".
-local function blip(me, cx, cy, radius, scale, e, kind, color)
+-- One thing on the radar. kind: "hero", "crate" or "sinner". Only what's in
+-- range is drawn; an enemy hero beyond it is pinned to the edge when `pin`.
+-- Blips fade a little towards the edge, so the near ones read first.
+local function blip(me, cx, cy, radius, scale, e, kind, color, pin)
     local _, forward, right = relative(me, e.x, e.y, e.z)
     local px, py = right * scale, -forward * scale
     local out = math.sqrt(px * px + py * py)
     local edge = out > radius
     if edge then
-        if not ui.get("edge") then return end
+        if not pin then return end
         px, py = px / out * radius, py / out * radius
     end
     local x, y = cx + px, cy + py
-    local alpha = (e.dormant and 0.4 or 1) * (edge and 0.6 or 1)
+    local fade = edge and 0.5 or 1 - 0.35 * (out / radius)
+    local alpha = (e.dormant and 0.4 or 1) * fade
     if not e.alive then
         hud.circle(x, y, 3.5, { color = color, alpha = 0.5, stroke = 1.2 })
     elseif kind == "hero" then
@@ -166,11 +177,26 @@ local function draw_radar(me, w, h)
     hud.text(w, h - hud.font_height("caption"), fmt.distance(range), { font = "caption", color = "faint", align = "right" })
 
     local broken = ui.get("broken")
-    local counts = { crates = 0, sinners = 0, enemies = 0, unseen = 0 }
+    local counts = { crates = 0, hidden = 0, sinners = 0, enemies = 0, unseen = 0 }
     if ui.get("crates") then
+        -- In range (and on your floor), nearest first, up to the most shown.
+        local floor = ui.get("floor") and FLOOR * UNITS_PER_METRE or math.huge
+        local list = {}
         for _, c in ipairs(world.crates) do
-            if c.alive or broken then blip(me, cx, cy, radius, scale, c, "crate", ui.get("crate_color")) end
-            if c.alive and relative(me, c.x, c.y, c.z) <= range then counts.crates += 1 end
+            if c.alive or broken then
+                local d, _, _, dz = relative(me, c.x, c.y, c.z)
+                if d <= range and math.abs(dz) <= floor then table.insert(list, { c = c, d = d }) end
+            end
+        end
+        table.sort(list, function(a, b) return a.d < b.d end)
+        local most = ui.get("crate_max")
+        for i, e in ipairs(list) do
+            if i > most then
+                counts.hidden += 1
+            else
+                blip(me, cx, cy, radius, scale, e.c, "crate", ui.get("crate_color"))
+                if e.c.alive then counts.crates += 1 end
+            end
         end
     end
     if ui.get("sinners") then
@@ -182,7 +208,8 @@ local function draw_radar(me, w, h)
     for _, hero in ipairs(world.heroes) do
         local show = hero.enemy and ui.get("enemies") or (not hero.enemy and ui.get("allies"))
         if show and hero.alive then
-            blip(me, cx, cy, radius, scale, hero, "hero", hero.enemy and ui.get("enemy_color") or ui.get("ally_color"))
+            blip(me, cx, cy, radius, scale, hero, "hero", hero.enemy and ui.get("enemy_color") or ui.get("ally_color"),
+                 hero.enemy and ui.get("edge"))
             if hero.enemy then
                 counts.enemies += 1
                 if hero.dormant then counts.unseen += 1 end
@@ -198,7 +225,8 @@ local function draw_radar(me, w, h)
         title = "Radar · " .. fmt.distance(range),
         rows = {
             { "Enemies", counts.unseen > 0 and string.format("%d (%d last seen)", counts.enemies, counts.unseen) or tostring(counts.enemies) },
-            { "Crates in range", tostring(counts.crates) },
+            { "Crates shown", counts.hidden > 0 and string.format("%d (%d more in range)", counts.crates, counts.hidden)
+                or tostring(counts.crates) },
             { "Sacrifices in range", tostring(counts.sinners) },
         },
     })

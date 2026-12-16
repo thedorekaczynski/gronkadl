@@ -9,30 +9,6 @@ namespace gk::abilities {
 
 namespace kit = game::kit;
 
-// ---- shared ----
-cfg::Bool assist{"assist.enabled", "Ability assist", false,
-                 "Runs the assists switched on in each hero's ability cards, and draws their indicators. Without "
-                 "it, nothing is assisted or drawn."};
-cfg::Bool visible_only{"assist.visible_only", "Visible only", true,
-                       "Every ability targets only what the game's line-of-sight trace can see. Off, a "
-                       "target behind cover can be cast at."};
-cfg::Choice request{"assist.request", "Request", 0, {"Press", "Hold"},
-                    "Press: one press asks for a cast, which waits for a target until the timeout. "
-                    "Hold: the request lasts while the key is held."};
-cfg::Float cone{"assist.cone", "Target cone", 20, {.lo = 2, .hi = 90, .fmt = "%.0f\xC2\xB0"},
-                "How far from the crosshair a target may be."};
-cfg::Int timeout{"assist.timeout_ms", "Request timeout", 1200, {.lo = 200, .hi = 3000, .fmt = "%d ms", .step = 50}};
-cfg::Float cancel{"assist.cancel_deg", "Cancel angle", 6, {.lo = 1, .hi = 15, .fmt = "%.1f\xC2\xB0"},
-                  "Pulling the crosshair this far away from the target drops a waiting request."};
-cfg::Bool prediction{"assist.prediction", "Prediction marker", true, "Where a projectile cast would meet the target."};
-cfg::Bool yaw_only{"assist.yaw_only", "Yaw only", false, "Steer camera leaves pitch to you."};
-cfg::Float response{"assist.response_ms", "Camera response", 240, {.lo = 80, .hi = 800, .fmt = "%.0f ms"}};
-cfg::Float speed{"assist.speed", "Camera speed limit", 240, {.lo = 20, .hi = 720, .fmt = "%.0f\xC2\xB0/s"}};
-cfg::Float alignment{"assist.alignment", "Cast alignment", .35f, {.lo = .05f, .hi = 1, .fmt = "%.2f\xC2\xB0"}};
-cfg::Float indicator_range{"assist.indicator_range", "Indicator range", 60, {.lo = 10, .hi = 200, .fmt = "%.0f m"},
-                           "Lethal indicators (the charge Assassinate needs, a dagger that kills) are drawn only on "
-                           "enemies this close. Grey Talon's owl indicator can reach past it (Map-wide)."};
-
 // ---- an ability's own ----
 cfg::Float snipe_cone{"vindicta.silent_cone", "Target cone", 8, {.lo = 2, .hi = 40, .fmt = "%.0f\xC2\xB0"},
                       "pSilent: how far from the crosshair a target may be."};
@@ -42,24 +18,40 @@ cfg::Bool snipe_draw{"vindicta.draw_cone", "Draw when scoped", true,
 cfg::Color snipe_color{"vindicta.cone_color", "Cone colour", rgb(0xffffff, .35f)};
 cfg::Bool snipe_auto{"vindicta.auto_fire", "Fire when lethal", true, "pSilent: the shot goes out by itself once it kills."};
 cfg::Bool snipe_wait{"vindicta.wait_lethal", "Hold shots until lethal", false,
-                     "A shot you fire waits until the charge kills, instead of going out weak."};
+                     "A shot you fire at an enemy waits until the charge kills them, or until it is full, "
+                     "instead of going out weak."};
 cfg::Float snipe_margin{"vindicta.margin_hp", "Kill margin", 15, {.lo = 0, .hi = 100, .fmt = "%.0f HP"},
                         "Extra damage required on top of their health, for regeneration and rounding."};
 cfg::Int snipe_dwell{"vindicta.dwell_ms", "Lethal dwell", 40, {.lo = 0, .hi = 300, .fmt = "%d ms"},
                      "How long the target must stay lethal before the shot."};
 cfg::Bool snipe_esp{"vindicta.esp", "Kill charge", true,
-                    "Above each enemy within the indicator range: the charge Assassinate needs to kill them."};
+                    "Above each enemy in range: the charge a body shot of Assassinate needs to kill them, after "
+                    "their spirit resistance and barrier. The ? is there because their resistance is the figure "
+                    "your game has for them, which may not count their items."};
+cfg::Float snipe_range{"vindicta.esp_range", "Kill charge range", 100, {.lo = 10, .hi = 300, .fmt = "%.0f m"},
+                       "Drawn only on enemies this close."};
 cfg::Bool dagger_esp{"haze.dagger_esp", "Lethal dagger", true,
-                     "Marks enemies within the indicator range that a ready Sleep Dagger would kill."};
+                     "Marks enemies in range that a ready Sleep Dagger would kill: its damage now, through your "
+                     "spirit amplification, their spirit resistance and their barrier. The ? is there because "
+                     "their resistance is the figure your game has for them, which may not count their items."};
 cfg::Float dagger_margin{"haze.margin_hp", "Kill margin", 10, {.lo = 0, .hi = 100, .fmt = "%.0f HP"},
                          "Extra damage the dagger must deal on top of their health before it is marked."};
+cfg::Float dagger_range{"haze.dagger_range", "Lethal dagger range", 60, {.lo = 10, .hi = 200, .fmt = "%.0f m"},
+                        "Marked only on enemies this close."};
 cfg::Bool owl_esp{"talon.owl_esp", "Lethal to owl", true,
-                  "Marks enemies a Guided Owl would kill now: its damage at your spirit power against their health "
-                  "and spirit resistance."};
+                  "Marks enemies a Guided Owl would kill now: its damage at your spirit power against their health, "
+                  "spirit resistance and barrier, or, with its third upgrade, the execute when the hit leaves them "
+                  "under its threshold. The ? is there because their resistance is the figure your game has for "
+                  "them, which may not count their items."};
 cfg::Bool owl_wide{"talon.owl_mapwide", "Map-wide", true,
-                   "Marks them anywhere on the map, not only within the indicator range: the owl flies to them."};
+                   "Marks them anywhere on the map, not only within the range below: the owl flies to them."};
+cfg::Float owl_range{"talon.owl_range", "Range", 100, {.lo = 10, .hi = 300, .fmt = "%.0f m"},
+                     "Without Map-wide, marked only on enemies this close."};
 cfg::Bool owl_notify{"talon.owl_notify", "Notify when lethal", true,
                      "A notice when an enemy becomes lethal to the owl while your ultimate is ready."};
+cfg::Bool blow_esp{"shiv.blow_esp", "Executable", true,
+                   "While it's ready: marks enemies Killing Blow would execute now, under its health threshold, "
+                   "not immune, and within its leap and slash."};
 cfg::Choice stone_target{"ivy.target", "Target", StoneClosest, {"Closest", "Crosshair"},
                          "Which enemy to land on: the closest to you, or the one nearest your crosshair."};
 cfg::Float stone_range{"ivy.range", "Range", 800, {.lo = 200, .hi = 3000, .fmt = "%.0f u", .step = 25},
@@ -72,8 +64,12 @@ cfg::Float stone_lead{"ivy.close_s", "Closing time", .25f, {.lo = .1f, .hi = .75
                       "How fast it closes the gap: about two-thirds of it in this time, while matching the "
                       "target's own movement. Shorter is snappier; close to them it slows down anyway, so you "
                       "don't sail past."};
+cfg::Bool stone_reach{"ivy.reach", "Reach", true,
+                      "Before you cast: marks the enemies Stone Form can land on from where you are if they stay "
+                      "put: its flight at its top speed, longer when they stand lower, and the stun around where "
+                      "you land."};
 
-// ---- a switch and a mode per assisted ability ----
+// ---- a switch, a mode and the aiming of each assisted ability ----
 namespace {
 
 constexpr const char* kAiming[] = {"pSilent", "Steer camera", "Wait for crosshair"};
@@ -85,6 +81,7 @@ constexpr const char* kAimHelp =
 // The abilities with modes of their own; every other aimed ability takes kAiming.
 struct Own { const char* id; const char* const* names; int count; const char* help; };
 constexpr const char* kSnipe[] = {"Trigger", "pSilent"};
+constexpr const char* kBlow[] = {"pSilent", "Auto kill"};
 // count 0: no mode. The flow: press 3, the game casts Stone Form; holding 3
 // has the assist move you over the player. That's this switch with a Hold
 // bind on 3: binds never consume their key, so the game still gets the 3
@@ -97,36 +94,90 @@ constexpr Own kOwn[] = {
     {"citadel_ability_hornet_snipe", kSnipe, 2,
      "Shoots when the shot kills. Trigger moves nothing: while you are scoped on a target, it fires once the "
      "charge kills them. pSilent aims the shot at a target in the cone."},
+    {"citadel_ability_shiv_killing_blow", kBlow, 2,
+     "Executes. pSilent: your press goes to an enemy in range that it kills, instead of whoever is under the "
+     "crosshair. Auto kill: cast by itself the moment an enemy in range can be executed."},
 };
 const Own* own_of(const kit::Ability& a) {
     for (const Own& o : kOwn) if (!strcmp(o.id, a.id)) return &o;
     return nullptr;
 }
 
-// Aimed in the game's data, but not offered: nothing to assist that the game
-// doesn't already do well enough.
+// Aimed in the game's data, but not offered.
 constexpr const char* kNotAssisted[] = {
     // Ivy: only Stone Form.
     "citadel_ability_tengu_urn",       // Entangling Thorns
     "citadel_ability_tangotether",     // Kudzu Connection
     "citadel_ability_tengu_airlift",   // Air Drop
+    // Grey Talon: the owl is flown by hand; its card is the lethal indicator.
+    "ability_guided_arrow",            // Guided Owl
 };
 bool not_assisted(const kit::Ability& a) {
     for (const char* id : kNotAssisted) if (!strcmp(id, a.id)) return true;
     return false;
 }
 
+// Thrown low: these go under the target's chest, where their wide sweep
+// still covers the body if the target crouches or lands.
+constexpr const char* kLow[] = {"ability_sleep_dagger", "citadel_ability_shiv_dagger"};
+int point_for(const kit::Ability& a) {
+    for (const char* id : kLow) if (!strcmp(id, a.id)) return AimPelvis;
+    return AimChest;
+}
+
+std::string path_of(const kit::Ability& a, const char* leaf) { return std::string("abilities.") + a.id + "." + leaf; }
+
+} // namespace
+
+Aimed::Aimed(const kit::Ability& a)
+    : p_visible(path_of(a, "visible_only")), p_cone(path_of(a, "cone")), p_point(path_of(a, "point")),
+      p_circle(path_of(a, "circle")), p_color(path_of(a, "circle_color")), p_prediction(path_of(a, "prediction")),
+      p_sure(path_of(a, "sure")), p_request(path_of(a, "request")), p_timeout(path_of(a, "timeout_ms")), p_cancel(path_of(a, "cancel_deg")),
+      p_response(path_of(a, "response_ms")), p_speed(path_of(a, "speed")), p_alignment(path_of(a, "alignment")),
+      p_yaw(path_of(a, "yaw_only")),
+      visible_only(p_visible.c_str(), "Visible only", true,
+                   "Targets only what the game's line-of-sight trace can see. Off, a target behind cover can be "
+                   "cast at."),
+      cone(p_cone.c_str(), "Target cone", 20, {.lo = 2, .hi = 90, .fmt = "%.0f\xC2\xB0"},
+           "How far from the crosshair a target may be."),
+      point(p_point.c_str(), "Aim at", point_for(a), {"Head", "Chest", "Pelvis"},
+            "Where on the hero the cast goes. A cast on the ground always goes to their feet."),
+      circle(p_circle.c_str(), "Cone circle", true, "The target cone, drawn around the crosshair while the cast waits "
+                                                    "or goes out."),
+      color(p_color.c_str(), "Circle colour", rgb(0xffffff, .35f)),
+      prediction(p_prediction.c_str(), "Prediction marker", true, "Where the projectile meets the target."),
+      sure(p_sure.c_str(), "Sure hits only", false,
+           "Casts only when the projectile still hits whatever they do from now on: keep running, stop, run any "
+           "way or jump. A dash, a movement ability or an item can still take them out of it."),
+      request(p_request.c_str(), "Request", RequestPress, {"Press", "Hold"},
+              "Press: one press asks for a cast, which waits for a target until the timeout. Hold: the request "
+              "lasts while the key is held."),
+      timeout(p_timeout.c_str(), "Request timeout", 1200, {.lo = 200, .hi = 3000, .fmt = "%d ms", .step = 50},
+              "Press: how long a cast waits for a target before it is dropped."),
+      cancel(p_cancel.c_str(), "Cancel angle", 6, {.lo = 1, .hi = 15, .fmt = "%.1f\xC2\xB0"},
+             "Pulling the crosshair this far away from the target drops a waiting cast."),
+      response(p_response.c_str(), "Camera response", 240, {.lo = 80, .hi = 800, .fmt = "%.0f ms"},
+               "Steer camera: how quickly the view turns onto the target."),
+      speed(p_speed.c_str(), "Camera speed limit", 240, {.lo = 20, .hi = 720, .fmt = "%.0f\xC2\xB0/s"}),
+      alignment(p_alignment.c_str(), "Cast alignment", .35f, {.lo = .05f, .hi = 1, .fmt = "%.2f\xC2\xB0"},
+                "Steer camera and Wait for crosshair: how close to the point counts as on it, at the least. A "
+                "target's own size counts too."),
+      yaw_only(p_yaw.c_str(), "Yaw only", false, "Steer camera leaves pitch to you.") {}
+
+namespace {
+
 struct PerAbility {
     PerAbility(const kit::Ability& a, const Own* o)
-        : on_path(std::string("abilities.") + a.id + ".on"), mode_path(std::string("abilities.") + a.id + ".mode"),
-          on(on_path.c_str(), a.name, false, o ? o->help : kAimHelp) {
+        : on_path(path_of(a, "on")), mode_path(path_of(a, "mode")), on(on_path.c_str(), a.name, false, o ? o->help : kAimHelp) {
         if (!o || o->count > 0)
             mode.emplace(mode_path.c_str(), "Mode", 0, o ? o->names : kAiming, o ? o->count : 3, o ? o->help : kAimHelp);
-        assist = {&on, mode ? &*mode : nullptr};
+        if (!o) aimed.emplace(a);
+        assist = {&on, mode ? &*mode : nullptr, aimed ? &*aimed : nullptr};
     }
     std::string on_path, mode_path;   // before the settings: they keep pointers to them
     cfg::Bool on;
     std::optional<cfg::Choice> mode;  // none for an ability with no modes
+    std::optional<Aimed> aimed;       // aimed abilities with the shared modes
     Assist assist;
 };
 

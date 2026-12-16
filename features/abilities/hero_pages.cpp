@@ -2,15 +2,18 @@
 // from the game's own data (game/kit, generated from the installed game by
 // tools/game_art.py).
 //
-// Every ability gets the same card, on every hero, in the Aim page's two
-// columns, with everything in view: no gears, no scrolling.
+// Everything an ability does is set on its own card: nothing is shared
+// between abilities or heroes. Every card is built the same way, in the Aim
+// page's two columns, with everything in view (no scrolling):
 //   - The switch: the ability's icon and name, which is also the card's title
-//     (as Aim's card opens with Aim).
-//   - Its mode.
+//     (as Aim's card opens with Aim). An aimed ability's secondary aiming
+//     (line of sight, where on the body, the request, the circle, steering)
+//     is behind the gear on it.
+//   - Its mode, and an aimed ability's target cone.
 //   - Its own settings (Extra, below). They are greyed while the switch is off
 //     or the mode doesn't use them, so a card never changes size.
-//   - An indicator it draws over enemies. It needs Ability assist (Heroes /
-//     Assist), not the ability's switch.
+//   - An indicator it draws over enemies: it has its own switch, and runs
+//     whether or not the ability's assist is on.
 // The biggest card comes first, top left, and the rest fill in beside it. A
 // form's abilities (Silver's werewolf) carry the form's name in their title.
 // Abilities nothing can assist aren't listed, and neither are heroes without
@@ -44,7 +47,7 @@ struct Extra {
     ui::Icon icon;
     uint32_t modes = kAnyMode;        // the modes that use it; greyed in the others
     cfg::Color* swatch = nullptr;     // a colour beside its switch
-    bool indicator = false;           // drawn over enemies: needs Ability assist, not the switch; any mode
+    bool indicator = false;           // drawn over enemies: its own switch, not the ability's; any mode
     const cfg::Bool* gate = nullptr;  // also greyed while this is off
 };
 
@@ -56,21 +59,28 @@ const Extra kSnipe[] = {
     {&snipe_margin, ui::Icon::heart},
     {&snipe_dwell, ui::Icon::hourglass},
     {&snipe_esp, ui::Icon::skull, kAnyMode, nullptr, true},
+    {&snipe_range, ui::Icon::ruler, kAnyMode, nullptr, true, &snipe_esp},
 };
 const Extra kDagger[] = {
     {&dagger_esp, ui::Icon::skull, kAnyMode, nullptr, true},
     {&dagger_margin, ui::Icon::heart, kAnyMode, nullptr, true, &dagger_esp},
+    {&dagger_range, ui::Icon::ruler, kAnyMode, nullptr, true, &dagger_esp},
 };
 const Extra kOwl[] = {
     {&owl_esp, ui::Icon::skull, kAnyMode, nullptr, true},
     {&owl_wide, ui::Icon::map, kAnyMode, nullptr, true, &owl_esp},
+    {&owl_range, ui::Icon::ruler, kAnyMode, nullptr, true, &owl_esp},
     {&owl_notify, ui::Icon::bell, kAnyMode, nullptr, true},
+};
+const Extra kBlow[] = {
+    {&blow_esp, ui::Icon::skull, kAnyMode, nullptr, true},
 };
 const Extra kStone[] = {
     {&stone_target, ui::Icon::crosshair_dot},
     {&stone_range, ui::Icon::ruler},
     {&stone_strength, ui::Icon::gauge},
     {&stone_lead, ui::Icon::arrow_up_right},
+    {&stone_reach, ui::Icon::map_pin, kAnyMode, nullptr, true},
 };
 
 struct Extras { const char* id; std::span<const Extra> rows; };
@@ -78,6 +88,7 @@ const Extras kExtras[] = {
     {"citadel_ability_hornet_snipe", kSnipe},
     {"ability_sleep_dagger", kDagger},
     {"ability_guided_arrow", kOwl},
+    {"citadel_ability_shiv_killing_blow", kBlow},
     {"citadel_ability_tengu_stone_form", kStone},
 };
 
@@ -107,6 +118,35 @@ void control(const Extra& e) {
     }
 }
 
+// An aimed ability's secondary aiming, behind the gear on its switch.
+void aimed_gear(const kit::Ability& a, Aimed& m, int mode) {
+    if (!ui::gear("Line of sight, where on the body, the request, the circle and steering, for this ability alone."))
+        return;
+    ui::toggle(m.visible_only, ui::Icon::eye);
+    ui::begin_disabled(a.aim == kit::Aim::Ground);   // a ground cast goes to the feet
+    ui::select(m.point, ui::Icon::crosshair_dot);
+    ui::end_disabled();
+    ui::toggle_color(m.circle, m.color, ui::Icon::circle);
+    ui::begin_disabled(a.aim != kit::Aim::Projectile);
+    ui::toggle(m.prediction, ui::Icon::map_pin);
+    ui::toggle(m.sure, ui::Icon::target);
+    ui::end_disabled();
+    ui::choice(m.request, ui::Icon::hand);
+    ui::begin_disabled(m.request.get() != RequestPress);
+    ui::slider(m.timeout, ui::Icon::hourglass);
+    ui::end_disabled();
+    ui::begin_disabled(mode == Silent);
+    ui::slider(m.cancel, ui::Icon::ban);
+    ui::slider(m.alignment, ui::Icon::ruler);
+    ui::end_disabled();
+    ui::begin_disabled(mode != Steer);
+    ui::slider(m.response, ui::Icon::wave);
+    ui::slider(m.speed, ui::Icon::gauge);
+    ui::toggle(m.yaw_only, ui::Icon::arrow_up_right);
+    ui::end_disabled();
+    ui::end_gear();
+}
+
 void ability_card(const kit::Ability& a, const char* tag) {
     const Assist* s = assist_of(a);
     const bool on = s && *s->on;
@@ -115,14 +155,14 @@ void ability_card(const kit::Ability& a, const char* tag) {
     ui::card(a.name, tag);
     if (s) {
         ui::toggle(*s->on, glyph(a));
-        if (s->mode) {
-            ui::begin_disabled(!on);
-            ui::select(*s->mode, ui::Icon::crosshair_dot);
-            ui::end_disabled();
-        }
+        if (s->aimed) aimed_gear(a, *s->aimed, mode);
+        ui::begin_disabled(!on);
+        if (s->mode) ui::select(*s->mode, ui::Icon::crosshair_dot);
+        if (s->aimed) ui::slider(s->aimed->cone, ui::Icon::circle);
+        ui::end_disabled();
     }
     for (const Extra& e : extras_of(a)) {
-        const bool used = (e.indicator ? (bool)assist : !s || on) && (e.modes >> mode & 1) && (!e.gate || *e.gate);
+        const bool used = (e.indicator || !s || on) && (e.indicator || (e.modes >> mode & 1)) && (!e.gate || *e.gate);
         ui::begin_disabled(!used);
         control(e);
         ui::end_disabled();
@@ -132,7 +172,8 @@ void ability_card(const kit::Ability& a, const char* tag) {
 
 // A card's height in row units (a slider is a row and a half), for the order.
 int size_of(const kit::Ability& a) {
-    int n = assisted(a) ? 4 : 0;
+    const Assist* s = assist_of(a);
+    int n = s ? 2 + (s->mode ? 2 : 0) + (s->aimed ? 3 : 0) : 0;
     for (const Extra& e : extras_of(a)) n += stacked(*e.var) ? 3 : 2;
     return n;
 }
@@ -180,8 +221,8 @@ bool has_settings(const kit::Hero& h) {
     return false;
 }
 
-// One page per hero with something to set, alphabetical, after Assist. A
-// deque: pages never move once registered.
+// One page per hero with something to set, alphabetical. A deque: pages
+// never move once registered.
 std::deque<ui::Page> g_pages;
 const bool g_built = [] {
     int order = 100;

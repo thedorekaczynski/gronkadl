@@ -1,6 +1,7 @@
 // game/roster: what an entity is, from its class name, and that every class
 // it names exists in the installed client.dll.
 #include "game/roster.h"
+#include "game/world.h"
 #include "tools/tests/test.h"
 #include <string>
 
@@ -46,6 +47,39 @@ GK_TEST(90, "roster: crates and Sinner's Sacrifices") {
               v == roster::kHideout,
           "and the hideout one");
     check(none("C_NPC_TrooperNeutral"), "not the neutral camp it derives from");
+}
+
+// A map places more crates than a snapshot holds (dl_midtown: 681): the
+// troopers and orbs stay, then the crates and Sacrifices nearest to you.
+GK_TEST(90, "world: the units kept when they don't all fit") {
+    constexpr int n = kMaxUnits + 300;
+    static Unit u[n];
+    for (int i = 0; i < n; ++i) {
+        u[i] = {};
+        u[i].handle = (uint32_t)i;
+        u[i].kind = i % 50 == 0 ? UnitKind::Trooper : (i % 7 == 0 ? UnitKind::Sinner : UnitKind::Crate);
+        u[i].origin = {(float)(n - i) * 100, 0, 0};   // the last ones nearest to the origin
+    }
+    world::keep_nearest(u, n, {0, 0, 0});
+    int troopers = 0;
+    float farthest_kept = 0, nearest_left = 1e30f;
+    for (int i = 0; i < n; ++i) {
+        if (i < kMaxUnits) {
+            troopers += u[i].kind == UnitKind::Trooper;
+            if (u[i].kind != UnitKind::Trooper && u[i].origin.x > farthest_kept) farthest_kept = u[i].origin.x;
+        } else {
+            check(u[i].kind != UnitKind::Trooper, "no trooper is left out for a crate");
+            if (u[i].origin.x < nearest_left) nearest_left = u[i].origin.x;
+        }
+    }
+    check(troopers == (n + 49) / 50, "every trooper kept", "%d", troopers);
+    check(farthest_kept < nearest_left, "every crate kept is nearer than every one left out", "%.0f < %.0f",
+          farthest_kept, nearest_left);
+
+    Unit few[3]{};
+    for (int i = 0; i < 3; ++i) few[i].handle = (uint32_t)i;
+    world::keep_nearest(few, 3, {});
+    check(few[0].handle == 0 && few[2].handle == 2, "when they all fit: left as they are");
 }
 
 // A rename in an update shows up here before anyone loads the game.

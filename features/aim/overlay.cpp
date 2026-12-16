@@ -11,6 +11,7 @@
 #include "core/clock.h"
 #include "features/aim/live.h"
 #include "features/aim/settings.h"
+#include "features/combat/circle.h"
 #include "game/frame.h"
 #include "gfx/renderer.h"
 #include "platform/events.h"
@@ -30,7 +31,7 @@ void draw(gfx::Renderer& r) {
     if (!f.view || !f.world->in_match) return;
     const Point mid{f.screen.w * .5f, f.screen.h * .5f};
 
-    if (show_fov) {
+    if (show_fov && now() >= combat::circle_claimed_until.load(std::memory_order_relaxed)) {
         const float radius = game::cone_radius(f.matrix, f.screen, fov.get() * .5f);
         const float focal = game::focal_px(f.matrix, f.screen);
         if (focal > 0)

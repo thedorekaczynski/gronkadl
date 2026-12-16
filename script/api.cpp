@@ -8,6 +8,7 @@
 #include "core/log.h"
 #include "game/kit.h"
 #include "game/players.h"
+#include "game/properties.h"
 #include "game/roster.h"
 #include "game/world.h"
 #include "platform/notice.h"
@@ -612,19 +613,6 @@ int l_ui_set(lua_State* L) {
 
 // ---- hud: panels on the game screen --------------------------------------------------------
 
-uint32_t icon_code(std::string_view name) {
-    struct Named { const char* name; uint32_t code; };
-    static constexpr Named kIcons[] = {
-        {"code", 0xf121}, {"chart", 0xf201}, {"coins", 0xf51e}, {"users", 0xf0c0}, {"user", 0xf007},
-        {"clock", 0xf017}, {"bell", 0xf0f3}, {"star", 0xf005}, {"info", 0xf05a}, {"list", 0xf03a},
-        {"eye", 0xf06e}, {"skull", 0xf54c}, {"bolt", 0xf0e7}, {"heart", 0xf004}, {"gem", 0xf3a5},
-        {"stopwatch", 0xf2f2}, {"signal", 0xf012}, {"terminal", 0xf120}, {"map", 0xf279}, {"fire", 0xf06d},
-    };
-    for (const Named& n : kIcons)
-        if (name == n.name) return n.code;
-    return 0;
-}
-
 PanelSpot& declare_panel(lua_State* L, bool list, const char* fn) {
     Runner& r = runner_of(L);
     need(L, Perm::DrawHud, fn);
@@ -984,6 +972,26 @@ int l_hud_marker(lua_State* L) {
     return 0;
 }
 
+// hud.ring(x, y, z, radius, {color, width, fill, text}): a circle flat on the
+// ground around a world point, e.g. an ability's radius.
+int l_hud_ring(lua_State* L) {
+    Runner& r = runner_of(L);
+    Frame& f = frame_of(L, r, "hud.ring");
+    if (f.rings.size() >= 64) luaL_error(L, "hud.ring: up to 64 a frame");
+    script::Ring g;
+    g.at = {(float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2), (float)luaL_checknumber(L, 3)};
+    g.radius = (float)luaL_checknumber(L, 4);
+    if (!std::isfinite(g.at.x) || !std::isfinite(g.at.y) || !std::isfinite(g.at.z)) luaL_error(L, "hud.ring: not a position");
+    if (!std::isfinite(g.radius) || g.radius <= 0 || g.radius > 20000) luaL_error(L, "hud.ring: a radius from 0 to 20000 units");
+    const int t = 5;
+    g.ink = opt_ink(L, t, "color", Ink{Ink::Accent});
+    g.width = clampf(opt_num(L, t, "width", 2), 1, 8);
+    g.fill = clampf(opt_num(L, t, "fill", 0), 0, 1);
+    g.str = add_text(L, f, opt_str(L, t, "text", "", 80), g.str_len);
+    f.rings.push_back(g);
+    return 0;
+}
+
 // hud.visible(id) -> shown?; hud.visible(id, on) shows or hides it (its "On screen" switch).
 int l_hud_visible(lua_State* L) {
     Runner& r = runner_of(L);
@@ -1260,6 +1268,77 @@ int l_game_world(lua_State* L) {
     return 1;
 }
 
+// game.abilities(): nil outside a match; else one entry per hero, with where
+// they are and their four slots: what sits there, its cooldown and charges,
+// and (when the client has the ability itself) every number its VData lists,
+// each with where it came from (game/properties.h).
+int l_game_abilities(lua_State* L) {
+    need(L, Perm::GameAbilities, "game.abilities");
+    game::world::want_scripts();
+    game::properties::want();
+    const game::World& w = game::world::for_scripts();
+    const game::properties::Snapshot& values = game::properties::for_scripts();
+    if (!w.in_match || !w.local.valid) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, w.heroes, 0);
+    for (int i = 0; i < w.heroes; ++i) {
+        const game::Hero& h = w.hero[i];
+        lua_createtable(L, 0, 12);
+        set_str(L, "hero", h.name);
+        set_str(L, "player", h.player);
+        set_num(L, "team", h.team);
+        set_flag(L, "enemy", h.enemy);
+        set_flag(L, "me", h.handle == w.local.pawn);
+        set_flag(L, "alive", h.alive);
+        set_flag(L, "dormant", h.dormant);
+        set_pos(L, h.origin);
+        lua_createtable(L, 4, 0);
+        int n = 0;
+        for (int s = 0; s < 4; ++s) {
+            const game::abilities::Slot& sl = h.slot[s];
+            if (!sl.kit && !sl.handle) continue;
+            lua_createtable(L, 0, 9);
+            set_num(L, "slot", s + 1);
+            if (sl.kit) {
+                set_str(L, "id", sl.kit->id);
+                set_str(L, "name", sl.kit->name);
+            }
+            set_flag(L, "locked", sl.locked);
+            if (sl.known) {
+                const float left = sl.remaining(w.clock);
+                set_flag(L, "ready", !sl.locked && left <= 0);
+                set_num(L, "cooldown", left);
+            }
+            if (sl.charges >= 0) set_num(L, "charges", sl.charges);
+            const game::properties::AbilityValues* a =
+                sl.handle ? values.find(sl.handle)
+                          : sl.kit ? values.find(h.handle, game::properties::ability_id(sl.kit->id)) : nullptr;
+            if (a) {
+                lua_createtable(L, 0, a->n);
+                for (int k = 0; k < a->n; ++k) {
+                    const game::properties::Named& v = a->value[k];
+                    if (v.source == game::properties::Source::None) continue;
+                    lua_createtable(L, 0, 4);
+                    set_num(L, "value", v.value);
+                    if (v.has_base) set_num(L, "base", v.base);
+                    set_str(L, "source", game::properties::source_name(v.source));
+                    set_flag(L, "current", v.source == game::properties::Source::Live ||
+                                               v.source == game::properties::Source::Client ||
+                                               v.source == game::properties::Source::Formula);
+                    lua_setfield(L, -2, v.name);
+                }
+                lua_setfield(L, -2, "values");
+            }
+            lua_rawseti(L, -2, ++n);
+        }
+        lua_setfield(L, -2, "abilities");
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
 // ---- store -----------------------------------------------------------------------------------------
 
 Store& store_of(lua_State* L, const char* fn) {
@@ -1411,12 +1490,13 @@ void install_api(Runner& r) {
     lib(L, "hud", {{"panel", l_hud_panel}, {"list", l_hud_list}, {"begin", l_hud_begin}, {"rows", l_hud_rows},
                    {"pulse", l_hud_pulse}, {"text", l_hud_text}, {"rect", l_hud_rect}, {"line", l_hud_line},
                    {"circle", l_hud_circle}, {"graph", l_hud_graph}, {"tip", l_hud_tip}, {"visible", l_hud_visible},
-                   {"marker", l_hud_marker}, {"text_width", l_hud_text_width}, {"font_height", l_hud_font_height}});
+                   {"marker", l_hud_marker}, {"ring", l_hud_ring}, {"text_width", l_hud_text_width},
+                   {"font_height", l_hud_font_height}});
     lua_pushcfunction(L, l_notify, "notify");
     lua_setglobal(L, "notify");
     lib(L, "net", {{"get", l_net_get}});
     lib(L, "game", {{"players", l_game_players}, {"me", l_game_me}, {"in_match", l_game_in_match}, {"world", l_game_world},
-                    {"view", l_game_view}});
+                    {"view", l_game_view}, {"abilities", l_game_abilities}});
     lib(L, "store", {{"get", l_store_get}, {"set", l_store_set}, {"keys", l_store_keys}, {"append", l_store_append},
                      {"tail", l_store_tail}});
     // Who it is: script.name, script.file.

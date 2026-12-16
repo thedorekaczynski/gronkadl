@@ -24,6 +24,7 @@ void general() {
     ui::toggle(enemies_only, ui::Icon::skull);
     ui::toggle(visible_only, ui::Icon::eye);
     ui::select(point, ui::Icon::crosshair_dot);
+    ui::toggle(lead, ui::Icon::running);
     ui::select(selection, ui::Icon::list);
     ui::toggle(limit_heads, ui::Icon::gauge);
     ui::begin_disabled(!limit_heads);

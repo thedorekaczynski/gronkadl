@@ -23,6 +23,7 @@
 #include "features/aim/pick.h"
 #include "features/aim/settings.h"
 #include "features/combat/gate.h"
+#include "features/combat/lead.h"
 #include "features/combat/sight.h"
 #include "features/combat/targets.h"
 #include "game/command.h"
@@ -69,6 +70,8 @@ float radius_of(const combat::Target& t, V3 eye) {
 }
 
 Probe p_aim{"Aim", "State"};
+Probe p_lead{"Aim", "Lead"};
+Probe p_gun{"Aim", "Bullet"};
 
 void publish() {
     live.back() = g_live;
@@ -78,6 +81,10 @@ void publish() {
         next = g_live.time + .25;
         p_aim.set("%s; target %s; %d in view; %ld written, %ld held, %ld refused", g_live.state,
                   g_live.has_point ? g_live.target : "-", g_live.in_fov, g_live.writes, g_live.holds, g_live.refusals);
+        if (g_live.lead_time >= 0)
+            p_lead.set("%.0f ms of flight, meeting at %.0f %.0f %.0f", g_live.lead_time * 1000, g_live.lead_point.x,
+                       g_live.lead_point.y, g_live.lead_point.z);
+        else p_lead.set("%s", g_live.lead_why[0] ? g_live.lead_why : "not led");
     }
 }
 
@@ -120,6 +127,8 @@ void on_command(game::Command& c) {
     L.has_point = L.locked = false;
     L.in_fov = 0;
     L.target[0] = 0;
+    L.lead_time = -1;
+    L.lead_why = "no target";
     const Feel f = feel();
 
     if (!enabled) {
@@ -136,6 +145,20 @@ void on_command(game::Command& c) {
         g_pick.reset();
         L.state = "Not in a match";
         return publish();
+    }
+    // The gun's flight, for the Developer page (cached in combat::local_gun).
+    {
+        static double next = 0;
+        if (now >= next) {
+            next = now + .5;
+            const combat::Gun& gun = combat::local_gun(w);
+            if (gun.known)
+                p_gun.set("%.0f u/s%s%s%s, drop %.0f u/s\xC2\xB2, radius %.1f u, range %.0f u, starts %.1f u ahead",
+                          gun.flight.speed, gun.speed_is_base ? " (the weapon's, before items: " : " (with items)",
+                          gun.speed_is_base ? gun.base_why : "", gun.speed_is_base ? ")" : "", gun.flight.gravity,
+                          gun.flight.radius, gun.flight.range, gun.flight.ahead);
+            else p_gun.set("%s", gun.why);
+        }
     }
     if (visible_only && !combat::sight::available())
         feature.set(Health::Degraded, "Visible only: line of sight isn't ready, so whatever the server sends counts");
@@ -169,10 +192,26 @@ void on_command(game::Command& c) {
             covered = "Only the head is visible, and this engagement isn't a headshot";
         }
     }
+    // Where the bullet meets it (combat/lead): the gun's own flight and the
+    // target's path a tick at a time. The point itself when either is unknown.
+    V3 aim_at = tg.point;
+    float bias = 0;
     if (i >= 0) {
+        const combat::Gun& gun = combat::local_gun(w);
+        if (gun.known) bias = gun.vertical_bias;
+        L.lead_why = gun.known ? "" : gun.why;
+        combat::Lead ld;
+        if (lead && gun.known && combat::lead(w, tg, c.eye, gun.flight, ld)) {
+            aim_at = ld.aim;
+            L.lead_time = (float)ld.time;
+            L.lead_point = ld.meet;
+        } else {
+            L.lead_time = -1;
+            if (gun.known) L.lead_why = lead ? "the bullet can't reach it" : "off";
+        }
         L.has_point = true;
         L.locked = active;
-        L.point = tg.point;
+        L.point = aim_at;
         snprintf(L.target, sizeof L.target, "%s", tg.name);
     }
     L.head_rate = g_heads.achieved();
@@ -184,6 +223,10 @@ void on_command(game::Command& c) {
         return publish();
     }
     if (i < 0) {
+        // Still firing with nothing to aim at (it died, or left the circle):
+        // the correction eases home now, instead of being kept for when the
+        // key comes up and the aim swinging back out to where it was.
+        settle(c, now, f);
         L.state = covered ? covered : g_pick.why();
         return publish();
     }
@@ -196,7 +239,10 @@ void on_command(game::Command& c) {
         return publish();
     }
     game::Angles solve;
-    if (!game::angles_to(c.eye, tg.point, solve) || solve.pitch < -89 || solve.pitch > 89) {
+    // The game raises the shot by the gun's vertical aim bias: aim that much lower.
+    const bool solved = game::angles_to(c.eye, aim_at, solve);
+    solve.pitch += bias;
+    if (!solved || solve.pitch < -89 || solve.pitch > 89) {
         // Clamping after solving would be a different ray: a miss.
         ++L.refusals;
         L.state = "The point is outside the game's pitch range";

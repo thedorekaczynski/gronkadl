@@ -11,7 +11,7 @@
 namespace gk::gfx {
 using Microsoft::WRL::ComPtr;
 
-enum : int { ModeShape = 0, ModeText = 1, ModeImage = 2, ModeShadow = 3 };
+enum : int { ModeShape = 0, ModeText = 1, ModeImage = 2, ModeShadow = 3, ModeArc = 4 };
 
 // Text is baked at four horizontal sub-pixel phases, so glyphs keep their
 // fractional positions instead of snapping to whole pixels one by one (which

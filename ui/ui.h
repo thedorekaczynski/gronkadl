@@ -66,6 +66,10 @@ const char* page_name();
 // card is filtered out by a search: drawing it is then skipped cheaply.
 bool card(const char* title);
 bool card(const char* title, const char* tag);   // a quiet tag at the title's right ("Werewolf form")
+// The cards after this go in column `c` (0 left, 1 right) until the next call
+// or the end of the page; -1 goes back to whichever column is shorter. With
+// one column (a narrow menu) every card stacks and this changes nothing.
+void column(int c);
 enum class Tone { Neutral, Good, Warn, Bad, Info, Accent };
 
 // ---- rows bound to settings --------------------------------------------------------

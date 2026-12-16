@@ -23,6 +23,15 @@ int under(const combat::Target* t, int n, V3 eye, game::Angles view, float regio
     return best;
 }
 
+combat::Target ahead(const combat::Target& t, V3 moved, float drop) {
+    combat::Target a = t;
+    const V3 shift = moved + V3{0, 0, drop};
+    a.point = t.point + shift;
+    a.lo = t.lo + shift;
+    a.hi = t.hi + shift;
+    return a;
+}
+
 Act Clicker::step(uint32_t target, bool allowed, double now, const Rules& r) {
     if (down_ && (now < down_at_ || now - down_at_ >= r.hold)) {
         down_ = false;

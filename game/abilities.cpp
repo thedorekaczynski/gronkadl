@@ -115,6 +115,8 @@ bool signature(uintptr_t pawn, Slot out[4]) {
             (end > 0 && (end < start || end - start > 3600)) || charges < -1 || charges > 100)
             continue;   // not an ability's numbers: leave the slot unknown
         o.known = true;
+        o.entity = e;
+        o.handle = handles[i];
         o.kit = kit_of(handles[i], e);
         o.cooling = cooling != 0;
         o.cooldown_start = start;

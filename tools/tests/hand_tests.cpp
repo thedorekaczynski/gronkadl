@@ -237,4 +237,23 @@ GK_TEST(63, "aim: settling back") {
     check(steps > 4 && steps * kTick <= f.release_ms * .001 + kTick, "home within the release time",
           "%d commands", steps);
     check(!h.settling() && h.offset().yaw == 0, "and then nothing is left to write");
+
+    // Turning while it settles: the sent aim follows the camera at once, plus
+    // what is left of the offset; it doesn't stay put in the world.
+    Hand turn;
+    t = 0;
+    for (int i = 0; i < 64; ++i, t += kTick) turn.toward({0, 0}, {0, 10}, 7, t, f);
+    turn.release(t, f);
+    float worst = 0, cam = 0;
+    int turned = 0;
+    while (turned < 20) {
+        cam += 3;   // 3 degrees a command: a quick flick
+        t += kTick;
+        if (!turn.settle({0, cam}, t, f, a)) break;
+        worst = std::fmax(worst, std::fabs(game::wrap180(a.yaw - cam) - turn.offset().yaw));
+        ++turned;
+    }
+    check(turned > 4, "it was still settling while the camera turned", "%d commands", turned);
+    check(worst < .01f, "the sent aim is the camera plus the offset, every command", "worst %.3f degrees", worst);
+    check(std::fabs(turn.offset().yaw) < 10, "the turn isn't absorbed into the offset", "offset %.2f", turn.offset().yaw);
 }

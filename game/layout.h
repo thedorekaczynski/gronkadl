@@ -83,6 +83,7 @@ inline constexpr uint32_t kBaseHasButtons = 0x2;
 inline constexpr int kButtonHasBits = 0x10;             // CInButtonStatePB: uint32
 inline constexpr uint32_t kButtonHasHeldPressed = 0x3;  // planes 0 and 1
 inline constexpr uint64_t kAbilityKey[4] = {1ull << 33, 1ull << 34, 1ull << 35, 1ull << 36};   // IN_ABILITY1..4
+inline constexpr uint64_t kAttackKey = 1;   // IN_ATTACK (Command::attack reads the same bit)
 // IN_FORWARD, IN_BACK, IN_MOVELEFT, IN_MOVERIGHT: the keys a written move replaces.
 inline constexpr uint64_t kForwardKey = 8, kBackKey = 16, kLeftKey = 512, kRightKey = 1024;
 inline constexpr uint64_t kPlanarKeys = kForwardKey | kBackKey | kLeftKey | kRightKey;
@@ -164,5 +165,113 @@ inline constexpr int kTraceStartSolid = 0xBB;  // uint8: the ray began inside so
 // native caller uses 0x3001 (no players or NPCs), which can't say "the
 // ray reached the target" by hitting it.
 inline constexpr uint64_t kTraceMask = 0x1C3003;
+
+// ---- an ability's property views (game/properties.h) ----
+// Each ability class keeps a view per property its code reads: built in its
+// constructor by one initializer, listed in a global CUtlVector of view
+// pointers (count at +0, data at +8, allocation count at +0x10), and taken
+// out of it again when the view is destroyed. The value is the evaluator's
+// to give: it rereads the owner's stats when its cache is stale.
+//
+// The initializer: owner handle cleared (mov dword [rcx+10h],-1), then the
+// rest of the view zeroed; it interns the name into +0x30 (lea rdx,[rcx+30h])
+// and stores the owner's handle (mov [rsi+10h],ecx).
+inline constexpr const char* kViewInitSig = "C7 41 10 FF FF FF FF 4C 89 31 48 8B FA 4C 89 71 08";
+inline constexpr const char* kViewInitName = "48 8D 51 30";            // lea rdx,[rcx+30h]
+inline constexpr const char* kViewInitOwner = "89 4E 10";              // mov [rsi+10h],ecx
+// The append: movsxd rax,[rip+count]; mov ecx,[rip+allocation count].
+inline constexpr const char* kViewInitAppend = "48 63 05 ? ? ? ? 8B 0D";
+inline constexpr int kViewArrayData = 0x8, kViewArrayAlloc = 0x10;
+// The remover: a linear search of the array for the view, then the rest
+// moved down one. mov ecx,[rip+count] ... mov r9,[rip+data]; cmp [rax],rdi.
+inline constexpr const char* kViewRemoveSig =
+    "8B 0D ? ? ? ? 85 C9 7E ? 4C 8B 0D ? ? ? ? 49 8B C1 48 39 38 74 ? FF C3 48 83 C0 08 3B D9 7C";
+inline constexpr int kViewRemoveData = 0xA;    // in the remover match: mov r9,[rip+disp32], length 7
+// The evaluator: float (view, context 0). Refreshes the view (dl = 1), then
+// recomputes into +0x38 unless its cache byte at +0xAC still holds.
+inline constexpr const char* kViewEvaluateSig =
+    "48 89 5C 24 20 56 57 41 56 48 83 EC 70 4C 8B F2 48 8B D9 B2 01 E8 ? ? ? ? 80 BB AC 00 00 00 00";
+inline constexpr const char* kViewEvaluateStore = "F3 0F 11 43 38 C6 83 AC 00 00 00 00";   // movss [rbx+38h]; cache byte off
+inline constexpr const char* kViewEvaluateOwner = "48 8D 4B 10 E8";        // lea rcx,[rbx+10h]; call <handle to entity>
+inline constexpr int kViewOwner = 0x10;        // uint32 entity handle of the ability that owns it
+inline constexpr int kViewName = 0x30;         // const char*, the property's name in the game's string pool
+inline constexpr int kViewsMax = 1 << 16;      // more views than this is not the array
+
+// ---- a value with no ability entity (game/properties.h, "formula") ----
+// The evaluator computes with CAbilityPropertyView::GetValueWithUpgrades
+// (view, upgrade info, apply stats, stat context): the property's own number
+// with the upgrade bonuses its bits allow, then the scale function over the
+// stats the game's stat calculator gives for the context's entity. Our own
+// view for another hero's ability: its VData property, the refresh marked
+// done, and a context the game builds for their pawn and the ability's id.
+//
+// In the evaluator: mov r8b,1; mov rcx,rbx; mov rdx,[rax]; call <it>;
+// movss [rbx+38h],xmm0.
+inline constexpr const char* kWithUpgradesCall = "41 B0 01 48 8B CB 48 8B 10 E8 ? ? ? ? F3 0F 11 43 38";
+inline constexpr int kWithUpgradesCallAt = 9;  // the E8 in that match
+// Its own reads: cmp byte [rcx+3Dh],0 (a frozen value) and
+// cmp qword [rsi+28h],0 (no property: 0); the required bits:
+// movzx eax,word [r14+disp8]; and ax,bx; cmp ax,word [r14+disp8].
+inline constexpr const char* kWithUpgradesFrozen = "80 79 3D 00";
+inline constexpr const char* kWithUpgradesProperty = "48 83 7E 28 00";
+inline constexpr const char* kWithUpgradesBits = "41 0F B7 46 ? 66 23 C3 66 41 3B 46";
+inline constexpr int kWithUpgradesBitsDisp = 4;   // the disp8 in that match: m_nRequiredUpgradeBits
+// The evaluator's refresh: mov dl,1; call <it>. It skips a view whose +0x3C
+// is set (cmp byte [rcx+3Ch],0 at its start) and sets it once done
+// (mov byte [rdi+3Ch],1), after copying the context it built to +0x40
+// (movsd [rdi+40h],xmm0).
+inline constexpr const char* kRefreshCall = "B2 01 E8";
+inline constexpr const char* kRefreshSkip = "80 79 3C 00";
+inline constexpr const char* kRefreshDone = "C6 47 3C 01";
+inline constexpr const char* kRefreshContext = "F2 0F 11 47 40";
+// In the refresh, the VData by id: mov ecx,<category>; mov rdx,[rdi+8];
+// mov edx,[rdx+5Ch]; call <lookup (category, id)>.
+inline constexpr const char* kByIdCall = "B9 ? 00 00 00 48 8B 57 08 8B 52 ? E8";
+inline constexpr int kByIdCategory = 1, kByIdCallAt = 12;
+// The lookup checks the VData's category: cmp [rcx+8],ebx.
+inline constexpr const char* kByIdCheck = "39 59 08";
+// In the refresh, the context with no ability entity: mov r8d,[rbx+0Ch]
+// (the VData's id); lea rcx,[rsp+20h]; mov rdx,rax; call <build (out, pawn, id)>.
+inline constexpr const char* kContextCall = "44 8B 43 0C 48 8D 4C 24 20 48 8B D0 E8";
+inline constexpr int kContextCallAt = 12;
+// The builder reads the entity's modifier property: cmp qword [rdx+disp32],0.
+inline constexpr const char* kContextModifiers = "48 83 BA ? ? ? ? 00";
+inline constexpr int kContextModifiersDisp = 3;
+// Our view: 0xB0 bytes like the game's.
+inline constexpr int kViewSize = 0xB0;
+inline constexpr int kViewProperty = 0x28;     // CitadelAbilityProperty_t*
+inline constexpr int kViewResolved = 0x3C;     // the refresh has run
+inline constexpr int kViewFrozen = 0x3D;       // a fixed value at +0x38
+inline constexpr int kViewContext = 0x40;      // the stat context
+inline constexpr int kContextSize = 0x48;
+
+// ---- a hero's stat (game/properties.h, stat) ----
+// GetValueWithUpgrades asks the stat calculator for each stat its scale
+// function needs: mov ecx,r15d (the stat); call <stat (id, context)>;
+// inc r12d. The calculator resolves the context's entity handle and works on
+// that entity's modifier property: mov rdx,[rcx+disp32]; test rdx,rdx.
+// The movement code asks it the same way, with a context built for the pawn
+// and ability id 0.
+inline constexpr const char* kStatCall = "41 8B CF E8 ? ? ? ? 41 FF C4";
+inline constexpr int kStatCallAt = 3;
+inline constexpr const char* kStatModifiers = "48 8B 91 ? ? ? ? 48 85 D2";
+inline constexpr int kStatModifiersDisp = 3;
+
+// ---- the view the camera renders from (game/camera) ----
+// CCitadelInput::SetViewAngles(this, slot, const QAngle*): for slot 0, the
+// newest pending mouse sample's angles when any is pending (count at
+// [this+count], records of 0x60 from [this+records], angles at +0x50 in
+// one), else the input's own angles at [this+angles]. Leaf code, no unwind
+// entry; the displacements are read from it.
+inline constexpr const char* kSetViewAngles =
+    "85 D2 75 ? 48 63 81 ? ? ? ? F2 41 0F 10 00 85 C0 74 ? 48 8D 14 40 48 C1 E2 05 48 03 91 ? ? ? ? "
+    "F2 0F 11 42 F0 41 8B 40 08 89 42 F8 C3 F2 0F 11 81 ? ? ? ? 41 8B 40 08 89 81 ? ? ? ? C3";
+inline constexpr int kSetCount = 7, kSetRecords = 31, kSetAngles = 52, kSetAnglesZ = 62;
+// CCitadelInput::GetViewAngles(this, slot): the same angles, read: a
+// pointer to the newest pending sample's, or to the input's own.
+inline constexpr const char* kGetViewAngles =
+    "4C 8B C1 85 D2 74 ? 48 8D 05 ? ? ? ? C3 8B 81 ? ? ? ? 85 C0 74 ? FF C8 48 63 C8 49 8B 80 ? ? ? ? "
+    "48 83 C0 50 48 8D 14 49 48 C1 E2 05 48 03 C2 C3 48 8D 81 ? ? ? ? C3";
+inline constexpr int kGetCount = 17, kGetRecords = 33, kGetAngles = 56;
 
 } // namespace gk::game::layout

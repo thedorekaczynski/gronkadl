@@ -28,7 +28,8 @@ or wired into anything that touches a live match or another player's session.
 - **Modular.** A feature is a folder in the right layer; shared logic is built
   once in `game/` or `features/combat/`, never copied per feature.
 - **QA every change**: build, `gk_tests`, `gk_host`, the harness, and look at
-  every shot it renders.
+  every shot it renders. A loader change also runs `gk_loader --standin` and
+  its `--shots`.
 
 ## Public-facing
 
@@ -90,8 +91,8 @@ PR and issue titles, bodies and comments. What git ignores (`build/`,
 
 - Menu text and notices in plain words. Raw paths, addresses, offsets and
   library internals go to the log and the Developer page only.
-- A script's permission wording on its Library card matches what the API
-  lets it do, and `docs/scripting.md` matches what each shipped script keeps.
+- A script's permission wording on its page matches what the API lets it
+  do, and `docs/scripting.md` matches what each shipped script keeps.
 
 ## Build and test
 
@@ -100,13 +101,21 @@ powershell -File build.ps1                 # CMake + Ninja under the newest MSVC
 build\gk_tests.exe <scratch> [filter]      # logic, and the resolvers against the installed client
 build\gk_host.exe <scratch>                # load, menu, unload, twice, in a stand-in game
 build\gk_harness.exe <out> [scenario]      # the menu and ESP rendered offscreen, one PNG per state
+build\gk_loader.exe --shots <out> [names]  # every loader screen and state, one PNG each
+build\gk_loader.exe --standin <scratch>    # the loader's load and unload, in the stand-in game, twice
+build\gk_loader.exe --look [exe]           # what the loader sees of the game, and whether it's up
+python tools\package.py <folder>           # the loader's folder (the loader, the build, its manifest); --check
 powershell -File tools\live.ps1 reload     # unload and inject the newest build into the running game
 python tools\schema.py --check             # every field offset in the code against the installed client
 python tools\schema.py <Class> | --grep X  # look a class or field up, from the DLL on disk
 ```
 
-`tools\live.ps1` also does `log`, `probes`, `shot`, `set <path> <value>` and
-`menu <Category/Page>`. Settings, logs and the hero meshes live in
+`tools\live.ps1` also does `log`, `probes`, `shot`, `set <path> <value>`,
+`menu <Category/Page>` and the live tests: `firetest [shots]` (led and
+straight shots at the closest visible enemy hero: fired, hit),
+`leadtest [seconds]` (the forecast scored against where heroes went),
+`casttest [slot] [casts]` (a slot cast through the cast assist: hit or
+missed, sure or not), `movetest`, `stonetest`. Settings, logs and the hero meshes live in
 `%APPDATA%\gronkadl\`.
 
 ## Tasks
@@ -127,8 +136,28 @@ docs/architecture.md describe what exists.
 - **Chams**: hero materials through walls, from the game's own shaders.
 - **Parry**: auto-parry on the contact timing, Puddle Punch included.
 - **Minimap**: enemies on the game's own minimap, fed before its FoW copy.
-- **Aim's projectile lead**: the weapon's bullet speed and gravity as the
-  client resolves them, and an intercept solver.
+- **Dodge** (scoped, not started): enemy **ability** projectiles, not gun
+  fire: `C_CitadelProjectile` entities and ability bullets (Sleep Dagger
+  flies as a bullet), stepped forward against our own movement stepped
+  forward (`game/motion`); when one will hit, walk or dash out of its path
+  for a few ticks by overriding the move input. What is known:
+  - Ability bullets: one `CCitadelBulletManager` (its RTTI vtable), a map
+    of handlers, each with a vector of live `CCitadel_Bullet_Base`; a bullet
+    exists from its GE_FireBullets message at age 0 (no catch-up) and holds
+    shooter, ability handle, origin, direction, speed, gravity, range,
+    lifetime and age. Objects are recycled: key one by pointer and creation
+    tick.
+  - What hits us: a sphere of the bullet's radius swept against our
+    hitboxes; bullets skip the shooter's team by collision layer.
+  - Projectile launch: the aim raised by its vertical bias, velocity =
+    forward x speed + the view's up x up-speed, the start pulled back from
+    walls by its physics radius (the client's preview and the server agree).
+  - Dash: the Innate_1 slot (`IN_INNATE_1`, 1 << 44, inferred, untested),
+    1 stamina, about 394 u over 0.62 to 0.72 s; blocked by stun, immobilize,
+    sleep and movement restriction.
+  - Unproven: an enemy ability bullet or entity projectile seen live on the
+    client (the bots cast none in the run), homing targets (server only),
+    and which command the default roll key sends.
 - **Essence Bomb**: Lady Geist's bomb trajectory and its live check.
 - **Hit evidence**: the BulletHit/Damage messages, to measure whether
   predicted shots and casts land.
@@ -137,53 +166,51 @@ docs/architecture.md describe what exists.
 
 ### Hero assists
 
-Each one's settings live on its hero's page (Heroes).
+Every setting is per ability, on its card on its hero's page (Heroes):
+nothing is shared. Built and unit-tested, not yet tried in a match: the
+aimed-ability cast (`features/abilities/cast.cpp`), Assassinate (`snipe`),
+Killing Blow (`blow`), the marks over enemies (`marks`), Stone Form at her
+live MoveSpeedMax, and spirit damage after resist and barrier
+(`features/combat/damage`). How each ability works: its study in
+docs/abilities. Left:
 
-- **Vindicta, Assassinate** (`hornet`): Trigger fires once the charged shot
-  kills (live charge, target health after resistances); pSilent with a cone,
-  fire when lethal, hold until lethal; the kill charge % above each enemy in
-  range; while scoped the cone replaces aim's FOV circle, measured through the
-  zoomed view (scoped = `CCitadel_Ability_Hornet_Snipe::m_flScopeStartTime` or
-  the SCOPED modifier state).
-- **Grey Talon** (`orion`): Guided Owl lethal from its live damage with the
-  `BonusTechPowerPerKill` stacks and the T3 execute
-  (`LowHealthEnemyThresholdPct`), map-wide, a notice while the ult is ready and
-  someone is in reach; Charged Shot by pSilent or a camera steer on release,
-  led with its bullet speed (8000) and gravity (0.3).
-- **Shiv** (`shiv`): Killing Blow indicator and Auto kill; Serrated Knives
-  thrown under the target as Sleep Dagger is.
-- **Haze** (`haze`): Sleep Dagger aimed; a lethal-dagger indicator.
-- **Ivy** (`tengu`): Stone Form steering is done. Left: an indicator of her
-  reach (about 380 u of flight plus the stun radius) before casting; her live
-  MoveSpeedMax instead of the base 8 m.
-- **Per-ability settings**: each aimed ability gets its own FOV, circle and
-  colour, Yaw only and steer response in its card's gear, starting from the
-  shared values. The Assist page keeps only what is shared. An ability's
-  circle is drawn while it is the one being cast.
-- These need, once, in `game/`: live ability properties (items, upgrades),
-  damage after resistances, projectile speed, size and gravity.
+- **Live cast test**: `tools/live.ps1 casttest [slot] [casts]` run on Haze
+  (Sleep Dagger, slot 1) and Shiv (Serrated Knives, slot 1); Grey Talon's
+  Charged Shot (hold to keep, release to fire, aimed at the release) through
+  the same press.
+- **Live hero runtimes**: in a match, each mark against the game (an enemy
+  marked lethal dies to the hit; Executable against the game's own "can
+  kill"); Assassinate firing on the scoped attack (the attack button is
+  inferred from the cast button hint) in Trigger and pSilent; Killing Blow's
+  pSilent press steering the leap. Developer / Abilities (Marks, Assassinate,
+  Killing Blow) say what each is doing.
+- **Enemy resist**: whether the client's stat calculator gives an enemy's
+  ETechArmorDamageReduction from their items is unknown until a bot holds
+  items, so lethal marks end in "?". Not in the damage: the caster's resist
+  pierce (MODIFIER_VALUE 35) and the target's taken increases and reductions
+  (the aggregators' rules aren't decoded).
+- **Live Steer camera**: the turn through the game's SetViewAngles, seen in
+  a match (smooth, onto the target, mouse still in charge).
 
 ### Live ability values and prediction
 
 Every number an assist or the ESP uses is the **current** one (spirit power,
 items, upgrades, every multiplier), or is labelled as the base. Where it
-comes from in the client: `docs/abilities/` (to be written up there).
+comes from in the client: `docs/abilities/values.md`.
 
-- **Ability values**: the local hero's from the game's own property
-  evaluator (`CAbilityPropertyView`, a cached float per property); other
-  heroes' from the same formula (VData base, upgrade bonuses by the
-  networked `m_vecAbilityUpgradeState` bits, the scale function, the stat
-  combine) with stats from the game's own stat calculator on their modifier
-  property. Checked against the evaluator on the local hero. Whether enemy
-  item modifiers reach the client is unproven until a bot holds items:
-  unknown until then.
-- **Scripts**: `game.abilities(...)` with each value marked current or
-  base, a world ring draw op, and `dynamo-ult.lua` (Singularity's live
-  radius around each Dynamo).
-- **Prediction**: projectile flight from `m_mapProjectileInfos` (speed,
-  gravity, radius, tracking), the target's movement stepped forward, a gate
-  that casts only when the hit is certain (Sleep Dagger first); wired to
-  `assist.prediction`.
+- **Live check of the values**: in a match, the Developer probes
+  (Abilities / Slot 1..4) against the game's own tooltip numbers, with spirit
+  power from items; Abilities / Formula check (the formula against the
+  evaluator on your own hero, docs/abilities/values.md) agreeing on every
+  value; and `dynamo-ult.lua` on Dynamo. Whether enemy item modifiers reach
+  the client is unproven until a bot holds items: unknown until then.
+- **Prediction for casts, live**: the lead through the cast delay and the
+  sure-hit gate (`features/combat/sure`, Sure hits only on each projectile
+  card) are built and unit-tested. Still to prove in a match: Developer /
+  Movement (the stat-derived top speed, metres a second x 39.37 with sprint,
+  against the fastest your hero runs), `leadtest`, and `casttest` showing
+  every cast the gate calls sure hits. An entity projectile's speed is its
+  VData's, before the projectile speed modifiers; one that homes isn't led.
 
 ### Binds you can find
 

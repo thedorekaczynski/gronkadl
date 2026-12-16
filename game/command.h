@@ -72,7 +72,18 @@ struct Command {
     // Presses ability slot 0-3 in this command, as a key press would. The
     // game decides whether it casts. Read back.
     bool press_ability(int slot);
+    // Holds back a press of ability slot 0-3 in this command: its key out of
+    // every bitplane of both button records and of the subtick steps, and
+    // its bit out of the message's execute_ability_indices. Read back.
+    bool hold_ability(int slot);
+    // Whether this command holds ability slot 0-3's key (the held plane, as
+    // the game built it or as written since).
+    bool holds_ability(int slot) const;
     bool moved = false;            // set_move wrote this call
+    // Presses the primary attack (IN_ATTACK) in this command, held and as a
+    // new press, in both button records. The game decides whether it fires.
+    // Read back.
+    bool press_attack();
     // Takes the primary attack out of this command (hold fire), read back.
     // Only the protobuf's first bitplane. True when
     // there was nothing to take.

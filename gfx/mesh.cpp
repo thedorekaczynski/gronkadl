@@ -34,12 +34,12 @@ constexpr char kShader[] = R"(
 cbuffer View:register(b0){
     float4 rot;     // cos yaw, sin yaw, cos pitch, sin pitch
     float4 place;   // clip scale x, clip scale y, clip x of the feet, clip y of the feet
-    float4 color;   // rgb; a = 1 flat, 0 lit
+    float4 color;   // rgb: lit, a tint on the vertex colours; flat, the colour; a = 1 flat, 0 lit
     float4 anim;    // palette row of frame A, of frame B, the blend between them
 };
 Buffer<float4> palette:register(t0);
-struct In{float3 pos:POSITION;float4 n:NORMAL;uint4 j:BLENDINDICES;float4 w:BLENDWEIGHT;};
-struct Out{float4 pos:SV_POSITION;float3 n:NORMAL;};
+struct In{float3 pos:POSITION;float4 n:NORMAL;uint4 j:BLENDINDICES;float4 w:BLENDWEIGHT;float4 c:COLOR;};
+struct Out{float4 pos:SV_POSITION;float3 n:NORMAL;float4 c:COLOR;};
 float3x4 bone(uint at,uint j){uint i=at+j*3;return float3x4(palette.Load(i),palette.Load(i+1),palette.Load(i+2));}
 float3 turn(float3 p){
     float x=p.x*rot.x+p.z*rot.y,z=-p.x*rot.y+p.z*rot.x;
@@ -49,24 +49,29 @@ Out hero(In i){
     [unroll] for(int k=0;k<4;++k) m+=i.w[k]*lerp(bone(a,i.j[k]),bone(b,i.j[k]),anim.z);
     float3 p=mul(m,float4(i.pos,1));p.y-=.5;p=turn(p);p.y+=.5;
     Out o;o.pos=float4(p.x*place.x+place.z,p.y*place.y+place.w,saturate(.5-p.z*.18),1);
-    o.n=turn(mul((float3x3)m,i.n.xyz));return o;}
+    o.n=turn(mul((float3x3)m,i.n.xyz));o.c=i.c;return o;}
 float4 pixel(Out i):SV_TARGET{
+    if(i.c.a<.5)discard;   // an alpha-tested material's cut-out part
     if(color.a>.5)return float4(color.rgb,1);
     float3 n=normalize(i.n);
     float key=max(0,dot(n,normalize(float3(-.45,.6,1))));
     float fill=max(0,dot(n,normalize(float3(.85,.1,-.5))));
     float rim=pow(1-saturate(abs(n.z)),3);
-    float3 c=color.rgb*(.16+.78*key+.22*fill)+rim*float3(.32,.38,.5);
+    float3 c=i.c.rgb*color.rgb*(.3+.75*key+.2*fill)+rim*float3(.22,.26,.34);
     return float4(saturate(c),1);}
 )";
 
 #pragma pack(push, 1)
-struct SkinVertex { float pos[3]; int8_t normal[4]; uint16_t joint[4]; uint8_t weight[4]; };
+// GHM3 (tools/hero_models.py VERTEX): the colour is the vertex's material at
+// its UV, alpha under half cut out. A GHM2 file is the same less the colour.
+struct SkinVertex { float pos[3]; int8_t normal[4]; uint16_t joint[4]; uint8_t weight[4]; uint8_t color[4]; };
 #pragma pack(pop)
-static_assert(sizeof(SkinVertex) == 28, "tools/hero_models.py VERTEX");
+static_assert(sizeof(SkinVertex) == 32, "tools/hero_models.py VERTEX");
+constexpr size_t kGhm2Vertex = 28;
+constexpr uint8_t kNoColor[4] = {168, 173, 184, 255};   // a GHM2 file's vertices: tools/hero_models.py GREY
 
 struct Header { char magic[4]; uint32_t vertices, indices, bones, frames; float fps; uint32_t reserved[2]; };
-static_assert(sizeof(Header) == 32, "GHM2 header");
+static_assert(sizeof(Header) == 32, "GHM header");
 
 // Drawn at twice the size and sampled down: each pixel is the mean of four.
 constexpr int kSupersample = 2;
@@ -95,14 +100,27 @@ void read_file(Read& out) {
     // Bounds well past the largest hero (~310k triangles, ~600 joints, 150
     // frames) and the exact length, so a cut or foreign file is refused
     // before anything is allocated from its counts.
-    if (!file || memcmp(h.magic, "GHM2", 4) || !h.vertices || h.vertices > 4000000 || !h.indices || h.indices % 3 ||
-        h.indices > 12000000 || !h.bones || h.bones > 4096 || !h.frames || h.frames > 1024 || !(h.fps > 0 && h.fps <= 240) ||
-        bytes != sizeof h + (uint64_t)h.vertices * sizeof(SkinVertex) +(uint64_t)h.indices * 4 + (uint64_t)h.frames * h.bones * 48)
-        return fail("not a GHM2 mesh, or cut short: export it again");
+    const bool colored = file && !memcmp(h.magic, "GHM3", 4);
+    const size_t stride = colored ? sizeof(SkinVertex) : kGhm2Vertex;
+    if (!file || (!colored && memcmp(h.magic, "GHM2", 4)) || !h.vertices || h.vertices > 4000000 || !h.indices ||
+        h.indices % 3 || h.indices > 12000000 || !h.bones || h.bones > 4096 || !h.frames || h.frames > 1024 ||
+        !(h.fps > 0 && h.fps <= 240) ||
+        bytes != sizeof h + (uint64_t)h.vertices * stride + (uint64_t)h.indices * 4 + (uint64_t)h.frames * h.bones * 48)
+        return fail("not a hero mesh, or cut short: export it again");
     out.vertex.resize(h.vertices);
     out.index.resize(h.indices);
     out.palette.resize((size_t)h.frames * h.bones * 12);
-    file.read((char*)out.vertex.data(), out.vertex.size() * sizeof(SkinVertex));
+    if (colored) {
+        file.read((char*)out.vertex.data(), out.vertex.size() * sizeof(SkinVertex));
+    } else {
+        // Read as they are, then spread out into the coloured layout, grey.
+        std::vector<uint8_t> raw((size_t)h.vertices * kGhm2Vertex);
+        file.read((char*)raw.data(), raw.size());
+        for (size_t i = 0; i < out.vertex.size(); ++i) {
+            memcpy(&out.vertex[i], &raw[i * kGhm2Vertex], kGhm2Vertex);
+            memcpy(out.vertex[i].color, kNoColor, 4);
+        }
+    }
     file.read((char*)out.index.data(), out.index.size() * sizeof(uint32_t));
     file.read((char*)out.palette.data(), out.palette.size() * sizeof(float));
     if (!file) return fail("the mesh file could not be read");
@@ -245,7 +263,8 @@ struct Mesh::Impl {
             {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
             {"NORMAL", 0, DXGI_FORMAT_R8G8B8A8_SNORM, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0},
             {"BLENDINDICES", 0, DXGI_FORMAT_R16G16B16A16_UINT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0},
-            {"BLENDWEIGHT", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0}};
+            {"BLENDWEIGHT", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 28, D3D11_INPUT_PER_VERTEX_DATA, 0}};
         D3D11_BUFFER_DESC cb{}; cb.ByteWidth = 64; cb.Usage = D3D11_USAGE_DYNAMIC;
         cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER; cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         D3D11_RASTERIZER_DESC rs{}; rs.FillMode = D3D11_FILL_SOLID; rs.CullMode = D3D11_CULL_NONE; rs.DepthClipEnable = TRUE;
@@ -253,7 +272,7 @@ struct Mesh::Impl {
         ds.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL; ds.DepthFunc = D3D11_COMPARISON_LESS;
         if (FAILED(device->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, &vs)) ||
             FAILED(device->CreatePixelShader(p->GetBufferPointer(), p->GetBufferSize(), nullptr, &ps)) ||
-            FAILED(device->CreateInputLayout(attrs, 4, v->GetBufferPointer(), v->GetBufferSize(), &layout)) ||
+            FAILED(device->CreateInputLayout(attrs, 5, v->GetBufferPointer(), v->GetBufferSize(), &layout)) ||
             FAILED(device->CreateBuffer(&cb, nullptr, &constants)) ||
             FAILED(device->CreateRasterizerState(&rs, &raster)) ||
             FAILED(device->CreateDepthStencilState(&ds, &depth))) {

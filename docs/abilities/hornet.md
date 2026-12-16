@@ -213,6 +213,29 @@ Modifiers:
 - `modifier_base` (m_KillCheckModifier)
 
 <!-- study:citadel_ability_hornet_snipe -->
-_Not studied yet._
+**Scope.** Pressing the ability makes it the hero's active ability: the client and the server both set
+`m_flScopeStartTime` to the entity clock and apply `modifier_citadel_hornet_snipe`. Switching away
+unscopes and sets it back to 0, so scoped is `m_flScopeStartTime != 0`. The cast check refuses the
+ability while unscoped; the shot is its cast while scoped, on the attack button.
+
+**Charge.** `RemapValClamped(now - m_flScopeStartTime, MinScopeTimeToShoot, MinScopeTimeToShoot +
+TimeToFullCharge, MinChargeDamagePercent / 100, 1)`: 50 % at the scope, 100 % one second later. The
+client's HUD meter and the server compute it the same way; unscoped it is 0.
+
+**The shot** is a hitscan, not a bullet: a sphere of ShotRadius (4) swept from the shoot position along
+the command's view angles over Range (1000 m), collecting every hit. For each one:
+
+```
+bonus = LowHealthEnemyDamageBonus if LowHealthEnemyThresholdPct > health x 100 / max health (strict)
+dmg   = (Damage + bonus) x charge, + HeadshotBonus % on the head hitgroups
+```
+
+applied as spirit (ability) damage, so it goes through the target's resist and barrier
+(`features/combat/damage`).
+
+**Assist** (`features/abilities/snipe.cpp`): Trigger fires while the crosshair's ray enters a visible
+enemy the charge kills (a body shot is assumed); pSilent aims the shot at the visible enemy in the cone,
+the head when it can be seen. A kill has to hold for Lethal dwell; Hold shots until lethal takes your
+attack out until the charge kills or is full. Kill charge draws `charge_needed` over each enemy in range.
 
 <!-- /study -->

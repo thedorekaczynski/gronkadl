@@ -1,5 +1,6 @@
 --@name        Clock
 --@version     1.0
+--@icon        clock
 --@about       The time, on screen. A starting point for your own scripts: a setting, a key, a panel, and the two callbacks.
 --@permission  draw.hud
 

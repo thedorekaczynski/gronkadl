@@ -27,7 +27,12 @@ inline Offset max_health{"C_BaseEntity", "m_iMaxHealth", 0x350};
 inline Offset health{"C_BaseEntity", "m_iHealth", 0x354};
 inline Offset life_state{"C_BaseEntity", "m_lifeState", 0x35C};
 inline Offset team{"C_BaseEntity", "m_iTeamNum", 0x3EF};
-inline Offset velocity{"C_BaseEntity", "m_vecAbsVelocity", 0x400};
+// Predicted: right for the local pawn, always 0 on every other pawn.
+inline Offset abs_velocity{"C_BaseEntity", "m_vecAbsVelocity", 0x400};
+// CNetworkVelocityVector: every pawn's velocity as the server sends it.
+inline Offset net_velocity{"C_BaseEntity", "m_vecVelocity", 0x438};
+inline Offset flags{"C_BaseEntity", "m_fFlags", 0x3FC};                 // bit 0 FL_ONGROUND, sent for every pawn
+inline Offset gravity_scale{"C_BaseEntity", "m_flActualGravityScale", 0x55C};
 inline Offset owner{"C_BaseEntity", "m_hOwnerEntity", 0x51C};
 inline Offset collision{"C_BaseModelEntity", "m_Collision", 0x858};
 inline Offset modifier_prop{"C_BaseEntity", "m_pModifierProp", 0x348};     // CModifierProperty*
@@ -37,13 +42,31 @@ inline Offset takes_damage{"C_BaseEntity", "m_bTakesDamage", 0x35D};
 inline Offset sim_time{"C_BaseEntity", "m_flSimulationTime", 0x3C0};
 } // namespace entity
 
+// CNetworkVelocityVector: each axis a CNetworkedQuantizedFloat, its value first.
+namespace net_velocity {
+inline Offset x{"CNetworkVelocityVector", "m_vecX", 0x10};
+inline Offset y{"CNetworkVelocityVector", "m_vecY", 0x18};
+inline Offset z{"CNetworkVelocityVector", "m_vecZ", 0x20};
+} // namespace net_velocity
+
 // CModifierProperty: a unit's modifiers and the states they set. The masks
 // are bit vectors over the MODIFIER_STATE_ enum (game/states.h).
 namespace modifier_prop {
+inline Offset modifiers{"CModifierProperty", "m_vecModifiers", 0x40};   // CUtlVector<CBaseModifier*>
 inline Offset owner{"CModifierProperty", "m_hOwner", 0x38};
 inline Offset enabled{"CModifierProperty", "m_bvEnabledStateMask", 0x3FEC};
 inline Offset predicted{"CModifierProperty", "m_bvEnabledPredictedStateMask", 0x404C};
 } // namespace modifier_prop
+
+// A unit's barrier: the barrier tracker modifier keeps what is left of it.
+namespace barrier {
+inline Offset current{"CCitadel_Modifier_BarrierTracker", "m_flCurrentHealth", 0x144};
+} // namespace barrier
+
+// Vindicta's Assassinate: when the scope went up (0: not scoped).
+namespace hornet_snipe {
+inline Offset scope_start{"CCitadel_Ability_Hornet_Snipe", "m_flScopeStartTime", 0x1FEC};
+} // namespace hornet_snipe
 
 namespace collision {
 inline Offset mins{"CCollisionProperty", "m_vecMins", 0x40};
@@ -72,19 +95,95 @@ namespace ability_component {
 inline Offset abilities{"CCitadelAbilityComponent", "m_vecAbilities", 0x68};
 } // namespace ability_component
 
+namespace weapon {
+// The entity's VData follows its subclass id: client.dll loads [entity+0x390]
+// right after the 0x388 id where it reads a weapon's or an ability's VData.
+inline Offset subclass{"C_BaseEntity", "m_nSubclassID", 0x388};
+inline Offset infos{"CitadelAbilityVData", "m_mapWeaponInfos", 0x180};           // CUtlOrderedMap<symbol, CCitadelWeaponInfo>
+inline Size info_size{"CCitadelWeaponInfo", 0x918};
+inline Offset shot_number{"CCitadel_Ability_PrimaryWeapon", "m_nShotNumber", 0x1858};   // counts the gun's shots
+inline Offset clip{"CCitadel_Ability_PrimaryWeapon", "m_iClip", 0x1830};                // rounds left in the magazine
+inline Offset in_reload{"CCitadel_Ability_PrimaryWeapon", "m_bInReload", 0x185C};
+// An ability's entity projectiles (C_CitadelProjectile): the same ordered map.
+inline Offset projectiles{"CitadelAbilityVData", "m_mapProjectileInfos", 0x1A8};
+inline Size projectile_size{"CCitadelProjectileVData", 0x3D8};
+} // namespace weapon
+
+// An ability's properties (Damage, AbilityCastDelay, Radius) as its VData
+// writes them: text, "8m" in metres.
+namespace ability_property {
+inline Offset map{"CitadelAbilityVData", "m_mapAbilityProperties", 0x3D0};
+inline Size size{"CitadelAbilityProperty_t", 0xF8};
+inline Offset value{"CitadelAbilityProperty_t", "m_strValue", 0x10};   // CUtlString: char*
+inline Offset required_bits{"CitadelAbilityProperty_t", "m_nRequiredUpgradeBits", 0x6A};   // uint16
+} // namespace ability_property
+
+// One entry of PlayerDataGlobal_t::m_vecAbilityUpgradeState: an ability by
+// its id (the string token of its VData name) and its upgrade info (the
+// upgrade bits in the high 16 bits), sent for every player.
+namespace upgrade_state {
+inline Offset item_id{"AbilityUpgradeState_t", "m_ItemID", 0x30};
+inline Offset info{"AbilityUpgradeState_t", "m_nUpgradeInfo", 0x34};
+inline Size size{"AbilityUpgradeState_t", 0x38};
+} // namespace upgrade_state
+
+// CCitadelProjectileVData: how an entity projectile flies.
+namespace projectile_info {
+inline Offset gravity_scale{"CCitadelProjectileVData", "m_flGravityScale", 0x34};
+inline Offset speed{"CCitadelProjectileVData", "m_flSpeed", 0x40};
+inline Offset up_speed{"CCitadelProjectileVData", "m_flUpSpeed", 0x44};
+inline Offset range{"CCitadelProjectileVData", "m_flMaxLinearRange", 0x48};
+inline Offset vertical_bias{"CCitadelProjectileVData", "m_flVerticalAimBias", 0x50};
+inline Offset trigger_radius{"CCitadelProjectileVData", "m_flTriggerRadius", 0x60};
+inline Offset tracking{"CCitadelProjectileVData", "m_flTrackingDuration", 0x3BC};
+} // namespace projectile_info
+
+// CCitadelWeaponInfo: how the bullet flies.
+namespace weapon_info {
+inline Offset handler{"CCitadelWeaponInfo", "m_eBulletHandlerType", 0xC};
+inline Offset bullets{"CCitadelWeaponInfo", "m_iBullets", 0x18};
+inline Offset range{"CCitadelWeaponInfo", "m_flRange", 0x50};
+inline Offset charges_up{"CCitadelWeaponInfo", "m_bChargesUp", 0xBA};
+inline Offset speed{"CCitadelWeaponInfo", "m_flBulletSpeed", 0xD8};
+inline Offset speed_random{"CCitadelWeaponInfo", "m_flBulletSpeedRandomFactor", 0xDC};
+inline Offset gravity_scale{"CCitadelWeaponInfo", "m_flBulletGravityScale", 0xE0};
+inline Offset radius{"CCitadelWeaponInfo", "m_flBulletRadius", 0xE4};
+inline Offset radius_world{"CCitadelWeaponInfo", "m_flBulletRadiusVsWorld", 0xE8};
+inline Offset lifetime{"CCitadelWeaponInfo", "m_flBulletLifetime", 0xEC};
+inline Offset vertical_bias{"CCitadelWeaponInfo", "m_flVerticalAimBias", 0xF0};
+inline Offset inherit{"CCitadelWeaponInfo", "m_flBulletInheritShooterVelocityScale", 0xF4};
+inline Offset gravity_curve{"CCitadelWeaponInfo", "m_bUseBulletGravityScaleCurve", 0xF8};
+inline Offset speed_curve{"CCitadelWeaponInfo", "m_bUseBulletSpeedScaleCurve", 0x140};
+} // namespace weapon_info
+
 namespace ability {
 inline Offset cooling{"C_CitadelBaseAbility", "m_bIsCoolingDownInternal", 0x71D};
 inline Offset cooldown_start{"C_CitadelBaseAbility", "m_flCooldownStart", 0x768};   // game time
 inline Offset cooldown_end{"C_CitadelBaseAbility", "m_flCooldownEnd", 0x76C};
 inline Offset slot{"C_CitadelBaseAbility", "m_eAbilitySlot", 0x788};                // int16 EAbilitySlots_t
 inline Offset charges{"C_CitadelBaseAbility", "m_iRemainingCharges", 0x790};
+// Casting: in the cast delay from its start until the cast completes, when
+// the game reads the aim and fires.
+inline Offset in_cast_delay{"C_CitadelBaseAbility", "m_bInCastDelay", 0x749};
+inline Offset channeling{"C_CitadelBaseAbility", "m_bChanneling", 0x748};
+inline Offset cast_completed{"C_CitadelBaseAbility", "m_flCastCompletedTime", 0x778};
+inline Offset cast_delay_start{"C_CitadelBaseAbility", "m_flCastDelayStartTime", 0x780};
+inline Offset toggle_state{"C_CitadelBaseAbility", "m_bToggleState", 0x764};
 } // namespace ability
 
 namespace stone_form {
 inline Offset landed{"CCitadel_Ability_Tengu_StoneForm", "m_bLanded", 0x1BD8};
 inline Offset falling{"CCitadel_Ability_Tengu_StoneForm", "m_bFalling", 0x1BD9};
 inline Offset in_stone{"CCitadel_Ability_Tengu_StoneForm", "m_bInStoneForm", 0x1BDA};
+// In its VData: how fast the rise closes on LiftHeight (a constructor default).
+inline Offset rising_time{"CCitadel_Ability_Tengu_StoneFormVData", "m_flRisingTime", 0x1424};
 } // namespace stone_form
+
+// Shiv's Killing Blow: the leap, from its cast completing until it lands.
+namespace killing_blow {
+inline Offset active{"CCitadel_Ability_Shiv_KillingBlow", "m_bActive", 0x1D31};
+inline Offset arrival{"CCitadel_Ability_Shiv_KillingBlow", "m_flArrivalTime", 0x1D68};   // game time
+} // namespace killing_blow
 
 // CItemXP: the soul orb. A shot takes it only inside this window (game time,
 // World::clock's); before it the orb is still rising out of the body, after
@@ -135,6 +234,9 @@ inline Offset objective_damage{"PlayerDataGlobal_t", "m_iObjectiveDamage", 0x9C}
 inline Offset ult_trained{"PlayerDataGlobal_t", "m_bUltimateTrained", 0x7C};
 inline Offset ult_cooldown_start{"PlayerDataGlobal_t", "m_flUltimateCooldownStart", 0x80};
 inline Offset ult_cooldown_end{"PlayerDataGlobal_t", "m_flUltimateCooldownEnd", 0x84};
+// C_UtlVectorEmbeddedNetworkVar<AbilityUpgradeState_t>: count at +0, the
+// entries at +8 (how client.dll's own lookup reads it).
+inline Offset ability_upgrades{"PlayerDataGlobal_t", "m_vecAbilityUpgradeState", 0x2C0};
 } // namespace player_data
 
 // A player's camera, on whichever pawn the controller has now (m_hPawn): the

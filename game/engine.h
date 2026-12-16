@@ -14,5 +14,13 @@ void* interface(const char* module, const char* name);
 // (Wrappers for the few signatures the game layer needs.)
 bool vcall(void* self, int slot, void* a1, void* a2, void** result);   // void* (self, a1, a2)
 bool vcall_out(void* self, int slot, void** out, const char* a2);      // void  (self, &out, a2)
+bool vcall3(void* self, int slot, void* a1, void* a2, void* a3, void** result);   // void* (self, a1, a2, a3)
+// A plain function returning a float: float (a1, a2), under the guard.
+bool call_float(uintptr_t fn, void* a1, void* a2, float& out);
+// The same with four arguments: float (a1, a2, a3, a4). Integers and bools
+// go in as pointer-sized values, as the x64 convention passes them.
+bool call_float4(uintptr_t fn, void* a1, void* a2, void* a3, void* a4, float& out);
+// A plain function: void* (a1, a2, a3), under the guard.
+bool call3(uintptr_t fn, void* a1, void* a2, void* a3, void** result);
 
 } // namespace gk::game::engine
