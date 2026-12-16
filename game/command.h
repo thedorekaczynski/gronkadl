@@ -84,6 +84,12 @@ struct Command {
     // new press, in both button records. The game decides whether it fires.
     // Read back.
     bool press_attack();
+    // Presses reload (IN_RELOAD) the same way: held and as a new press, in
+    // both button records. Read back.
+    bool press_reload();
+    // A button (layout's k*Key) held and pressed this command, in both
+    // records, with the has-bits that make them count. Read back.
+    bool press_key(uint64_t key);
     // Takes the primary attack out of this command (hold fire), read back.
     // Only the protobuf's first bitplane. True when
     // there was nothing to take.

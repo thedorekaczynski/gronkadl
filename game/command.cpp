@@ -195,13 +195,13 @@ bool set_bits32(uintptr_t at, uint32_t bits) {
 }
 } // namespace
 
-bool Command::press_attack() {
+bool Command::press_key(uint64_t key) {
     if (!writable || !base || !entry || !button_msg) return false;
     for (int i = 0; i < 2; ++i) {
         for (uintptr_t at : {entry + layout::kCommandNativeButtons + i * 8, button_msg + layout::kButtonWords + i * 8}) {
             uint64_t v = 0, back = 0;
             if (!mem::read(at, &v, sizeof v)) return false;
-            v |= layout::kAttackKey;
+            v |= key;
             if (!mem::write(at, &v, sizeof v) || !mem::read(at, &back, sizeof back) || back != v) return false;
         }
     }
@@ -210,6 +210,9 @@ bool Command::press_attack() {
            set_bits32(button_msg + layout::kButtonHasBits, layout::kButtonHasHeldPressed) &&
            mem::read(button_msg + layout::kButtonWords, &buttons, sizeof buttons);
 }
+
+bool Command::press_attack() { return press_key(layout::kAttackKey); }
+bool Command::press_reload() { return press_key(layout::kReloadKey); }
 
 bool Command::press_ability(int slot) {
     if (!writable || !base || !entry || !button_msg || slot < 0 || slot > 3) return false;

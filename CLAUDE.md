@@ -125,12 +125,13 @@ docs/architecture.md describe what exists.
 
 ### Combat and HUD
 
-- **Active reload**: auto-hit the window. No calibration: the client
-  computes it as reloadStart = `m_flNextAttackDelayStartTime +
-  m_flAttackDelayPauseTotalTime`, span = `m_flNextAttackDelayEndTime -
-  reloadStart`, window = reloadStart + span × `m_flActionReloadTimingStart`
-  ± `m_flActionReloadTimingDuration` / 2 (a fraction of the live reload,
-  then seconds).
+- **Live active reload**: built and unit-tested (Combat / Trigger, Reload),
+  not yet seen in a match: with the Active Reload item, every reload hit
+  (the game's own success effect), Developer / Probes / Reload showing the
+  window and the command's time. Unknown until then: whether the local
+  pawn's m_flSimulationTime plus a tick is the time the server judges the
+  press by (the client compares against its global current time, which
+  isn't read).
 - **Live crosshair**: built and harness-rendered (Visuals / Crosshair), not
   yet seen in a match: the ring against where shots land (`firetest` with
   the ring on), Developer / Probes / Crosshair against the game's own
@@ -170,10 +171,10 @@ docs/architecture.md describe what exists.
   - Unproven: an enemy ability bullet or entity projectile seen live on the
     client (the bots cast none in the run), homing targets (server only),
     and which command the default roll key sends.
-- **Hit evidence**: the BulletHit/Damage messages, to measure whether
-  predicted shots and casts land.
-- **Chat**: send a chat message from the overlay
-  (`CCitadelChatController::SendChatTextMessage`).
+- **Chat**: a script API to send a chat message
+  (`CCitadelChatController::SendChatTextMessage`, found by shape), behind
+  its own permission, documented in docs/scripting.md, and a shipped
+  presets script that uses it.
 
 ### Hero assists
 

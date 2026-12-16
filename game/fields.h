@@ -109,6 +109,16 @@ inline Offset in_reload{"CCitadel_Ability_PrimaryWeapon", "m_bInReload", 0x185C}
 inline Offset current_spread{"CCitadel_Ability_PrimaryWeapon", "m_currentSpread", 0x18D0};
 inline Offset spread_penalty{"CCitadel_Ability_PrimaryWeapon", "m_flSpreadPenalty", 0x1840};
 inline Offset fire_spread{"CCitadel_Ability_PrimaryWeapon", "m_currentFireSpread", 0x18D8};
+// The active reload window (game time): the client's window function reads
+// these while m_bInReload and m_bCanActiveReload (features/reload).
+inline Offset can_active_reload{"CCitadel_Ability_PrimaryWeapon", "m_bCanActiveReload", 0x1868};
+inline Offset delay_start{"CCitadel_Ability_PrimaryWeapon", "m_flNextAttackDelayStartTime", 0x1870};
+inline Offset delay_end{"CCitadel_Ability_PrimaryWeapon", "m_flNextAttackDelayEndTime", 0x1874};
+inline Offset delay_paused{"CCitadel_Ability_PrimaryWeapon", "m_flAttackDelayPauseTotalTime", 0x1878};
+// From the gun's VData: where in the reload the window sits (a fraction)
+// and how long it is open (seconds).
+inline Offset reload_timing_start{"CCitadel_Ability_PrimaryWeaponVData", "m_flActionReloadTimingStart", 0x10E8};
+inline Offset reload_timing_duration{"CCitadel_Ability_PrimaryWeaponVData", "m_flActionReloadTimingDuration", 0x10EC};
 // An ability's entity projectiles (C_CitadelProjectile): the same ordered map.
 inline Offset projectiles{"CitadelAbilityVData", "m_mapProjectileInfos", 0x1A8};
 inline Size projectile_size{"CCitadelProjectileVData", 0x3D8};

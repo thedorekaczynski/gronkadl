@@ -56,5 +56,8 @@ inline Value low_health_target{kPrefix, "LOW_HEALTH_TARGET", 355};
 inline Value werewolf{kPrefix, "WEREWOLF", 272};                              // Silver's Lycan Curse
 inline Value sinclair_ult{kPrefix, "SINCLAIR_TAX_ULT_ACTIVE", 219};
 inline Value shrunk{kPrefix, "SHRUNK_CHARACTER", 293};
+// The client's active reload window marks itself unusable while its owner
+// lacks this.
+inline Value can_active_reload{kPrefix, "CAN_ACTIVE_RELOAD", 177};
 
 } // namespace gk::game::states

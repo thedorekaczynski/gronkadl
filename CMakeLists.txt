@@ -141,7 +141,7 @@ set(GK_COMBAT_LOGIC
   features/aim/hand.cpp features/trigger/logic.cpp features/combat/sight.cpp features/esp/layout.cpp
   features/combat/intercept.cpp features/combat/forecast.cpp features/combat/lead.cpp
   features/combat/sure.cpp features/combat/damage.cpp features/abilities/cast_logic.cpp
-  features/abilities/marks_logic.cpp features/minimap/logic.cpp)
+  features/abilities/marks_logic.cpp features/minimap/logic.cpp features/reload/logic.cpp)
 add_executable(gk_tests ${GK_TEST_SOURCES} ${GK_COMBAT_LOGIC} launcher/model.cpp tools/scene.cpp)
 target_link_libraries(gk_tests PRIVATE gk_platform gk_game gk_script)
 # The kit test reads the atlas that ships (assets/game_art.png) from the tree.

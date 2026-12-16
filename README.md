@@ -1,8 +1,9 @@
 # gronkadl
 
 An overlay and assists for Deadlock (Source 2), for local `-insecure` bot
-matches: ESP, enemies on the game's minimap, silent aim and trigger, and
-per-hero ability assists, on its own
+matches: ESP, enemies on the game's minimap, silent aim and trigger,
+active reload, a crosshair with the live spread, and per-hero ability
+assists, on its own
 D3D11 renderer and menu (no ImGui).
 
 **Sandbox only.** The game is launched with `-insecure` (VAC off for the

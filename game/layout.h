@@ -84,6 +84,8 @@ inline constexpr int kButtonHasBits = 0x10;             // CInButtonStatePB: uin
 inline constexpr uint32_t kButtonHasHeldPressed = 0x3;  // planes 0 and 1
 inline constexpr uint64_t kAbilityKey[4] = {1ull << 33, 1ull << 34, 1ull << 35, 1ull << 36};   // IN_ABILITY1..4
 inline constexpr uint64_t kAttackKey = 1;   // IN_ATTACK (Command::attack reads the same bit)
+inline constexpr uint64_t kReloadKey = 1ull << 13;   // IN_RELOAD
+// gk_tests checks every key here against the client's IN_ enumerators.
 // IN_FORWARD, IN_BACK, IN_MOVELEFT, IN_MOVERIGHT: the keys a written move replaces.
 inline constexpr uint64_t kForwardKey = 8, kBackKey = 16, kLeftKey = 512, kRightKey = 1024;
 inline constexpr uint64_t kPlanarKeys = kForwardKey | kBackKey | kLeftKey | kRightKey;
