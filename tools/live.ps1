@@ -21,6 +21,14 @@
 #                                                   times through the cast assist at enemy heroes in
 #                                                   its cone: hit or missed, sure or not
 #                                                   (features/developer/casttest.cpp)
+#   powershell -File tools\live.ps1 console "<cmd>" ...  each line run in the match as if typed in the
+#                                                   game's console; "!names" lists every convar
+#                                                   (features/developer/consoletest.cpp)
+#   powershell -File tools\live.ps1 shop buy|give <item>  buy an item by name (give: with sv_cheats):
+#                                                   held, souls, bullet speed before and after
+#                                                   (features/developer/shoptest.cpp)
+#   powershell -File tools\live.ps1 type team|all <text>  type a chat line on the desktop, as a
+#                                                   player would: Enter or Shift+Enter, the text, Enter
 #   powershell -File tools\live.ps1 stonetest [u]   as Ivy: walk to u from the closest enemy, cast
 #                                                   Stone Form, steer it, log the landing
 #   powershell -File tools\live.ps1 stonetest u key the real thing: walk there, hands off, hold the
@@ -31,9 +39,10 @@
 # the game's window: requests go through files in the data folder
 # (app/outside.h), and the screenshot runs as a one-shot task on the desktop.
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('inject', 'unload', 'reload', 'probes', 'shot', 'log', 'movetest', 'stonetest', 'firetest', 'leadtest', 'casttest', 'set', 'menu')][string]$Do,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('inject', 'unload', 'reload', 'probes', 'shot', 'log', 'movetest', 'stonetest', 'firetest', 'leadtest', 'casttest', 'set', 'menu', 'console', 'shop', 'type')][string]$Do,
     [Parameter(Position = 1)][string]$Arg,
-    [Parameter(Position = 2)][string]$Value
+    [Parameter(Position = 2)][string]$Value,
+    [Parameter(Position = 3, ValueFromRemainingArguments = $true)][string[]]$More
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path "$PSScriptRoot\..").Path
@@ -223,5 +232,52 @@ switch ($Do) {
         }
         $lines
         'no result'
+    }
+    'console' {
+        # Each argument is one console line, run in the match in order as if
+        # typed in the game's console (features/developer/consoletest.cpp).
+        # "!names" writes every convar's name to convars.txt in the data folder.
+        $lines = @($Arg, $Value) + $More | Where-Object { $_ }
+        if (-not $lines) { throw 'usage: live.ps1 console "<command>" ["<command>" ...]' }
+        $since = (Get-Content $log).Count
+        [IO.File]::WriteAllText("$home2\console.request", ($lines -join "`n"))
+        for ($i = 0; $i -lt 40 + $lines.Count * 8; $i++) {
+            Start-Sleep -Milliseconds 250
+            $out = Get-Content $log | Select-Object -Skip $since | Where-Object { $_ -match '\[console\]' }
+            if ($out -match '\[console\] done') { $out; return }
+        }
+        $out
+        'no result (in a match?)'
+    }
+    'type' {
+        # Types a chat line in the game on the desktop, as a player would
+        # (live_type.ps1): Arg team (Enter) or all (Shift+Enter), the rest the
+        # text.
+        if ($Arg -notin @('team', 'all') -or -not $Value) { throw 'usage: live.ps1 type team|all <text>' }
+        $text = ((@($Value) + $More) -join ' ') -replace '"', "'"
+        $name = 'gronkadl-live-type'
+        $a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSScriptRoot\live_type.ps1`" $Arg `"$text`""
+        $p = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
+        Register-ScheduledTask -TaskName $name -Action $a -Principal $p -Force | Out-Null
+        Start-ScheduledTask -TaskName $name
+        Start-Sleep -Seconds 5
+        Unregister-ScheduledTask -TaskName $name -Confirm:$false
+        "typed to $Arg`: $text"
+    }
+    'shop' {
+        # Buys (buy) or, with sv_cheats on, gives (give) an item by its name
+        # and reports whether it is held, the souls, and the bullet speed
+        # before and after (features/developer/shoptest.cpp).
+        if ($Arg -notin @('buy', 'give') -or -not $Value) { throw 'usage: live.ps1 shop buy|give <item name>' }
+        $name = (@($Value) + $More) -join ' '
+        $since = (Get-Content $log).Count
+        [IO.File]::WriteAllText("$home2\shop.request", "$Arg $name")
+        for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 250
+            $out = Get-Content $log | Select-Object -Skip $since | Where-Object { $_ -match '\[shop\]' }
+            if ($out -match '\[shop\] done') { $out; return }
+        }
+        $out
+        'no result (in a match?)'
     }
 }

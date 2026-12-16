@@ -262,6 +262,7 @@ inline Offset health_max{"PlayerDataGlobal_t", "m_iHealthMax", 0x10};
 // The hero the player plays (kit::Hero::id). A hex swaps the model, not this.
 inline Offset hero_id{"PlayerDataGlobal_t", "m_nHeroID", 0x1C};
 inline Offset souls{"PlayerDataGlobal_t", "m_iGoldNetWorth", 0x2C};
+inline Offset unspent{"PlayerDataGlobal_t", "m_iGold", 0x28};   // souls to spend now
 inline Offset health{"PlayerDataGlobal_t", "m_iHealth", 0x54};
 inline Offset kills{"PlayerDataGlobal_t", "m_iPlayerKills", 0x58};
 inline Offset assists{"PlayerDataGlobal_t", "m_iPlayerAssists", 0x60};

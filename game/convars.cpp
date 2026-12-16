@@ -5,6 +5,8 @@
 #include <windows.h>
 #include <cmath>
 #include <cstring>
+#include <string>
+#include <vector>
 
 namespace gk::game::convars {
 namespace {
@@ -101,6 +103,29 @@ bool get(const char* name, float& out) {
     if (!mem::read(d + kValue, &v, sizeof v) || !std::isfinite(v)) return false;
     out = v;
     return true;
+}
+
+bool raw(const char* name, uint64_t& out) {
+    const uintptr_t d = data_of(name);
+    return d && mem::read(d + kValue, &out, sizeof out);
+}
+
+int names(std::vector<std::string>& out) {
+    void* cvar = engine::interface("tier0.dll", "VEngineCvar007");
+    if (!cvar) return -1;
+    const unsigned count = mem::rv<uint16_t>((uintptr_t)cvar + kListCount);
+    const uintptr_t list = mem::rv<uintptr_t>((uintptr_t)cvar + kList);
+    if (!count || list < 0x10000) return -1;
+    out.clear();
+    for (unsigned i = 0; i < count; ++i) {
+        const uintptr_t d = mem::rv<uintptr_t>(list + (uintptr_t)i * kEntry);
+        const uintptr_t p = d > 0x10000 ? mem::rv<uintptr_t>(d) : 0;
+        if (p < 0x10000) continue;
+        char text[128]{};
+        if (!mem::read(p, text, sizeof text - 1) || !text[0]) continue;
+        out.emplace_back(text);
+    }
+    return (int)out.size();
 }
 
 float get_or(const char* name, float fallback) {

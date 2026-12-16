@@ -11,6 +11,11 @@
 // ConVarData lives as long as the process, so each name is looked up once.
 //
 // Any thread.
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
 namespace gk::game::convars {
 
 // The value of the float convar `name` now; false when it can't be found
@@ -19,5 +24,14 @@ bool get(const char* name, float& out);
 
 // `name`'s value, or `fallback` when it can't be read.
 float get_or(const char* name, float fallback);
+
+// The first 8 bytes of `name`'s value as stored, whatever its type (a bool
+// or int reads in the low bytes). False when it can't be found.
+bool raw(const char* name, uint64_t& out);
+
+// The name of every convar in the engine's list, development-only ones
+// included (the console's cvarlist leaves those out of a retail build).
+// -1 when the list can't be read.
+int names(std::vector<std::string>& out);
 
 } // namespace gk::game::convars

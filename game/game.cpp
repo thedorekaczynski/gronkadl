@@ -14,6 +14,7 @@
 #include "game/skeleton.h"
 #include "game/spread.h"
 #include "game/chat.h"
+#include "game/console.h"
 #include "game/view.h"
 #include "game/world.h"
 #include "core/clock.h"
@@ -63,7 +64,9 @@ void tick() {
     // The spread of the next shot, for the crosshair: the same, from the
     // weapon's spread fields.
     if (!spread::searched()) spread::find(engine::client());
-    // The engine's console command queue, for scripts' chat lines.
+    // The engine's console command queue, for the live console.
+    if (!console::searched()) console::find();
+    // The chat box's send, for scripts' chat lines.
     if (!chat::searched()) chat::find();
     // Ability values: the game's own evaluator and its property views.
     if (!properties::searched()) properties::find(engine::client());

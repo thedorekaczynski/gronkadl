@@ -348,6 +348,23 @@ inline constexpr size_t kPendingSearch = 0x200;
 inline constexpr int kPendingSize = 0x40, kPendingDeadline = 0x00, kPendingVictim = 0x04, kPendingAttack = 0x08;
 inline constexpr int kPendingMax = 64;
 
+// ---- the chat box's send (game/chat) ----
+// CCitadelChatController::SendChatTextMessage(this, const ChatChannelID_t&,
+// const char*): test text, je; the frame; text[0] == 0, je; the channel's
+// type dword. Its body must hold, within kChatSendBody bytes:
+//   cmp ecx,1 / jne          the channel-type test (1: the party)
+//   mov ecx,180h             the job it allocates for a party line
+//   call [rax+4A0h]          the session's account id (the party's target)
+inline constexpr const char* kChatSendSig =
+    "4D 85 C0 0F 84 ? ? ? ? 48 8B C4 55 56 57 48 8D 68 A1 48 81 EC F0 00 00 00 41 80 38 00 49 8B F0 48 8B FA "
+    "0F 84 ? ? ? ? 8B 0A";
+inline constexpr const char* kChatSendMarks[] = {"83 F9 01 0F 85", "B9 80 01 00 00", "FF 90 A0 04 00 00"};
+inline constexpr size_t kChatSendBody = 0x400;
+// The channel's target check, for the team and everyone: mov rcx,[rip+gc];
+// mov rax,[rcx]; call [rax+slot]; cmp [rdi+8],rax. disp32 at +3, the slot's
+// offset at +12.
+inline constexpr const char* kChatTargetCall = "48 8B 0D ? ? ? ? 48 8B 01 FF 90 ? ? ? ? 48 39 47 08";
+
 // An entity's VData: the pointer at the first 8-aligned slot after the
 // 4-byte m_nSubclassID (client 0x388 -> 0x390, server 0x31C -> 0x320; both
 // modules load it there).

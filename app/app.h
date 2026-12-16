@@ -7,6 +7,7 @@
 //   input.cpp   the window procedure: menu key, input for the UI, key events
 //   command.cpp CreateMove: the command the game just built, on its thread
 //   hooks.cpp   MinHook, and counting the threads inside our detours
+//   minimap.cpp the game's minimap update
 #pragma once
 #include "gfx/input.h"
 #include <windows.h>

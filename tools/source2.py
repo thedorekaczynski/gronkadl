@@ -79,6 +79,73 @@ def default_cli() -> Path:
     return ROOT / ".research" / "vrf-cli" / "Source2Viewer-CLI.exe"
 
 
+class KV3:
+    """A small reader for decompiled KV3 text: objects become dicts (in order),
+    arrays lists, everything else the text of the value (prefixes kept, quotes
+    dropped)."""
+
+    TOKEN = re.compile(r'"""(.*?)"""|"((?:[^"\\]|\\.)*)"|([{}\[\]=,])|([^\s{}\[\]=,"]+)', re.S)
+
+    def __init__(self, text: str):
+        body = text.split("\n", 1)[1] if text.startswith("<!--") else text
+        self.tokens = [(m.lastindex, m.group(m.lastindex)) for m in self.TOKEN.finditer(body)]
+        self.i = 0
+
+    def peek(self):
+        return self.tokens[self.i] if self.i < len(self.tokens) else (0, "")
+
+    def take(self):
+        t = self.peek()
+        self.i += 1
+        return t
+
+    def value(self):
+        kind, text = self.take()
+        if kind == 3 and text == "{":
+            return self.obj()
+        if kind == 3 and text == "[":
+            return self.arr()
+        if kind == 4 and text.endswith(":"):        # subclass: { }, resource_name:"...", soundevent:"..."
+            nk, nt = self.peek()
+            if nk == 3 and nt in "{[":
+                return self.value()
+            if nk in (1, 2):
+                self.take()
+                return text + nt
+            return text
+        return text
+
+    def obj(self):
+        out = {}
+        while True:
+            kind, text = self.take()
+            if kind == 0 or (kind == 3 and text == "}"):
+                return out
+            if kind == 3 and text == ",":
+                continue
+            key = text
+            self.take()                              # =
+            out[key] = self.value()
+
+    def arr(self):
+        out = []
+        while True:
+            kind, text = self.peek()
+            if kind == 0 or (kind == 3 and text == "]"):
+                self.take()
+                return out
+            if kind == 3 and text == ",":
+                self.take()
+                continue
+            out.append(self.value())
+
+    @classmethod
+    def parse(cls, text: str) -> dict:
+        r = cls(text)
+        r.take()                                     # the outer {
+        return r.obj()
+
+
 def array(text: str, key: str) -> str:
     """The body of KV3 array `key = [ ... ]`, brackets and quotes balanced."""
     match = re.search(r"\b" + re.escape(key) + r"\s*=\s*\[", text)
