@@ -1,0 +1,70 @@
+// game/server.h - the match's server, when it runs in this process.
+//
+// A bot match is a listen server: the game's server.dll runs beside the
+// client, and its entities hold what the client is only partly sent. An
+// enemy's melee (CCitadel_Ability_HoldMelee: its state, attack and times)
+// reaches only its owner and observers: the client registers each of those
+// fields under the network group LocalPlayerOwnerAndObserversExclusive. So
+// it is read here, from the server's own entity.
+//
+// Found by shape, as the client's parts are (game/layout.h, "the match's
+// server"): the entity system by the same signature as the client's, the
+// ability clock and its globals from the clock function, the melee timeout
+// field from the timeout test, and the pending-hit vector from the function
+// that fills it. The server's offsets resolve from its own schema scope
+// (schema::resolve_module). Before anything is read, the entity table is
+// checked against the client: the server's identity at the local pawn's
+// index must carry the client's handle for it, serial and all.
+//
+// Reads only. A match hosted elsewhere has no server.dll here: status()
+// says so, and what needs the server stays off.
+#pragma once
+#include "core/mem.h"
+#include <cstdint>
+
+namespace gk::game::server {
+
+// What an image holds, found by shape. Pure over memory: the running
+// server, or the installed one mapped as data (the tests).
+struct Shapes {
+    uintptr_t entities = 0;     // &CGameEntitySystem*
+    uintptr_t rules = 0;        // &CGameRules*
+    uintptr_t globals = 0;      // &CGlobalVars*
+    int now = -1;               // CGlobalVars: the current time
+    int interval = -1;          // CGlobalVars: seconds a tick
+    int timeout = -1;           // AttackData_t: when a dash triggers its attack by
+    int timeout_state = -1;     // the m_flStateStartTime the timeout test reads
+    int pending = -1;           // CCitadel_Ability_HoldMelee: the pending hits' vector
+    const char* why = "";       // the first one not found
+    bool ok() const {
+        return entities && rules && globals && now >= 0 && interval >= 0 && timeout >= 0 && timeout_state >= 0 &&
+               pending >= 0;
+    }
+};
+Shapes find(mem::Module image);
+
+// Worker: server.dll, its shapes and offsets, and the entity table checked
+// against `local_pawn` (the client's handle of the local pawn; 0 before
+// there is one). Cheap once found; found again when server.dll goes or
+// moves.
+void refresh(uint32_t local_pawn);
+bool ready();                // everything found and checked
+const char* status();        // what it's waiting for, or what failed
+const Shapes& shapes();      // valid while ready()
+
+// The server's entity for a handle: the same index, the same serial; 0 when
+// not ready or the slot holds another. Any thread (guarded reads).
+uintptr_t from_handle(uint32_t handle);
+// The entity's RTTI class name ("CCitadel_Ability_HoldMelee"), or null.
+const char* class_name(uintptr_t entity);
+// A server entity's VData, checked by RTTI; 0 when none.
+uintptr_t vdata(uintptr_t entity);
+
+// The server's ability clock: what its abilities compare their own times
+// against. The globals' current time less the paused ticks, as the game
+// rules' time function does (pinned at the pause's start while paused).
+// NaN when not ready.
+float time();
+float interval();            // seconds a tick; 0 when not ready
+
+} // namespace gk::game::server

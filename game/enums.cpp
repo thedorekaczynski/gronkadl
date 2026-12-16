@@ -234,11 +234,11 @@ Table read(mem::Module m, const char* prefix) {
 
 // Writes verdicts into Values (a friend).
 struct Resolver {
-    static void set(Value& v, int value, State s) { v.value_ = value; v.state_ = s; }
+    static void set(Value& v, int64_t value, State s) { v.value_ = value; v.state_ = s; }
     static void reset(Value& v) { v.value_ = v.checked_; v.state_ = State::Dumped; }
 };
 
-Value::Value(const char* prefix, const char* name, int checked)
+Value::Value(const char* prefix, const char* name, int64_t checked)
     : prefix_(prefix), name_(name), checked_(checked), value_(checked) {
     if (g_last) g_last->next_ = this; else g_first = this;
     g_last = this;
@@ -278,12 +278,16 @@ Status resolve() {
         for (Value* u = v; u; u = u->next()) {
             if (strcmp(u->prefix(), v->prefix())) continue;
             const Entry* e = table.find(u->name());
-            if (!e || e->value < INT32_MIN || e->value > INT32_MAX) {
+            // A value declared to fit an int must still fit one; a wide one
+            // (a 64-bit button) takes any.
+            const bool narrow = u->checked() >= INT32_MIN && u->checked() <= INT32_MAX;
+            if (!e || (narrow && (e->value < INT32_MIN || e->value > INT32_MAX))) {
                 Resolver::set(*u, u->checked(), State::Missing);
                 GK_ERROR("[enums] %s is gone from the game; what needs it stays off", name_of(*u, buf, sizeof buf));
-            } else if ((int)e->value != u->checked()) {
-                Resolver::set(*u, (int)e->value, State::Moved);
-                GK_INFO("[enums] %s moved: %d -> %d", name_of(*u, buf, sizeof buf), u->checked(), (int)e->value);
+            } else if (e->value != u->checked()) {
+                Resolver::set(*u, e->value, State::Moved);
+                GK_INFO("[enums] %s moved: %lld -> %lld", name_of(*u, buf, sizeof buf), (long long)u->checked(),
+                        (long long)e->value);
             } else {
                 Resolver::set(*u, u->checked(), State::Resolved);
             }

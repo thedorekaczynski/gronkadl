@@ -75,6 +75,8 @@ int list(uintptr_t pawn, Held* out, int max) {
     return n;
 }
 
+int handles(uintptr_t pawn, uint32_t (&out)[64]) { return handles_of(pawn, out); }
+
 uintptr_t find(uintptr_t pawn, const char* cls) {
     Held held[kMax];
     const int n = list(pawn, held, kMax);

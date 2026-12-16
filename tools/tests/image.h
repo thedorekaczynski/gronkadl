@@ -24,6 +24,13 @@ struct Image {
         dll = dll.substr(0, at) + "\\bin\\win64\\engine2.dll";
         return load_file(dll);
     }
+    // The game's server.dll, beside the client.
+    bool load_server() {
+        std::string dll = deadlock_client();
+        const size_t at = dll.rfind("\\client.dll");
+        if (at == std::string::npos) return false;
+        return load_file(dll.substr(0, at) + "\\server.dll");
+    }
     bool load_file(const std::string& dll) {
         if (dll.empty()) return false;
         h = LoadLibraryExA(dll.c_str(), nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE);

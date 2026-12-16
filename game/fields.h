@@ -289,4 +289,59 @@ inline Offset mode{"CPlayer_ObserverServices", "m_iObserverMode", 0x48};     // 
 inline Offset target{"CPlayer_ObserverServices", "m_hObserverTarget", 0x4C}; // an entity handle
 } // namespace observer
 
+// Our own parry (its fields go to every client).
+namespace parry {
+inline Offset start{"CCitadel_Ability_MeleeParry", "m_flParryStartTime", 0x16E4};
+inline Offset active_time{"CAbilityMeleeParryVData", "m_flActiveTime", 0x1088};
+} // namespace parry
+
+// ---- the match's server (server.dll), when this process hosts it ----
+// Its own layouts: the same names, other numbers. Read through game/server,
+// only once server.dll's offsets have resolved.
+namespace server {
+inline constexpr const char* kModule = "server.dll";
+inline Offset subclass{"CBaseEntity", "m_nSubclassID", 0x31C, "server.dll"};
+inline Offset rules_paused_ticks{"CGameRules", "m_nTotalPausedTicks", 0xD8, "server.dll"};
+inline Offset rules_pause_start{"CGameRules", "m_nPauseStartTick", 0xDC, "server.dll"};
+inline Offset rules_paused{"CGameRules", "m_bGamePaused", 0xE0, "server.dll"};
+inline Size identity_size{"CEntityIdentity", 0x70, "server.dll"};
+inline Offset name_index{"CEntityIdentity", "m_nameStringTableIndex", 0x14, "server.dll"};
+inline Offset eye_angles{"CCitadelPlayerPawn", "m_angEyeAngles", 0xE68, "server.dll"};
+inline Offset property_map{"CitadelAbilityVData", "m_mapAbilityProperties", 0x3D0, "server.dll"};
+inline Size property_size{"CitadelAbilityProperty_t", 0xF8, "server.dll"};
+inline Offset property_value{"CitadelAbilityProperty_t", "m_strValue", 0x10, "server.dll"};
+
+// CCitadel_Ability_HoldMelee: every hero's melee (its VData sets the hero's
+// own). The client is sent these for its own pawn only: the client registers
+// them under LocalPlayerOwnerAndObserversExclusive.
+inline Offset state_start{"CCitadel_Ability_HoldMelee", "m_flStateStartTime", 0x1638, "server.dll"};
+inline Offset dash_start{"CCitadel_Ability_HoldMelee", "m_flDashStartTime", 0x163C, "server.dll"};
+inline Offset attack_state{"CCitadel_Ability_HoldMelee", "m_eCurrentAttackState", 0x1640, "server.dll"};
+inline Offset attack_type{"CCitadel_Ability_HoldMelee", "m_eCurrentAttackType", 0x1644, "server.dll"};
+inline Size hold_melee_size{"CCitadel_Ability_HoldMelee", 0x16A8, "server.dll"};
+
+inline Offset attacks{"CAbilityHoldMelee_VData", "m_mapAttacks", 0x10B0, "server.dll"};
+inline Offset min_dash{"CAbilityHoldMelee_VData", "m_flMinDashTime", 0x10DC, "server.dll"};
+inline Offset collision_distance{"CAbilityMeleeVData", "m_flCollisionDistance", 0x1084, "server.dll"};
+inline Offset heavy_hold{"CAbilityMeleeVData", "m_flHeavyAttackRequiredHoldTime", 0x1088, "server.dll"};
+inline Offset light_max_hold{"CAbilityMeleeVData", "m_flLightAttackMaxHoldTime", 0x108C, "server.dll"};
+
+inline Size attack_data{"AttackData_t", 0x548, "server.dll"};
+inline Offset heavy{"AttackData_t", "bIsHeavyAttack", 0x18, "server.dll"};
+inline Offset can_parry{"AttackData_t", "m_bCanBeParried", 0x19, "server.dll"};
+inline Offset only_parrier{"AttackData_t", "m_bParryOnlyBlocksParrier", 0x1A, "server.dll"};
+inline Offset parry_stuns{"AttackData_t", "m_bParryStunsAttacker", 0x1B, "server.dll"};
+inline Offset cone_half_width{"AttackData_t", "m_flTraceConeHalfWidth", 0x24, "server.dll"};
+inline Offset wait_ground{"AttackData_t", "m_bWaitForGroundToTrigger", 0xB8, "server.dll"};
+
+// Puddle Punch (Viscous).
+inline Offset punch_at{"CCitadel_Ability_Viscous_Telepunch", "m_vecTeleportPosition", 0x1E48, "server.dll"};
+inline Offset punch_state{"CCitadel_Ability_Viscous_Telepunch", "m_eTelepunchState", 0x1E60, "server.dll"};
+inline Offset punch_next{"CCitadel_Ability_Viscous_Telepunch", "m_flNextStateTime", 0x1E64, "server.dll"};
+inline Offset punch_telegraph{"CCitadel_Ability_Viscous_TelepunchVData", "m_flEnemyPortalTelegraphTime", 0x1540, "server.dll"};
+inline Offset punch_self{"CCitadel_Ability_Viscous_TelepunchVData", "m_flSelfPortalTelegraphTime", 0x1544, "server.dll"};
+inline Offset punch_windup{"CCitadel_Ability_Viscous_TelepunchVData", "m_flWindupTime", 0x1548, "server.dll"};
+inline Offset punch_attack{"CCitadel_Ability_Viscous_TelepunchVData", "m_flAttackTime", 0x154C, "server.dll"};
+} // namespace server
+
 } // namespace gk::game::fields

@@ -296,4 +296,61 @@ inline constexpr int kSpreadCallersMax = 64;
 inline constexpr size_t kSpreadWrapperMax = 0x400;
 inline constexpr float kSpreadMaxDeg = 89;   // a spread at 90 degrees or more isn't a cone
 
+// ---- the match's server, in this process (server.dll; game/server) ----
+// A bot match is a listen server: server.dll runs beside the client. Its
+// entity system is found by kEntitySystemSig as well (the same constructor
+// code, one match), with the same chunk table.
+//
+// The ability clock, the one function the server's abilities read their
+// time through:
+//   mov rcx,[rip+CGameRules*]; test rcx,rcx; je; mov r8d,edx; lea rdx,[rsp+..];
+//   call (the rules' time); movss xmm0,[rax]; mov rax,rbx; movss [rbx],xmm0;
+//   add rsp,..; pop rbx; ret; mov rax,[rip+CGlobalVars*]; test edx,edx;
+//   je <current time>; cmp byte [rax+..],0; je; movss xmm1,[rax+..]
+// The rules pointer's displacement is at +3, the globals' at kClockGlobals+3
+// (both 7-byte loads). The je at kClockNowJump lands on
+// movss xmm1,[rax+disp8]: the current time's offset in CGlobalVars. The
+// same function's mulss xmm1,[rax+disp8] is the tick interval's.
+inline constexpr const char* kServerClockSig =
+    "48 8B 0D ? ? ? ? 48 85 C9 74 ? 44 8B C2 48 8D 54 24 ? E8 ? ? ? ? F3 0F 10 00 48 8B C3 F3 0F 11 03 "
+    "48 83 C4 ? 5B C3 48 8B 05 ? ? ? ? 85 D2 74 ? 80 78 ? 00 74 ? F3 0F 10 48 ?";
+inline constexpr int kClockGlobals = 0x2A, kClockNowJump = 0x33;
+inline constexpr const char* kClockNowLoad = "F3 0F 10 48 ?";    // movss xmm1,[rax+disp8]
+inline constexpr const char* kClockInterval = "F3 0F 59 48 ?";   // mulss xmm1,[rax+disp8]
+inline constexpr size_t kClockBody = 0x80;
+
+// HoldMelee's timeout test: a dash's attack triggers once the ability's time
+// less m_flStateStartTime is past a float in the attack's AttackData_t (the
+// movement curve's domain end):
+//   mov rax,[rdi]; mov rcx,rdi; mov [rsp+..],rbx; call [rax+current attack];
+//   mov rdx,[rdi+identity]; lea rcx,[rsp+..]; mov rbx,rax; mov edx,[rdx+..];
+//   call (the clock); lea rdx,[rdi+m_flStateStartTime]; lea rcx,[rsp+..];
+//   call (elapsed); comiss xmm0,[rbx+timeout]
+// m_flStateStartTime's displacement (kTimeoutState) is checked against the
+// schema's; the comiss displacement (kTimeoutField) is the field.
+inline constexpr const char* kMeleeTimeoutSig =
+    "48 8B 07 48 8B CF 48 89 5C 24 ? FF 90 ? ? ? ? 48 8B 57 ? 48 8D 4C 24 ? 48 8B D8 8B 52 ? E8 ? ? ? ? "
+    "48 8D 97 ? ? ? ? 48 8D 4C 24 ? E8 ? ? ? ? 0F 2F 83 ? ? ? ?";
+inline constexpr int kTimeoutState = 40, kTimeoutField = 57;
+
+// The hits a melee has chosen and not yet dealt: a vector on the ability
+// (count int32 at +0, elements at +8), 0x40 bytes each. The function that
+// adds one logs kMeleeLagcompText (when the victim's latency is clamped),
+// then appends: lea rcx,[reg+vector]; call AddToTail, whose body grows the
+// elements by mov r9d,40h. kMeleeLagcompText is the message's start (its
+// format string goes on). Each record, as that function fills it:
+//   +0x00 deadline (the ability clock), +0x04 the victim's handle,
+//   +0x08 the attack's AttackData_t*.
+inline constexpr const char* kMeleeLagcompText = "Melee lagcomp was clamped due to excess latency";
+inline constexpr const char* kPendingAppend = "48 8D ? ? ? ? ? E8";   // lea rcx,[reg+disp32]; call
+inline constexpr const char* kPendingStride = "41 B9 40 00 00 00";   // mov r9d,40h
+inline constexpr size_t kPendingSearch = 0x200;
+inline constexpr int kPendingSize = 0x40, kPendingDeadline = 0x00, kPendingVictim = 0x04, kPendingAttack = 0x08;
+inline constexpr int kPendingMax = 64;
+
+// An entity's VData: the pointer at the first 8-aligned slot after the
+// 4-byte m_nSubclassID (client 0x388 -> 0x390, server 0x31C -> 0x320; both
+// modules load it there).
+constexpr int vdata_after_subclass(int subclass) { return (subclass + 4 + 7) & ~7; }
+
 } // namespace gk::game::layout

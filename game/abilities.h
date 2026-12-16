@@ -26,7 +26,11 @@ struct Held {
 };
 
 // The abilities `pawn` holds, up to `max`; 0 when the vector can't be read.
+// Only those the client has an entity for.
 int list(uintptr_t pawn, Held* out, int max);
+// Every handle in the vector, entity or not (another player's: the server
+// has them, game/server); 0 when the vector can't be read.
+int handles(uintptr_t pawn, uint32_t (&out)[64]);
 
 // The ability of class `cls` (exact) that `pawn` holds, or 0.
 uintptr_t find(uintptr_t pawn, const char* cls);

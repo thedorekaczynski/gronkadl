@@ -10,6 +10,7 @@
 #include "game/properties.h"
 #include "game/roster.h"
 #include "game/schema.h"
+#include "game/server.h"
 #include "game/skeleton.h"
 #include "game/spread.h"
 #include "game/chat.h"
@@ -82,6 +83,8 @@ void tick() {
 
     if (local::tick() && local::get().pawn) GK_INFO("[game] local pawn %p", (void*)local::get().pawn);
     const local::State& me = local::get();
+    // The match's server, when this process hosts it (a bot match).
+    server::refresh(me.pawn ? ents::handle_of(me.pawn) : 0);
     view::tick(me.pawn);
     roster::tick(me.pawn);
     // Whether or not you have a pawn: the scoreboard holds while you're dead.
