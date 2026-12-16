@@ -801,6 +801,7 @@ int main(int argc, char** argv) {
             ui::show_menu(false); B.frames(30);
             B.shot("hud-keybinds-active-only", {0, 340, 460, 200});
             hud::keybinds_active_only.set(false); B.frames(2);
+            ui::show_menu(true); B.frames(30);   // the scenarios after this one draw the menu
         }},
         {"interface", [] {
             go("Interface", "HUD");
@@ -1073,11 +1074,16 @@ int main(int argc, char** argv) {
             // Another still asking, with less to ask.
             go("Scripts", "Clock");
             B.shot("scripts-page-clock-asking");
+            // The chat presets: what sending chat is called when it asks.
+            go("Scripts", "Chat presets");
+            B.shot("scripts-page-chat-asking");
             // The rest as the user would, one by one: the list's icons follow.
             std::vector<std::shared_ptr<const script::View>> list;
             script::views(list);
             for (const auto& v : list) script::approve(v->file);
             run_for(2);
+            go("Scripts", "Chat presets");
+            B.shot("scripts-page-chat-running");
             go("Scripts", "Library");
             B.shot("scripts-library-running");
             // Refresh: every script read again; they come back running.

@@ -87,6 +87,7 @@ script invalid (its page says which line).
 | `game.players` | `game.players()`, `game.me()`, `game.in_match()`: the scoreboard | See who is in your match: names, Steam ids, heroes and stats, and your own |
 | `game.world` | `game.world()`, `game.view()`: positions of you, heroes, crates and Sinner's Sacrifices | See where heroes, crates and Sinner's Sacrifices are, and where you are and look |
 | `game.abilities` | `game.abilities()`: each hero's four abilities, their cooldowns, charges and numbers, and where the hero is | See each hero's abilities as your game has them (cooldowns, charges and their numbers) and where that hero is |
+| `chat.send` | `chat.say()`, `chat.team()`, `chat.ready()`: lines in the match chat, sent as you | Send chat messages in your match, as you, to everyone or your team |
 
 `net.get` takes one host per line; a script that reads two sites has two
 lines. Everything else (`ui`, `time`, `fmt`, `json`, `color`, `timer`,
@@ -389,6 +390,36 @@ Requests go out one a second per script, up to 8 waiting; each answer is up to
 Be kind to free APIs: refresh no more often than the data changes, and back
 off when the answer is 429 (crypto.lua doubles its wait each time).
 
+## The match chat: `chat`
+
+```lua
+chat.say("gg wp")          -- to everyone
+chat.team("Need help")     -- to your team
+if chat.ready() then ... end
+```
+
+A line goes to the match chat as if you typed it, with `--@permission
+chat.send`. Each call returns `true` when the line was queued, `false` when
+it was dropped.
+
+| Call | |
+|---|---|
+| `chat.say(text)` | Sends `text` to everyone in the match. |
+| `chat.team(text)` | Sends `text` to your team. |
+| `chat.ready()` | Whether chat can be sent at all: `false` when the game's chat couldn't be found in this build. |
+
+What a line becomes:
+
+- Up to 127 bytes, cut between characters, never inside one.
+- Control characters and line breaks are dropped, a `"` becomes `'` and a `;`
+  becomes `,`, so a line is one message and nothing else.
+- Spaces around it are trimmed; a line with nothing left isn't sent.
+
+How often: a script can send 3 lines in a burst, then one every 5 seconds;
+past that the call returns `false`. The game sends one line a second from
+every script together, only in a match, and drops a line still waiting
+after 5 seconds (outside a match, nothing is sent).
+
 ## The game: `game`
 
 ### Players (`game.players`)
@@ -590,6 +621,7 @@ Each is a worked example; each still asks before it runs.
 | File | Shows how to |
 |---|---|
 | `clock.lua` | The smallest useful script: a setting, a key with `on_key`, a panel, `hud.visible`, centring with `hud.font_height`. Start here. |
+| `chat-presets.lua` | `chat.say` and `chat.team`: four lines, each with a key and who it goes to, built in a loop of cards; a button per line; `ui.stat` for what happened. |
 | `crypto.lua` | Fetch JSON from an API on a schedule with back-off; a resizable panel whose layout is measured with `hud.text_width` and follows its size; graphs with times; a full readout on hover. |
 | `met-before.lua` | Record people across matches and accounts in the store; a log line per match; combine several finds into one notice; a list panel that pulses; keep a match across a reload with `on_unload`. |
 | `session.lua` | Totals per day and all time in the store, a log with `store.tail`, a button that prints to the output, `on_unload`. |
@@ -609,4 +641,5 @@ Each is a worked example; each still asks before it runs.
 | Net | One request a second, 8 waiting, 1 MB and 10 s each. |
 | Store | 8 MB of keyed values; 16 MB per log. |
 | Notices | 5 in a burst, then one per 2 s. |
+| Chat | 3 lines in a burst, then one per 5 s; the game sends one a second from all scripts, 8 waiting, each dropped after 5 s; 127 bytes a line. |
 | Errors | 3, then the script stops until reloaded. |

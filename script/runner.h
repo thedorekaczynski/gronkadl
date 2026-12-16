@@ -36,6 +36,8 @@ struct Runner {
 
     // notify: a bucket of 5, one more every 2 s.
     double notify_tokens = 5, notify_at = 0;
+    // chat: a bucket of 3, one more every 5 s (game/chat then sends one a second).
+    double chat_tokens = 3, chat_at = 0;
 
     // Buttons' Lua functions, by widget index.
     std::map<int, int> button_refs;

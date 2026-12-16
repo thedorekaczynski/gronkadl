@@ -58,6 +58,7 @@ constexpr Example kExamples[] = {
     {"clock.lua", GK_RES_SCRIPT_CLOCK},
     {"world-radar.lua", GK_RES_SCRIPT_RADAR},
     {"dynamo-ult.lua", GK_RES_SCRIPT_DYNAMO},
+    {"chat-presets.lua", GK_RES_SCRIPT_CHAT},
 };
 
 bool is_example(const std::string& file) {

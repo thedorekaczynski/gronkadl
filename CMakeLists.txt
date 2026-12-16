@@ -73,7 +73,7 @@ add_library(gk_game OBJECT
   game/frame.cpp game/game.cpp
   game/command.cpp game/angles.cpp game/trace.cpp game/los.cpp game/kit.cpp game/enums.cpp game/modifiers.cpp game/abilities.cpp
   game/convars.cpp game/weapon.cpp game/bullet_speed.cpp game/ballistics.cpp game/motion.cpp game/vdata.cpp
-  game/properties.cpp game/camera.cpp game/minimap.cpp game/spread.cpp)
+  game/properties.cpp game/camera.cpp game/minimap.cpp game/spread.cpp game/chat.cpp)
 target_link_libraries(gk_game PUBLIC gk_platform)
 
 # Luau (MIT), the script VM: the compiler and VM of release 0.750, vendored in

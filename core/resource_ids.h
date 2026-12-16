@@ -16,3 +16,4 @@
 #define GK_RES_SCRIPT_CLOCK      134
 #define GK_RES_SCRIPT_RADAR      135
 #define GK_RES_SCRIPT_DYNAMO     136
+#define GK_RES_SCRIPT_CHAT       137

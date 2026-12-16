@@ -6,6 +6,7 @@
 #include "script/runner.h"
 #include "core/clock.h"
 #include "core/log.h"
+#include "game/chat.h"
 #include "game/kit.h"
 #include "game/players.h"
 #include "game/properties.h"
@@ -1066,6 +1067,35 @@ int l_notify(lua_State* L) {
     return 1;
 }
 
+// ---- chat ----------------------------------------------------------------------------------------
+
+// chat.say(text) / chat.team(text): one line to everyone or to your team,
+// sent as you (game/chat cleans it into one `say`). False when it's dropped:
+// the bucket is empty, chat isn't usable, the line is empty or the queue is
+// full.
+int chat_line(lua_State* L, bool team, const char* fn) {
+    Runner& r = runner_of(L);
+    need(L, Perm::ChatSend, fn);
+    const std::string text = str_arg(L, 1, 512);
+    r.chat_tokens = std::min(3.0, r.chat_tokens + (r.clock - r.chat_at) / 5);
+    r.chat_at = r.clock;
+    if (r.chat_tokens < 1 || !game::chat::post(team, text)) {
+        lua_pushboolean(L, false);
+        return 1;
+    }
+    r.chat_tokens -= 1;
+    lua_pushboolean(L, true);
+    return 1;
+}
+int l_chat_say(lua_State* L) { return chat_line(L, false, "chat.say"); }
+int l_chat_team(lua_State* L) { return chat_line(L, true, "chat.team"); }
+
+int l_chat_ready(lua_State* L) {
+    need(L, Perm::ChatSend, "chat.ready");
+    lua_pushboolean(L, game::chat::usable());
+    return 1;
+}
+
 // ---- net -----------------------------------------------------------------------------------------
 
 int l_net_get(lua_State* L) {
@@ -1495,6 +1525,7 @@ void install_api(Runner& r) {
     lua_pushcfunction(L, l_notify, "notify");
     lua_setglobal(L, "notify");
     lib(L, "net", {{"get", l_net_get}});
+    lib(L, "chat", {{"say", l_chat_say}, {"team", l_chat_team}, {"ready", l_chat_ready}});
     lib(L, "game", {{"players", l_game_players}, {"me", l_game_me}, {"in_match", l_game_in_match}, {"world", l_game_world},
                     {"view", l_game_view}, {"abilities", l_game_abilities}});
     lib(L, "store", {{"get", l_store_get}, {"set", l_store_set}, {"keys", l_store_keys}, {"append", l_store_append},

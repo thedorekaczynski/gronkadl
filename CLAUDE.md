@@ -171,10 +171,10 @@ docs/architecture.md describe what exists.
   - Unproven: an enemy ability bullet or entity projectile seen live on the
     client (the bots cast none in the run), homing targets (server only),
     and which command the default roll key sends.
-- **Chat**: a script API to send a chat message
-  (`CCitadelChatController::SendChatTextMessage`, found by shape), behind
-  its own permission, documented in docs/scripting.md, and a shipped
-  presets script that uses it.
+- **Live chat**: built and unit-tested (scripts' `chat.*`,
+  chat-presets.lua), not yet seen in a match: a line from the presets
+  script in the match chat, to everyone and to the team, and Developer /
+  Probes / Game / Chat counting it sent.
 
 ### Hero assists
 

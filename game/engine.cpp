@@ -43,6 +43,12 @@ bool guarded_plain3(CallPlain3 fn, void* a1, void* a2, void* a3, void** out) {
     __except (handle_all(GetExceptionCode())) { return false; }
 }
 
+using CallText = void (__fastcall*)(void*, int, const char*, bool, double);
+bool guarded_text(CallText fn, void* self, int a1, const char* a2, bool a3, double a4) {
+    __try { fn(self, a1, a2, a3, a4); return true; }
+    __except (handle_all(GetExceptionCode())) { return false; }
+}
+
 // The function at `slot` of `self`'s vtable, read under the guard.
 void* slot_of(void* self, int slot) {
     const uintptr_t vt = mem::rv<uintptr_t>((uintptr_t)self);
@@ -108,6 +114,12 @@ bool call3(uintptr_t fn, void* a1, void* a2, void* a3, void** result) {
     if (fn < 0x10000) return false;
     crash::Expected e;
     return guarded_plain3((CallPlain3)fn, a1, a2, a3, result);
+}
+
+bool call_text(uintptr_t fn, void* self, int a1, const char* a2, bool a3, double a4) {
+    if (fn < 0x10000 || !self) return false;
+    crash::Expected e;
+    return guarded_text((CallText)fn, self, a1, a2, a3, a4);
 }
 
 } // namespace gk::game::engine

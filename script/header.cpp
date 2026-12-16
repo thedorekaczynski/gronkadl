@@ -43,6 +43,7 @@ constexpr Kind kKinds[] = {
     {Perm::Store, "store", false},
     {Perm::GameWorld, "game.world", false},
     {Perm::GameAbilities, "game.abilities", false},
+    {Perm::ChatSend, "chat.send", false},
 };
 
 } // namespace
@@ -83,6 +84,7 @@ std::string describe(const Permission& p) {
     case Perm::GameWorld: return "See where heroes, crates and Sinner's Sacrifices are, and where you are and look";
     case Perm::GameAbilities:
         return "See each hero's abilities as your game has them (cooldowns, charges and their numbers) and where that hero is";
+    case Perm::ChatSend: return "Send chat messages in your match, as you, to everyone or your team";
     }
     return "?";
 }
