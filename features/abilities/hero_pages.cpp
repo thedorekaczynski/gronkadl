@@ -39,6 +39,15 @@ namespace kit = game::kit;
 ui::Icon glyph(const kit::Ability& a) { return ui::art::icon(a.icon.x, a.icon.y, a.icon.w, a.icon.h, ui::art::Look::Glyph); }
 ui::Icon portrait(const kit::Hero& h) { return ui::art::icon(h.icon.x, h.icon.y, h.icon.w, h.icon.h, ui::art::Look::Picture); }
 
+// A cone setting's icon: the drawn cone (game_art.py's marks). Rows in the
+// tables below name it by kCone, resolved as they're drawn.
+constexpr ui::Icon kCone = ui::Icon(0x3FFFFF01u);
+ui::Icon resolve(ui::Icon i) {
+    if (i != kCone) return i;
+    const kit::Mark* m = kit::mark("cone");
+    return m ? ui::art::icon(m->icon.x, m->icon.y, m->icon.w, m->icon.h, ui::art::Look::Glyph) : ui::Icon::circle;
+}
+
 // ---- what each ability has beyond its switch and mode ----
 
 constexpr uint32_t kAnyMode = ~0u;
@@ -54,7 +63,7 @@ struct Extra {
 };
 
 const Extra kSnipe[] = {
-    {&snipe_cone, ui::Icon::circle, only(SnipeSilent)},
+    {&snipe_cone, kCone, only(SnipeSilent)},
     {&snipe_draw, ui::Icon::eye, only(SnipeSilent), &snipe_color},
     {&snipe_auto, ui::Icon::bolt, only(SnipeSilent)},
     {&snipe_wait, ui::Icon::hand},
@@ -76,7 +85,6 @@ const Extra kStone[] = {
     {&stone_target, ui::Icon::crosshair_dot},
     {&stone_range, ui::Icon::ruler},
     {&stone_strength, ui::Icon::gauge},
-    {&stone_lead, ui::Icon::arrow_up_right},
 };
 
 // A card of its own beside the ability's, in the right column.
@@ -106,15 +114,16 @@ bool stacked(const cfg::Var& v) { return v.type() == cfg::Type::Float || v.type(
 
 void control(const Extra& e) {
     cfg::Var& v = *e.var;
+    const ui::Icon icon = resolve(e.icon);
     switch (v.type()) {
     case cfg::Type::Bool:
-        if (e.swatch) ui::toggle_color(static_cast<cfg::Bool&>(v), *e.swatch, e.icon);
-        else ui::toggle(static_cast<cfg::Bool&>(v), e.icon);
+        if (e.swatch) ui::toggle_color(static_cast<cfg::Bool&>(v), *e.swatch, icon);
+        else ui::toggle(static_cast<cfg::Bool&>(v), icon);
         break;
-    case cfg::Type::Float: ui::slider(static_cast<cfg::Float&>(v), e.icon); break;
-    case cfg::Type::Int: ui::slider(static_cast<cfg::Int&>(v), e.icon); break;
-    case cfg::Type::Choice: ui::select(static_cast<cfg::Choice&>(v), e.icon); break;
-    case cfg::Type::Key: ui::keybind(static_cast<cfg::Key&>(v), e.icon); break;
+    case cfg::Type::Float: ui::slider(static_cast<cfg::Float&>(v), icon); break;
+    case cfg::Type::Int: ui::slider(static_cast<cfg::Int&>(v), icon); break;
+    case cfg::Type::Choice: ui::select(static_cast<cfg::Choice&>(v), icon); break;
+    case cfg::Type::Key: ui::keybind(static_cast<cfg::Key&>(v), icon); break;
     default: break;
     }
 }
@@ -159,8 +168,15 @@ void ability_card(const kit::Ability& a, const char* tag) {
         if (s->aimed) aimed_gear(a, *s->aimed, mode);
         ui::begin_disabled(!on);
         if (s->mode) ui::select(*s->mode, ui::Icon::crosshair_dot);
-        if (s->aimed) ui::slider(s->aimed->cone, ui::Icon::circle);
+        if (s->aimed) ui::slider(s->aimed->cone, resolve(kCone));
         ui::end_disabled();
+        if (s->aimed) {
+            ui::toggle(s->aimed->ready, ui::Icon::circle_dot);
+            if (ui::gear("When the mark shows.")) {
+                ui::toggle(s->aimed->ready_kills, ui::Icon::skull);
+                ui::end_gear();
+            }
+        }
     }
     for (const Extra& e : extras_of(a)) {
         const bool used = (e.own || !s || on) && (e.own || (e.modes >> mode & 1)) && (!e.gate || *e.gate);
@@ -174,7 +190,7 @@ void ability_card(const kit::Ability& a, const char* tag) {
 // A card's height in row units (a slider is a row and a half), for the order.
 int size_of(const kit::Ability& a) {
     const Assist* s = assist_of(a);
-    int n = s ? 2 + (s->mode ? 2 : 0) + (s->aimed ? 3 : 0) : 0;
+    int n = s ? 2 + (s->mode ? 2 : 0) + (s->aimed ? 5 : 0) : 0;
     for (const Extra& e : extras_of(a)) n += stacked(*e.var) ? 3 : 2;
     return n;
 }

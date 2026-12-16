@@ -37,7 +37,7 @@ struct Aimed {
     explicit Aimed(const game::kit::Ability& a);
     // The paths first: the settings keep pointers to them.
     std::string p_visible, p_cone, p_point, p_circle, p_color, p_prediction, p_sure, p_request, p_timeout, p_cancel,
-        p_response, p_speed, p_alignment, p_yaw;
+        p_response, p_speed, p_alignment, p_yaw, p_ready, p_ready_kills;
     cfg::Bool visible_only;   // only what line of sight confirms (combat/sight, Refuse)
     cfg::Float cone;          // degrees around the crosshair a target may be in
     cfg::Choice point;        // AimPoint: where on the hero it goes
@@ -52,6 +52,11 @@ struct Aimed {
     cfg::Float speed;         // Steer camera: degrees a second at most
     cfg::Float alignment;     // Wait and Steer: degrees from the point that count as on it
     cfg::Bool yaw_only;       // Steer camera leaves pitch alone
+    // Its icon in green over an enemy while a cast now would land on them
+    // (marks.cpp): ready, in range and sight, and sure with Sure hits only.
+    // Its own switch: it shows with the assist off too.
+    cfg::Bool ready;
+    cfg::Bool ready_kills;    // ...and only while its Damage, after resist and barrier, kills
 };
 
 struct Assist {
@@ -81,9 +86,8 @@ extern cfg::Bool owl_notify;       // a notice when someone becomes lethal to th
 extern cfg::Bool blow_esp;         // indicator: Killing Blow would execute them
 extern cfg::Choice stone_target;   // StoneTarget: the closest enemy, or the one nearest the crosshair
 extern cfg::Float stone_range;     // units along the ground: no enemy farther is picked
-extern cfg::Float stone_strength, stone_lead;
+extern cfg::Float stone_strength;
 extern cfg::Bool stone_dodge;          // cast Stone Form against an enemy ability about to land
-extern cfg::Choice stone_dodge_against; // combat::counter::Against
 extern cfg::Int stone_dodge_early;     // ms before the hit
 extern cfg::Text stone_dodge_on, stone_dodge_off;   // features/abilities/dodge.h: the picks
 

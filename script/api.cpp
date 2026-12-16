@@ -7,9 +7,12 @@
 #include "core/clock.h"
 #include "core/log.h"
 #include "game/chat.h"
+#include "game/damage.h"
+#include "game/items.h"
 #include "game/kit.h"
 #include "game/players.h"
 #include "game/properties.h"
+#include "game/stats.h"
 #include "game/roster.h"
 #include "game/world.h"
 #include "platform/notice.h"
@@ -531,6 +534,13 @@ int l_ui_button(lua_State* L) {
     luaL_checktype(L, 2, LUA_TFUNCTION);
     w.help = opt_str_arg(L, 3, 400);
     const int index = (int)r.box->widgets.size() - 1;
+    // Its key, set by right-clicking it in the menu: pressed, it runs the
+    // button's function. Saved with the settings under "button:<label>", a
+    // key no ui.* call can take (':' isn't allowed in one).
+    w.key = "button:" + w.label;
+    for (int n = 2; r.box->find(w.key) != &w; ++n) w.key = "button:" + w.label + "#" + std::to_string(n);
+    w.var = std::make_unique<cfg::Key>(w.key.c_str(), w.label.c_str(), 0, nullptr, uint8_t(cfg::Detached | cfg::NoBind));
+    restore(r, w);
     lua_pushvalue(L, 2);
     r.button_refs[index] = lua_ref(L, -1);
     lua_pop(L, 1);
@@ -963,7 +973,23 @@ int l_hud_marker(lua_State* L) {
     if (!std::isfinite(m.at.x) || !std::isfinite(m.at.y) || !std::isfinite(m.at.z)) luaL_error(L, "hud.marker: not a position");
     const int t = 4;
     m.ink = opt_ink(L, t, "color", Ink{Ink::Accent});
-    m.size = clampf(opt_num(L, t, "size", 4), 1, 40);
+    // icon: an ability or item by the game's name, or a hero by theirs.
+    const std::string icon = opt_str(L, t, "icon", "", 64);
+    if (!icon.empty()) {
+        game::kit::Cell cell{};
+        if (const game::kit::Ability* a = game::kit::ability(icon.c_str())) {
+            cell = a->icon;
+            m.picture = (a->flags & game::kit::Flag::Picture) != 0;
+        } else if (const game::kit::Hero* h = game::kit::hero_named(icon.c_str())) {
+            cell = h->icon;
+            m.picture = true;
+        } else {
+            luaL_error(L, "hud.marker: no ability, item or hero is named \"%s\"", icon.c_str());
+        }
+        m.has_icon = true;
+        m.icon[0] = cell.x, m.icon[1] = cell.y, m.icon[2] = cell.w, m.icon[3] = cell.h;
+    }
+    m.size = clampf(opt_num(L, t, "size", m.has_icon ? 12 : 4), 1, 40);
     const std::string shape = opt_str(L, t, "shape", "dot", 10);
     m.shape = shape == "diamond" ? script::Marker::Diamond : shape == "ring" ? script::Marker::Ring : script::Marker::Dot;
     m.lift = clampf(opt_num(L, t, "lift", 0), -2000, 2000);
@@ -1214,8 +1240,44 @@ int l_game_view(lua_State* L) {
     return 1;
 }
 
+// A hero's stats (game.stats) as the `stats` field of the table on top:
+// every stat the calculator gave and the barrier left. Left out until the
+// snapshot has the hero.
+void set_stats(lua_State* L, const game::properties::Snapshot* snap, uint32_t pawn) {
+    const game::properties::HeroStats* s = snap ? snap->stats_of(pawn) : nullptr;
+    if (!s) return;
+    lua_createtable(L, 0, game::stats::kForScriptsCount + 1);
+    for (int i = 0; i < game::stats::kForScriptsCount; ++i)
+        if (s->known & (1u << i)) set_num(L, game::stats::kForScripts[i].key, s->value[i]);
+    if (s->has_barrier) set_num(L, "barrier", s->barrier);
+    lua_setfield(L, -2, "stats");
+}
+
+// The shop items a hero holds (game.stats) as the `items` field of the table
+// on top: each its game name, shop name, slot, tier, price and whether it's
+// pressed. Left out while they couldn't be read.
+void set_items(lua_State* L, const game::Hero* h) {
+    if (!h || h->items < 0) return;
+    lua_createtable(L, h->items, 0);
+    int n = 0;
+    for (int i = 0; i < h->items && i < game::Hero::kMaxItems; ++i) {
+        const game::items::Item* it = game::items::by_id(h->item[i]);
+        if (!it) continue;
+        lua_createtable(L, 0, 6);
+        set_str(L, "id", it->name);
+        set_str(L, "name", it->display[0] ? it->display : it->name);
+        set_str(L, "slot", game::items::slot_name(it->slot));
+        set_num(L, "tier", it->tier);
+        set_num(L, "cost", it->cost);
+        set_flag(L, "active", it->active);
+        lua_rawseti(L, -2, ++n);
+    }
+    lua_setfield(L, -2, "items");
+}
+
 // game.world(): nil outside a match; else you, the other heroes, the crates
-// and the Sinner's Sacrifices, from the world snapshot (game/world.h).
+// and the Sinner's Sacrifices, from the world snapshot (game/world.h). With
+// game.stats, you and each hero carry `stats`.
 int l_game_world(lua_State* L) {
     need(L, Perm::GameWorld, "game.world");
     game::world::want_scripts();
@@ -1225,6 +1287,11 @@ int l_game_world(lua_State* L) {
     if (!w.in_match || !w.local.valid) {
         lua_pushnil(L);
         return 1;
+    }
+    const game::properties::Snapshot* snap = nullptr;
+    if (runner_of(L).header.has(Perm::GameStats)) {
+        game::properties::want_stats();
+        snap = &game::properties::for_scripts();
     }
     lua_createtable(L, 0, 4);
 
@@ -1237,6 +1304,13 @@ int l_game_world(lua_State* L) {
     set_num(L, "health", me.health);
     set_num(L, "max_health", me.max_health);
     if (me.hero[0]) set_str(L, "hero", me.hero);
+    if (snap) {
+        set_stats(L, snap, me.pawn);
+        const game::Hero* mine = nullptr;
+        for (int i = 0; i < w.heroes && !mine; ++i)
+            if (w.hero[i].handle == me.pawn) mine = &w.hero[i];
+        set_items(L, mine);
+    }
     lua_setfield(L, -2, "me");
 
     lua_createtable(L, w.heroes, 0);
@@ -1253,6 +1327,10 @@ int l_game_world(lua_State* L) {
         set_height(L, h.mins, h.maxs);
         set_num(L, "health", h.health);
         set_num(L, "max_health", h.max_health);
+        if (snap) {
+            set_stats(L, snap, h.handle);
+            set_items(L, &h);
+        }
         lua_rawseti(L, -2, i + 1);
     }
     lua_setfield(L, -2, "heroes");
@@ -1295,6 +1373,63 @@ int l_game_world(lua_State* L) {
         lua_rawseti(L, -2, ++n);
     }
     lua_setfield(L, -2, "sinners");
+    return 1;
+}
+
+// t.stats[key] as a finite number.
+bool stat_of(lua_State* L, int t, const char* key, float& out) {
+    if (lua_type(L, t) != LUA_TTABLE) return false;
+    lua_getfield(L, t, "stats");
+    bool ok = false;
+    if (lua_istable(L, -1)) {
+        lua_getfield(L, -1, key);
+        if (lua_type(L, -1) == LUA_TNUMBER) {
+            out = (float)lua_tonumber(L, -1);
+            ok = std::isfinite(out);
+        }
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    return ok;
+}
+
+// game.spirit_hit(amount, target, caster?): `amount` of spirit damage from
+// `caster` (you, when left out) as it reaches `target`'s health: the
+// caster's spirit damage, then the target's spirit resist, then its barrier
+// (game/damage.h). Both are game.world() entries with their stats. nil when
+// a stat it needs isn't known; else { dealt, to_health, kills }.
+int l_game_spirit_hit(lua_State* L) {
+    need(L, Perm::GameStats, "game.spirit_hit");
+    const double amount = luaL_checknumber(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    float resist = 0, barrier = 0, out_pct = 0;
+    bool known = std::isfinite(amount) && stat_of(L, 2, "spirit_resist", resist) && stat_of(L, 2, "barrier", barrier);
+    if (lua_isnoneornil(L, 3)) {
+        game::properties::want_stats();
+        const game::World& w = game::world::for_scripts();
+        const game::properties::HeroStats* me =
+            w.in_match && w.local.valid ? game::properties::for_scripts().stats_of(w.local.pawn) : nullptr;
+        int k = 0;
+        while (k < game::stats::kForScriptsCount && strcmp(game::stats::kForScripts[k].key, "spirit_damage")) ++k;
+        known = known && me && k < game::stats::kForScriptsCount && (me->known & (1u << k));
+        if (known) out_pct = me->value[k];
+    } else {
+        luaL_checktype(L, 3, LUA_TTABLE);
+        known = known && stat_of(L, 3, "spirit_damage", out_pct);
+    }
+    lua_getfield(L, 2, "health");
+    const bool has_health = lua_type(L, -1) == LUA_TNUMBER;
+    const double health = has_health ? lua_tonumber(L, -1) : 0;
+    lua_pop(L, 1);
+    if (!known) {
+        lua_pushnil(L);
+        return 1;
+    }
+    const game::SpiritHit h = game::spirit_hit((float)amount, out_pct, resist, barrier);
+    lua_createtable(L, 0, 3);
+    set_num(L, "dealt", h.dealt);
+    set_num(L, "to_health", h.to_health);
+    if (has_health) set_flag(L, "kills", h.to_health >= health);
     return 1;
 }
 
@@ -1527,7 +1662,7 @@ void install_api(Runner& r) {
     lib(L, "net", {{"get", l_net_get}});
     lib(L, "chat", {{"say", l_chat_say}, {"team", l_chat_team}, {"ready", l_chat_ready}});
     lib(L, "game", {{"players", l_game_players}, {"me", l_game_me}, {"in_match", l_game_in_match}, {"world", l_game_world},
-                    {"view", l_game_view}, {"abilities", l_game_abilities}});
+                    {"view", l_game_view}, {"abilities", l_game_abilities}, {"spirit_hit", l_game_spirit_hit}});
     lib(L, "store", {{"get", l_store_get}, {"set", l_store_set}, {"keys", l_store_keys}, {"append", l_store_append},
                      {"tail", l_store_tail}});
     // Who it is: script.name, script.file.

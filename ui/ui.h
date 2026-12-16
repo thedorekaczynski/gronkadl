@@ -82,6 +82,10 @@ bool choice(cfg::Choice& v, Icon icon = Icon::None);   // segmented if it fits, 
 bool select(cfg::Choice& v, Icon icon = Icon::None);   // always a dropdown
 bool color(cfg::Color& v, Icon icon = Icon::None);
 bool keybind(cfg::Key& v, Icon icon = Icon::None);
+// A switch's key, as a page of binds lists it: the switch's name, its key
+// (click to change; Backspace clears it, which removes the bind), Hold or
+// Toggle, and a cross that removes it.
+void bind_row(cfg::Bool& target, Icon icon = Icon::None);
 bool text(cfg::Text& v, const char* placeholder = nullptr, Icon icon = Icon::None);
 // A switch with a colour swatch beside it (an ESP element and its colour).
 bool toggle_color(cfg::Bool& on, cfg::Color& c, Icon icon = Icon::None);
@@ -91,7 +95,8 @@ bool toggle(const char* label, bool* v, const char* help = nullptr, Icon icon = 
 bool slider(const char* label, float* v, float lo, float hi, const char* fmt = "%.2f", const char* help = nullptr);
 bool slider(const char* label, int* v, int lo, int hi, const char* fmt = "%d", const char* help = nullptr);
 bool select(const char* label, int* v, std::initializer_list<const char*> names, const char* help = nullptr);
-bool select(const char* label, int* v, const char* const* names, int count, const char* help = nullptr);
+bool select(const char* label, int* v, const char* const* names, int count, const char* help = nullptr,
+            Icon icon = Icon::None);
 bool input(const char* label, char* buf, size_t cap, const char* placeholder = nullptr, const char* help = nullptr);
 
 // ---- gears -------------------------------------------------------------------------
@@ -103,6 +108,10 @@ void end_gear();
 // ---- actions -------------------------------------------------------------------------
 enum class Style { Secondary, Primary, Danger, Ghost };
 bool button(const char* label, Style style = Style::Secondary, const char* help = nullptr, Icon icon = Icon::None);
+// A button that can have a key: right-click it to set one, and the key shows
+// on it. The caller hears the key itself (it isn't a click here).
+bool button(const char* label, cfg::Key& key, Style style = Style::Secondary, const char* help = nullptr,
+            Icon icon = Icon::None);
 // A row of buttons under one label: the index clicked, or -1.
 int buttons(const char* label, std::initializer_list<const char*> names, const char* help = nullptr);
 

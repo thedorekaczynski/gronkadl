@@ -24,11 +24,32 @@ struct Item {
     bool active;           // pressed (or toggled), not passive
     bool sold;             // in the shop
     bool street_brawl;     // sold only in Street Brawl
+    uint16_t prop_first, prop_count;   // its numbers in properties()
+    uint16_t part_first;               // the items it builds from in parts()
+    uint8_t part_count;
+};
+
+// One of an item's own numbers, as its VData gives it before anything scales
+// it: a property that isn't 0.
+struct Property {
+    const char* name;      // "BonusBulletSpeedPercent"
+    float value;           // 45
+    const char* provides;  // the stat it adds to ("MODIFIER_VALUE_BONUS_BULLET_SPEED_PERCENT"); "" for none
 };
 
 std::span<const Item> all();
 const Item* by_name(std::string_view name);
 const Item* by_id(uint32_t id);
+
+// Its numbers, in its VData's order.
+std::span<const Property> properties(const Item& it);
+// One of them by name; false when it has none of that name (or it is 0).
+bool property(const Item& it, std::string_view name, float& out);
+// The items it is built from (m_vecComponentItems), by id.
+std::span<const uint32_t> parts(const Item& it);
+// What buying `it` costs while holding `held`: its price less the price of
+// each item it is built from that is held (the shop takes the part in).
+int cost_with(const Item& it, const Item* const* held, int n);
 
 // Whether `name` could be an item's internal name: lowercase letters, digits
 // and '_', 1 to 63 of them. What goes into a console command passes this. Pure.

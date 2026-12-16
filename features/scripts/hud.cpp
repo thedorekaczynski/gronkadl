@@ -7,6 +7,7 @@
 // rows. There is a pointer only while the menu is open.
 #include "features/scripts/scripts.h"
 #include "platform/events.h"
+#include "ui/art.h"
 #include "ui/hud.h"
 #include "ui/menu.h"
 #include "ui/theme.h"
@@ -287,7 +288,16 @@ void draw_markers(gfx::Renderer& r) {
             if (!game::to_screen(gf, {m.at.x, m.at.y, m.at.z + m.lift}, p)) continue;
             const Color col = resolve(m.ink);
             const float s = m.size;
-            switch (m.shape) {
+            if (m.has_icon) {
+                // The game's art on a dark disc, so a glyph reads over anything;
+                // a picture keeps its colours and takes only the alpha.
+                const ui::Icon icon = ui::art::icon(m.icon[0], m.icon[1], m.icon[2], m.icon[3],
+                                                    m.picture ? ui::art::Look::Picture : ui::art::Look::Glyph);
+                r.circle(p, s + 3, alpha(rgb(0x000000), .6f * col.a));
+                const Rect box{p.x - s, p.y - s, s * 2, s * 2};
+                if (!ui::art::draw(r, box, icon, m.picture ? Color{1, 1, 1, col.a} : col, m.picture ? s : 0))
+                    r.circle(p, s * .5f, col);
+            } else switch (m.shape) {
             case script::Marker::Dot:
                 r.circle(p, s + 1.2f, alpha(rgb(0x000000), .55f * col.a));
                 r.circle(p, s, col);

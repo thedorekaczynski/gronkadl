@@ -11,7 +11,8 @@ cfg::Choice density{"menu.density", "Density", 0, {"Compact", "Comfortable"},
 cfg::Int opacity{"menu.opacity", "Background opacity", 97, {.lo = 70, .hi = 100, .fmt = "%d%%"},
                  "How much of the game shows through the menu."};
 cfg::Float scale{"menu.scale", "Menu size", 1, {.lo = .75f, .hi = 1.5f, .fmt = "%.2fx", .step = .05f},
-                 "On top of the automatic size, which follows your screen height."};
+                 "On top of the automatic size, which follows your screen height. Takes effect when you let go of "
+                 "the slider."};
 } // namespace prefs
 
 namespace {

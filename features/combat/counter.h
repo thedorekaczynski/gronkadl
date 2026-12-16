@@ -6,7 +6,8 @@
 // A counter covers you from `starts` seconds after the press for `lasts`
 // seconds. Against one danger it is pressed when:
 //   - invulnerability stops it (Danger::stoppable) and the caller wants it
-//     (Wants: a rule, then each ability or item set apart from the rule);
+//     (Wants: what counts by default, then each ability or item the user
+//     set apart from that);
 //   - it can't land before the cover starts (earliest >= starts - one tick);
 //   - it lands within `early` seconds after the cover would start, so the
 //     cover isn't spent long before the hit;
@@ -22,18 +23,20 @@ struct Cover {
     float lasts = 0;     // seconds it stays on from then
 };
 
-// Which dangers count, beyond being stoppable.
-enum class Against : uint8_t {
-    Ultimates,           // enemy ultimates
-    Disables,            // anything that stuns, sleeps, lifts, pulls, roots, hexes or restricts you
-    Everything,          // any ability or item invulnerability stops
+// Which dangers count by default, beyond being stoppable: bits.
+namespace Against {
+enum : uint8_t {
+    Ultimates = 1,       // enemy ultimates
+    Disables = 2,        // anything that stuns, sleeps, silences, lifts, pulls, roots, hexes or locks on
+    Everything = 4,      // any ability or item invulnerability stops
 };
+}
 
-// The rule, then each one set apart from it by the token of its name
-// (game::threats::Threat::token): `on` counts whatever the rule says, `off`
-// never does.
+// The default, then each one set apart from it by the token of its name
+// (game::threats::Threat::token): `on` counts whatever the default says,
+// `off` never does.
 struct Wants {
-    Against rule = Against::Disables;
+    uint8_t rule = Against::Ultimates | Against::Disables;
     const uint32_t* on = nullptr;
     int n_on = 0;
     const uint32_t* off = nullptr;
@@ -43,16 +46,16 @@ struct Wants {
 // Whether invulnerability can stop `t` at all: it reaches enemy heroes and
 // nothing of it goes through (PENETRATE_INVULNERABLE, IGNORE_INVULNERABLE).
 bool stoppable(const game::threats::Threat& t);
-// Whether the rule alone counts `t`.
-bool by_rule(const game::threats::Threat& t, Against a);
+// Whether the default alone counts `t`.
+bool by_rule(const game::threats::Threat& t, uint8_t rule);
 // Whether `w` counts `t`: stoppable, then its pick, else the rule.
 bool wanted(const game::threats::Threat& t, const Wants& w);
 bool wanted(const threats::Danger& d, const Wants& w);
 
 // The danger to answer by pressing now, or -1.
 int decide(const threats::Danger* d, int n, const Cover& c, float early, const Wants& w);
-inline int decide(const threats::Danger* d, int n, const Cover& c, float early, Against a) {
-    return decide(d, n, c, early, Wants{a});
+inline int decide(const threats::Danger* d, int n, const Cover& c, float early, uint8_t rule) {
+    return decide(d, n, c, early, Wants{rule});
 }
 
 } // namespace gk::combat::counter

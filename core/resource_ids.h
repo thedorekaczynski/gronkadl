@@ -17,3 +17,4 @@
 #define GK_RES_SCRIPT_RADAR      135
 #define GK_RES_SCRIPT_DYNAMO     136
 #define GK_RES_SCRIPT_CHAT       137
+#define GK_RES_SCRIPT_DAGGER     138

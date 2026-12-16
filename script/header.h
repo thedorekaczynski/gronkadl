@@ -28,6 +28,7 @@ enum class Perm : unsigned char {
     GameWorld,    // game.world: where heroes, crates and Sinner's Sacrifices are, and where you are and look
     GameAbilities, // game.abilities: each hero's abilities the client has, their cooldowns and numbers, and where the hero is
     ChatSend,     // chat.send: chat lines in the match, sent as you
+    GameStats,    // game.stats: each hero's stats (spirit power, resists, barrier...), items, and the spirit damage formula
 };
 
 struct Permission {

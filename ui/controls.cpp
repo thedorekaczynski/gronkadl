@@ -342,25 +342,43 @@ static bool toggle_impl(const char* label, const char* help, Icon icon, bool* v,
     s.lit = ease_bool(pre ^ 0x4c, *v, motion().state);
     RowOut o;
     if (!row(s, o)) return false;
-    // The bind, as a chip left of the switch.
+    // The bind, as a chip left of the switch: click it to change the key.
+    // Unbound, a faint key after the label while the row is hovered: click
+    // it to give one. Both open the row's menu (Key, Hold or Toggle).
     float left = o.ctrl.x;
+    Rect hint{};
     if (var) {
         if (const binds::Bind* b = binds::find(var)) {
             char name[40];
             snprintf(name, sizeof name, "%s", cfg::key_name(b->vk));
             const float w = std::ceil(tw(name, F_Caption)) + 12;
             const Rect chip{o.ctrl.x - 8 - w, o.row.y + std::round((o.row.h - 18) * .5f), w, 18};
-            R().rect(chip, A(C().chip), M().radius_sm);
+            const Press cp = behave(o.id ^ 0x6b63, chip);
+            const float hv = ease_bool(o.id ^ 0x6b68, cp.hovered, motion().hover);
+            R().rect(chip, A(lift(C().chip, .06f * hv)), M().radius_sm);
             text({chip.x + 6, chip.y + std::round((18 - font_h(F_Caption)) * .5f)}, name,
-                 b->mode == binds::Mode::Hold ? C().label : mix(C().label, C().accent, .6f), F_Caption);
+                 b->mode == binds::Mode::Hold ? mix(C().label, C().text, hv) : mix(C().label, C().accent, .6f), F_Caption);
+            if (cp.hovered) {
+                g.cursor = 2;
+                tooltip("%s, %s. Click to change.", cfg::key_name(b->vk), b->mode == binds::Mode::Hold ? "Hold" : "Toggle");
+            }
+            if (cp.clicked) context_menu_for(var, o.row);
             left = chip.x;
             if (g.label.set) g.label.maxw = std::min(g.label.maxw, chip.x - 8 - g.label.at.x);
+        } else if (!(var->flags() & (cfg::NoBind | cfg::Detached)) && o.hovered && g.label.set && !blocked()) {
+            // Drawn with the label (flush_label), once any gear or swatch
+            // has taken its room; its spot is the label's end.
+            g.label.hint = var;
+            g.label.hint_id = o.id ^ 0x6b69;
+            hint = key_hint_rect(g.label);
+            if (held(g.label.hint_id ^ 2, 0) < .5f) hint = {};   // not drawn last frame: no spot to keep clear
         }
     }
     g.row_ctrl.x = left;
-    // The whole row is the target, except the strip where a gear goes.
+    // The whole row is the target, except the strip where a gear goes and
+    // the key hint.
     const Point mp = In().mouse;
-    const bool in_gap = mp.x >= left - 34 && mp.x < o.ctrl.x - 1;
+    const bool in_gap = (mp.x >= left - 34 && mp.x < o.ctrl.x - 1) || (hint.w > 0 && hint.contains(mp));
     const Press p = behave(o.id, in_gap ? Rect{} : o.row);
     if (p.hovered) g.cursor = 2;
     switch_at(o.id, o.ctrl, *v, p);
@@ -447,8 +465,8 @@ bool select(cfg::Choice& v, Icon icon) {
     v.set(v.clamp(i));
     return true;
 }
-bool select(const char* label, int* v, const char* const* names, int count, const char* help) {
-    return select_impl(label, help, Icon::None, nullptr, v, names, count);
+bool select(const char* label, int* v, const char* const* names, int count, const char* help, Icon icon) {
+    return select_impl(label, help, icon, nullptr, v, names, count);
 }
 bool select(const char* label, int* v, std::initializer_list<const char*> names, const char* help) {
     return select_impl(label, help, Icon::None, nullptr, v, names.begin(), (int)names.size());
@@ -556,6 +574,69 @@ bool button(const char* label, Style style, const char* help, Icon ic) {
     const bool clicked = button_at(id, r, label, style, ic);
     if (help && g.last_hovered) tooltip("%s", help);
     return clicked;
+}
+
+bool button(const char* label, cfg::Key& key, Style style, const char* help, Icon ic) {
+    flush_label();
+    if (g.filter && g.depth == 0 && !g.card.title_match && !icontains(label, g.filter)) return false;
+    if (g.depth == 0) { g.card.shown = true; if (!g.card.titled) { g.card.titled = true; } }
+    const float h = M().ctrl_h + 4;
+    const Rect r{g.lay.x, g.lay.y + 3, g.lay.w, h};
+    g.lay.y += h + 6;
+    const uint64_t id = id_of(label);
+    record(id, r, 'u', label, false);
+    const bool clicked = button_at(id, r, label, style, ic);
+    // Its key at the right end, as a switch shows its bind.
+    if (const int vk = key.get()) {
+        const char* name = cfg::key_name(vk);
+        const float w = std::ceil(tw(name, F_Caption)) + 12;
+        const Rect chip{r.r() - 6 - w, r.y + std::round((r.h - 18) * .5f), w, 18};
+        R().rect(chip, A(C().chip), M().radius_sm);
+        text({chip.x + 6, chip.y + std::round((18 - font_h(F_Caption)) * .5f)}, name, C().label, F_Caption);
+    }
+    if (g.last_hovered && In().right_pressed) context_menu_for(&key, r);
+    if (g.last_hovered) {
+        if (help) tooltip("%s Right-click to give it a key.", help);
+        else tooltip("Right-click to give it a key.");
+    }
+    return clicked;
+}
+
+void bind_row(cfg::Bool& target, Icon icon) {
+    const binds::Bind* b = binds::find(&target);
+    if (!b) return;
+    const int vk = b->vk;
+    const binds::Mode mode = b->mode;
+    // The switch's name on its line, its key, Hold or Toggle and the cross
+    // on the line under it.
+    // The cross at the right end, Hold or Toggle before it, the key's chip
+    // taking the rest of the card's width.
+    constexpr float kModes = 104, kGap = 6, kX = 22;
+    RowSpec s{target.label()};
+    s.help = target.help(); s.icon = icon; s.var = &target; s.kind = 'k';
+    s.stacked = true; s.ctrl_h = 22; s.height = M().row_h + 28;
+    RowOut o;
+    if (!row(s, o)) return;
+    const float x0 = o.ctrl.x;
+    const float kChip = std::clamp(o.ctrl.w - kX - kModes - 2 * kGap, 56.f, 140.f);
+    int key = vk;
+    if (key_chip(o.id ^ 0x6b, {x0, o.ctrl.y, kChip, o.ctrl.h}, &key, true)) {
+        binds::set(&target, key, mode);   // none: the bind goes
+        return;
+    }
+    static const char* kNames[] = {"Hold", "Toggle"};
+    int m = mode == binds::Mode::Toggle;
+    if (segmented_core(o.id ^ 0x6d, {o.ctrl.r() - kX - kGap - kModes, o.ctrl.y, kModes, o.ctrl.h}, &m, kNames, 2)) {
+        binds::set(&target, vk, m ? binds::Mode::Toggle : binds::Mode::Hold);
+        return;
+    }
+    const Rect x{o.ctrl.r() - kX, o.ctrl.y, kX, o.ctrl.h};
+    const Press p = behave(o.id ^ 0x78, x);
+    const float hv = ease_bool(o.id ^ 0x79, p.hovered, motion().hover);
+    if (hv > .01f) R().rect(x, A(alpha(C().bad, .18f * hv)), M().radius_sm);
+    detail::icon(x.center(), Icon::close, mix(C().faint, C().bad, hv), F_IconSmall);
+    if (p.hovered) { g.cursor = 2; tooltip("Remove this key"); }
+    if (p.clicked) binds::set(&target, 0, mode);
 }
 
 int buttons(const char* label, std::initializer_list<const char*> names, const char* help) {

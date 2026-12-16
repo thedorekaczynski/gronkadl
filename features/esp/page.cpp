@@ -1,6 +1,8 @@
 // The Visuals / Players and Visuals / World pages.
 #include "features/esp/preview.h"
 #include "features/esp/settings.h"
+#include "game/kit.h"
+#include "ui/art.h"
 #include "ui/ui.h"
 
 namespace gk::esp {
@@ -56,7 +58,7 @@ void players() {
 
 void world() {
     ui::card("Troopers");
-    ui::toggle_color(troopers, trooper_color, ui::Icon::users);
+    ui::toggle_color(troopers, trooper_color, ui::Icon::trooper);
 
     ui::card("Soul orbs");
     ui::toggle_color(orbs, orb_color, ui::Icon::circle_dot);
@@ -67,7 +69,11 @@ void world() {
     ui::end_disabled();
 
     ui::card("Abilities");
-    ui::toggle_color(owl, owl_color, ui::Icon::crow);
+    // The Guided Owl's own icon from the game.
+    const game::kit::Ability* k = game::kit::ability("ability_guided_arrow");
+    ui::toggle_color(owl, owl_color,
+                     k ? ui::art::icon(k->icon.x, k->icon.y, k->icon.w, k->icon.h, ui::art::Look::Glyph)
+                       : ui::Icon::crow);
 }
 
 ui::Page p_players{"Visuals", "Players", "ESP", players, ui::Icon::users, 0, 10};

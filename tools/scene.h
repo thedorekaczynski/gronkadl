@@ -40,6 +40,12 @@ void props(game::World& w);
 // `out` its numbers: what scripts see through game.abilities. Singularity's
 // VacuumRadius is 9 m now (7 m base), the client's figure.
 void abilities(game::World& w, game::properties::Snapshot& out);
+// Makes you Haze in a built scene, in the hero list as the game has you,
+// with Sleep Dagger ready at 505 damage (live), and gives every hero stats
+// (`out`, after abilities()): what game.stats scripts see. The enemy Haze
+// (430 HP, 10 % spirit resist) dies to one dagger; Abrams (1390 HP, 25 %,
+// a 50 barrier) doesn't.
+void as_haze(game::World& w, game::properties::Snapshot& out);
 
 // A map's real crates and Sinner's Sacrifices, as tools/map_props.py writes
 // them (the harness takes the file from GK_MAP_PROPS).

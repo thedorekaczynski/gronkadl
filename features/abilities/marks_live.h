@@ -23,7 +23,7 @@ struct Tag {
 struct HeroMarks {
     uint32_t handle = 0;    // the enemy's pawn
     int n = 0;
-    Tag tag[5];
+    Tag tag[6];
 };
 
 struct MarksLive {

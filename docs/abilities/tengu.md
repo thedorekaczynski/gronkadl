@@ -207,8 +207,10 @@ each lands from game/threats (features/combat/threats):
 - Knockdown stuns 2 s after the cast (its StunDelay), Mystical Piano 1.7 s;
 - a projectile is followed to where it meets her path.
 
-Against picks what counts (Ultimates, Disables, Everything); each icon on the card sets one ability or
-item apart from that, or back.
+The card shows each enemy in a match with their abilities, the hero picked in its Hero list (any hero, to
+set ahead, in a match or out of one), and every active item the shop sells that can reach her. Ultimates
+and anything that stuns, sleeps, silences, lifts, pulls, roots, hexes or locks on are dodged; a click on an
+icon flips it, and Reset goes back to that.
 
 <!-- /study -->
 

@@ -99,6 +99,7 @@ script invalid (its row in the Library says which line).
 | `game.world` | `game.world()`, `game.view()`: positions of you, heroes, crates and Sinner's Sacrifices | See where heroes, crates and Sinner's Sacrifices are, and where you are and look |
 | `game.abilities` | `game.abilities()`: each hero's four abilities, their cooldowns, charges and numbers, and where the hero is | See each hero's abilities as your game has them (cooldowns, charges and their numbers) and where that hero is |
 | `chat.send` | `chat.say()`, `chat.team()`, `chat.ready()`: lines in the match chat, sent as you | Send chat messages in your match, as you, to everyone or your team |
+| `game.stats` | `stats` and `items` on you and each hero in `game.world()`, and `game.spirit_hit()` | See each hero's stats and items as your game has them (spirit power, resists, barrier, fire rate, the items they hold) |
 
 `net.get` takes one host per line; a script that reads two sites has two
 lines. Everything else (`ui`, `time`, `fmt`, `json`, `color`, `timer`,
@@ -177,7 +178,7 @@ A key is 1 to 40 letters, digits, `_`, `-` or `.`, and unique in the script.
 | `ui.color(key, label, "#rrggbb", help?)` | A colour picker. | `"#rrggbbaa"` |
 | `ui.input(key, label, default?, help?)` | A text field. | the text |
 | `ui.key(key, label, default?, help?)` | A key you bind (`"F6"`, `"Mouse 4"`, `"K"`). It calls `on_key(key)` when pressed in game. | the key's name, or `nil` |
-| `ui.button(label, fn, help?)` | A button; `fn` runs when it's clicked. | |
+| `ui.button(label, fn, help?)` | A button; `fn` runs when it's clicked, or when the key the person gave it goes down (right-click the button to set one; it's kept with the settings, and listed on Settings / Binds). | |
 | `ui.stat(key, label, initial?, help?)` | A read-only line the script updates. | its text |
 
 `ui.set(key, value)` changes a setting (it's saved) or a stat's text. A
@@ -328,7 +329,11 @@ A mark at a world position, drawn on the game screen where that point is
 (nothing when it's behind you). `opts`: `shape` (`"dot"`, `"diamond"`,
 `"ring"`), `size` (4, in pixels), `color`, `alpha`, `text` (a label above it),
 `distance` (`true`: adds how far it is from you, "12 m"), `lift` (draws the
-mark this many units above the point; the distance is still to the point).
+mark this many units above the point; the distance is still to the point),
+`icon` (the game's own art in place of the shape: an ability or item by its
+game name, `"ability_sleep_dagger"`, `"upgrade_target_stun"`, or a hero by
+name, `"Haze"`; `size` is then its half width, 12 by default; an ability's
+icon takes `color`, an item's and a hero's keep their colours).
 Up to 256 a frame. Positions come from `game.world()`; the projection is the
 renderer's own, so a mark stays on its spot as the camera moves. To put a
 mark above a thing rather than at its feet, lift it by its `height`:
@@ -576,6 +581,69 @@ metre), times in seconds. Each says where it came from:
 refreshed while a script asks for them: one hero per game tick, every hero
 four times a second.
 
+### Stats (`game.stats`)
+
+With `game.stats`, `w.me` and each of `w.heroes` in `game.world()` carry
+`stats`: the numbers your game's stat calculator gives for that hero now
+(their level, items and buffs in, as far as your game has them), and the
+barrier they have left. A stat the calculator didn't answer is left out, and
+`stats` itself is left out until the hero's first refresh. They are refreshed
+as the abilities' values are, while a script asks for them.
+
+| `stats.` | The game's stat |
+|---|---|
+| `spirit_power` | ETechPower |
+| `spirit_resist` | ETechArmorDamageReduction: percent; spirit damage taken is `1 - v / 100` of it |
+| `bullet_resist` | EBulletArmorDamageReduction |
+| `spirit_damage` | ETechDamageScale: percent; spirit damage dealt is `1 + v / 100` of it |
+| `weapon_damage` | EWeaponDamageScale |
+| `bullet_damage` | EBulletDamage |
+| `fire_rate` | EFireRate |
+| `clip_size` | EClipSize |
+| `reload_time` | EReloadTime |
+| `bullet_speed` | EBulletSpeed |
+| `bullet_lifesteal`, `spirit_lifesteal` | EBulletLifesteal, ETechLifesteal |
+| `max_health`, `health_regen` | EMaxHealth, EHealthRegen |
+| `move_speed`, `sprint_speed` | EMaxMoveSpeed, ESprintSpeed: units a second |
+| `stamina` | EStamina |
+| `ability_cooldown`, `ability_range`, `ability_radius`, `ability_duration` | ETechCooldown, ETechRange, ETechRadius, ETechDuration |
+| `debuff_resist`, `melee_resist`, `slow_resist` | EDebuffResist, EMeleeResist, ESlowResistance |
+| `healing_amp`, `crit_bonus` | EHealingAmp, ECritDamageBonusScale |
+| `barrier` | What their barrier has left: it takes damage before health does. |
+
+Each is the game's number as the calculator gives it; where the table names
+no unit, read it against what your own hero shows. Another hero's are your
+game's figure for them: whether their items reach your game isn't proven.
+
+They also carry `items`: every shop item the hero holds, read ten times a
+second (from your game's copy of each, and in a match your game hosts, the
+sandbox, from the match's own where yours is missing). Left out while they
+couldn't be read.
+
+| `items[i].` | |
+|---|---|
+| `id` | The game's name for it: `"upgrade_target_stun"`. `hud.marker`'s `icon` takes it for an active item. |
+| `name` | The shop's name: `"Knockdown"`. |
+| `slot` | `"weapon"`, `"vitality"` or `"spirit"`. |
+| `tier` | 1 to 5. |
+| `cost` | Its price in souls. |
+| `active` | Pressed (or toggled), not passive. |
+
+```lua
+local hit = game.spirit_hit(amount, target, caster)
+```
+
+Spirit damage as it reaches `target`'s health: `amount` scaled by the
+caster's `spirit_damage`, then by the target's `spirit_resist`, then taken
+from its `barrier` first. `target` and `caster` are entries of
+`game.world()` with their `stats`; `caster` left out is you. It returns
+`nil` when a stat it needs isn't known, else `{ dealt, to_health, kills }`:
+`dealt` before the barrier, `to_health` after it, `kills` whether that is at
+least the target's `health`. Not in it, because your game has no single
+number for them: the caster's resist piercing and the target's damage taken
+increases (both make it err low), and the target's damage taken reductions
+(these make it err high). `lethal-dagger.lua` uses it.
+
 ## Helpers
 
 ### `time`
@@ -647,6 +715,7 @@ Each is a worked example; each is off until you turn it on.
 | `soul-lead.lua` | Sample the scoreboard; a graph around zero with `change = "difference"`; a per-player readout. |
 | `world-radar.lua` | `game.world()` for the lists and `game.view()` for a radar that turns smoothly with you; only what's in range, the crates on your floor and nearest first, up to a count; marks in the world above each thing's `height`; the nearest crate and Sinner's Sacrifice; alive and dormant states. |
 | `dynamo-ult.lua` | `game.abilities()`: an ability's current number (Singularity's `VacuumRadius`) and where it came from, its cooldown; `hud.ring` around each Dynamo on the ground. |
+| `lethal-dagger.lua` | `game.stats`: an enemy's spirit resist and barrier, and `game.spirit_hit()` with your Sleep Dagger's live `Damage`; `hud.marker` with the game's own icon over each enemy one dagger kills; a `ui.stat` saying why nothing is marked. |
 
 ## Limits
 

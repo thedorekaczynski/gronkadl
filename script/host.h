@@ -73,6 +73,11 @@ struct Marker {
     float lift = 0;                // drawn this many units above `at`; the distance is still to `at`
     bool distance = false;         // the distance from you after the text
     uint32_t str = 0, str_len = 0;
+    // The game's art in place of the shape: an ability's or item's icon, or
+    // a hero's portrait (its cell in the art atlas).
+    bool has_icon = false;
+    bool picture = false;          // in its own colours; else a glyph in `ink`
+    uint16_t icon[4]{};            // x, y, w, h
 };
 
 // A circle lying flat in the world (a radius on the ground), projected on the

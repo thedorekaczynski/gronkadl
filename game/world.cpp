@@ -2,10 +2,12 @@
 #include "game/entities.h"
 #include "game/fields.h"
 #include "game/heroes.h"
+#include "game/items.h"
 #include "game/kit.h"
 #include "game/local.h"
 #include "game/properties.h"
 #include "game/roster.h"
+#include "game/server.h"
 #include "game/skeleton.h"
 #include "core/clock.h"
 #include "core/mem.h"
@@ -72,8 +74,32 @@ namespace {
 // the tenth needs no more, and the worker builds far more often than that.
 // What the client has of its ability entities first, then the ultimate from
 // the player data, then the kit's own four for what nothing else said.
+// The active items in `e`'s abilities that game/threats has: an item's
+// entity is a generic one whose subclass id is the token of its name. The
+// client may have no entity for an enemy's; the match's server has every one.
+// Every shop item the hero holds: each ability handle's subclass, the token
+// of its name, looked up in the items table. The client's entity first; the
+// client isn't sent every enemy's item entities, so else the match server's.
+int8_t read_items(uintptr_t e, uint32_t (&out)[Hero::kMaxItems]) {
+    uint32_t all[64];
+    const int k = abilities::handles(e, all);
+    if (k <= 0) return -1;
+    int8_t n = 0;
+    for (int i = 0; i < k && n < Hero::kMaxItems; ++i) {
+        const items::Item* it = nullptr;
+        if (fields::weapon::subclass.usable())
+            if (const uintptr_t c = ents::from_handle(all[i]))
+                it = items::by_id(mem::rv<uint32_t>(c + fields::weapon::subclass));
+        if (!it && server::ready() && fields::server::subclass.usable())
+            if (const uintptr_t s = server::from_handle(all[i]))
+                it = items::by_id(mem::rv<uint32_t>(s + fields::server::subclass));
+        if (it) out[n++] = it->id;
+    }
+    return n;
+}
+
 void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
-    struct Cached { uint32_t handle; double at; abilities::Slot slot[4]; };
+    struct Cached { uint32_t handle; double at; abilities::Slot slot[4]; uint32_t item[Hero::kMaxItems]; int8_t items; };
     static Cached cache[kMaxHeroes];   // the worker only
     Cached* c = nullptr;
     for (Cached& k : cache)
@@ -81,7 +107,7 @@ void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
     if (!c) {   // the stalest entry goes
         c = &cache[0];
         for (Cached& k : cache) if (k.at < c->at) c = &k;
-        *c = {handle, -1, {}};
+        *c = {handle, -1, {}, {}, -1};
     }
     if (g_time - c->at >= .1 || g_time < c->at) {
         abilities::signature(e, c->slot);
@@ -92,9 +118,12 @@ void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
         // The tiers bought, from the player data the server sends for everyone.
         for (abilities::Slot& s : c->slot)
             s.tiers = s.kit ? (int8_t)properties::upgrade_tiers(controller, properties::ability_id(s.kit->id)) : int8_t(-1);
+        c->items = read_items(e, c->item);
         c->at = g_time;
     }
     for (int i = 0; i < 4; ++i) h.slot[i] = c->slot[i];
+    h.items = c->items;
+    for (int i = 0; i < Hero::kMaxItems; ++i) h.item[i] = c->item[i];
 }
 
 void read_bounds(uintptr_t e, V3& mins, V3& maxs) {

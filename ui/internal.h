@@ -77,6 +77,11 @@ struct PendingLabel {
     Point icon_at{};
     float hover = 0;
     float alpha = 1;              // the opacity when the row was laid out (disabled rows)
+    // An unbound switch, hovered: a faint key after the label that opens
+    // its key menu, drawn only when the label's room (after any gear or
+    // swatch took theirs) still holds it.
+    cfg::Var* hint = nullptr;
+    uint64_t hint_id = 0;
     Rect row{};
     const char* help = nullptr;
     uint64_t id = 0;
@@ -257,6 +262,8 @@ bool color_core(uint64_t id, Rect swatch, Color* c);
 void checker(Rect r, float radius);
 void swatch(Rect r, Color c, float radius);
 bool key_chip(uint64_t id, Rect box, int* vk, bool allow_mouse);
+// Where a label's key hint goes: just after its text.
+Rect key_hint_rect(const PendingLabel& l);
 // The right-click menu of a setting row.
 void context_menu_for(cfg::Var* var, Rect row);
 void draw_context_menu();

@@ -151,14 +151,29 @@ struct AbilityValues {
     Named value[kSnapValues];
     const Named* find(const char* name) const;
 };
+// A hero's stats from the game's stat calculator (game/stats.h kForScripts,
+// in its order) and its barrier left, refreshed with its abilities while a
+// script reads them (want_stats()).
+constexpr int kSnapStats = 32, kSnapHeroes = 32;
+struct HeroStats {
+    uint32_t pawn = 0;
+    float value[kSnapStats]{};
+    uint32_t known = 0;     // bit i: value[i] was read
+    float barrier = 0;
+    bool has_barrier = false;
+};
 struct Snapshot {
     double time = 0;        // when it was built (core/clock); 0 before the first
     int n = 0;
     AbilityValues ability[kSnapAbilities];
+    int heroes = 0;
+    HeroStats hero[kSnapHeroes];
     const AbilityValues* find(uint32_t handle) const;
     const AbilityValues* find(uint32_t pawn, uint32_t id) const;
+    const HeroStats* stats_of(uint32_t pawn) const;
 };
 void want();
+void want_stats();
 const Snapshot& for_scripts();   // its one reader: the scripts' thread
 // For tools: a made-up snapshot, as if the game's thread had built it.
 void publish(const Snapshot& s);

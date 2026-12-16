@@ -4,6 +4,7 @@
 #include "game/properties.h"
 #include "tools/tests/test.h"
 #include <cstdio>
+#include <cstring>
 #include <set>
 #include <string>
 
@@ -43,6 +44,37 @@ GK_TEST(104, "items: by name and by id find the same row") {
             return;
         }
     check(true, "every name in the table passes the name check");
+}
+
+GK_TEST(104, "items: each item's own numbers and the items it builds from") {
+    const items::Item* a = items::by_name("upgrade_high_velocity_mag");
+    float speed = 0;
+    check(a && items::property(*a, "BonusBulletSpeedPercent", speed) && speed == 45,
+          "High-Velocity Rounds: BonusBulletSpeedPercent 45, from its VData", "%.1f", speed);
+    bool provides = false;
+    if (a)
+        for (const items::Property& p : items::properties(*a))
+            provides |= !std::strcmp(p.name, "BonusBulletSpeedPercent") &&
+                        !std::strcmp(p.provides, "MODIFIER_VALUE_BONUS_BULLET_SPEED_PERCENT");
+    check(provides, "and the stat it adds to");
+    float none = 7;
+    check(a && !items::property(*a, "TechPower", none) && none == 7, "a 0 isn't one of its numbers");
+
+    // upgrade_magic_shock is built from upgrade_magic_burst: holding that,
+    // the difference.
+    const items::Item* shock = items::by_name("upgrade_magic_shock");
+    const items::Item* burst = items::by_name("upgrade_magic_burst");
+    check(shock && burst && items::parts(*shock).size() == 1 && items::parts(*shock)[0] == burst->id,
+          "upgrade_magic_shock builds from upgrade_magic_burst");
+    if (!shock || !burst) return;
+    const items::Item* held[] = {a, burst};
+    check(items::cost_with(*shock, held, 2) == shock->cost - burst->cost, "holding the part: the difference", "%d",
+          items::cost_with(*shock, held, 2));
+    check(items::cost_with(*shock, held, 1) == shock->cost, "without it: the full price");
+    int dangling = 0;
+    for (const items::Item& i : items::all())
+        for (const uint32_t p : items::parts(i)) dangling += items::by_id(p) == nullptr;
+    check(dangling == 0, "every part is an item in the table", "%d not", dangling);
 }
 
 GK_TEST(104, "items: the name check lets only an internal name through") {

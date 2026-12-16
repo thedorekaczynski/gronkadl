@@ -238,9 +238,14 @@ docs/abilities. Left:
   (`shop give`), and Lash's Death Slam each met by Stone Form before they
   land, Developer / Probes / Abilities / Stone Form dodge naming each cast
   and its time. Unknown until then: whether an entity projectile's
-  m_abilityID is the token of its ability's name (unmatched ones count only
-  under Everything), and how close the forecast lands to the server's own
-  hit time.
+  m_abilityID is the token of its ability's name (an unmatched one isn't
+  dodged), and how close the forecast lands to the server's own hit time.
+- **Live ready marks**: built and harness-rendered (each aimed card's Ready
+  mark, its gear's Only when it kills), not yet seen in a match: the green
+  icon over an enemy exactly while the cast assist would cast and land (in
+  range, in sight, sure with Sure hits only), gone on cooldown; with Only
+  when it kills, a Sleep Dagger marked lethal killing. `lethal-dagger.lua`
+  against the same enemies.
 - **Paradoxical Swap's reach**: its card leads the swap as an ability
   bullet (3500 u/s, radius 32.4); the bullet record's range is 10000 u.
   The server sends each fired bullet its own max range (CMsgFireBullets
@@ -268,23 +273,20 @@ comes from in the client: `docs/abilities/values.md`.
   match: `leadtest`, and `casttest` showing every cast the gate calls sure
   hits. An entity projectile's speed is its
   VData's, before the projectile speed modifiers; one that homes isn't led.
+- **Each hero's top speed, live**: Developer's top speed (run plus sprint
+  from the stat calculator) against how fast a bot of each hero really
+  runs, and again after a hero swap, so the sure-hit check never uses a
+  stale speed.
 
 ### Items
 
-- **Items' properties**: each item's own numbers (BonusBulletSpeedPercent
-  and the rest) in the generated table, and the parts it builds from (an
-  item built from one you hold costs the difference: seen live).
-- **Scripts' stats and items**: a Lua API for your live stats and the items
-  you hold (and other players' where the client has them), behind a
-  permission, in docs/scripting.md.
-
-### Binds you can find
-
-- A key chip on every row that can take a bind (faint while unbound): click
-  to bind, Hold / Toggle right there.
-- A right-click on a script's button binds a key to it: pressed in a match,
-  it runs the button's function, saved with the script's settings.
-- A Binds page listing every bind, to edit or remove.
+- **Live item prices**: each item's numbers and parts are in the generated
+  table; not yet seen in a match: `shop buy` of an item built from one you
+  hold, the log's "paid" equal to "the table's price" (items::cost_with),
+  and an item built from two held parts.
+- **Live script stats and items**: `game.stats` built and unit-tested, not
+  yet seen in a match: each hero's stats against the game's own stat panel,
+  and an enemy bot's items once it holds some.
 
 ### Everything a user would expect
 

@@ -706,6 +706,7 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
     scene::props(w);
     static game::properties::Snapshot values;
     scene::abilities(w, values);
+    scene::as_haze(w, values);
     game::properties::publish(values);
     w.time = now();
     game::world::publish(w);
@@ -772,6 +773,18 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
                   fr->rings[0].at.x == 640 && fr->text(fr->rings[0].str, fr->rings[0].str_len).find("9.0 m") == 0,
               "dynamo-ult: a ring at Singularity's radius now around the Dynamo", "%zu rings",
               fr ? fr->rings.size() : 0);
+    }
+    // 505 x (1 - 10 %) = 454.5 kills the enemy Haze's 430 HP with the 10 HP
+    // margin; Abrams' 1390 HP doesn't fall, the dormant Vyper isn't counted.
+    auto dagger = view_of("lethal-dagger.lua");
+    check(dagger && dagger->box, "lethal-dagger ships, and runs");
+    if (dagger && dagger->box) {
+        std::lock_guard lk(dagger->box->mu);
+        const auto& fr = dagger->box->frame;
+        const bool one = fr && fr->markers.size() == 1;
+        check(one && fr->markers[0].has_icon && fr->markers[0].at.x == 520,
+              "lethal-dagger: Sleep Dagger's icon over the one enemy it kills", "%zu marks",
+              fr ? fr->markers.size() : 0);
     }
 
     // Reloaded mid-match: on_unload("reload"), then picked up again.
@@ -865,6 +878,132 @@ GK_TEST(99, "script host: game.abilities and rings on the ground") {
     run_host(.2);
     auto nope = view_of("nope.lua");
     check(nope && output_has(*nope, "--@permission game.abilities"), "game.abilities needs its permission");
+
+    values = {};
+    game::properties::publish(values);
+    game::World empty;
+    game::world::publish(empty);
+    script::step(now());
+}
+
+GK_TEST(99, "script host: a button's key runs the button, and is kept") {
+    const fs::path dir = fs::path(folder()) / "scripts-button-key";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    write(dir / "button.lua",
+          "--@name Button\nlocal n = 0\n"
+          "ui.button('Ping', function() n = n + 1; print('ping', n) end)\n"
+          "ui.button('Ping', function() print('second') end)\n");
+    script::start_manual(dir.string());
+    run_host(.2);
+    script::turn_on("button.lua");
+    run_host(.3);
+    auto v = view_of("button.lua");
+    check(v && v->box, "the script is there");
+    if (!v || !v->box) return;
+    int at = -1, second = -1;
+    for (size_t i = 0; i < v->box->widgets.size(); ++i)
+        if (v->box->widgets[i]->kind == script::Widget::Button) (at < 0 ? at : second) = (int)i;
+    check(at >= 0 && v->box->widgets[(size_t)at]->var && v->box->widgets[(size_t)at]->key == "button:Ping" &&
+              second >= 0 && v->box->widgets[(size_t)second]->key == "button:Ping#2",
+          "each button has a key setting of its own, two of one name apart");
+    if (at < 0) return;
+    static_cast<cfg::Key&>(*v->box->widgets[(size_t)at]->var).set(VK_F8);
+    script::press(v->box, at);
+    run_host(.3);
+    v = view_of("button.lua");
+    check(v && output_has(*v, "ping\t1") && !output_has(*v, "second"), "its key runs that button's function");
+
+    script::reload("button.lua");
+    run_host(.6);
+    v = view_of("button.lua");
+    const script::Widget* w = v && v->box && at < (int)v->box->widgets.size() ? v->box->widgets[(size_t)at].get() : nullptr;
+    check(w && w->var && static_cast<const cfg::Key&>(*w->var).get() == VK_F8, "kept with the script's settings");
+    script::turn_off("button.lua");
+    run_host(.2);
+}
+
+GK_TEST(99, "script host: game.stats, items, the spirit damage formula and icon marks") {
+    const fs::path dir = fs::path(folder()) / "scripts-stats";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    static game::World w;
+    scene::build(w);
+    static game::properties::Snapshot values;
+    scene::abilities(w, values);
+    scene::as_haze(w, values);
+    game::properties::publish(values);
+    w.time = now();
+    game::world::publish(w);
+
+    write(dir / "stats.lua",
+          "--@name Stats\n--@permission game.world\n--@permission game.stats\n--@permission draw.hud\n"
+          "function on_draw()\n"
+          "  local wd = game.world()\n"
+          "  print('me', wd.me.stats.spirit_power, wd.me.stats.spirit_damage, wd.me.stats.barrier, #wd.me.items)\n"
+          "  for _, h in ipairs(wd.heroes) do\n"
+          "    if h.name == 'Haze' and h.enemy then\n"
+          "      local hit = game.spirit_hit(100, h)\n"
+          "      print('haze', h.stats.spirit_resist, #h.items, h.items[1].id, h.items[1].name, h.items[1].active)\n"
+          "      print('hit', string.format('%.1f %.1f', hit.dealt, hit.to_health), hit.kills)\n"
+          "      print('caster', string.format('%.1f', game.spirit_hit(100, h, { stats = { spirit_damage = 50 } }).dealt))\n"
+          "      print('unknown', game.spirit_hit(100, h, {}))\n"
+          "      hud.marker(h.x, h.y, h.z, { icon = 'ability_sleep_dagger' })\n"
+          "      hud.marker(h.x, h.y, h.z, { icon = 'upgrade_target_stun', size = 9 })\n"
+          "      hud.marker(h.x, h.y, h.z, { icon = 'Haze' })\n"
+          "    elseif h.name == 'Abrams' then\n"
+          "      local hit = game.spirit_hit(100, h)\n"
+          "      print('abrams', string.format('%.1f %.1f', hit.dealt, hit.to_health), hit.kills, h.stats.barrier)\n"
+          "    end\n"
+          "  end\n"
+          "  print(pcall(hud.marker, 0, 0, 0, { icon = 'no_such_thing' }))\n"
+          "end\n");
+    script::start_manual(dir.string());
+    run_host(.2);
+    script::turn_on("stats.lua");
+    run_host(.4);
+    auto v = view_of("stats.lua");
+    check(v != nullptr, "the script is there");
+    if (!v) return;
+    check(output_has(*v, "me\t200\t0\t0\t0"), "your stats from the calculator, your barrier, your items (none)");
+    check(output_has(*v, "haze\t10\t2\tupgrade_target_stun\tKnockdown\ttrue"),
+          "an enemy's spirit resist, and the shop items it holds by game and shop name");
+    check(output_has(*v, "hit\t90.0 90.0\tfalse"), "100 spirit damage less 10 % resist: 90, short of 430 HP");
+    check(output_has(*v, "caster\t135.0"), "a caster with +50 % spirit damage: 150 less 10 %");
+    check(output_has(*v, "unknown\tnil"), "a caster with no stats: nil, not a guess");
+    check(output_has(*v, "abrams\t75.0 25.0\tfalse\t50"), "25 % resist, then a 50 barrier takes its share first");
+    check(output_has(*v, "no ability, item or hero is named \"no_such_thing\""), "an icon must name something");
+    std::shared_ptr<const script::Frame> frame;
+    if (v->box) {
+        std::lock_guard lk(v->box->mu);
+        frame = v->box->frame;
+    }
+    check(frame && frame->markers.size() == 3 && frame->markers[0].has_icon && !frame->markers[0].picture &&
+              frame->markers[0].size == 12 && frame->markers[1].picture && frame->markers[1].size == 9 &&
+              frame->markers[2].picture,
+          "icon marks: an ability's glyph at 12, an item's and a hero's pictures", "%zu",
+          frame ? frame->markers.size() : 0);
+
+    // Without game.stats: no stats, no items, and no formula.
+    write(dir / "plain.lua",
+          "--@name Plain\n--@permission game.world\n"
+          "function on_tick()\n"
+          "  local wd = game.world()\n"
+          "  print('plain', wd.me.stats, wd.heroes[1].items)\n"
+          "  print(pcall(game.spirit_hit, 1, {}))\n"
+          "end\n");
+    run_host(1.3);
+    script::turn_on("plain.lua");
+    run_host(.4);
+    auto plain = view_of("plain.lua");
+    std::string said;
+    if (plain)
+        for (const auto& l : plain->output) said += l + " | ";
+    check(plain && output_has(*plain, "plain\tnil\tnil") && output_has(*plain, "--@permission game.stats"),
+          "game.stats is asked for, not given", "state %d, %s: %s", plain ? (int)plain->state : -1,
+          plain ? plain->error.c_str() : "", said.c_str());
 
     values = {};
     game::properties::publish(values);

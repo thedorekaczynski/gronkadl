@@ -5,7 +5,10 @@
 
 Writes game/items.generated.h, the table game/items.cpp serves: each item's
 internal name (what the shop's `buyitem` takes), the name the shop shows, its
-id, tier, slot, cost, whether it is active, and whether it is sold.
+id, tier, slot, cost, whether it is active, whether it is sold, its own
+numbers (m_mapAbilityProperties: every value that isn't 0 or the default
+every ability carries, with the stat it adds to, m_eProvidedPropertyType)
+and the items it is built from (m_vecComponentItems).
 
 Everything comes from the game's files: scripts/abilities.vdata (an item is
 an ability whose m_eAbilityType is EAbilityType_Item), scripts/generic_data.vdata
@@ -40,6 +43,8 @@ TABLE = ROOT / "game" / "items.generated.h"
 LOC_ITEMS = "game/citadel/resource/localization/citadel_gc_mod_names/citadel_gc_mod_names_english.txt"
 SLOTS = {"EItemSlotType_WeaponMod": "Weapon", "EItemSlotType_Armor": "Vitality", "EItemSlotType_Tech": "Spirit"}
 PASSIVE = "CITADEL_ABILITY_ACTIVATION_PASSIVE"
+# Values every ability's property map carries when it doesn't use them.
+DEFAULTS = {"AbilityUnitTargetLimit": 1.0, "AbilityCooldownBetweenCharge": -1.0, "ChannelMoveSpeed": -1.0}
 
 
 def murmur2(data: bytes, seed: int = 0x31415926) -> int:
@@ -79,6 +84,22 @@ def tier_of(v) -> int:
     return int(s.rsplit("_", 1)[1]) if s.startswith("EModTier_") and s.rsplit("_", 1)[1].isdigit() else 0
 
 
+def numbers_of(v: dict) -> list[tuple[str, float, str]]:
+    """An item's own numbers: (name, value, the stat it adds to)."""
+    out = []
+    for key, p in (v.get("m_mapAbilityProperties") or {}).items():
+        if not isinstance(p, dict):
+            continue
+        try:
+            value = float(str(p.get("m_strValue", "")).strip())
+        except ValueError:
+            continue
+        if value == 0 or DEFAULTS.get(key) == value:
+            continue
+        out.append((key, value, str(p.get("m_eProvidedPropertyType") or "")))
+    return out
+
+
 def items_of(abilities: dict, generic: dict, names: dict) -> list[dict]:
     prices = [int(float(p)) for p in generic.get("m_nItemPricePerTier", [])]
     out = []
@@ -101,12 +122,31 @@ def items_of(abilities: dict, generic: dict, names: dict) -> list[dict]:
             "active": (v.get("m_eAbilityActivation") or PASSIVE) != PASSIVE,
             "sold": sold,
             "street_brawl": "ERequirementStreetBrawl" in str(v.get("m_eAbilityRequirements") or ""),
+            "numbers": numbers_of(v),
+            "parts": [p for p in (v.get("m_vecComponentItems") or []) if isinstance(p, str)],
         })
     out.sort(key=lambda i: i["name"])
     return out
 
 
+def c_float(v: float) -> str:
+    s = repr(float(v))
+    return s + "f" if ("." in s or "e" in s) else s + ".0f"
+
+
 def table(items: list[dict]) -> str:
+    ids = {i["name"]: i["id"] for i in items}
+    numbers, parts = [], []
+    rows = []
+    for i in items:
+        first, part_first = len(numbers), len(parts)
+        numbers += i["numbers"]
+        # A part the table doesn't hold (none today) is left out, not guessed.
+        parts += [ids[p] for p in i["parts"] if p in ids]
+        rows.append(
+            f"    {{{game_art.c_string(i['name'])}, {game_art.c_string(i['display'])}, 0x{i['id']:08X}u, {i['tier']}, "
+            f"Slot::{i['slot']}, {i['cost']}, {str(i['active']).lower()}, {str(i['sold']).lower()}, "
+            f"{str(i['street_brawl']).lower()}, {first}, {len(numbers) - first}, {part_first}, {len(parts) - part_first}}},")
     lines = [
         "// game/items.generated.h - written by tools/items.py from the installed game's",
         "// data (scripts/abilities.vdata, generic_data.vdata, the shop's names). Don't",
@@ -117,13 +157,20 @@ def table(items: list[dict]) -> str:
         "namespace gk::game::items {",
         "",
         f"inline constexpr Item kItems[{len(items)}] = {{",
+        *rows,
+        "};",
+        "",
+        f"inline constexpr Property kProperties[{len(numbers)}] = {{",
+        *(f"    {{{game_art.c_string(n)}, {c_float(v)}, {game_art.c_string(p)}}}," for n, v, p in numbers),
+        "};",
+        "",
+        f"inline constexpr uint32_t kParts[{len(parts)}] = {{",
+        *(f"    0x{p:08X}u," for p in parts),
+        "};",
+        "",
+        "} // namespace gk::game::items",
+        "",
     ]
-    for i in items:
-        lines.append(
-            f"    {{{game_art.c_string(i['name'])}, {game_art.c_string(i['display'])}, 0x{i['id']:08X}u, {i['tier']}, "
-            f"Slot::{i['slot']}, {i['cost']}, {str(i['active']).lower()}, {str(i['sold']).lower()}, "
-            f"{str(i['street_brawl']).lower()}}},")
-    lines += ["};", "", "} // namespace gk::game::items", ""]
     return "\n".join(lines)
 
 
@@ -152,7 +199,7 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="only say whether the table matches the installed game")
     a = ap.parse_args()
     text = build(source2.game_arg(a.game), Path(a.cli) if a.cli else source2.default_cli())
-    n = text.count("\n    {")
+    n = text.split("kProperties")[0].count("\n    {")   # the items, not their numbers
     if a.check:
         current = TABLE.read_text(encoding="utf-8") if TABLE.is_file() else ""
         if current != text:

@@ -32,6 +32,34 @@ const Item* by_id(uint32_t id) {
     return nullptr;
 }
 
+std::span<const Property> properties(const Item& it) {
+    return std::span<const Property>(kProperties).subspan(it.prop_first, it.prop_count);
+}
+
+bool property(const Item& it, std::string_view name, float& out) {
+    for (const Property& p : properties(it))
+        if (name == p.name) {
+            out = p.value;
+            return true;
+        }
+    return false;
+}
+
+std::span<const uint32_t> parts(const Item& it) {
+    return std::span<const uint32_t>(kParts).subspan(it.part_first, it.part_count);
+}
+
+int cost_with(const Item& it, const Item* const* held, int n) {
+    int cost = it.cost;
+    for (const uint32_t part : parts(it))
+        for (int i = 0; i < n; ++i)
+            if (held[i] && held[i]->id == part) {
+                cost -= held[i]->cost;
+                break;
+            }
+    return std::max(cost, 0);
+}
+
 bool plausible_name(std::string_view name) {
     if (name.empty() || name.size() > 63) return false;
     return std::all_of(name.begin(), name.end(),

@@ -1,7 +1,9 @@
 #include "tools/scene.h"
 #include "core/clock.h"
 #include "game/kit.h"
+#include "game/properties.h"
 #include "game/roster.h"
+#include "game/stats.h"
 #include "platform/steam.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
@@ -117,9 +119,15 @@ void build(game::World& w) {
     slot(haze, 3, 40, 162);       // the ultimate: 62 s left
     haze.slot[0].tiers = 2;       // two upgrades on the first, one on the second
     haze.slot[1].tiers = 1;
+    // Items held: Knockdown and Silence Wave on Haze, Spirit Sap on Abrams.
+    haze.items = 0;
+    for (const char* id : {"upgrade_target_stun", "upgrade_targeted_silence"})
+        haze.item[haze.items++] = game::properties::ability_id(id);
     w.hero[w.heroes++] = haze;
     game::Hero abrams = hero("Abrams", "tollbooth", {760, -260, 0}, 96, 1390, 1500, true);
     abrams.slot[3].known = abrams.slot[3].locked = true;   // not trained yet
+    abrams.items = 1;
+    abrams.item[0] = game::properties::ability_id("upgrade_spirit_sap");
     w.hero[w.heroes++] = abrams;
     game::Hero lost = hero("Vyper", "kettle", {1250, 40, 0}, 70, 600, 650, true);
     lost.dormant = true;
@@ -245,6 +253,55 @@ void abilities(game::World& w, game::properties::Snapshot& out) {
         add("AbilityChannelTime", 3, 3, pr::Source::Base);
     }
     out.time = now();
+}
+
+void as_haze(game::World& w, game::properties::Snapshot& out) {
+    namespace pr = game::properties;
+    namespace st = game::stats;
+    constexpr uint32_t kMe = 0x7000, kDagger = 0x7100;
+    w.local.pawn = kMe;
+    snprintf(w.local.hero, sizeof w.local.hero, "Haze");
+    game::Hero me = hero("Haze", "you", {0, 0, 0}, 78, w.local.health, w.local.max_health, false);
+    me.handle = kMe;
+    me.items = 0;         // read, and none held
+    slot(me, 0, 0, 0);    // Sleep Dagger: known, ready
+    me.slot[0].handle = kDagger;
+    if (w.heroes < game::kMaxHeroes) w.hero[w.heroes++] = me;
+
+    if (out.n < pr::kSnapAbilities && me.slot[0].kit) {
+        pr::AbilityValues& a = out.ability[out.n++];
+        a = {};
+        a.ability = kDagger;
+        a.pawn = kMe;
+        a.id = pr::ability_id(me.slot[0].kit->id);
+        pr::Named& v = a.value[a.n++];
+        snprintf(v.name, sizeof v.name, "Damage");
+        v.value = 505;
+        v.base = 65;
+        v.has_base = true;
+        v.source = pr::Source::Live;
+    }
+
+    // Spirit power, spirit damage out, spirit resist and barrier; every
+    // other stat read as 0.
+    auto put = [&](uint32_t pawn, float power, float resist, float barrier) {
+        if (out.heroes >= pr::kSnapHeroes) return;
+        pr::HeroStats& s = out.hero[out.heroes++];
+        s = {};
+        s.pawn = pawn;
+        for (int i = 0; i < st::kForScriptsCount; ++i) {
+            const char* k = st::kForScripts[i].key;
+            s.value[i] = !strcmp(k, "spirit_power") ? power : !strcmp(k, "spirit_resist") ? resist : 0;
+            s.known |= 1u << i;
+        }
+        s.barrier = barrier;
+        s.has_barrier = true;
+    };
+    for (int i = 0; i < w.heroes; ++i) {
+        const game::Hero& h = w.hero[i];
+        const bool abrams = !strcmp(h.name, "Abrams");
+        put(h.handle, h.handle == kMe ? 200.f : 40.f, abrams ? 25.f : 10.f, abrams ? 50.f : 0.f);
+    }
 }
 
 void props(game::World& w) {

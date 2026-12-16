@@ -56,6 +56,7 @@ constexpr Example kExamples[] = {
     {"world-radar.lua", GK_RES_SCRIPT_RADAR},
     {"dynamo-ult.lua", GK_RES_SCRIPT_DYNAMO},
     {"chat-presets.lua", GK_RES_SCRIPT_CHAT},
+    {"lethal-dagger.lua", GK_RES_SCRIPT_DAGGER},
 };
 
 bool is_example(const std::string& file) {
@@ -404,6 +405,15 @@ void service(Entry& e, double now) {
     }
     for (int w : presses) {
         if (w < 0 || w >= (int)r->box->widgets.size()) continue;
+        if (r->box->widgets[(size_t)w]->kind == Widget::Button) {
+            // A button's key: what its click does.
+            auto it = r->button_refs.find(w);
+            if (it == r->button_refs.end()) continue;
+            lua_getref(L, it->second);
+            call(e, 0);
+            if (!e.runner) return;
+            continue;
+        }
         lua_getglobal(L, "on_key");
         if (lua_type(L, -1) != LUA_TFUNCTION) {
             lua_pop(L, 1);

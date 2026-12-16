@@ -45,6 +45,7 @@ struct Pending {
     double sent_at = 0, held_at = 0;
     float speed_before = 0;
     int souls_before = -1;
+    int price = -1;           // what the table says it costs with what you hold (items::cost_with)
 } g;
 double g_next_poll = 0;
 Probe p_shop{"Developer", "Shop"};
@@ -120,13 +121,16 @@ void start(const std::string& request, const game::World& w, uintptr_t controlle
     g.item = item;
     g.speed_before = speed(w);
     g.souls_before = souls(controller);
+    const items::Item* held[64];
+    const int n = items::held(w.local.entity, held, 64);
+    g.price = n >= 0 ? items::cost_with(*item, held, n) : -1;
     // The name is the table's own (lowercase letters, digits, '_').
     const std::string line = (verb == "buy" ? "buyitem " : "giveitem ") + std::string(item->name);
     if (!items::plausible_name(item->name) || !game::console::post(line))
         return done("[shop] %s: not sent (%s)", item->name, game::console::status());
     g.sent_at = now();
-    GK_INFO("[shop] %s %s (%s, tier %d, %d souls): sent; souls %d, bullet speed %.0f u/s", verb.c_str(), item->name,
-            item->display, item->tier, item->cost, g.souls_before, g.speed_before);
+    GK_INFO("[shop] %s %s (%s, tier %d, %d souls, %d with what you hold): sent; souls %d, bullet speed %.0f u/s",
+            verb.c_str(), item->name, item->display, item->tier, item->cost, g.price, g.souls_before, g.speed_before);
 }
 
 void on_command(game::Command&) {
@@ -158,13 +162,17 @@ void on_command(game::Command&) {
     }
     if (t - g.held_at < kSettle) return;   // its modifiers land with the item
     float percent = 0;
-    const bool has_speed = game::properties::base_by_id(g.item->id, "BonusBulletSpeedPercent", percent);
+    const bool has_speed = items::property(*g.item, "BonusBulletSpeedPercent", percent);
     const float after = speed(w);
     p_shop.set("%s: held; bullet speed %.0f -> %.0f u/s", g.item->name, g.speed_before, after);
     char item_speed[64] = "";
     if (has_speed) snprintf(item_speed, sizeof item_speed, "; the item's BonusBulletSpeedPercent %.0f", percent);
-    done("[shop] %s (%s): held after %.2f s; souls %d -> %d; bullet speed %.0f -> %.0f u/s%s", g.item->name, g.item->display,
-         g.held_at - g.sent_at, g.souls_before, souls(controller), g.speed_before, after, item_speed);
+    const int souls_after = souls(controller);
+    done("[shop] %s (%s): held after %.2f s; souls %d -> %d (paid %d, the table's price %d); bullet speed %.0f -> %.0f "
+         "u/s%s",
+         g.item->name, g.item->display, g.held_at - g.sent_at, g.souls_before, souls_after,
+         g.souls_before >= 0 && souls_after >= 0 ? g.souls_before - souls_after : -1, g.price, g.speed_before, after,
+         item_speed);
 }
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::late + 30);
 

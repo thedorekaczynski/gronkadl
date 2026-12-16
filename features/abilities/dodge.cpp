@@ -1,7 +1,7 @@
 // features/abilities/dodge.cpp - Ivy's Stone Form cast by itself just before
 // an enemy ability or item lands on you that its invulnerability stops (the
-// Stone Form dodge card, dodge_card.cpp: Dodge, Against, Cast early by, and
-// the icons set apart from Against).
+// Stone Form dodge card, dodge_card.cpp: Dodge, Cast early by, and the icons
+// of what it dodges).
 //
 // Every command: the enemy abilities and items coming at you
 // (features/combat/threats: the server's casts and the projectiles in

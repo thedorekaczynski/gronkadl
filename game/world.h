@@ -57,6 +57,12 @@ struct Hero {
     // Its four signature slots: what sits there and the cooldown, re-read ten
     // times a second (game/abilities). Cooldowns are in World::clock's time.
     abilities::Slot slot[4]{};
+    // Every shop item it holds (game/items), by the token of its name (the
+    // items table's id), read with the slots: the client's entity for each,
+    // else the match server's. -1 when unread.
+    static constexpr int kMaxItems = 16;
+    uint32_t item[kMaxItems]{};
+    int8_t items = -1;
     int segments = 0;                  // the stick figure, world space; 0 when the rig didn't check out
     Segment segment[kMaxSegments]{};
 };

@@ -46,6 +46,7 @@ PermLook look_of(Perm p) {
     case Perm::GameWorld: return {ui::Icon::map, "World"};
     case Perm::GameAbilities: return {ui::Icon::wand, "Abilities"};
     case Perm::ChatSend: return {ui::Icon::comments, "Chat"};
+    case Perm::GameStats: return {ui::Icon::gauge, "Stats"};
     }
     return {ui::Icon::code, "?"};
 }
@@ -362,7 +363,10 @@ void declared(const View& v) {
         }
         case script::Widget::Button:
             ensure_card();
-            if (ui::button(w.label.c_str(), ui::Style::Secondary, w.help.empty() ? nullptr : w.help.c_str()))
+            if (w.var && w.var->type() == cfg::Type::Key
+                    ? ui::button(w.label.c_str(), (cfg::Key&)*w.var, ui::Style::Secondary,
+                                 w.help.empty() ? nullptr : w.help.c_str())
+                    : ui::button(w.label.c_str(), ui::Style::Secondary, w.help.empty() ? nullptr : w.help.c_str()))
                 script::click(v.box, (int)i);
             break;
         case script::Widget::Setting: {
@@ -410,8 +414,9 @@ void stop() { script::stop(); }
 GK_SUBSCRIBE(ev::startup, start, ev::order::last);
 GK_SUBSCRIBE(ev::shutdown, stop, ev::order::first);
 
-// A key a script's own key setting is set to: the script hears it (on_key).
-// Never consumed, and only keys the person chose for that script.
+// A key a script's own key setting is set to: the script hears it (on_key);
+// a button's key runs the button. Never consumed, and only keys the person
+// chose for that script.
 bool on_key(int vk, bool down) {
     if (!down || !vk) return false;
     std::vector<std::shared_ptr<const View>> list;

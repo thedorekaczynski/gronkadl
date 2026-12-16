@@ -15,13 +15,10 @@ bool among(uint32_t token, const uint32_t* list, int n) {
 
 bool stoppable(const T::Threat& t) { return t.delivery != T::Delivery::None && !t.through_invulnerable(); }
 
-bool by_rule(const T::Threat& t, Against a) {
-    switch (a) {
-    case Against::Ultimates: return t.has(T::Flag::Ultimate);
-    case Against::Disables: return t.does(kDisables) || t.delivery == T::Delivery::LockOn;
-    case Against::Everything: return true;
-    }
-    return false;
+bool by_rule(const T::Threat& t, uint8_t rule) {
+    if (rule & Against::Everything) return true;
+    if ((rule & Against::Ultimates) && t.has(T::Flag::Ultimate)) return true;
+    return (rule & Against::Disables) && (t.does(kDisables) || t.delivery == T::Delivery::LockOn);
 }
 
 bool wanted(const T::Threat& t, const Wants& w) {
@@ -33,7 +30,7 @@ bool wanted(const T::Threat& t, const Wants& w) {
 bool wanted(const threats::Danger& d, const Wants& w) {
     if (!d.stoppable) return false;
     // A projectile whose ability isn't known: only when everything counts.
-    return d.threat ? wanted(*d.threat, w) : w.rule == Against::Everything;
+    return d.threat ? wanted(*d.threat, w) : (w.rule & Against::Everything) != 0;
 }
 
 int decide(const threats::Danger* d, int n, const Cover& c, float early, const Wants& w) {

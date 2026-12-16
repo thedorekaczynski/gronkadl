@@ -16,7 +16,9 @@ ui.card("Clock")
 ui.choice("style", "Style", { "24-hour", "12-hour" }, "24-hour")
 ui.toggle("seconds", "Show seconds", false)
 ui.toggle("date", "Show the date", true)
-ui.key("toggle", "Show / hide", "F7", "Press it in game to show or hide the clock.")
+-- No default key: give it one in the menu. A default could take a key the
+-- game already uses (F7 opens its console).
+ui.key("toggle", "Show / hide", nil, "Give it a key, then press it in game to show or hide the clock.")
 
 -- 2. A panel on the game screen. Drag it, or its corner to resize it, while
 --    the menu is open; it remembers where you put it.

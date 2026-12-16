@@ -68,6 +68,10 @@ struct Hero {
     uint16_t form_first, form_count;  // its forms in forms()
 };
 
+// A white glyph drawn by tools/game_art.py, for what the icon font has none
+// of ("cone").
+struct Mark { const char* name; Cell icon; };
+
 std::span<const Hero> heroes();         // by display name
 std::span<const Ability> abilities();
 // Every active item the shop sells, as an Ability with no hero (slot -1):
@@ -79,6 +83,7 @@ const Hero* hero(const char* code);           // by internal name
 const Hero* hero_named(const char* name);     // by display name ("Mo & Krill")
 const Hero* hero_by_id(int id);               // by m_HeroID; null for 0 or one we don't know
 const Ability* ability(const char* id);       // by the game's name, in any kit
+const Mark* mark(const char* name);           // null for one not drawn
 
 // A hero's own four (form 0) in slot order; nullptr past what it has.
 const Ability* signature(const Hero& h, int slot);

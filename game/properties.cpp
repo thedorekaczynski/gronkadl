@@ -9,6 +9,8 @@
 #include "game/layout.h"
 #include "game/local.h"
 #include "game/command.h"
+#include "game/modifiers.h"
+#include "game/stats.h"
 #include "game/vdata.h"
 #include "game/world.h"
 #include "platform/events.h"
@@ -588,6 +590,12 @@ const AbilityValues* Snapshot::find(uint32_t pawn, uint32_t id) const {
     return nullptr;
 }
 
+const HeroStats* Snapshot::stats_of(uint32_t pawn) const {
+    for (int i = 0; i < heroes; ++i)
+        if (pawn && hero[i].pawn == pawn) return &hero[i];
+    return nullptr;
+}
+
 namespace {
 
 // The VData's list into `out`, each with its base; `f(prop, named)` after
@@ -655,7 +663,7 @@ void collect(uintptr_t ability, AbilityValues& out) {
 
 namespace {
 
-std::atomic<double> g_wanted{-10};
+std::atomic<double> g_wanted{-10}, g_stats_wanted{-10};
 Triple<Snapshot> g_snapshot;
 double g_next_publish = 0;
 
@@ -668,7 +676,26 @@ struct HeroValues {
     AbilityValues ability[4];
 };
 HeroValues g_heroes[kMaxHeroes];
+HeroStats g_stats[kMaxHeroes];
 int g_next_hero = 0;
+static_assert(stats::kForScriptsCount <= kSnapStats && kMaxHeroes <= kSnapHeroes);
+
+// A hero's stats, one calculator call each, and its barrier.
+void refresh_stats(const Hero& h, HeroStats& out) {
+    out = {};
+    out.pawn = h.handle;
+    const uintptr_t pawn = ents::from_handle(h.handle);
+    if (!pawn) return;
+    for (int i = 0; i < stats::kForScriptsCount; ++i) {
+        const enums::Value& id = stats::kForScripts[i].stat;
+        float v = 0;
+        if (id.usable() && stat(pawn, id, v)) {
+            out.value[i] = v;
+            out.known |= 1u << i;
+        }
+    }
+    out.has_barrier = modifiers::barrier(pawn, out.barrier);
+}
 
 void refresh(const Hero& h, HeroValues& out) {
     out.pawn = h.handle;
@@ -691,20 +718,26 @@ void refresh(const Hero& h, HeroValues& out) {
 
 void build(game::Command&) {
     const double t = now();
-    if (t - g_wanted.load(std::memory_order_relaxed) > 1) return;
+    const bool values = t - g_wanted.load(std::memory_order_relaxed) <= 1;
+    const bool hero_stats = t - g_stats_wanted.load(std::memory_order_relaxed) <= 1;
+    if (!values && !hero_stats) return;
     const World& w = world::for_command();
     if (w.heroes > 0) {
         const int i = g_next_hero++ % w.heroes;
-        refresh(w.hero[i], g_heroes[i]);
+        if (values) refresh(w.hero[i], g_heroes[i]);
+        if (hero_stats) refresh_stats(w.hero[i], g_stats[i]);
     }
     if (t < g_next_publish) return;
     g_next_publish = t + .25;
     Snapshot& s = g_snapshot.back();
     s.n = 0;
+    s.heroes = 0;
     for (int i = 0; i < w.heroes; ++i) {
+        // Not refreshed since this hero took the place: left out.
         const HeroValues& hv = g_heroes[i];
-        if (hv.pawn != w.hero[i].handle) continue;   // not refreshed since this hero took the place
-        for (int k = 0; k < hv.n && s.n < kSnapAbilities; ++k) s.ability[s.n++] = hv.ability[k];
+        if (values && hv.pawn == w.hero[i].handle)
+            for (int k = 0; k < hv.n && s.n < kSnapAbilities; ++k) s.ability[s.n++] = hv.ability[k];
+        if (hero_stats && g_stats[i].pawn == w.hero[i].handle && s.heroes < kSnapHeroes) s.hero[s.heroes++] = g_stats[i];
     }
     s.time = t;
     g_snapshot.publish();
@@ -714,6 +747,7 @@ GK_SUBSCRIBE(game::on_command, build, ev::order::late);
 } // namespace
 
 void want() { g_wanted.store(now(), std::memory_order_relaxed); }
+void want_stats() { g_stats_wanted.store(now(), std::memory_order_relaxed); }
 const Snapshot& for_scripts() { return g_snapshot.acquire(); }
 void publish(const Snapshot& s) {
     g_snapshot.back() = s;

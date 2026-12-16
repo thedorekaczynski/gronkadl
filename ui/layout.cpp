@@ -1,6 +1,7 @@
 // Layout: columns, cards, rows, gears and the read-only rows.
 #include "ui/internal.h"
 #include "ui/menu.h"
+#include "ui/profile.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -41,6 +42,7 @@ void end_card() {
     flush_label();
     Card& c = g.card;
     if (!c.open) return;
+    profile::end_card();
     c.open = false;
     if (!c.shown) return;
     const Metrics& m = M();
@@ -56,6 +58,11 @@ void end_card() {
     g.coly[c.col] = bottom + m.card_gap;
 }
 
+Rect key_hint_rect(const PendingLabel& l) {
+    const float x = std::round(l.at.x + tw(l.text, F_Label) + 8);
+    return {x, l.row.y + std::round((l.row.h - 16) * .5f), 22, 16};
+}
+
 void flush_label() {
     PendingLabel& l = g.label;
     if (!l.set) return;
@@ -66,6 +73,24 @@ void flush_label() {
     if (l.icon != Icon::None) icon(l.icon_at, l.icon, mix(c.muted, c.accent, .35f + .65f * l.lit), F_Icon);
     const Color ink = mix(c.muted, c.label, .5f + .5f * l.lit);
     const bool cut = text_fade(l.at, l.text, mix(ink, c.text, l.hover * .6f), F_Label, l.maxw, l.bg);
+    if (l.hint) {
+        // An unbound switch's key, where the label's room still holds it.
+        const Rect h = key_hint_rect(l);
+        const bool fits = !cut && h.r() <= l.at.x + l.maxw;
+        snap(l.hint_id ^ 2, fits ? 1.f : 0.f);
+        if (fits) {
+            const Press hp = behave(l.hint_id, h);
+            const float hv = ease_bool(l.hint_id ^ 1, hp.hovered, motion().hover);
+            R().rect(h, A(alpha(c.chip, .5f + .5f * hv)), M().radius_sm);
+            icon(h.center(), Icon::keyboard, mix(c.faint, c.label, hv), F_IconSmall);
+            if (hp.hovered) {
+                g.cursor = 2;
+                snprintf(g.tip, sizeof g.tip, "Give it a key");
+                g.tip_owner = l.hint_id; g.tip_anchor = h; g.tip_set = true;
+            }
+            if (hp.clicked) context_menu_for(l.hint, l.row);
+        }
+    }
     g.alpha = saved;
     if (cut && l.row.contains(In().mouse) && !blocked() && !g.tip_set) {
         // The full label, then the help, when the label had to be cut.
@@ -152,6 +177,7 @@ bool card(const char* title, const char* tag) {
     g.lay.y = c.top + m.card_title_h;
     g.lay.bg = C().surface;
     g.row_id = 0;
+    profile::begin_card(title);
     if (!g.filter) card_title();
     return true;
 }

@@ -209,8 +209,13 @@ void draw_context_menu() {
     // Which setting this is.
     text({g.lay.x + 8, g.lay.y + 5}, var->label(), c.text, F_Label);
     g.lay.y += font_h(F_Label) + 8;
-    text({g.lay.x + 8, g.lay.y}, var->path(), c.faint, F_Caption);
-    g.lay.y += font_h(F_Caption) + 6;
+    // Its path in the config; a script's own setting has none of ours.
+    if (!(var->flags() & cfg::Detached)) {
+        text({g.lay.x + 8, g.lay.y}, var->path(), c.faint, F_Caption);
+        g.lay.y += font_h(F_Caption) + 6;
+    } else {
+        g.lay.y -= 2;
+    }
     menu_divider();
 
     bool close = false;
@@ -236,6 +241,18 @@ void draw_context_menu() {
             if (bind) binds::set(b, bind->vk, mode ? binds::Mode::Toggle : binds::Mode::Hold);
         }
         g.lay.y += mr.h + 2;
+        menu_divider();
+    } else if (var->type() == cfg::Type::Key) {
+        // A key setting (a script button's key among them): set it here.
+        auto* k = static_cast<cfg::Key*>(var);
+        int vk = k->get();
+        const Rect r{g.lay.x, g.lay.y, g.lay.w, M().item_h + 2};
+        icon({r.x + 13, r.center().y}, Icon::keyboard, c.muted, F_IconSmall);
+        text({r.x + 28, r.y + std::round((r.h - font_h(F_Body)) * .5f)}, "Key", c.label, F_Body);
+        const Rect chip{r.r() - 104, r.y + 3, 104, r.h - 6};
+        if (key_chip(id_of("key"), chip, &vk, true)) k->set(vk);
+        record(id_of("key"), chip, 'm', "Key", false);
+        g.lay.y += r.h + 2;
         menu_divider();
     }
 

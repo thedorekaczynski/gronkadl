@@ -19,7 +19,7 @@ void general() {
 
     ui::card("Targets");
     ui::toggle(heroes, ui::Icon::user);
-    ui::toggle(troopers, ui::Icon::users);
+    ui::toggle(troopers, ui::Icon::trooper);
     ui::toggle(orbs, ui::Icon::circle_dot);
     ui::toggle(enemies_only, ui::Icon::skull);
     ui::toggle(visible_only, ui::Icon::eye);

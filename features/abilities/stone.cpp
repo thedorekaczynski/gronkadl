@@ -326,7 +326,7 @@ void on_command(game::Command& c) {
     const float top_speed = top && top.v > 1 && top.v < 5000 ? top.v : kStoneSpeedBase;
     // Their velocity as sent: the predicted field is 0 on every pawn but yours.
     if (!stone_move(me, game::velocity_of(w.local.entity, true), them, game::velocity_of(te, false), c.yaw, top_speed,
-                    stone_lead.get(), speed_share, g_flight.track, m))
+                    kStoneClose, speed_share, g_flight.track, m))
         return p_stone.set("in Stone Form; the move didn't compute");
     if (!c.set_move(m.forward, m.left)) return p_stone.set("in Stone Form; the move write failed");
     if (!g_flight.commands) {

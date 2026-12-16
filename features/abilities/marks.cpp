@@ -9,7 +9,11 @@
 //     leap;
 //   Assassinate: the charge that kills them under the icon ("62%"); yellow
 //     until you are scoped with the ultimate ready and charged that far (the
-//     charge Trigger fires at); none when a full charge doesn't kill.
+//     charge Trigger fires at); none when a full charge doesn't kill;
+//   an aimed ability's Ready mark: green while casting it now would land
+//     (ready, in its range and in sight, sure with Sure hits only, and with
+//     Only when it kills, its Damage takes their health), aimed the way its
+//     cast assist would aim it (cast_aim.h), with the assist off too.
 // An enemy that can't be hurt now gets none. A grey icon with "?" is a mark
 // whose numbers didn't read.
 // Spirit damage goes through combat/damage (your amplification, their
@@ -21,10 +25,13 @@
 // calculator are calls into the game); drawn on the render thread.
 #include "core/clock.h"
 #include "core/mem.h"
+#include "features/abilities/cast_aim.h"
 #include "features/abilities/hero_values.h"
 #include "features/abilities/marks_live.h"
 #include "features/abilities/settings.h"
 #include "features/combat/damage.h"
+#include "features/combat/sight.h"
+#include "features/combat/targets.h"
 #include "features/esp/marks.h"
 #include "game/command.h"
 #include "game/entities.h"
@@ -47,6 +54,7 @@ namespace gk::abilities {
 namespace {
 
 namespace ab = game::abilities;
+namespace kit = game::kit;
 constexpr float kM = game::properties::kUnitsPerMetre;
 
 // One meaning each: green, do it now; yellow, it would but not yet (still
@@ -87,18 +95,101 @@ void add(HeroMarks& m, const game::kit::Ability* kit, Color c, const char* fmt =
     va_end(a);
 }
 
-void build(const game::World& w) {
+// ---- ready marks: an aimed ability that would land now ----
+
+// One of your aimed abilities with its ready mark on, and ready to cast; the
+// enemies in its sight, each with the point its card aims at.
+struct Ready {
+    int slot = -1;
+    const Aimed* m = nullptr;
+    float delay = 0;              // AbilityCastDelay, seconds
+    float range = 0;              // AbilityCastRange, units; 0 when it doesn't read
+    float damage = 0;             // its Damage now
+    bool damage_known = false;
+    combat::Target seen[32];
+    int n = 0;
+};
+
+int ready_slots(const game::World& w, const game::Command& c, const ab::Slot (&slots)[4], Ready (&out)[4]) {
+    int n = 0;
+    if (!c.has_eye) return 0;
+    for (int i = 0; i < 4; ++i) {
+        const ab::Slot& sl = slots[i];
+        const kit::Ability* a = sl.kit;
+        const Assist* as = a ? assist_of(*a) : nullptr;
+        if (!a || !as || !as->aimed || !a->aimed() || !sl.entity || !as->aimed->ready) continue;
+        if (!sl.known || sl.locked || sl.remaining(w.clock) > 0 || sl.charges == 0) continue;
+        Ready& r = out[n++];
+        r = {};
+        r.slot = i;
+        r.m = as->aimed;
+        bool live = false;
+        casting::delay_left(sl.entity, w, r.delay, live);
+        if (const game::properties::Value v = game::properties::get(sl.entity, "AbilityCastRange"); v && v.v > 0)
+            r.range = v.v;
+        if (r.m->ready_kills)
+            if (const game::properties::Value v = game::properties::get(sl.entity, "Damage"); v && v.v > 0) {
+                r.damage = v.v;
+                r.damage_known = true;
+            }
+        combat::Filter flt;
+        flt.heroes = true;
+        flt.enemies_only = true;
+        const int p = r.m->point.get();
+        flt.point = p == AimHead ? combat::Point::Head : p == AimPelvis ? combat::Point::Pelvis : combat::Point::Chest;
+        combat::want(flt);
+        const game::Angles view{c.pitch, c.yaw};
+        r.n = combat::sight::filter(w, r.seen, combat::gather(w, c.eye, view, flt, r.seen, 32), flt.point,
+                                    {(bool)r.m->visible_only, combat::sight::Without::Refuse});
+    }
+    return n;
+}
+
+// Whether `r`'s cast from `eye` lands on the hero at `index` now: 1 yes, 0
+// no, -1 can't tell (its damage or their resist didn't read).
+int lands(const game::World& w, V3 eye, const ab::Slot& sl, const Ready& r, int index, bool spirit_known,
+          float out_pct, float resist, float barrier) {
+    const combat::Target* t = nullptr;
+    for (int k = 0; k < r.n && !t; ++k)
+        if (r.seen[k].index == index) t = &r.seen[k];
+    if (!t) return 0;   // out of sight
+    const casting::Aim aim = casting::aim_for(w, eye, *sl.kit, sl.entity, *t, r.delay);
+    if (!aim.ok) return 0;   // out of its projectile's reach, or no direction to them
+    if (r.range > 0 && distance(eye, aim.meet) > r.range) return 0;
+    int verdict = 1;
+    if (r.m->ready_kills) {
+        if (!r.damage_known || !spirit_known) verdict = -1;
+        else if (!combat::kills(combat::spirit_hit(r.damage, out_pct, resist, barrier), w.hero[index].health, 0))
+            return 0;
+    }
+    // The costliest last: every way they could move.
+    if (r.m->sure && sl.kit->aim == kit::Aim::Projectile) {
+        combat::Sure s;
+        const char* why = "";
+        if (!casting::sure_of(w, eye, sl.entity, *t, aim, r.delay, s, why)) return 0;
+    }
+    return verdict;
+}
+
+void build(const game::World& w, const game::Command& c) {
     MarksLive& L = marks_live.back();
     L = {};
     L.time = now();
-    const bool any = owl_esp || owl_notify || blow_esp || snipe_esp;
-    if (!any || !w.in_match || !w.local.valid || !w.local.entity) {
+    if (!w.in_match || !w.local.valid || !w.local.entity) {
         marks_live.publish();
         return;
     }
     ab::Slot slots[4];
     if (!ab::signature(w.local.entity, slots)) {
         p_marks.set("your abilities are unreadable");
+        marks_live.publish();
+        return;
+    }
+    static Ready armed[4];
+    const int n_ready = ready_slots(w, c, slots, armed);
+    const bool any = owl_esp || owl_notify || blow_esp || snipe_esp || n_ready > 0;
+    if (!any) {
+        p_marks.set("none on");
         marks_live.publish();
         return;
     }
@@ -173,6 +264,15 @@ void build(const game::World& w) {
                 if (need <= 1) add(m, slots[s_snipe].kit, ready ? kReady : kNotYet, "%.0f%%", need * 100);
             }
         }
+        for (int k = 0; k < n_ready && !immune; ++k) {
+            const ab::Slot& sl = slots[armed[k].slot];
+            const int v = lands(w, c.eye, sl, armed[k], i, spirit_known, out_pct, resist, barrier);
+            if (v > 0) add(m, sl.kit, kReady);
+            else if (v < 0) {
+                add(m, sl.kit, kUnknown, "?");
+                ++unknown;
+            }
+        }
         if (m.n) {
             ++L.n;
             ++marked;
@@ -183,12 +283,12 @@ void build(const game::World& w) {
     marks_live.publish();
 }
 
-void on_command(game::Command&) {
+void on_command(game::Command& c) {
     static double next = 0;
     const double t = now();
     if (t < next) return;
     next = t + .1;
-    build(game::world::for_command());
+    build(game::world::for_command(), c);
 }
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat + 20);
 

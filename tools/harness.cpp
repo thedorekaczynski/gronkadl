@@ -36,6 +36,7 @@
 #include "ui/menu.h"
 #include "ui/pages.h"
 #include "ui/prefs.h"
+#include "ui/profile.h"
 #include "ui/theme.h"
 #include <d3d11.h>
 #include <wincodec.h>
@@ -399,12 +400,15 @@ void marks_engaged() {
     // Each mark is its ability's icon in the mark's colour; a value under it
     // when it has a number (features/abilities/marks.cpp).
     struct Mark { const char* ability; Color color; const char* value; };
-    struct Want { const char* hero; Mark a, b; };
+    struct Want { const char* hero; Mark a, b, c; };
+    // Haze's third: a Ready mark (an aimed ability that lands now).
     const Want want[] = {
         {"Haze", {"citadel_ability_hornet_snipe", rgb(0x5ee07a), "48%"},
-         {"citadel_ability_shiv_killing_blow", rgb(0x5ee07a), ""}},
-        {"Abrams", {"citadel_ability_hornet_snipe", rgb(0xffd166), "62%"}, {"ability_guided_arrow", rgb(0xffd166), ""}},
-        {"Vyper", {"citadel_ability_hornet_snipe", rgb(0xffd166), "85%"}, {"ability_guided_arrow", rgb(0xb8c0cc, .8f), "?"}},
+         {"citadel_ability_shiv_killing_blow", rgb(0x5ee07a), ""}, {"ability_sleep_dagger", rgb(0x5ee07a), ""}},
+        {"Abrams", {"citadel_ability_hornet_snipe", rgb(0xffd166), "62%"}, {"ability_guided_arrow", rgb(0xffd166), ""},
+         {nullptr, {}, ""}},
+        {"Vyper", {"citadel_ability_hornet_snipe", rgb(0xffd166), "85%"}, {"ability_guided_arrow", rgb(0xb8c0cc, .8f), "?"},
+         {nullptr, {}, ""}},
     };
     auto put = [](abilities::Tag& t, const Mark& m) {
         t.kit = game::kit::ability(m.ability);
@@ -419,6 +423,7 @@ void marks_engaged() {
             put(m.tag[0], x.a);
             put(m.tag[1], x.b);
             m.n = 2;
+            if (x.c.ability) put(m.tag[m.n++], x.c);
         }
     abilities::marks_live.back() = L;
     abilities::marks_live.publish();
@@ -509,6 +514,7 @@ void scripts_on(bool on) {
     scene::build(g_script_world);
     scene::props(g_script_world);
     scene::abilities(g_script_world, g_script_values);
+    scene::as_haze(g_script_world, g_script_values);
     game::properties::publish(g_script_values);
     g_script_world.time = now();
     game::world::publish(g_script_world);
@@ -711,12 +717,29 @@ int main(int argc, char** argv) {
         }},
         {"hero-list", [] { open_hero("Vindicta"); B.shot("hero-vindicta"); }},
         {"hero-dodge", [] {
-            // Ivy's Stone Form dodge beside Stone Form: out of a match only the
-            // items, in one each enemy's abilities; an icon's tooltip, and a
-            // click setting it apart from Against.
+            // Ivy's Stone Form dodge beside Stone Form: out of a match a line
+            // saying where the icons come from, in one each enemy's abilities
+            // and the items they hold; an ability's and an item's tooltip, and
+            // a click flipping one.
             set("ivy.dodge", "On");
             open_hero("Ivy");
             B.shot("Ivy-dodge");
+            {
+                // Out of a match: any hero's abilities, picked to set ahead
+                // (the first hero, by the keys), then back to none.
+                const Rect r = B.item("Hero");
+                B.click({r.r() - 40, r.center().y});
+                B.frames(10);
+                B.key(VK_DOWN);
+                B.key(VK_RETURN);
+                B.frames(20);
+                B.shot("Ivy-dodge-hero");
+                B.click({r.r() - 40, r.center().y});
+                B.frames(10);
+                B.key(VK_UP);
+                B.key(VK_RETURN);
+                B.frames(20);
+            }
             esp_scene(true);
             open_hero("Ivy");
             B.shot("Ivy-dodge-match");
@@ -725,11 +748,18 @@ int main(int argc, char** argv) {
                 if (it.kind == 'v' && !strcmp(it.label, "dodge-grid")) grid = &it;
             if (!grid) fprintf(stderr, "  ! no dodge grid on Ivy's page\n");
             else {
-                // The first enemy's first ability: right of their portrait.
-                const Point first{grid->rect.x + 31 + 13, grid->rect.y + 13};
+                // The first enemy's first ability: right of their portrait,
+                // under the caption.
+                const Point first{grid->rect.x + 31 + 13, grid->rect.y + 18 + 13};
                 B.move(first);
                 B.frames(60);
                 B.shot("Ivy-dodge-tooltip");
+                // The first item, one Haze holds: the items' first line,
+                // under three enemy lines and the items' label.
+                const Point item{grid->rect.x + 13, grid->rect.y + 18 + 3 * 31 + 4 + 18 + 13};
+                B.move(item);
+                B.frames(60);
+                B.shot("Ivy-dodge-item");
                 B.click(first);
                 B.move({4, 4});
                 B.frames(20);
@@ -740,7 +770,7 @@ int main(int argc, char** argv) {
                 if (off) off->format(a, sizeof a);
                 if (on) on->format(b, sizeof b);
                 fprintf(stderr, "  dodge picks: off [%s] on [%s]\n", a, b);
-                B.click(first);   // back to the rule
+                B.click(first);   // back to the default
                 B.frames(10);
             }
             esp_scene(false);
@@ -749,7 +779,7 @@ int main(int argc, char** argv) {
         {"hero-pages", [] {
             // Some abilities on, so both switch states and both of Assassinate's
             // modes show.
-            set("abilities.citadel_ability_hornet_chain.on", "On");
+            set("abilities.citadel_ability_hornet_sting.on", "On");
             set("abilities.citadel_ability_hornet_snipe.on", "On");
             set("abilities.citadel_ability_hornet_snipe.mode", "pSilent");
             set("abilities.ability_werewolf_unloadgun.on", "On");
@@ -810,8 +840,62 @@ int main(int argc, char** argv) {
             B.key(VK_ESCAPE); B.frames(20);
         }},
         {"settings", [] { go("Settings", "Menu"); B.shot("settings-menu"); }},
+        {"menu-cost", [] {
+            // Every page and tab opened, then what each costs to build, the
+            // slowest first (Developer / Menu shows the same).
+            ui::prefs::developer.set(true);
+            B.frames(4);
+            ui::profile::reset();
+            for (const ui::detail::CategoryInfo& cat : ui::detail::categories())
+                for (const ui::detail::PageInfo& p : cat.pages) {
+                    if (!strcmp(cat.name, "Heroes")) {
+                        open_hero(p.name);
+                        continue;
+                    }
+                    for (const ui::detail::TabInfo& t : p.tabs) go(cat.name, p.name, t.name);
+                }
+            const ui::profile::Total t = ui::profile::menu();
+            fprintf(stderr, "  menu cost: %.2f ms a frame, worst %.2f, over %llu frames\n", t.avg_us / 1000,
+                    t.max_us / 1000, (unsigned long long)t.frames);
+            int n = 0;
+            for (const ui::profile::Row& r : ui::profile::rows()) {
+                if (n++ == 12) break;
+                fprintf(stderr, "    %6.3f ms (worst %6.3f)  %s%s%s\n", r.avg_us / 1000, r.max_us / 1000, r.page.c_str(),
+                        r.card.empty() ? "" : ": ", r.card.c_str());
+            }
+            go("Developer", "Menu");
+            B.shot("developer-menu");
+        }},
+        {"menu-size", [] {
+            // Dragging Menu size: the menu keeps its size while the button is
+            // held (only the number follows), and takes the new one on release.
+            go("Settings", "Menu");
+            const float before = ui::scale();
+            const Rect r = B.item("Menu size");
+            const Point from{r.x + r.w * .34f, r.b() - 10}, to{r.x + r.w * .67f, r.b() - 10};
+            B.hold(from, to, 6);
+            const float held = ui::scale();
+            B.shot("menu-size-held");
+            B.release(to);
+            B.frames(6);
+            const float after = ui::scale();
+            B.shot("menu-size-released");
+            fprintf(stderr, "  %s menu size: %.3f, %.3f while held, %.3f released\n",
+                    held == before && after > before ? "PASS" : "FAIL", before, held, after);
+            set("menu.scale", "1");
+            B.frames(4);
+        }},
         {"config", [] { go("Settings", "Config"); B.shot("settings-config"); }},
-        {"binds", [] { go("Settings", "Binds"); B.shot("settings-binds"); }},
+        {"binds", [] {
+            go("Settings", "Binds");
+            B.shot("settings-binds");
+            // An unbound switch shows a faint key after its label on hover.
+            go("Combat", "Aim", "General");
+            const Rect r = B.item("Visible only", 't');
+            B.move({r.x + 60, r.center().y});
+            B.frames(12);
+            B.shot("keybind-hint");
+        }},
         {"scroll", [] { go("Combat", "Aim", "General"); B.wheel(B.center("Soul orbs"), -3); B.frames(30); B.shot("scrolled"); }},
         {"search", [] {
             go("Combat", "Aim", "General");
@@ -1197,6 +1281,23 @@ int main(int argc, char** argv) {
             B.shot("scripts-page-radar");
             go("Scripts", "Met before");
             B.shot("scripts-page-met");
+            // A key on a script's button: right-click it, the Key chip, a key.
+            go("Scripts", "Chat presets");
+            {
+                const Rect r = B.item("Send now", 'u');
+                B.rclick(r.center());
+                B.frames(10);
+                B.shot("scripts-button-menu");
+                B.click(B.item("Key", 'm').center());
+                B.frames(6);
+                B.key(VK_F8);
+                B.frames(10);
+                B.key(VK_ESCAPE);
+                B.frames(10);
+                B.shot("scripts-button-key");
+                go("Settings", "Binds");
+                B.shot("settings-binds-scripts");
+            }
             scripts_off();
         }},
         {"scripts-hud", [] {
@@ -1213,6 +1314,23 @@ int main(int argc, char** argv) {
             ui::show_menu(false);
             run_for(1);
             B.shot("scripts-hud", {0, 0, 1920, 1080});
+            {
+                // You are Haze here: Sleep Dagger's icon over the enemy Haze.
+                std::vector<std::shared_ptr<const script::View>> list;
+                script::views(list);
+                for (const auto& v : list) {
+                    if (v->file != "lethal-dagger.lua") continue;
+                    size_t marks = 0;
+                    std::string status;
+                    if (v->box) {
+                        std::lock_guard lk(v->box->mu);
+                        marks = v->box->frame ? v->box->frame->markers.size() : 0;
+                        for (const std::string& s : v->box->stats) if (!s.empty()) status = s;
+                    }
+                    fprintf(stderr, "  %s lethal-dagger: %zu marks, state %d, \"%s\" %s\n", marks == 1 ? "PASS" : "FAIL",
+                            marks, (int)v->state, status.c_str(), v->error.c_str());
+                }
+            }
 
             // The menu open: a pointer, so the graphs answer it.
             ui::show_menu(true);

@@ -4,6 +4,7 @@
 #include "ui/internal.h"
 #include "ui/pages.h"
 #include "ui/prefs.h"
+#include "ui/profile.h"
 #include "platform/config.h"
 #include "platform/notice.h"
 #include <atomic>
@@ -503,7 +504,12 @@ void draw_content(Rect area, uint64_t view) {
 
 // ---- frame ------------------------------------------------------------------------------------------
 void begin(gfx::Renderer& r, gfx::Input& in, double time, float width_px, float height_px) {
-    const float scale = std::clamp(height_px / 1080.f, .75f, 3.f) * user_scale();
+    // Menu size takes effect once the mouse button is up. Resized under a
+    // held button, the menu moves the slider being dragged, which changes
+    // the size again, back and forth.
+    static float s_user = 0;
+    if (!in.down || s_user == 0) s_user = user_scale();
+    const float scale = std::clamp(height_px / 1080.f, .75f, 3.f) * s_user;
     const int gen = font_generation();
     if (scale != g_baked || gen != g_baked_gen || g_scale == 0) {
         r.set_fonts(font_specs(), scale);
@@ -522,6 +528,11 @@ void draw_menu() {
     const double since_hide = g.time - g_hidden_at;
     if (!g_visible && since_hide > .12) return;
     if (categories().empty()) return;
+    // Developer / Menu: what building it all costs, every return included.
+    struct Timed {
+        Timed() { profile::begin_menu(); }
+        ~Timed() { profile::end_menu(); }
+    } timed;
     // A page came or went (a script's): where we are is found again by name.
     static uint64_t s_tree = 0;
     if (!g_where_loaded || s_tree != tree_version()) {

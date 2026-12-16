@@ -54,23 +54,17 @@ cfg::Float stone_range{"ivy.range", "Range", 800, {.lo = 200, .hi = 3000, .fmt =
 cfg::Float stone_strength{"ivy.speed", "Speed", 100, {.lo = 10, .hi = 100, .fmt = "%.0f%%", .step = 5},
                           "How much of Stone Form's movement speed it may use. Under 100% you may not keep up "
                           "with a hero running away."};
-cfg::Float stone_lead{"ivy.close_s", "Closing time", .25f, {.lo = .1f, .hi = .75f, .fmt = "%.2f s", .step = .05f},
-                      "How fast it closes the gap: about two-thirds of it in this time, while matching the "
-                      "target's own movement. Shorter is snappier; close to them it slows down anyway, so you "
-                      "don't sail past."};
 cfg::Bool stone_dodge{"ivy.dodge", "Dodge", false,
-                      "Casts Stone Form by itself just before an enemy ability lands on you that its "
-                      "invulnerability stops: Telekinesis, Death Slam's lock, a stun. Invulnerability starts as "
-                      "you press and lasts until a little after you land."};
-cfg::Choice stone_dodge_against{"ivy.dodge.against", "Against", 1, {"Ultimates", "Disables", "Everything"},
-                                "Ultimates: enemy ultimates only. Disables: anything that stuns, sleeps, silences, "
-                                "lifts, pulls, roots, hexes or locks on to you. Everything: any ability or item its "
-                                "invulnerability stops."};
+                      "Casts Stone Form by itself just before an enemy ability or item lands on you that its "
+                      "invulnerability stops. The framed icons below are the ones it dodges: ultimates and "
+                      "anything that stuns, sleeps, silences, lifts, pulls, roots or hexes, unless you click "
+                      "them. Invulnerability starts as you press and lasts until a little after you land."};
 cfg::Int stone_dodge_early{"ivy.dodge.early_ms", "Cast early by", 150, {.lo = 30, .hi = 600, .fmt = "%d ms"},
                            "How long before the hit Stone Form goes up. Earlier is safer against a hit that comes "
                            "sooner than forecast; later leaves more of its invulnerability for what follows."};
 cfg::Text stone_dodge_on{"ivy.dodge.on", "Also dodged", "",
-                         "Enemy abilities and items dodged whatever Against says: their icons, clicked on the card."};
+                         "Enemy abilities and items dodged though they don't disable and aren't ultimates: their "
+                         "icons, clicked on the card."};
 cfg::Text stone_dodge_off{"ivy.dodge.off", "Never dodged", "",
                           "Enemy abilities and items never dodged: their icons, clicked on the card."};
 
@@ -116,6 +110,9 @@ constexpr const char* kNotAssisted[] = {
     "citadel_ability_tengu_airlift",   // Air Drop
     // Grey Talon: the owl is flown by hand; its card is the lethal indicator.
     "ability_guided_arrow",            // Guided Owl
+    // Vindicta: the stake tethers whoever is around where it lands, so its
+    // throw isn't aimed at one hero.
+    "citadel_ability_hornet_chain",    // Stake
 };
 bool not_assisted(const kit::Ability& a) {
     for (const char* id : kNotAssisted) if (!strcmp(id, a.id)) return true;
@@ -139,7 +136,7 @@ Aimed::Aimed(const kit::Ability& a)
       p_circle(path_of(a, "circle")), p_color(path_of(a, "circle_color")), p_prediction(path_of(a, "prediction")),
       p_sure(path_of(a, "sure")), p_request(path_of(a, "request")), p_timeout(path_of(a, "timeout_ms")), p_cancel(path_of(a, "cancel_deg")),
       p_response(path_of(a, "response_ms")), p_speed(path_of(a, "speed")), p_alignment(path_of(a, "alignment")),
-      p_yaw(path_of(a, "yaw_only")),
+      p_yaw(path_of(a, "yaw_only")), p_ready(path_of(a, "ready")), p_ready_kills(path_of(a, "ready_kills")),
       visible_only(p_visible.c_str(), "Visible only", true,
                    "Targets only what the game's line-of-sight trace can see. Off, a target behind cover can be "
                    "cast at."),
@@ -167,7 +164,14 @@ Aimed::Aimed(const kit::Ability& a)
       alignment(p_alignment.c_str(), "Cast alignment", .35f, {.lo = .05f, .hi = 1, .fmt = "%.2f\xC2\xB0"},
                 "Steer camera and Wait for crosshair: how close to the point counts as on it, at the least. A "
                 "target's own size counts too."),
-      yaw_only(p_yaw.c_str(), "Yaw only", false, "Steer camera leaves pitch to you.") {}
+      yaw_only(p_yaw.c_str(), "Yaw only", false, "Steer camera leaves pitch to you."),
+      ready(p_ready.c_str(), "Ready mark", false,
+            "Its icon in green over an enemy while casting it now would land: it's ready, they're in its range and "
+            "line of sight (Visible only), and with Sure hits only on, nothing they do gets them out of it. Shown "
+            "with the assist off too."),
+      ready_kills(p_ready_kills.c_str(), "Only when it kills", false,
+                  "The mark only while its Damage, after their spirit resist and barrier, takes all their health. "
+                  "A grey mark with \"?\" when that can't be read (an ability whose damage isn't one hit).") {}
 
 namespace {
 
