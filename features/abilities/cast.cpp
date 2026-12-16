@@ -32,6 +32,7 @@
 #include "features/abilities/cast_live.h"
 #include "features/abilities/cast_logic.h"
 #include "features/abilities/cast_test.h"
+#include "features/abilities/hero_values.h"
 #include "features/abilities/settings.h"
 #include "features/combat/forecast.h"
 #include "features/combat/gate.h"
@@ -153,13 +154,16 @@ void on_command(game::Command& c) {
         const int mode = testing ? Silent : as->mode->get();
         // pSilent and Steer turn only left and right; Wait turns nothing.
         const bool yaw_only = !testing && mode != Wait && m.yaw_only;
-        const bool ready =sl.known && !sl.locked && sl.remaining(w.clock) <= 0 && sl.charges != 0;
+        static char not_ready[64];   // the test's why: static, as its literals are
+        char reason[48] = "";
+        const bool ready = abilities::values::ready(sl, w.clock, reason, sizeof reason);
 
         CastIn in;
         in.now = now;
         if (testing && !g_test_opened && !ready) {
             g_test.running = false;
-            g_test.why = sl.locked ? "it isn't trained yet" : "it isn't ready (cooldown or no charges)";
+            snprintf(not_ready, sizeof not_ready, "it isn't ready: %s", reason);
+            g_test.why = not_ready;
             g_test_slot = -1;
             continue;
         }

@@ -18,9 +18,20 @@
 
 namespace gk::combat::counter {
 
+// What a cover makes you: invulnerable stops whatever invulnerability stops
+// (stoppable); unstoppable alone stops only the disables, the damage still
+// lands.
+namespace Grant {
+enum : uint8_t {
+    Invulnerable = 1,
+    Unstoppable = 2,
+};
+}
+
 struct Cover {
     float starts = 0;    // seconds after the press the protection is on
     float lasts = 0;     // seconds it stays on from then
+    uint8_t grants = Grant::Invulnerable;
 };
 
 // Which dangers count by default, beyond being stoppable: bits.
@@ -46,11 +57,15 @@ struct Wants {
 // Whether invulnerability can stop `t` at all: it reaches enemy heroes and
 // nothing of it goes through (PENETRATE_INVULNERABLE, IGNORE_INVULNERABLE).
 bool stoppable(const game::threats::Threat& t);
+// Whether a cover granting `grants` (Grant bits) stops `t`: invulnerability
+// whatever is stoppable, unstoppable the stoppable ones that disable.
+bool stops(const game::threats::Threat& t, uint8_t grants);
 // Whether the default alone counts `t`.
 bool by_rule(const game::threats::Threat& t, uint8_t rule);
-// Whether `w` counts `t`: stoppable, then its pick, else the rule.
-bool wanted(const game::threats::Threat& t, const Wants& w);
-bool wanted(const threats::Danger& d, const Wants& w);
+// Whether `w` counts `t` against a cover granting `grants`: stopped by it,
+// then its pick, else the rule.
+bool wanted(const game::threats::Threat& t, const Wants& w, uint8_t grants = Grant::Invulnerable);
+bool wanted(const threats::Danger& d, const Wants& w, uint8_t grants = Grant::Invulnerable);
 
 // The danger to answer by pressing now, or -1.
 int decide(const threats::Danger* d, int n, const Cover& c, float early, const Wants& w);

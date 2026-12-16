@@ -21,23 +21,31 @@ bool by_rule(const T::Threat& t, uint8_t rule) {
     return (rule & Against::Disables) && (t.does(kDisables) || t.delivery == T::Delivery::LockOn);
 }
 
-bool wanted(const T::Threat& t, const Wants& w) {
+bool stops(const T::Threat& t, uint8_t grants) {
     if (!stoppable(t)) return false;
+    if (grants & Grant::Invulnerable) return true;
+    return (grants & Grant::Unstoppable) && t.does(kDisables);
+}
+
+bool wanted(const T::Threat& t, const Wants& w, uint8_t grants) {
+    if (!stops(t, grants)) return false;
     if (among(t.token, w.off, w.n_off)) return false;
     return among(t.token, w.on, w.n_on) || by_rule(t, w.rule);
 }
 
-bool wanted(const threats::Danger& d, const Wants& w) {
+bool wanted(const threats::Danger& d, const Wants& w, uint8_t grants) {
     if (!d.stoppable) return false;
-    // A projectile whose ability isn't known: only when everything counts.
-    return d.threat ? wanted(*d.threat, w) : (w.rule & Against::Everything) != 0;
+    // A projectile whose ability isn't known: only when everything counts,
+    // and only invulnerability is sure to stop it.
+    if (!d.threat) return (grants & Grant::Invulnerable) && (w.rule & Against::Everything) != 0;
+    return wanted(*d.threat, w, grants);
 }
 
 int decide(const threats::Danger* d, int n, const Cover& c, float early, const Wants& w) {
     int best = -1;
     for (int i = 0; i < n; ++i) {
         const threats::Danger& x = d[i];
-        if (!wanted(x, w)) continue;
+        if (!wanted(x, w, c.grants)) continue;
         if (x.earliest < c.starts - kTick) continue;               // lands before the cover: too late
         if (x.earliest > c.starts + early) continue;               // not yet
         if (x.latest - x.grace > c.starts + c.lasts) continue;     // outlasts the cover

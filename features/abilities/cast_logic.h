@@ -39,8 +39,8 @@ struct CastIn {
     bool key = false;          // the slot's key is down in this command, as the game built it
     bool hold_mode = false;    // Hold: the request lasts while the key is down; Press: until the timeout
     double timeout = 1.2;      // seconds a Press request waits
-    bool ready = true;         // the ability can cast (off cooldown, a charge left): a press of one that
-                               // can't passes untouched
+    bool ready = true;         // the ability can cast now (values::ready: the game's own check, a stun or
+                               // silence included): a press of one that can't passes untouched
     bool target = false;       // a target qualifies now
     bool aligned = true;       // the aim allows the cast now (pSilent: always)
     bool cancel = false;       // the crosshair was pulled away from the target

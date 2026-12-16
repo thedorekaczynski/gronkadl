@@ -728,9 +728,12 @@ int main(int argc, char** argv) {
             // an item's tooltip, and a click flipping one. Ivy's hero page:
             // the small card beside Stone Form's.
             set("ivy.dodge", "On");
+            set("mirage.dodge", "On");
             set("dodge.dash", "On");
             open_hero("Ivy");
             B.shot("Ivy-dodge");
+            open_hero("Mirage");
+            B.shot("Mirage-dodge");
             go("Combat", "Dodge", "General");
             B.shot("dodge");
             {
@@ -798,8 +801,23 @@ int main(int argc, char** argv) {
                 B.click(first);   // back to the default
                 B.frames(10);
             }
+            {
+                // Set for Dust Devil: the third, one past Stone Form.
+                const Rect r = B.item("Set for");
+                B.click({r.r() - 40, r.center().y});
+                B.frames(10);
+                B.key(VK_DOWN);
+                B.key(VK_RETURN);
+                B.frames(20);
+                B.shot("dodge-match-devil");
+                bool devil = false;
+                for (const auto& it : ui::detail::g.items)
+                    devil |= it.kind == 'v' && !strcmp(it.label, "devil-grid");
+                if (!devil) fprintf(stderr, "  ! no Dust Devil grid on the Dodge page\n");
+            }
             esp_scene(false);
             set("ivy.dodge", "Off");
+            set("mirage.dodge", "Off");
             set("dodge.dash", "Off");
         }},
         {"hero-pages", [] {

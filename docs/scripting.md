@@ -552,8 +552,11 @@ for _, h in ipairs(game.abilities()) do
   -- h.x, h.y, h.z (feet)
   for _, a in ipairs(h.abilities) do
     -- a.slot (1 to 4), a.id ("citadel_ability_self_vacuum"), a.name ("Singularity"),
-    -- a.locked (an ultimate not trained yet), a.ready and a.cooldown (seconds left;
-    -- both nil when the cooldown isn't known), a.charges (nil when it has none),
+    -- a.locked (an ultimate not trained yet), a.cooldown (seconds left; nil when
+    -- it isn't known), a.ready: on your own hero the game's own cast check (its
+    -- cooldown, charges, a stun, silence or another cast in progress; a.why says
+    -- which in words, "in cooldown"), on anyone else the cooldown alone (nil
+    -- when that isn't known), a.charges (nil when it has none),
     -- a.values (nil when the ability isn't known yet)
     local r = a.values and a.values.VacuumRadius
     -- r.value, r.base, r.source ("live", "client", "formula" or "base"), r.current

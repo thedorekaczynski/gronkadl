@@ -188,13 +188,6 @@ docs/architecture.md describe what exists.
   whether the stat calculator's EGroundDashDistanceInMeters carries a
   slow's cut (the dash is counted at the shortest a slow can leave it
   either way).
-- **Dust Devil dodge** (Mirage): only if Mirage is invulnerable while he
-  travels in it. Neither its VData nor CAbility_Mirage_Tornado's own
-  functions set such a state on him (its cast purges with PurgeOnCast, sets
-  the cooldown and plays effects); its chained functions aren't read. Seen
-  in a match it settles: an enemy Mirage bot in Dust Devil, the ESP's
-  Invulnerable word on him or not. If it shows, a third card on the Dodge
-  page.
 - **Live invulnerable and invisible**: built and unit-tested (Aim and
   Trigger: Skip invisible heroes, Skip what bullets can't hurt; the cast
   assist leaves out who its ability can't hurt; Visuals / Players,
@@ -253,14 +246,21 @@ docs/abilities. Left:
   (the aggregators' rules aren't decoded).
 - **Live Steer camera**: the turn through the game's SetViewAngles, seen in
   a match (smooth, onto the target, mouse still in charge).
-- **Live Stone Form dodge**: built and unit-tested (Heroes / Ivy, the Stone
-  Form dodge card; docs/abilities/tengu.md), not yet seen in a match: with
-  Dodge on, a Wraith bot's Telekinesis, a Knockdown from a bot holding it
-  (`shop give`), and Lash's Death Slam each met by Stone Form before they
-  land, Developer / Probes / Abilities / Stone Form dodge naming each cast
-  and its time. Unknown until then: whether an entity projectile's
-  m_abilityID is the token of its ability's name (an unmatched one isn't
-  dodged), and how close the forecast lands to the server's own hit time.
+- **Live guard dodges**: built and unit-tested (Combat / Dodge, Stone Form
+  and Dust Devil; `features/combat/guards`; docs/abilities/tengu.md and
+  mirage.md), not yet seen dodging in a match: with each on, a Wraith bot's
+  Telekinesis, a Knockdown from a bot holding it (`shop give`), and Lash's
+  Death Slam each met before they land (Dust Devil also against Abrams'
+  Shoulder Charge, which only disables), Developer / Probes / Abilities /
+  Stone Form dodge and Dust Devil dodge naming each cast and its time.
+  Seen: Dust Devil's live cover (0.13 s to 0.95 s) and the game's own cast
+  check refusing it on cooldown. Unknown until then: whether an entity
+  projectile's m_abilityID is the token of its ability's name (an unmatched
+  one isn't dodged), and how close the forecast lands to the server's own
+  hit time.
+- **The cast check under a disable**: `game/orders` (Developer / Probes /
+  Abilities / Can cast) seen ready and in cooldown in a match; not yet seen
+  refusing a slot for a stun, a silence or another cast in progress.
 - **Live ready marks**: built and harness-rendered (each aimed card's Ready
   mark, its gear's Only when it kills), not yet seen in a match: the green
   icon over an enemy exactly while the cast assist would cast and land (in

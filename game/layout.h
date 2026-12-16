@@ -296,6 +296,13 @@ inline constexpr int kSpreadCallersMax = 64;
 inline constexpr size_t kSpreadWrapperMax = 0x400;
 inline constexpr float kSpreadMaxDeg = 89;   // a spread at 90 degrees or more isn't a cone
 
+// game/orders: where m_flPostCastDelayEndTime's displacement appears, the
+// largest the cast check can be, and where m_nUpgradeInfo keeps the trained
+// bits (the word the check tests bit 0 of).
+inline constexpr int kOrdersReadsMax = 256;
+inline constexpr size_t kOrdersBodyMax = 0x4000;
+inline constexpr int kOrdersTrainedAt = 2;
+
 // ---- the match's server, in this process (server.dll; game/server) ----
 // A bot match is a listen server: server.dll runs beside the client. Its
 // entity system is found by kEntitySystemSig as well (the same constructor

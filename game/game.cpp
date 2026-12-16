@@ -12,6 +12,7 @@
 #include "game/schema.h"
 #include "game/server.h"
 #include "game/skeleton.h"
+#include "game/orders.h"
 #include "game/spread.h"
 #include "game/chat.h"
 #include "game/console.h"
@@ -64,6 +65,9 @@ void tick() {
     // The spread of the next shot, for the crosshair: the same, from the
     // weapon's spread fields.
     if (!spread::searched()) spread::find(engine::client());
+    // The game's own check of whether an ability can be cast now: from the
+    // ability's fields and the order reasons, so after the enums.
+    if (!orders::searched() && enums::summary().status != enums::Status::NotYet) orders::find(engine::client());
     // The engine's console command queue, for the live console.
     if (!console::searched()) console::find();
     // The chat box's send, for scripts' chat lines.

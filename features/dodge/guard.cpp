@@ -1,0 +1,166 @@
+// features/dodge/guard.cpp - an ability of yours that protects you for a
+// while (features/combat/guards: Ivy's Stone Form, Mirage's Dust Devil)
+// cast by itself just before an enemy ability or item lands on you that it
+// stops (its card, page.cpp: the switch, Cast early by, and the icons of
+// what it dodges).
+//
+// Every command, for the guard you hold: the enemy abilities and items
+// coming at you (features/combat/threats: the server's casts and the
+// projectiles in flight), and the shared counter decision
+// (features/combat/counter) with the guard's cover, from its values now.
+// It has to be ready and you not in it already. One press, then nothing for
+// half a second: the game decides whether it casts.
+//
+// Developer / Probes / Abilities / <name> dodge says what it sees and what
+// it did; each press is logged with "[dodge]".
+#include "core/clock.h"
+#include "core/log.h"
+#include "core/mem.h"
+#include "features/abilities/hero_values.h"
+#include "features/combat/counter.h"
+#include "features/combat/guards.h"
+#include "features/combat/threats.h"
+#include "features/dodge/dodge.h"
+#include "features/dodge/settings.h"
+#include "game/abilities.h"
+#include "game/command.h"
+#include "game/fields.h"
+#include "game/properties.h"
+#include "game/roster.h"
+#include "game/world.h"
+#include "platform/events.h"
+#include "platform/notice.h"
+#include "platform/probe.h"
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace gk::dodge {
+namespace {
+
+namespace f = game::fields;
+namespace values = abilities::values;
+namespace th = combat::threats;
+namespace gd = combat::guards;
+constexpr double kRetry = .5;
+
+// One per guard, in kGuardSets order.
+Probe g_probe[kGuardSetCount] = {{"Abilities", "Stone Form dodge"}, {"Abilities", "Dust Devil dodge"}};
+Now g_now[kGuardSetCount];
+double g_pressed = -10;
+
+const char* hero_name(const game::World& w, uint32_t handle) {
+    for (int i = 0; i < w.heroes; ++i)
+        if (w.hero[i].handle == handle && w.hero[i].name[0]) return w.hero[i].name;
+    return "an enemy";
+}
+
+const char* what_name(const th::Danger& d) { return d.kit ? d.kit->name : "projectile"; }
+
+void describe(char* out, size_t size, const game::World& w, const th::Danger& d) {
+    snprintf(out, size, "%s's %s, %s, lands in %.2f s%s", hero_name(w, d.attacker), what_name(d),
+             th::stage_name(d.stage), d.earliest, d.stoppable ? "" : " (goes through invulnerability)");
+}
+
+bool any_on() {
+    for (const GuardSet& s : kGuardSets)
+        if (s.on) return true;
+    return false;
+}
+
+void interest(const ev::Tick&) {
+    if (any_on()) game::roster::want(game::roster::Kind::Projectile);
+}
+GK_SUBSCRIBE(ev::tick, interest, ev::order::world);
+
+// A guard's value now (spirit power, items and upgrades in), by name.
+bool read_value(void* ctx, const char* name, float& out) {
+    const game::properties::Value v = game::properties::get(*static_cast<const uintptr_t*>(ctx), name);
+    if (!v) return false;
+    out = v.v;
+    return std::isfinite(out);
+}
+
+// Already in it: Stone Form says so; the others are on cooldown once cast.
+bool busy(const char* id, uintptr_t ability) {
+    if (!strcmp(id, "citadel_ability_tengu_stone_form"))
+        return f::stone_form::in_stone.usable() && mem::rv<uint8_t>(ability + f::stone_form::in_stone) == 1;
+    return false;
+}
+
+void report(int i, bool in_match, bool applies, bool ready) {
+    g_now[i].in_match = in_match;
+    g_now[i].applies = applies;
+    g_now[i].ready = ready;
+    set_guard_now(i, g_now[i]);
+}
+
+void run(int i, game::Command& c, const game::World& w, const game::abilities::Slot (&slots)[4]) {
+    const GuardSet& set = kGuardSets[i];
+    Probe& p = g_probe[i];
+    const gd::Guard* g = gd::find(set.id);
+    if (!g) return p.set("not a guard ability");
+    if (!set.on) return p.set("off");
+    const int s = values::slot_of(slots, set.id);
+    if (s < 0) {
+        report(i, true, false, false);
+        return p.set("you don't hold %s", g->name);
+    }
+    char reason[48] = "";
+    const bool ready = values::ready(slots[s], w.clock, reason, sizeof reason);
+    report(i, true, true, ready);
+    if (busy(set.id, slots[s].entity)) return p.set("in %s", g->name);
+    uintptr_t ability = slots[s].entity;
+    combat::counter::Cover cover;
+    if (!g->cover(read_value, &ability, cover)) return p.set("%s's numbers can't be read", g->name);
+
+    th::Danger d[16];
+    int casts = 0;
+    const int n = th::scan(w, d, 16, &casts);
+    char first[160] = "";
+    if (n) describe(first, sizeof first, w, d[0]);
+    if (!ready)
+        return p.set("%s isn't ready (%s); %d enemy casts, %d at you%s%s", g->name, reason, casts, n, n ? ": " : "", first);
+
+    const Picks picks = dodge::picks(guard_list(i));
+    const int k = combat::counter::decide(d, n, cover, set.early.get() / 1000.f, picks.wants());
+    const double t = now();
+    if (k < 0 || t - g_pressed < kRetry)
+        return p.set("watching, covers %.2f s from %.2f s: %d enemy casts, %d at you%s%s", cover.lasts, cover.starts,
+                     casts, n, n ? "; the first " : "", first);
+    char what[160];
+    describe(what, sizeof what, w, d[k]);
+    if (!c.press_ability(s)) return p.set("the press didn't write; %s", what);
+    g_pressed = t;
+    GK_INFO("[dodge] %s against %s", g->name, what);
+    p.set("pressed against %s", what);
+    notice::post(notice::Kind::Good, "%s against %s's %s", g->name, hero_name(w, d[k].attacker), what_name(d[k]));
+    snprintf(g_now[i].last, sizeof g_now[i].last, "%s's %s", hero_name(w, d[k].attacker), what_name(d[k]));
+    g_now[i].last_at = t;
+    set_guard_now(i, g_now[i]);
+}
+
+void on_command(game::Command& c) {
+    if (!any_on()) {
+        for (Probe& p : g_probe) p.set("off");
+        return;
+    }
+    const game::World& w = game::world::for_command();
+    if (!w.in_match || !w.local.valid || !w.local.entity) {
+        for (int i = 0; i < kGuardSetCount; ++i) {
+            report(i, false, false, false);
+            g_probe[i].set(kGuardSets[i].on ? "not in a match" : "off");
+        }
+        return;
+    }
+    game::abilities::Slot slots[4];
+    if (!game::abilities::signature(w.local.entity, slots)) {
+        for (Probe& p : g_probe) p.set("your abilities are unreadable");
+        return;
+    }
+    for (int i = 0; i < kGuardSetCount; ++i) run(i, c, w, slots);
+}
+GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat + 4);
+
+} // namespace
+} // namespace gk::dodge

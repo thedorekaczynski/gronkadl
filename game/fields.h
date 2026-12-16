@@ -203,6 +203,10 @@ inline Offset channeling{"C_CitadelBaseAbility", "m_bChanneling", 0x748};
 inline Offset cast_completed{"C_CitadelBaseAbility", "m_flCastCompletedTime", 0x778};
 inline Offset cast_delay_start{"C_CitadelBaseAbility", "m_flCastDelayStartTime", 0x780};
 inline Offset toggle_state{"C_CitadelBaseAbility", "m_bToggleState", 0x764};
+// Read by the game's own cast check (game/orders) to find it: its trained
+// bits (the word at +2), and when its post-cast delay ends.
+inline Offset upgrade_info{"C_CitadelBaseAbility", "m_nUpgradeInfo", 0x760};
+inline Offset post_cast_end{"C_CitadelBaseAbility", "m_flPostCastDelayEndTime", 0x78C};
 } // namespace ability
 
 namespace stone_form {

@@ -10,6 +10,7 @@
 #include "game/damage.h"
 #include "game/items.h"
 #include "game/kit.h"
+#include "game/orders.h"
 #include "game/players.h"
 #include "game/properties.h"
 #include "game/stats.h"
@@ -1441,8 +1442,10 @@ int l_game_abilities(lua_State* L) {
     need(L, Perm::GameAbilities, "game.abilities");
     game::world::want_scripts();
     game::properties::want();
+    game::orders::want();
     const game::World& w = game::world::for_scripts();
     const game::properties::Snapshot& values = game::properties::for_scripts();
+    const game::orders::Yours& yours = game::orders::for_scripts();
     if (!w.in_match || !w.local.valid) {
         lua_pushnil(L);
         return 1;
@@ -1455,7 +1458,8 @@ int l_game_abilities(lua_State* L) {
         set_str(L, "player", h.player);
         set_num(L, "team", h.team);
         set_flag(L, "enemy", h.enemy);
-        set_flag(L, "me", h.handle == w.local.pawn);
+        const bool me = h.handle == w.local.pawn;
+        set_flag(L, "me", me);
         set_flag(L, "alive", h.alive);
         set_flag(L, "dormant", h.dormant);
         set_pos(L, h.origin);
@@ -1471,9 +1475,19 @@ int l_game_abilities(lua_State* L) {
                 set_str(L, "name", sl.kit->name);
             }
             set_flag(L, "locked", sl.locked);
+            // Yours: the game's own cast check, every requirement it has;
+            // anyone else's: the cooldown alone.
+            const int code = me && yours.time > 0 && now() - yours.time <= 1 && yours.handle[s] == sl.handle && sl.handle
+                                 ? yours.code[s]
+                                 : game::orders::kUnknown;
+            if (code != game::orders::kUnknown) {
+                char why[48];
+                set_flag(L, "ready", code == game::orders::kSuccess);
+                if (code != game::orders::kSuccess) set_str(L, "why", game::orders::words(code, why, sizeof why));
+            }
             if (sl.known) {
                 const float left = sl.remaining(w.clock);
-                set_flag(L, "ready", !sl.locked && left <= 0);
+                if (code == game::orders::kUnknown) set_flag(L, "ready", !sl.locked && left <= 0);
                 set_num(L, "cooldown", left);
             }
             if (sl.charges >= 0) set_num(L, "charges", sl.charges);

@@ -9,6 +9,7 @@
 #include "game/roster.h"
 #include "game/server.h"
 #include "game/skeleton.h"
+#include "game/states.h"
 #include "core/clock.h"
 #include "core/mem.h"
 #include "platform/probe.h"
@@ -406,6 +407,58 @@ void probe_states(const World& w) {
     p_states.set("%s", buf);
 }
 
+// Where each hero stands, feet, and how far from you: a place to setpos to.
+Probe p_where{"Game", "Where heroes are"};
+void probe_where(const World& w) {
+    char buf[120];
+    int used = 0;
+    buf[0] = 0;
+    for (int i = 0; i < w.heroes && used >= 0 && used < (int)sizeof buf; ++i) {
+        const Hero& h = w.hero[i];
+        const V3 d = h.origin - w.local.origin;
+        used += snprintf(buf + used, sizeof buf - used, "%s%s %.0f %.0f %.0f (%.0f m)", used ? "; " : "",
+                         h.name[0] ? h.name : "?", h.origin.x, h.origin.y, h.origin.z,
+                         std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z) * .0254f);
+    }
+    p_where.set("%s", buf[0] ? buf : "none");
+}
+
+// Your states that came or went in the last 10 s, each update watched: one
+// that lasts a moment (a cast's, a dash's) still shows after it is gone.
+// "NAME 0.9 s, 2 s ago" when it ended, "NAME on" while it holds.
+Probe p_changed{"Game", "Your state changes, last 10 s"};
+struct Span { double since = 0, until = 0; bool on = false; };
+Span g_spans[modifiers::kMaxWords * 32];
+void track_states(const World& w, double time) {
+    const modifiers::States& s = w.local.states;
+    if (!s.known()) return;
+    for (int bit = 0; bit < s.words * 32; ++bit) {
+        Span& e = g_spans[bit];
+        const bool on = s.has(bit);
+        if (on && !e.on) e.since = time;
+        if (!on && e.on) e.until = time;
+        e.on = on;
+    }
+}
+void probe_changed(double time) {
+    char buf[120];
+    int used = 0;
+    buf[0] = 0;
+    for (int bit = 0; bit < modifiers::kMaxWords * 32 && used >= 0 && used < (int)sizeof buf; ++bit) {
+        const Span& e = g_spans[bit];
+        if (e.since <= 0) continue;
+        const char* name = enums::name(states::kPrefix, bit);   // without the prefix
+        char tag[24];
+        if (!name) { snprintf(tag, sizeof tag, "#%d", bit); name = tag; }
+        if (e.on && time - e.since <= 10)
+            used += snprintf(buf + used, sizeof buf - used, "%s%s on", used ? ", " : "", name);
+        else if (!e.on && e.until >= e.since && time - e.until <= 10)
+            used += snprintf(buf + used, sizeof buf - used, "%s%s %.2f s, %.0f s ago", used ? ", " : "", name,
+                             e.until - e.since, time - e.until);
+    }
+    p_changed.set("%s", buf[0] ? buf : "none");
+}
+
 // Your own four slots, as the ESP reads anyone's: your ability entities are
 // all here, so this is where the cooldown reads can be watched.
 Probe p_cooldowns{"Abilities", "Your cooldowns"};
@@ -494,6 +547,7 @@ void build(double time, bool in_match) {
     g_dropped = pooled - w.units;
     g_props = props;
     send(w);
+    track_states(w, time);
     static double next_probe = 0;
     if (time >= next_probe) {
         next_probe = time + .25;
@@ -504,6 +558,8 @@ void build(double time, bool in_match) {
             p_world.set("#%llu: %d heroes, %d units%s", (unsigned long long)w.serial, w.heroes, w.units,
                         in_match ? "" : ", no match");
         probe_states(w);
+        probe_changed(time);
+        probe_where(w);
         probe_cooldowns(w);
         probe_tiers(w);
         if (g_vault_seen || g_vault_odd != -1) {

@@ -19,6 +19,7 @@
 // form's abilities (Silver's werewolf) carry the form's name in their title.
 // Abilities nothing can assist aren't listed, and neither are heroes without
 // any. The hero you play is pinned first, under "Playing".
+#include "features/combat/guards.h"
 #include "features/dodge/dodge.h"
 #include "features/abilities/settings.h"
 #include "game/frame.h"
@@ -85,12 +86,6 @@ const Extra kStone[] = {
     {&stone_target, ui::Icon::crosshair_dot},
     {&stone_range, ui::Icon::ruler},
     {&stone_strength, ui::Icon::gauge},
-};
-
-// A card of its own beside the ability's, in the right column.
-struct Beside { const char* id; void (*draw)(); };
-const Beside kBeside[] = {
-    {"citadel_ability_tengu_stone_form", dodge::stone_link_card},
 };
 
 struct Extras { const char* id; std::span<const Extra> rows; };
@@ -233,14 +228,15 @@ void draw_hero() {
     }
     std::stable_sort(cards.begin(), cards.end(), [](const Entry& x, const Entry& y) { return x.size > y.size; });
     for (const Entry& e : cards) ability_card(*e.a, e.tag);
-    for (const Beside& b : kBeside)
-        for (const Entry& e : cards)
-            if (!strcmp(e.a->id, b.id)) {
-                ui::column(1);
-                b.draw();
-                ui::column(-1);
-                break;
-            }
+    // A guard's dodge (features/combat/guards) gets a card of its own beside
+    // the ability's, in the right column.
+    for (const Entry& e : cards)
+        if (combat::guards::find(e.a->id)) {
+            ui::column(1);
+            dodge::guard_link_card(e.a->id);
+            ui::column(-1);
+            break;
+        }
 }
 
 bool has_settings(const kit::Hero& h) {

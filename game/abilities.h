@@ -51,7 +51,7 @@ struct Slot {
     uint32_t handle = 0;
     float cooldown_start = 0, cooldown_end = 0; // game time (m_flSimulationTime's clock)
     bool cooling = false;
-    int charges = -1;                           // m_iRemainingCharges; -1 when it has none
+    int charges = -1;                           // m_iRemainingCharges, 0 too for an ability without charges; -1 unread
     int8_t tiers = -1;                          // upgrade tiers bought, 0-3 (properties::upgrade_tiers); -1 unread
     // Seconds left at game time `clock`; 0 when ready.
     float remaining(float clock) const { return cooling && cooldown_end > clock ? cooldown_end - clock : 0; }

@@ -118,7 +118,7 @@ int ready_slots(const game::World& w, const game::Command& c, const ab::Slot (&s
         const kit::Ability* a = sl.kit;
         const Assist* as = a ? assist_of(*a) : nullptr;
         if (!a || !as || !as->aimed || !a->aimed() || !sl.entity || !as->aimed->ready) continue;
-        if (!sl.known || sl.locked || sl.remaining(w.clock) > 0 || sl.charges == 0) continue;
+        if (!values::ready(sl, w.clock)) continue;
         Ready& r = out[n++];
         r = {};
         r.slot = i;

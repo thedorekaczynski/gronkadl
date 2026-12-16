@@ -11,8 +11,12 @@ namespace gk::abilities::values {
 
 // The slot of yours that holds the ability with VData name `id`, or -1.
 int slot_of(const game::abilities::Slot (&slots)[4], const char* id);
-// Ready to cast now: trained, off cooldown, a charge left.
-bool ready(const game::abilities::Slot& s, float clock);
+// Ready to cast now, game thread. The game's own check where it's found
+// (game/orders): every requirement it has of the ability and of you, from
+// its cooldown and charges to a stun, silence or another cast in progress.
+// Without it: trained, off cooldown, a charge left, as read. `why` gets the
+// reason it isn't, in plain words ("in cooldown", "silenced").
+bool ready(const game::abilities::Slot& s, float clock, char* why = nullptr, size_t n = 0);
 
 // Assassinate (citadel_ability_hornet_snipe).
 struct Snipe {

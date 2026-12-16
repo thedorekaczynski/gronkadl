@@ -2,6 +2,7 @@
 #include "core/mem.h"
 #include "game/fields.h"
 #include "game/kit.h"
+#include "game/orders.h"
 #include "game/properties.h"
 #include "game/vdata.h"
 #include <cmath>
@@ -27,8 +28,28 @@ int slot_of(const game::abilities::Slot (&slots)[4], const char* id) {
     return -1;
 }
 
-bool ready(const game::abilities::Slot& s, float clock) {
-    return s.known && !s.locked && s.remaining(clock) <= 0 && s.charges != 0;
+bool ready(const game::abilities::Slot& s, float clock, char* why, size_t n) {
+    const auto no = [&](const char* text) {
+        if (why && n) snprintf(why, n, "%s", text);
+        return false;
+    };
+    if (!s.known) return no("unreadable");
+    if (s.locked) return no("not trained");
+    if (s.entity) {
+        const int o = game::orders::check(s.entity);
+        if (o == game::orders::kSuccess) return true;
+        if (o != game::orders::kUnknown) {
+            if (why && n) game::orders::words(o, why, n);
+            return false;
+        }
+    }
+    if (s.remaining(clock) > 0) return no("in cooldown");
+    if (s.charges != 0) return true;
+    // m_iRemainingCharges is 0 for an ability without charges too (Dust
+    // Devil, Stone Form read 0 off cooldown in a match): none left counts
+    // only when it has charges now (AbilityCharges, upgrades in).
+    const pr::Value max = s.entity ? pr::get(s.entity, "AbilityCharges") : pr::Value{};
+    return max && !(max.v > 0) ? true : no("no charges");
 }
 
 bool snipe(uintptr_t ability, float clock, Snipe& out) {
