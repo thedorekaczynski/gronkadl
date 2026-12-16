@@ -107,6 +107,8 @@ void on_command(game::Command& c) {
     f.heroes = heroes;
     f.troopers = troopers;
     f.orbs = orbs;
+    f.skip_invisible = skip_invisible;
+    f.skip_immune = skip_invulnerable ? combat::Immune::Bullets : combat::Immune::Keep;
     f.half_fov = 45;   // only what could be under the crosshair
     combat::want(f);
     combat::Target t[64];

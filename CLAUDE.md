@@ -177,12 +177,38 @@ docs/architecture.md describe what exists.
   edits and every one put back. Unknown until then: whether the client is
   sent enemy pawns it can't see (if not, it shows no more than the game
   does), and whether the game's own targeting rules still hide some.
-- **Dodge by moving** (scoped, not started): enemy **ability** projectiles,
-  not gun fire: when `features/combat/threats` says one will hit (its
-  projectiles and casts against our path, stepped forward with
-  `game/motion`), walk or dash out of its path for a few ticks by
-  overriding the move input, on the same counter decision as Stone Form's
-  dodge. What is known:
+- **Live dash dodge**: built and unit-tested (Combat / Dodge, Dash;
+  `features/dodge`, `features/combat/sidestep`), not yet seen in a match:
+  a bot Bebop's Grapple Arm dashed out of sideways, Developer / Probes /
+  Abilities / Dash dodge naming it and the way; the card's Now line against
+  your stamina, a stun and a slow that disables dashing; no press without
+  stamina. Unknown until then: whether IN_INNATE_1 is the button the dash
+  key sends (inferred from the enum and `+in_innate1`), whether the dash
+  takes its direction from the move keys written with the press, and
+  whether the stat calculator's EGroundDashDistanceInMeters carries a
+  slow's cut (the dash is counted at the shortest a slow can leave it
+  either way).
+- **Dust Devil dodge** (Mirage): only if Mirage is invulnerable while he
+  travels in it. Neither its VData nor CAbility_Mirage_Tornado's own
+  functions set such a state on him (its cast purges with PurgeOnCast, sets
+  the cooldown and plays effects); its chained functions aren't read. Seen
+  in a match it settles: an enemy Mirage bot in Dust Devil, the ESP's
+  Invulnerable word on him or not. If it shows, a third card on the Dodge
+  page.
+- **Live invulnerable and invisible**: built and unit-tested (Aim and
+  Trigger: Skip invisible heroes, Skip what bullets can't hurt; the cast
+  assist leaves out who its ability can't hurt; Visuals / Players,
+  Invulnerable, invisible), not yet seen in a match: an enemy bot under an
+  invisibility left out and marked Invisible, and one in Stone Form marked
+  Invulnerable. Unknown until then: whether the client is sent an
+  invisible enemy's states at all.
+- **Pages that read as designed**: Dodge (your dodges on the left, the
+  enemy attacks in one grid on the right) and Aim (how it aims and moves on
+  the left, who and what it draws on the right, no scroll at the default
+  size) are done; every other page next: grouping, hierarchy and spacing so
+  a page isn't a stack of identical rows, and nothing scrolls at the
+  default size that doesn't have to.
+- **Dodge by moving, what is known** (for the dash and anything after it):
   - Ability bullets: one `CCitadelBulletManager` (its RTTI vtable), a map
     of handlers, each with a vector of live `CCitadel_Bullet_Base`; a bullet
     exists from its GE_FireBullets message at age 0 (no catch-up) and holds
@@ -218,7 +244,8 @@ docs/abilities. Left:
 - **Live cast test**: `tools/live.ps1 casttest [slot] [casts]` run on Haze
   (Sleep Dagger, slot 1) and Shiv (Serrated Knives, slot 1); Grey Talon's
   Charged Shot (hold to keep, release to fire, aimed at the release) through
-  the same press.
+  the same press; Bebop's Grapple Arm with Yaw only in pSilent, cast only
+  once your own pitch is on them.
 - **Live hero runtimes**: in a match, each mark against the game (an enemy
   marked lethal dies to the hit; Executable against the game's own "can
   kill"); Assassinate firing on the scoped attack (the attack button is

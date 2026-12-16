@@ -196,7 +196,7 @@ What still lands: melee, Bullet Dance, Vexing Bolt and the other abilities with 
 and Hotel's modifiers (IGNORE_INVULNERABLE). A debuff already on her stays: nothing in the server's code
 was found to remove one as she turns to stone.
 
-**Dodge** (`features/abilities/dodge.cpp`, the Stone Form dodge card beside Stone Form's): casts Stone
+**Dodge** (`features/dodge/stone.cpp`, its card on Combat / Dodge, its switch also beside Stone Form's): casts Stone
 Form by itself just before an enemy ability or active item lands on her that its invulnerability stops,
 counting on 1.8 s of cover from the server's next tick. Each enemy cast comes from the server's own state
 (game/casting: its delay, its channel, the item's), the projectiles in flight from the world, and when

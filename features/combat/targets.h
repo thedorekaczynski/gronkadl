@@ -29,13 +29,30 @@ struct Target {
     const char* name = "";       // the hero's name, "Trooper", "Soul orb"
 };
 
+// What a hero can't be hurt by right now, from their modifier states.
+enum class Immune : uint8_t { Keep, Bullets, Spirit };
+
 struct Filter {
     bool heroes = true, troopers = false, orbs = false;
     bool enemies_only = true;    // heroes and troopers; any orb can be taken
     Point point = Head;
     bool deny_head = false;      // the headshot limit's call: Head aims at the chest instead
     float half_fov = 180;        // degrees: anything farther off the crosshair is left out
+    bool skip_invisible = false; // leave out a hero hidden from you (INVISIBLE_TO_ENEMY)
+    Immune skip_immune = Immune::Keep;   // leave out a hero this can't hurt
 };
+
+// A hero's states as the filter reads them. Each is false while the states
+// are unknown: a hero is never left out on a guess.
+// Bullets can't hurt them: INVULNERABLE, BULLET_INVULNERABLE, IGNORE_BULLETS,
+// OUT_OF_GAME, NO_INCOMING_DAMAGE.
+bool bullet_immune(const game::Hero& h);
+// Abilities can't hurt them: INVULNERABLE, TECH_INVULNERABLE,
+// TECH_DAMAGE_INVULNERABLE, TECH_UNTARGETABLE_BY_ENEMIES, OUT_OF_GAME,
+// NO_INCOMING_DAMAGE.
+bool spirit_immune(const game::Hero& h);
+// Hidden from their enemies (INVISIBLE_TO_ENEMY).
+bool invisible(const game::Hero& h);
 
 // The live candidates: alive and being sent (not dormant), never the local
 // player; a soul orb only once its window is open (game::rising). Line of

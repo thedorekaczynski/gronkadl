@@ -606,6 +606,11 @@ int main(int argc, char** argv) {
         {"hover", [] { go("Combat", "Aim", "General"); B.move(B.center("Visible only")); B.frames(12); B.shot("hover"); }},
         {"tooltip", [] { go("Combat", "Aim", "General"); B.move(B.center("Visible only")); B.frames(45); B.shot("tooltip"); }},
         {"gear", [] { go("Visuals", "Players"); B.click(B.center("Box", 'g')); B.frames(20); B.shot("gear"); }},
+        {"heads-gear", [] {
+            go("Combat", "Aim", "General");
+            B.click(B.center("Limit headshots", 'g')); B.frames(20); B.shot("heads-gear");
+            B.key(VK_ESCAPE); B.frames(10);
+        }},
         {"select", [] {
             go("Combat", "Aim", "General");
             const Rect r = B.item("Aim point");
@@ -717,13 +722,17 @@ int main(int argc, char** argv) {
         }},
         {"hero-list", [] { open_hero("Vindicta"); B.shot("hero-vindicta"); }},
         {"hero-dodge", [] {
-            // Ivy's Stone Form dodge beside Stone Form: out of a match a line
-            // saying where the icons come from, in one each enemy's abilities
-            // and the items they hold; an ability's and an item's tooltip, and
-            // a click flipping one.
+            // Combat / Dodge: the dash's card and Stone Form's side by side.
+            // Out of a match a line saying where the icons come from, in one
+            // each enemy's abilities and the items they hold; an ability's and
+            // an item's tooltip, and a click flipping one. Ivy's hero page:
+            // the small card beside Stone Form's.
             set("ivy.dodge", "On");
+            set("dodge.dash", "On");
             open_hero("Ivy");
             B.shot("Ivy-dodge");
+            go("Combat", "Dodge", "General");
+            B.shot("dodge");
             {
                 // Out of a match: any hero's abilities, picked to set ahead
                 // (the first hero, by the keys), then back to none.
@@ -733,7 +742,7 @@ int main(int argc, char** argv) {
                 B.key(VK_DOWN);
                 B.key(VK_RETURN);
                 B.frames(20);
-                B.shot("Ivy-dodge-hero");
+                B.shot("dodge-hero");
                 B.click({r.r() - 40, r.center().y});
                 B.frames(10);
                 B.key(VK_UP);
@@ -741,29 +750,45 @@ int main(int argc, char** argv) {
                 B.frames(20);
             }
             esp_scene(true);
-            open_hero("Ivy");
-            B.shot("Ivy-dodge-match");
+            go("Combat", "Dodge", "General");
+            B.frames(10);
+            B.shot("dodge-match");
+            // The dash's grid first: only straight flights.
+            const ui::detail::Item* dash_grid = nullptr;
+            for (const auto& it : ui::detail::g.items)
+                if (it.kind == 'v' && !strcmp(it.label, "dash-grid")) dash_grid = &it;
+            if (!dash_grid) fprintf(stderr, "  ! no dash grid on the Dodge page\n");
+            {
+                // Set for Stone Form: the second in its list.
+                const Rect r = B.item("Set for");
+                B.click({r.r() - 40, r.center().y});
+                B.frames(10);
+                B.key(VK_DOWN);
+                B.key(VK_RETURN);
+                B.frames(20);
+                B.shot("dodge-match-stone");
+            }
             const ui::detail::Item* grid = nullptr;
             for (const auto& it : ui::detail::g.items)
-                if (it.kind == 'v' && !strcmp(it.label, "dodge-grid")) grid = &it;
-            if (!grid) fprintf(stderr, "  ! no dodge grid on Ivy's page\n");
+                if (it.kind == 'v' && !strcmp(it.label, "stone-grid")) grid = &it;
+            if (!grid) fprintf(stderr, "  ! no Stone Form grid on the Dodge page\n");
             else {
                 // The first enemy's first ability: right of their portrait,
                 // under the caption.
                 const Point first{grid->rect.x + 31 + 13, grid->rect.y + 18 + 13};
                 B.move(first);
                 B.frames(60);
-                B.shot("Ivy-dodge-tooltip");
+                B.shot("dodge-tooltip");
                 // The first item, one Haze holds: the items' first line,
                 // under three enemy lines and the items' label.
                 const Point item{grid->rect.x + 13, grid->rect.y + 18 + 3 * 31 + 4 + 18 + 13};
                 B.move(item);
                 B.frames(60);
-                B.shot("Ivy-dodge-item");
+                B.shot("dodge-item");
                 B.click(first);
                 B.move({4, 4});
                 B.frames(20);
-                B.shot("Ivy-dodge-picked");
+                B.shot("dodge-picked");
                 const cfg::Var* off = cfg::Var::find("ivy.dodge.off");
                 const cfg::Var* on = cfg::Var::find("ivy.dodge.on");
                 char a[160] = "", b[160] = "";
@@ -775,6 +800,7 @@ int main(int argc, char** argv) {
             }
             esp_scene(false);
             set("ivy.dodge", "Off");
+            set("dodge.dash", "Off");
         }},
         {"hero-pages", [] {
             // Some abilities on, so both switch states and both of Assassinate's

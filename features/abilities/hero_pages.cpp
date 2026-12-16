@@ -19,7 +19,7 @@
 // form's abilities (Silver's werewolf) carry the form's name in their title.
 // Abilities nothing can assist aren't listed, and neither are heroes without
 // any. The hero you play is pinned first, under "Playing".
-#include "features/abilities/dodge.h"
+#include "features/dodge/dodge.h"
 #include "features/abilities/settings.h"
 #include "game/frame.h"
 #include "ui/art.h"
@@ -90,7 +90,7 @@ const Extra kStone[] = {
 // A card of its own beside the ability's, in the right column.
 struct Beside { const char* id; void (*draw)(); };
 const Beside kBeside[] = {
-    {"citadel_ability_tengu_stone_form", dodge::card},
+    {"citadel_ability_tengu_stone_form", dodge::stone_link_card},
 };
 
 struct Extras { const char* id; std::span<const Extra> rows; };
@@ -152,6 +152,8 @@ void aimed_gear(const kit::Ability& a, Aimed& m, int mode) {
     ui::begin_disabled(mode != Steer);
     ui::slider(m.response, ui::Icon::wave);
     ui::slider(m.speed, ui::Icon::gauge);
+    ui::end_disabled();
+    ui::begin_disabled(mode == Wait);
     ui::toggle(m.yaw_only, ui::Icon::arrow_up_right);
     ui::end_disabled();
     ui::end_gear();

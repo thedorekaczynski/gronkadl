@@ -33,6 +33,9 @@ inline cfg::Bool abilities{"esp.abilities", "Ability cooldowns", true, "Their ab
 inline cfg::Bool upgrades{"esp.abilities.upgrades", "Upgrade pips", true,
                           "Under each ability, a mark for each of its three upgrades: lit once bought."};
 inline cfg::Bool distance{"esp.distance", "Distance", false, "How far the hero is from you, in metres."};
+inline cfg::Bool status{"esp.status", "Invulnerable, invisible", true,
+                        "A word over the hero while they can't be hurt (Invulnerable, Bullet immune, Spirit immune) "
+                        "or are hidden from you (Invisible)."};
 inline cfg::Bool enemies_only{"esp.enemies_only", "Enemies only", false};
 inline cfg::Bool visible_only{"esp.visible_only", "Only heroes in sight", false};
 inline cfg::Float hide_text_below{"esp.hide_text_below", "Hide labels below", 28, {.lo = 0, .hi = 160, .fmt = "%.0f px"},
@@ -61,6 +64,9 @@ inline Spot spot[layout::kElements] = {
     // Under the abilities.
     {{"esp.layout.distance.side", "Distance side", layout::Bottom, {"Left", "Right", "Top", "Bottom"}},
      {"esp.layout.distance.order", "Distance order", 1, {.lo = 0, .hi = 9}}},
+    // Over the names.
+    {{"esp.layout.status.side", "Status side", layout::Top, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.status.order", "Status order", 2, {.lo = 0, .hi = 9}}},
 };
 static_assert(sizeof spot / sizeof spot[0] == layout::kElements, "a saved spot for every element");
 

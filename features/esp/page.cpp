@@ -43,6 +43,7 @@ void players() {
         ui::end_gear();
     }
     ui::toggle(distance, ui::Icon::ruler);
+    ui::toggle(status, ui::Icon::shield);
     ui::end_disabled();
 
     ui::card("Colours");

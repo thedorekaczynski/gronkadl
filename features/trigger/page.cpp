@@ -23,6 +23,8 @@ void page() {
     ui::toggle(troopers, ui::Icon::trooper);
     ui::toggle(orbs, ui::Icon::circle_dot);
     ui::toggle(visible_only, ui::Icon::eye);
+    ui::toggle(skip_invisible, ui::Icon::eye_off);
+    ui::toggle(skip_invulnerable, ui::Icon::shield);
     ui::toggle(lead, ui::Icon::running);
     ui::end_disabled();
 }

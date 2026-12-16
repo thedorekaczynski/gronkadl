@@ -151,7 +151,9 @@ void on_command(game::Command& c) {
         }
         const Aimed& m = *as->aimed;
         const int mode = testing ? Silent : as->mode->get();
-        const bool ready = sl.known && !sl.locked && sl.remaining(w.clock) <= 0 && sl.charges != 0;
+        // pSilent and Steer turn only left and right; Wait turns nothing.
+        const bool yaw_only = !testing && mode != Wait && m.yaw_only;
+        const bool ready =sl.known && !sl.locked && sl.remaining(w.clock) <= 0 && sl.charges != 0;
 
         CastIn in;
         in.now = now;
@@ -187,6 +189,7 @@ void on_command(game::Command& c) {
             combat::Filter flt;
             flt.heroes = true;
             flt.enemies_only = true;
+            flt.skip_immune = combat::Immune::Spirit;   // a cast on one it can't hurt is wasted
             const int p = m.point.get();
             flt.point = p == AimHead ? combat::Point::Head : p == AimPelvis ? combat::Point::Pelvis : combat::Point::Chest;
             flt.half_fov = m.cone;
@@ -230,15 +233,21 @@ void on_command(game::Command& c) {
             // Wait and Steer: on target within its size (the projectile's
             // radius added) or the alignment, whichever is wider.
             const Shot s = a->aim == kit::Aim::Projectile ? shot_of(sl.entity) : Shot{};
-            const float on = std::fmax(m.alignment.get(), size_deg(tg, c.eye, s.known ? s.flight.radius : 0));
-            in.aligned = mode == Silent || off <= on;
+            const float size = size_deg(tg, c.eye, s.known ? s.flight.radius : 0);
+            const float on = std::fmax(m.alignment.get(), size);
+            // Yaw only: the assist turns left and right, the height is yours.
+            // The cast goes at your own pitch, so it waits until that is on
+            // them within their size, whatever the alignment.
+            const float pitch_off = std::fabs(game::delta(cam, aim.angles).pitch);
+            const bool pitch_ok = !yaw_only || pitch_off <= size;
+            in.aligned = (mode == Silent || off <= on) && pitch_ok;
             if (mode != Silent && st.req.phase() == CastPhase::Waiting && tg.handle == st.target) {
                 st.best_off = std::fmin(st.best_off, off);
                 in.cancel = off > st.best_off + m.cancel.get();
             }
             if (mode == Steer && st.req.phase() == CastPhase::Waiting && !in.aligned && combat::can_act()) {
                 game::Angles to = aim.angles;
-                if (m.yaw_only) to.pitch = cam.pitch;
+                if (yaw_only) to.pitch = cam.pitch;
                 game::camera::Steer how{m.response.get() / 1000.f, m.speed.get()};
                 if (game::camera::steer(to, how, now)) st.steered = now;
             }
@@ -271,7 +280,8 @@ void on_command(game::Command& c) {
             st.charges = sl.charges;
             st.delay_seen = false;
             st.target = tg.handle;
-            if (mode == Silent ? c.set_angles(aim.angles.pitch, aim.angles.yaw) : true) c.press_ability(i);
+            if (mode == Silent ? c.set_angles(yaw_only ? cam.pitch : aim.angles.pitch, aim.angles.yaw) : true)
+                c.press_ability(i);
             GK_INFO("[cast] %s at %s, %.1f deg off the crosshair, %s%s, cast delay %.2f s (%s)%s", a->name, tg.name,
                     off_deg(cam, aim.angles), aim.flight >= 0 ? "led" : "aimed at the point",
                     aim.why[0] ? aim.why : "", full, live_delay ? "live" : "base",
@@ -295,7 +305,7 @@ void on_command(game::Command& c) {
             }
             break;
         case CastAct::Aim:
-            if (mode == Silent && in.target) c.set_angles(aim.angles.pitch, aim.angles.yaw);
+            if (mode == Silent && in.target) c.set_angles(yaw_only ? cam.pitch : aim.angles.pitch, aim.angles.yaw);
             break;
         }
         // The live test ends with its request.

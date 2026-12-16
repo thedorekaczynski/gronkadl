@@ -1,5 +1,7 @@
 #include "features/esp/elements.h"
+#include "features/combat/targets.h"
 #include "features/esp/marks.h"
+#include "game/states.h"
 #include "features/esp/settings.h"
 #include "ui/theme.h"
 #include <algorithm>
@@ -19,6 +21,27 @@ float tile_size(Rect b) { return std::clamp(std::round(b.w * .2f), 14.f, 24.f); 
 void metres_text(float m, char (&out)[16]) {
     if (m < 10) snprintf(out, sizeof out, "%.1f m", m);
     else snprintf(out, sizeof out, "%.0f m", m);
+}
+
+// What can't hurt them and whether they're hidden: "Invulnerable",
+// "Bullet immune, invisible"... False when nothing is (or nothing is known).
+bool status_text(const game::Hero& h, char (&out)[48]) {
+    namespace st = game::states;
+    const bool both = combat::bullet_immune(h) && combat::spirit_immune(h);
+    const char* hurt = both || (h.states.known() && h.states.has(st::invulnerable)) ? "Invulnerable"
+                       : combat::bullet_immune(h)                                   ? "Bullet immune"
+                       : combat::spirit_immune(h)                                   ? "Spirit immune"
+                                                                                    : nullptr;
+    const bool hidden = combat::invisible(h);
+    if (!hurt && !hidden) return false;
+    if (hurt && hidden) snprintf(out, sizeof out, "%s, invisible", hurt);
+    else snprintf(out, sizeof out, "%s", hurt ? hurt : "Invisible");
+    return true;
+}
+
+// Gold while they can't be hurt, pale blue while only hidden.
+Color status_color(const game::Hero& h) {
+    return combat::bullet_immune(h) || combat::spirit_immune(h) ? rgb(0xf2c14e) : rgb(0x9cc7ff);
 }
 
 } // namespace
@@ -86,6 +109,12 @@ void items_for(gfx::Renderer& r, const game::Hero& h, Rect b, float metres, floa
         metres_text(metres, m);
         far.across = far.along = {r.text_width(m, ui::F_Caption), r.font_height(ui::F_Caption)};
     }
+
+    // Shown at any size: it changes what to shoot.
+    L::Item& state = out[L::Status];
+    char s[48];
+    state.on = status && status_text(h, s);
+    if (state.on) state.across = state.along = {r.text_width(s, ui::F_Small), r.font_height(ui::F_Small)};
 }
 
 void draw_elements(gfx::Renderer& r, const game::Hero& h, Rect b, Color frame, float metres, float clock, const Items& items,
@@ -120,6 +149,11 @@ void draw_elements(gfx::Renderer& r, const game::Hero& h, Rect b, Color frame, f
         char m[16];
         metres_text(metres, m);
         mark::label(r, t.center().x, t.y, m, alpha(name, .75f), ui::F_Caption);
+    }
+    if (p.shown[L::Status]) {
+        const Rect t = p.rect[L::Status];
+        char s[48];
+        if (status_text(h, s)) mark::label(r, t.center().x, t.y, s, status_color(h), ui::F_Small);
     }
 }
 

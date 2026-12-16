@@ -200,4 +200,8 @@ constexpr Threat kThreats[] = {
     {"upgrade_withering_whip", 0xAE2B01FFu, Delivery::Projectile, uint8_t(Flag::Item), 0.1f, 0.f, 1260.f, 0.f, 1560.f, 15.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
 };
 
+// The most any ability or item cuts a ground dash by, percent, every upgrade bought
+// (ability_sleep_dagger's, MOVEMENT_GROUND_DASH_REDUCTION_PERCENT).
+constexpr float kMostDashCut = 45.f;
+
 } // namespace gk::game::threats::data

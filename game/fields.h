@@ -104,7 +104,14 @@ namespace ability_component {
 // C_NetworkUtlVectorBase<CHandle>: an int count, then a pointer to uint32
 // handles (container ABI, not a field: layout::kNetVec*).
 inline Offset abilities{"CCitadelAbilityComponent", "m_vecAbilities", 0x68};
+// AbilityResource_t, inline: stamina (what a dash spends).
+inline Offset stamina{"CCitadelAbilityComponent", "m_ResourceStamina", 0xE8};
 } // namespace ability_component
+
+namespace resource {
+inline Offset current{"AbilityResource_t", "m_flCurrentValue", 0x8};
+inline Offset max{"AbilityResource_t", "m_flMaxValue", 0x10};
+} // namespace resource
 
 namespace weapon {
 // The entity's VData follows its subclass id: client.dll loads [entity+0x390]

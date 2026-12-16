@@ -16,6 +16,13 @@ inline Value max_move_speed{kEnum, "EMaxMoveSpeed", 7};
 inline Value sprint_speed{kEnum, "ESprintSpeed", 8};
 // How quickly it gets there: the movement step's acceleration.
 inline Value move_acceleration{kEnum, "EMoveAcceleration", 10};
+// The dash (the Innate_1 slot): how far and over how long, on the ground
+// and in the air. Each hero's VData sets them (10 m and 8 m; 0.62 to 0.72 s
+// on the ground), items change them.
+inline Value ground_dash_distance{kEnum, "EGroundDashDistanceInMeters", 91};
+inline Value ground_dash_duration{kEnum, "EGroundDashDuration", 92};
+inline Value air_dash_distance{kEnum, "EAirDashDistanceInMeters", 93};
+inline Value air_dash_duration{kEnum, "EAirDashDuration", 94};
 // Spirit resist, percent: the client takes 1 - v/100 of spirit damage.
 inline Value tech_resist{kEnum, "ETechArmorDamageReduction", 14};
 // Spirit damage out, percent: the server's TakeDamage scales ability damage

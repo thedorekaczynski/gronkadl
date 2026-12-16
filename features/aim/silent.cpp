@@ -52,6 +52,8 @@ combat::Filter filter() {
     f.troopers = troopers;
     f.orbs = orbs;
     f.enemies_only = enemies_only;
+    f.skip_invisible = skip_invisible;
+    f.skip_immune = skip_invulnerable ? combat::Immune::Bullets : combat::Immune::Keep;
     f.point = (combat::Point)point.get();
     f.half_fov = fov.get() * .5f;
     return f;

@@ -13,6 +13,8 @@ const Threat* all(int& count) {
     return data::kThreats;
 }
 
+float most_dash_cut() { return data::kMostDashCut; }
+
 const Threat* by_id(const char* id) {
     if (!id) return nullptr;
     for (const Threat& t : data::kThreats)

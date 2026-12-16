@@ -1,32 +1,18 @@
-// features/abilities/dodge_card.cpp - Stone Form dodge's card on Ivy's page:
-// its switch, Cast early by, and the icons of what it dodges.
-//
-// The icons are the setting. In a match, a line per enemy hero: their
-// portrait and each of their abilities that can reach you. Then the hero
-// picked in the Hero list, any of them, so their abilities can be set before
-// they are met (out of a match too; the pick isn't saved, what is dodged
-// is). Then, always, every active item the shop sells that can (anyone can
-// buy one), with the shop's icon. Framed in green: dodged. Dim: not dodged. Crossed out: it goes
-// through invulnerability, so Stone Form can't stop it. Ultimates and
-// anything that disables are dodged until clicked; a click on any icon flips
-// it (dodge.h). Its tooltip is its name.
-#include "features/abilities/dodge.h"
-#include "features/abilities/settings.h"
+// features/dodge/grid.cpp - a dodger's picks and its icons (grid.h).
+#include "features/dodge/grid.h"
 #include "game/frame.h"
 #include "game/items.h"
 #include "game/kit.h"
-#include "game/threats.h"
 #include "game/world.h"
 #include "platform/notice.h"
 #include "ui/art.h"
 #include "ui/theme.h"
 #include "ui/ui.h"
-#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
-namespace gk::abilities::dodge {
+namespace gk::dodge {
 namespace {
 
 namespace T = game::threats;
@@ -65,6 +51,11 @@ bool remove(uint32_t* list, int& n, uint32_t token) {
     return false;
 }
 
+bool among(const uint32_t* list, int n, uint32_t token) {
+    for (int i = 0; i < n; ++i) if (list[i] == token) return true;
+    return false;
+}
+
 // One enemy's line (their portrait, their abilities), or the items (no hero).
 struct Line {
     const kit::Hero* hero = nullptr;
@@ -78,15 +69,16 @@ bool has(const T::Threat* const* list, int n, const T::Threat* t) {
     return false;
 }
 
-// The Hero list: 0 none, else kit::heroes()[g_hero - 1].
+// The Hero list, shared by every dodger's card: 0 none, else kit::heroes()[g_hero - 1].
 int g_hero = 0;
 
-void add(Line& l, const kit::Ability& a) {
-    const T::Threat* t = T::by_id(a.id);
-    if (t && t->delivery != T::Delivery::None && !has(l.cell, l.n, t) && l.n < 32) l.cell[l.n++] = t;
+void add(const List& d, Line& l, const T::Threat* t) {
+    if (!t || t->delivery == T::Delivery::None || has(l.cell, l.n, t) || l.n >= 32) return;
+    if (d.only_can && !d.can(*t)) return;
+    l.cell[l.n++] = t;
 }
 
-int lines(Line* out, int max) {
+int lines(const List& d, Line* out, int max) {
     int n = 0;
     const game::World* w = game::frame().world;
     if (w && w->in_match)
@@ -97,7 +89,7 @@ int lines(Line* out, int max) {
             l.hero = kit::hero_named(h.name);
             l.name = h.name;
             for (const game::abilities::Slot& s : h.slot)
-                if (s.kit) add(l, *s.kit);
+                if (s.kit) add(d, l, T::by_id(s.kit->id));
             if (l.n) out[n++] = l;
         }
     // The hero picked to set ahead, every ability of theirs (forms too),
@@ -111,7 +103,7 @@ int lines(Line* out, int max) {
             Line l;
             l.hero = &h;
             l.name = h.name;
-            for (const kit::Ability& a : kit::kit_of(h)) add(l, a);
+            for (const kit::Ability& a : kit::kit_of(h)) add(d, l, T::by_id(a.id));
             if (l.n) out[n++] = l;
         }
     }
@@ -120,8 +112,8 @@ int lines(Line* out, int max) {
     items.name = "Items";
     int count = 0;
     const T::Threat* all = T::all(count);
-    for (int i = 0; i < count && items.n < 32; ++i)
-        if (all[i].has(T::Flag::Item)) items.cell[items.n++] = &all[i];
+    for (int i = 0; i < count; ++i)
+        if (all[i].has(T::Flag::Item)) add(d, items, &all[i]);
     if (items.n && n < max) out[n++] = items;
     return n;
 }
@@ -133,7 +125,6 @@ const char* name_of(const T::Threat& t) {
     return t.id;
 }
 
-
 // The icons of every line, placed left to right and wrapped under the
 // portrait; drawn when `r` is set. The height they take.
 struct Pass {
@@ -142,7 +133,7 @@ struct Pass {
     float x0 = 0, y0 = 0, width = 210;
 };
 
-float place(const Line* l, int n, const Pass& p, const co::Wants& wants, bool on) {
+float place(const List& d, const Line* l, int n, const Pass& p, const Picks& picked, bool on) {
     float y = p.y0;
     const ui::Palette& c = ui::colors();
     for (int li = 0; li < n; ++li) {
@@ -157,11 +148,10 @@ float place(const Line* l, int n, const Pass& p, const co::Wants& wants, bool on
         float x = left;
         if (p.r && L.hero) {
             const Rect pic{p.x0, y, kCell, kCell};
-            bool drawn = false;
-            if (L.hero)
-                drawn = ui::art::draw(*p.r, pic, ui::art::icon(L.hero->icon.x, L.hero->icon.y, L.hero->icon.w,
-                                                               L.hero->icon.h, ui::art::Look::Picture),
-                                      {1, 1, 1, on ? 1.f : .5f}, 6);
+            const bool drawn = ui::art::draw(*p.r, pic,
+                                             ui::art::icon(L.hero->icon.x, L.hero->icon.y, L.hero->icon.w,
+                                                           L.hero->icon.h, ui::art::Look::Picture),
+                                             {1, 1, 1, on ? 1.f : .5f}, 6);
             if (!drawn) p.r->rect(pic, c.field, 6);
             if (p.a->hovered && pic.contains(p.a->mouse)) ui::area_tooltip(pic, "%s", L.name);
         }
@@ -174,21 +164,21 @@ float place(const Line* l, int n, const Pass& p, const co::Wants& wants, bool on
             x += kCell + kGap;
             if (!p.r) return;
             gfx::Renderer& r = *p.r;
-            const bool can = co::stoppable(t);
-            const bool dodged = can && co::wanted(t, wants);
+            const bool can = d.can(t);
+            const bool answered = answers(d, picked, t);
             const bool over = p.a->hovered && box.contains(p.a->mouse);
             r.rect(box, over && can ? c.field_hover : c.field, 6);
             const kit::Ability* kk = kit::ability(t.id);
-            Color tint = dodged ? c.text : can ? c.faint : c.disabled;
+            Color tint = answered ? c.text : can ? c.faint : c.disabled;
             if (!on) tint = alpha(tint, tint.a * .5f);
             const Rect glyph{box.x + 4, box.y + 4, kCell - 8, kCell - 8};
             bool drawn = false;
             if (kk && (kk->flags & kit::Flag::Picture))
                 // The shop's picture fills the cell in its colours; only its
-                // brightness and the frame say dodged.
+                // brightness and the frame say answered.
                 drawn = ui::art::draw(r, box, ui::art::icon(kk->icon.x, kk->icon.y, kk->icon.w, kk->icon.h,
                                                             ui::art::Look::Picture),
-                                      {1, 1, 1, (dodged ? 1.f : over && can ? .7f : .4f) * (on ? 1.f : .5f)}, 6);
+                                      {1, 1, 1, (answered ? 1.f : over && can ? .7f : .4f) * (on ? 1.f : .5f)}, 6);
             else if (kk)
                 drawn = ui::art::draw(r, glyph, ui::art::icon(kk->icon.x, kk->icon.y, kk->icon.w, kk->icon.h,
                                                               ui::art::Look::Glyph), tint);
@@ -198,10 +188,10 @@ float place(const Line* l, int n, const Pass& p, const co::Wants& wants, bool on
                         box.center().y - r.font_height(ui::F_Label) * .5f},
                        letter, tint, ui::F_Label);
             }
-            if (dodged) r.rect(box, alpha(c.good, on ? .9f : .4f), 6, 1.5f);
+            if (answered) r.rect(box, alpha(c.good, on ? .9f : .4f), 6, 1.5f);
             if (!can) r.line({box.x + 5, box.b() - 5}, {box.r() - 5, box.y + 5}, alpha(c.bad, .8f), 1.5f);
             if (over) ui::area_tooltip(box, "%s", name_of(t));
-            if (over && p.a->pressed && on && can && !flip(t))
+            if (over && p.a->pressed && on && can && !flip(d, t))
                 notice::post(notice::Kind::Warn, "Too many icons changed: click one back first");
         };
         for (int k = 0; k < L.n; ++k) cell(*L.cell[k]);
@@ -210,52 +200,11 @@ float place(const Line* l, int n, const Pass& p, const co::Wants& wants, bool on
     return y - p.y0;
 }
 
-void grid() {
-    Line l[16];
-    const int n = lines(l, 16);
-    bool heroes = false;
-    for (int i = 0; i < n; ++i) heroes |= l[i].hero != nullptr;
-    const Picks picked = picks();
-    const bool any = picked.n_on || picked.n_off;
-    // The width is the card's, known once the area is placed: the height
-    // takes last frame's.
-    static float s_width = 210;
-    const co::Wants wants = picked.wants();
-    const bool on = stone_dodge;
-    const float height = kCaptionH + place(l, n, Pass{nullptr, nullptr, 0, 0, s_width}, wants, on);
-    const ui::Area a = ui::area("dodge-grid", height);
-    if (!a.r) return;   // not drawn (filtered out): no clip to end
-    s_width = a.rect.w;
-    gfx::Renderer& r = *a.r;
-    const ui::Palette& c = ui::colors();
-    const char* caption = heroes ? "Framed: dodged. Click to change." : "Enemies show here in a match, or pick a hero above.";
-    r.text({a.rect.x, a.rect.y + 2}, caption, c.faint, ui::F_Caption);
-    if (any) {
-        // Back to what's dodged with nothing clicked.
-        const char* label = "Reset";
-        const float w = r.text_width(label, ui::F_Caption);
-        const Rect link{a.rect.r() - w, a.rect.y, w, kCaptionH - 2};
-        const bool over = a.hovered && link.contains(a.mouse);
-        r.text({link.x, link.y + 2}, label, over ? c.text : c.muted, ui::F_Caption);
-        if (over) ui::area_tooltip(link, "Dodge ultimates and disables again, nothing else.");
-        if (over && a.pressed) reset();
-    }
-    place(l, n, Pass{&r, &a, a.rect.x, a.rect.y + kCaptionH, a.rect.w}, wants, on);
-    ui::end_area();
-}
-
 } // namespace
 
-Picks picks() {
-    Picks p;
-    p.n_on = parse(stone_dodge_on.get(), p.on, Picks::kMax);
-    p.n_off = parse(stone_dodge_off.get(), p.off, Picks::kMax);
-    return p;
-}
-
-co::Wants Picks::wants() const {
+combat::counter::Wants Picks::wants() const {
     co::Wants w;
-    w.rule = kDefault;
+    w.rule = rule;
     w.on = on;
     w.n_on = n_on;
     w.off = off;
@@ -263,34 +212,39 @@ co::Wants Picks::wants() const {
     return w;
 }
 
-bool flip(const T::Threat& t) {
-    Picks p = picks();
-    if (remove(p.on, p.n_on, t.token)) return write(stone_dodge_on, p.on, p.n_on), true;
-    if (remove(p.off, p.n_off, t.token)) return write(stone_dodge_off, p.off, p.n_off), true;
-    const bool by_default = co::by_rule(t, kDefault);
+Picks picks(const List& l) {
+    Picks p;
+    p.rule = l.rule;
+    p.n_on = parse(l.on->get(), p.on, Picks::kMax);
+    p.n_off = parse(l.off->get(), p.off, Picks::kMax);
+    return p;
+}
+
+bool answers(const List& l, const Picks& p, const T::Threat& t) {
+    if (!l.can(t)) return false;
+    if (among(p.off, p.n_off, t.token)) return false;
+    return among(p.on, p.n_on, t.token) || co::by_rule(t, p.rule);
+}
+
+bool flip(const List& l, const T::Threat& t) {
+    Picks p = picks(l);
+    if (remove(p.on, p.n_on, t.token)) return write(*l.on, p.on, p.n_on), true;
+    if (remove(p.off, p.n_off, t.token)) return write(*l.off, p.off, p.n_off), true;
+    const bool by_default = co::by_rule(t, l.rule);
     uint32_t* list = by_default ? p.off : p.on;
     int& n = by_default ? p.n_off : p.n_on;
     if (n >= kListMax) return false;
     list[n++] = t.token;
-    write(by_default ? stone_dodge_off : stone_dodge_on, list, n);
+    write(by_default ? *l.off : *l.on, list, n);
     return true;
 }
 
-void reset() {
-    stone_dodge_on.set("");
-    stone_dodge_off.set("");
+void reset(const List& l) {
+    l.on->set("");
+    l.off->set("");
 }
 
-void card() {
-    const kit::Ability* stone = kit::ability("citadel_ability_tengu_stone_form");
-    ui::push_id("stone-dodge");
-    ui::card("Stone Form dodge");
-    ui::toggle(stone_dodge, stone ? ui::art::icon(stone->icon.x, stone->icon.y, stone->icon.w, stone->icon.h,
-                                                  ui::art::Look::Glyph)
-                                  : ui::Icon::shield);
-    ui::begin_disabled(!stone_dodge);
-    ui::slider(stone_dodge_early, ui::Icon::stopwatch);
-    ui::end_disabled();
+void grid(const List& d, bool on) {
     static const char* names[80];
     static int count = 0;
     if (!count) {
@@ -299,11 +253,46 @@ void card() {
             if (count < 80) names[count++] = h.name;
     }
     ui::select("Hero", &g_hero, names, count,
-               "Their abilities below, to set what is dodged before you meet them. In a match the enemies show on "
-               "their own.",
+               "A hero's abilities below, to set them before you meet them. In a match your enemies show on their "
+               "own.",
                ui::Icon::users);
-    grid();
-    ui::pop_id();
+
+    Line l[16];
+    const int n = lines(d, l, 16);
+    bool heroes = false;
+    for (int i = 0; i < n; ++i) heroes |= l[i].hero != nullptr;
+    const Picks picked = picks(d);
+    const bool any = picked.n_on || picked.n_off;
+    // The width is the card's, known once the area is placed: the height
+    // takes last frame's. Each card keeps its own.
+    struct Width { const char* id; float w; };
+    static Width s_width[4]{};
+    Width* slot = nullptr;
+    for (Width& k : s_width)
+        if (k.id == d.id || (!slot && !k.id)) slot = &k;
+    if (!slot) slot = &s_width[0];
+    if (slot->id != d.id) *slot = {d.id, 210};
+    float& width = slot->w;
+    const float height = kCaptionH + place(d, l, n, Pass{nullptr, nullptr, 0, 0, width}, picked, on);
+    const ui::Area a = ui::area(d.id, height);
+    if (!a.r) return;   // not drawn (filtered out): no clip to end
+    width = a.rect.w;
+    gfx::Renderer& r = *a.r;
+    const ui::Palette& c = ui::colors();
+    const char* caption = heroes ? d.framed : "Enemies show here in a match.";
+    r.text({a.rect.x, a.rect.y + 2}, caption, c.faint, ui::F_Caption);
+    if (any) {
+        // Back to the rule.
+        const char* label = "Reset";
+        const float w = r.text_width(label, ui::F_Caption);
+        const Rect link{a.rect.r() - w, a.rect.y, w, kCaptionH - 2};
+        const bool over = a.hovered && link.contains(a.mouse);
+        r.text({link.x, link.y + 2}, label, over ? c.text : c.muted, ui::F_Caption);
+        if (over) ui::area_tooltip(link, "Back to ultimates and disables, nothing else.");
+        if (over && a.pressed) reset(d);
+    }
+    place(d, l, n, Pass{&r, &a, a.rect.x, a.rect.y + kCaptionH, a.rect.w}, picked, on);
+    ui::end_area();
 }
 
-} // namespace gk::abilities::dodge
+} // namespace gk::dodge

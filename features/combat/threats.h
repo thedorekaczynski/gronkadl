@@ -55,6 +55,17 @@ struct Danger {
     // A lock-on's time to lock: protection may end before `latest` by less
     // than this, since no new lock can fill in what's left.
     float grace = 0;
+    // A straight flight (a projectile or bullet that doesn't home): where it
+    // is `launch` seconds from now (a cast's going off; 0 for one in flight,
+    // negative for a bullet out already), its velocity and radius, and how
+    // long it flies from then. Stepping aside dodges it
+    // (features/combat/sidestep).
+    bool line = false;
+    V3 from{};
+    V3 velocity{};               // units a second
+    float launch = 0;
+    float size = 0;
+    float life = 0;
 };
 
 constexpr float kPickAngle = 12;                 // degrees off the aim a picked hero may be

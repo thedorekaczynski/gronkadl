@@ -16,6 +16,7 @@
 #include "features/esp/settings.h"
 #include "core/clock.h"
 #include "game/kit.h"
+#include "game/states.h"
 #include "gfx/mesh.h"
 #include "gfx/renderer.h"
 #include "platform/events.h"
@@ -55,6 +56,10 @@ game::Hero sample(const game::kit::Hero& k, float clock) {
     h.slot[0].cooling = true;
     h.slot[0].cooldown_start = start;
     h.slot[0].cooldown_end = start + 8;
+    // Invulnerable, so its status shows where it would go.
+    const int inv = game::states::invulnerable.get();
+    h.states.words = (uint8_t)std::min(game::modifiers::kMaxWords, (inv >> 5) + 1);
+    h.states.bits[inv >> 5] |= 1u << (inv & 31);
     return h;
 }
 

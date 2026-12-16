@@ -51,7 +51,7 @@ struct Aimed {
     cfg::Float response;      // Steer camera: ms to most of the way there
     cfg::Float speed;         // Steer camera: degrees a second at most
     cfg::Float alignment;     // Wait and Steer: degrees from the point that count as on it
-    cfg::Bool yaw_only;       // Steer camera leaves pitch alone
+    cfg::Bool yaw_only;       // pSilent and Steer turn only yaw; the cast waits for your pitch
     // Its icon in green over an enemy while a cast now would land on them
     // (marks.cpp): ready, in range and sight, and sure with Sure hits only.
     // Its own switch: it shows with the assist off too.
@@ -87,8 +87,6 @@ extern cfg::Bool blow_esp;         // indicator: Killing Blow would execute them
 extern cfg::Choice stone_target;   // StoneTarget: the closest enemy, or the one nearest the crosshair
 extern cfg::Float stone_range;     // units along the ground: no enemy farther is picked
 extern cfg::Float stone_strength;
-extern cfg::Bool stone_dodge;          // cast Stone Form against an enemy ability about to land
-extern cfg::Int stone_dodge_early;     // ms before the hit
-extern cfg::Text stone_dodge_on, stone_dodge_off;   // features/abilities/dodge.h: the picks
+// Stone Form's dodge is the dodge feature's (features/dodge/settings.h).
 
 } // namespace gk::abilities

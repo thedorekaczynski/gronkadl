@@ -94,6 +94,8 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
         return reach > 0 && length(at - c.eye) <= reach + v.body.radius && angle_off(c.eye, c.aim, at) <= kPickAngle;
     };
     float land = -1, until = -1;
+    bool line = false;
+    float life = 0;
     switch (t.delivery) {
     case T::Delivery::Unit:
         // Lands once, as it goes off (Telekinesis: the lift as its channel
@@ -108,9 +110,10 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
         break;
     case T::Delivery::Projectile:
     case T::Delivery::Bullet: {
-        const float life = t.speed > 0 && reach > 0 ? reach / t.speed : kAhead;
+        life = t.speed > 0 && reach > 0 ? reach / t.speed : kAhead;
         land = fly(c.eye, c.aim, t.speed, t.size, false, t0, life, v);
         until = land;
+        line = t.speed > 0 && t.tracking <= 0;
         break;
     }
     case T::Delivery::Aimed: {
@@ -152,6 +155,14 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
     out.stage = t0 > 0 ? Stage::Casting : Stage::Channelling;
     out.earliest = land;
     out.latest = std::max(land, until);
+    if (line) {
+        out.line = true;
+        out.from = c.eye;
+        out.velocity = c.aim * t.speed;
+        out.launch = t0;
+        out.size = t.size;
+        out.life = life;
+    }
     return true;
 }
 
@@ -175,6 +186,14 @@ bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Dange
     out.earliest = out.latest = land;
     out.sure = !homing;
     out.distance = length(chest(feet_at(v, 0), v.body) - p.at);
+    if (!homing && p.tracking <= 0) {
+        out.line = true;
+        out.from = p.at;
+        out.velocity = p.velocity;
+        out.launch = 0;
+        out.size = radius;
+        out.life = std::min(p.life, kAhead);
+    }
     return true;
 }
 

@@ -54,20 +54,6 @@ cfg::Float stone_range{"ivy.range", "Range", 800, {.lo = 200, .hi = 3000, .fmt =
 cfg::Float stone_strength{"ivy.speed", "Speed", 100, {.lo = 10, .hi = 100, .fmt = "%.0f%%", .step = 5},
                           "How much of Stone Form's movement speed it may use. Under 100% you may not keep up "
                           "with a hero running away."};
-cfg::Bool stone_dodge{"ivy.dodge", "Dodge", false,
-                      "Casts Stone Form by itself just before an enemy ability or item lands on you that its "
-                      "invulnerability stops. The framed icons below are the ones it dodges: ultimates and "
-                      "anything that stuns, sleeps, silences, lifts, pulls, roots or hexes, unless you click "
-                      "them. Invulnerability starts as you press and lasts until a little after you land."};
-cfg::Int stone_dodge_early{"ivy.dodge.early_ms", "Cast early by", 150, {.lo = 30, .hi = 600, .fmt = "%d ms"},
-                           "How long before the hit Stone Form goes up. Earlier is safer against a hit that comes "
-                           "sooner than forecast; later leaves more of its invulnerability for what follows."};
-cfg::Text stone_dodge_on{"ivy.dodge.on", "Also dodged", "",
-                         "Enemy abilities and items dodged though they don't disable and aren't ultimates: their "
-                         "icons, clicked on the card."};
-cfg::Text stone_dodge_off{"ivy.dodge.off", "Never dodged", "",
-                          "Enemy abilities and items never dodged: their icons, clicked on the card."};
-
 // ---- a switch, a mode and the aiming of each assisted ability ----
 namespace {
 
@@ -164,7 +150,9 @@ Aimed::Aimed(const kit::Ability& a)
       alignment(p_alignment.c_str(), "Cast alignment", .35f, {.lo = .05f, .hi = 1, .fmt = "%.2f\xC2\xB0"},
                 "Steer camera and Wait for crosshair: how close to the point counts as on it, at the least. A "
                 "target's own size counts too."),
-      yaw_only(p_yaw.c_str(), "Yaw only", false, "Steer camera leaves pitch to you."),
+      yaw_only(p_yaw.c_str(), "Yaw only", false,
+               "pSilent and Steer camera turn only left and right: up and down stay yours, and the cast waits until "
+               "your own aim's height is on them."),
       ready(p_ready.c_str(), "Ready mark", false,
             "Its icon in green over an enemy while casting it now would land: it's ready, they're in its range and "
             "line of sight (Visible only), and with Sure hits only on, nothing they do gets them out of it. Shown "

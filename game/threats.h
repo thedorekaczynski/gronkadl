@@ -88,5 +88,9 @@ const Threat* all(int& count);
 const char* delivery_name(Delivery d);
 // The effects in plain words ("stun, silence"), into `out`.
 void effect_names(uint16_t effects, char* out, int size);
+// The most any ability or item cuts a victim's ground dash by, percent,
+// every upgrade bought (MOVEMENT_GROUND_DASH_REDUCTION_PERCENT, from the
+// VData). Most slows shorten the dash this way instead of stopping it.
+float most_dash_cut();
 
 } // namespace gk::game::threats
