@@ -112,6 +112,9 @@ python tools\threats.py --check            # how each ability and active item re
 python tools\schema.py <Class> | --grep X  # look a class or field up, from the DLL on disk
 python tools\build_watch.py                # on a new game build (Steam's build id), gk_tests and every --check
                                            # against it: moved, off, changed, passing again; --force, --watch N, --status
+python tools\anchors.py --check            # every module-wide pattern as recorded (tools/anchors.json); with no
+                                           # flag it heals the broken ones by structure, --fix writes the sure ones,
+                                           # --record after a good build
 ```
 
 `tools\live.ps1` also does `log`, `probes`, `shot`, `set <path> <value>`,
@@ -362,10 +365,3 @@ comes from in the client: `docs/abilities/values.md`.
 
 - Walk every page, control and script API as a user would; anything that
   looks like it should work and doesn't is listed here and built.
-
-### Updater
-
-Most patches change nothing (fields by name, functions by pattern, each
-load). Still missing (docs/architecture.md, "Finding things in the game"):
-
-- Heal a broken signature or shape from the last good build, by structure.

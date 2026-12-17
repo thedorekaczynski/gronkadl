@@ -1,0 +1,720 @@
+{
+ "build": "27334807",
+ "anchors": [
+  {
+   "name": "kEntitySystemSig",
+   "module": "client.dll",
+   "how": "first",
+   "pattern": "48 8B 1D ? ? ? ? 48 89 1D ? ? ? ? 4C 63 B3",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0x183E1D0",
+     "size": 1301,
+     "masked": "98BA7440C8DF9CA3",
+     "twins": 1,
+     "offset": 107,
+     "insns": [
+      29,
+      32
+     ],
+     "lengths": [
+      7,
+      7,
+      7
+     ],
+     "mnemonics": "mov mov mov push push push mov sub mov xor mov inc mov test jg mov call test je mov call jmp mov mov mov mov lea mov call mov mov movsxd cmp jne test jne mov cmp jle mov call mov mov mov and lea mov call mov cmp jge test jne cmp jg mov jmp lea cdq sub sar mov cmp jl movsxd mov shl movsxd shl test sete call mov mov test je and mov mov inc lea mov mov mov call mov test je lea mov mov lea mov lea mov xor mov xor mov mov mov mov mov mov mov mov mov mov mov mov call mov cmp je lea call mov lea mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov mov call mov jmp mov mov mov mov mov mov lea cmp jne call jmp call mov mov mov mov call lea mov cmp jne lea call jmp mov call call mov mov call mov add mov call test jne mov mov call test je mov lea mov lea lea mov call mov test je mov mov call mov lea mov mov mov mov lea mov call mov call mov test je lea xor mov lea lea mov mov mov mov mov mov mov mov call mov mov mov mov mov call jmp mov lea mov call mov lea lea mov lea mov mov call mov lea lea mov mov mov call mov lea lea mov mov mov call mov lea mov mov lea mov lea call lea mov mov mov mov mov pop pop pop ret",
+     "strings": [
+      "%u:%02u:%02u",
+      "CGameEntitySystem::InitEntity2NetworkClasses",
+      "client_entities"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "kViewRenderSig",
+   "module": "client.dll",
+   "how": "first",
+   "pattern": "48 89 05 ? ? ? ? 48 8B C8 48 85 C0",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0x199FA20",
+     "size": 1434,
+     "masked": "C12D1ED2B523A0A9",
+     "twins": 1,
+     "offset": 493,
+     "insns": [
+      112,
+      115
+     ],
+     "lengths": [
+      7,
+      3,
+      3
+     ],
+     "mnemonics": "mov mov push sub cmp mov je xor call mov test je nop mov mov call mov test jne mov test je nop mov mov call mov test jne call call xor mov mov mov mov call test je mov lea call mov call mov test je mov call mov lea mov mov mov call mov mov call lea call mov mov call lea lea lea call lea call xor mov mov cmp je mov call mov mov call lea mov jmp lea call lea call call lea call call mov test je mov bt jb lea call call lea call lea call call mov mov call test je lea call call mov mov test jne lea call int3 mov call mov mov cmp je mov call mov mov mov call lea mov jmp mov mov call mov mov mov call mov mov call mov mov mov call mov mov call mov mov mov call mov mov call mov mov mov call mov mov call mov mov mov call mov mov call mov mov mov call mov mov call lea call lea call lea call lea mov lea mov call mov lea mov call mov test jne lea lea call mov lea mov call mov test jne mov mov mov call mov xor mov mov mov lea mov mov mov call mov lea mov mov mov mov call mov test je test lea cmove call mov lea mov lea mov xor lea mov mov mov call mov lea mov lea mov xor lea mov mov mov call mov lea mov lea mov xor lea mov mov mov call mov lea mov lea mov xor lea mov mov mov call mov lea mov lea mov xor lea mov mov mov call mov lea mov lea lea mov mov xor mov mov call call mov mov mov add pop ret mov xor mov add pop ret",
+     "strings": [
+      "CEngineServiceRegistry::RegisterEngineServices()",
+      "CInputValueBase::RegisterInputValues()",
+      "CLoopModeRegistry::RegisterLoopModes()",
+      "C_BaseAnimating::InitBoneSetupThreadPool",
+      "ClientDLL Init - Finish",
+      "ClientScheme",
+      "DebugFixed",
+      "DebugStats",
+      "GAMEEVENTSMANAGER002",
+      "GetViewRenderInstance() must be implemented by game.",
+      "InitGameSystems",
+      "InitGameSystems - End"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "kCreateMoveSig",
+   "module": "client.dll",
+   "how": "first",
+   "pattern": "85 D2 0F 85 ? ? ? ? 48 8B C4 44 88 40 18",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0x1995080",
+     "size": 4837,
+     "masked": "21948C1370DE25D2",
+     "twins": 1,
+     "offset": 0,
+     "insns": [
+      0,
+      4
+     ],
+     "lengths": [
+      2,
+      6,
+      3,
+      4
+     ],
+     "mnemonics": "test jne mov mov mov mov push push push push lea sub mov mov xor mov mov call mov mov test je mov lea mov lea mov mov movaps movaps call mov lea cmp jne mov mov call mov mov mov mov call mov lea lea mov xor mov xor call lea mov lea lea mov call mov lea mov lea mov mov mov mov mov mov test je cmp lea mov mov jne test cmovne cmp jge test cmovne mov mov lea mov mov call cmp lea mov jbe lea mov mov lea lea mov xor mov xor lea call jmp test cmovne cmp jge test cmovne mov xor mov mov inc mov call mov mov movsd call cmp mov jbe xor mov mov lea mov lea lea mov mov lea movzx xor mov xor mov mov mov mov mov movzx mov lea mov lea sub mov mov mov mov mov lea mov mov call mov mov call mov mov call mov xor mov mov mov mov mov mov mov mov mov mov test je add jmp mov or mov test jne mov and test je mov call mov or mov mov cmp je mov mov movss mov divss call mov test je add or mov test jne mov and test je mov call mov mov mov call or xorps btr mov mov mov mov mov mov mov movsd ucomiss mov movsd jp jne mov test je add xor jmp xor mov or mov test jne mov and test je mov call mov mov and jmp mov test je add xor jmp xor mov or mov test jne mov and test je mov call mov or movss movss ucomiss jp jne mov test je add jmp mov or mov test jne mov and test je mov call mov mov and jmp mov test je add jmp mov or mov test jne mov and test je mov call mov or movss movd ucomiss jp jne mov test je add jmp mov or mov test jne mov and test je mov call mov mov and jmp mov test je add jmp mov or mov test jne mov and test je mov call mov or movss mov lea mov mov movsd mov movsd mov mov mov movss cvtps2pd addsd call movaps test je movsd mov movsd mov mov lea call mov mov mov call mov call mov test je mov test je mov call test je mov jmp xor mov test je add jmp mov or mov test jne mov and test je mov call mov mov lea mov test mov cmovne movss movss test je add jmp mov or mov test jne mov and test je mov call mov mov test cmovne movss movss test je movss comiss jb mov jmp xor cmp mov lea mov lea mov lea mov lea mov mov jle lea nop cmp je movss comiss jbe lea call mov test je add or mov test jne mov and test je mov call mov mov lea test je movsxd cmp jge mov lea mov jmp mov call mov mov call mov mov movss or mov movss mov test je or mov or mov movzx mov mov jmp movss ucomiss jp je or mov movss movss ucomiss jp je or mov movss test je cmp je movss ucomiss jp jne mov movss subss ucomiss jp je or movss movss movss movss subss ucomiss jp je or movss movss movss inc add cmp jl cmp movaps je lea call cmp je mov test je add xor jmp xor mov or mov test jne mov and test je mov call mov movzx or mov mov jmp xor mov cmp je mov test je cmp je and mov shr mov test je and imul add je mov cmp cmovne jmp mov test je cmp je cmp je mov test je cmp je and mov shr mov test je and imul add je mov mov cmp cmovne jmp xor mov test je mov jmp xor mov mov test je add jmp mov or mov test jne mov and test je mov call mov mov lea mov call mov or mov jmp xor mov lea mov mov mov nop nop test mov mov mov setne and neg mov sbb and and or neg mov sbb and and or neg sbb and add lea mov call rol sub jne mov mov call mov mov mov call mov test je mov call test jne mov test je mov mov mov mov and shr sub mov and cmp cmovne shl or jmp mov mov test je add jmp mov or mov test jne mov and test je mov call mov cmp jne mov jmp mov and shr and shl or or mov mov mov mov mov call test je mov mov mov call call mov call test jle mov test je add jmp mov or mov test jne mov and test je mov call mov mov and mov test je add jmp mov or mov test jne mov and test je mov call mov mov and mov test je add jmp mov or mov test jne mov and test je mov call mov mov lea and lea call test je mov test je add jmp mov or mov test jne mov and test je mov call mov mov or mov test jne mov and test je mov call mov mov mov and jmp mov test je add jmp mov or mov test jne mov and test je mov call mov mov call mov test je add jmp mov or mov test jne mov and test je mov call mov mov movsxd test jle mov mov mov nop mov inc call cmp jl mov mov mov test je add jmp mov or mov test jne mov and test je mov call mov mov and mov test je add jmp mov or mov test jne mov and test je mov call mov mov mov test je call and mov cmp jne cmp jne cmp jne test je lea lea lea jmp mov mov mov or mov test jne mov and test je mov call mov mov mov test je call and jmp test je lea lea lea jmp mov mov mov or mov test jne mov and test je mov call mov mov or mov test jne mov and test je mov call mov mov test je or mov mov jmp mov and mov mov test je or mov mov jmp and mov mov mov test je or mov mov jmp and mov mov mov mov test je cmp je mov mov mov mov mov call test jne mov mov mov mov cmp je mov lea mov call mov lea test mov mov mov cmovne mov lea lea mov lea call mov mov call test je mov lea mov mov mov call mov movsxd lea cmp je nop nop mov mov mov call test je mov lea mov mov mov mov call add cmp jne mov mov mov test jle mov nop mov mov mov mov call mov lea inc cmp jl mov mov test jne test je mov mov mov mov call mov mov mov mov mov test jne test je mov mov mov mov call mov mov mov mov test jne test je mov mov mov mov call mov mov cmp je lea call lea call mov mov add pop pop pop pop ret",
+     "strings": []
+    }
+   ]
+  },
+  {
+   "name": "kSetViewAngles",
+   "module": "client.dll",
+   "how": "unique",
+   "pattern": "85 D2 75 ? 48 63 81 ? ? ? ? F2 41 0F 10 00 85 C0 74 ? 48 8D 14 40 48 C1 E2 05 48 03 91 ? ? ? ? F2 0F 11 42 F0 41 8B 40 08 89 42 F8 C3 F2 0F 11 81 ? ? ? ? 41 8B 40 08 89 81 ? ? ? ? C3",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0x19ACF40",
+     "leaf": true,
+     "size": 67,
+     "masked": "020F80448AC9647B",
+     "body": "85 D2 75 3E 48 63 81 90 03 00 00 F2 41 0F 10 00 85 C0 74 1C 48 8D 14 40 48 C1 E2 05 48 03 91 98 03 00 00 F2 0F 11 42 F0 41 8B 40 08 89 42 F8 C3 F2 0F 11 81 A8 02 00 00 41 8B 40 08 89 81 B0 02 00 00 C3",
+     "twins": 1,
+     "offset": 0,
+     "insns": [
+      0,
+      17
+     ],
+     "lengths": [
+      2,
+      2,
+      7,
+      5,
+      2,
+      2,
+      4,
+      4,
+      7,
+      5,
+      4,
+      3,
+      1,
+      8,
+      4,
+      6,
+      1
+     ],
+     "mnemonics": "test jne movsxd movsd test je lea shl add movsd mov mov ret movsd mov mov ret",
+     "strings": []
+    }
+   ]
+  },
+  {
+   "name": "kGetViewAngles",
+   "module": "client.dll",
+   "how": "unique",
+   "pattern": "4C 8B C1 85 D2 74 ? 48 8D 05 ? ? ? ? C3 8B 81 ? ? ? ? 85 C0 74 ? FF C8 48 63 C8 49 8B 80 ? ? ? ? 48 83 C0 50 48 8D 14 49 48 C1 E2 05 48 03 C2 C3 48 8D 81 ? ? ? ? C3",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0x199F1F0",
+     "leaf": true,
+     "size": 61,
+     "masked": "E8C188D1BD348354",
+     "body": "4C 8B C1 85 D2 74 08 48 8D 05 ? ? ? ? C3 8B 81 90 03 00 00 85 C0 74 1C FF C8 48 63 C8 49 8B 80 98 03 00 00 48 83 C0 50 48 8D 14 49 48 C1 E2 05 48 03 C2 C3 48 8D 81 A8 02 00 00 C3",
+     "twins": 1,
+     "offset": 0,
+     "insns": [
+      0,
+      18
+     ],
+     "lengths": [
+      3,
+      2,
+      2,
+      7,
+      1,
+      6,
+      2,
+      2,
+      2,
+      3,
+      7,
+      4,
+      4,
+      4,
+      3,
+      1,
+      7,
+      1
+     ],
+     "mnemonics": "mov test je lea ret mov test je dec movsxd mov add lea shl add ret lea ret",
+     "strings": []
+    }
+   ]
+  },
+  {
+   "name": "kChatSendSig",
+   "module": "client.dll",
+   "how": "unique",
+   "pattern": "4D 85 C0 0F 84 ? ? ? ? 48 8B C4 55 56 57 48 8D 68 A1 48 81 EC F0 00 00 00 41 80 38 00 49 8B F0 48 8B FA 0F 84 ? ? ? ? 8B 0A",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0x1B53280",
+     "size": 960,
+     "masked": "A8D17AAD00E0165D",
+     "twins": 1,
+     "offset": 0,
+     "insns": [
+      0,
+      13
+     ],
+     "lengths": [
+      3,
+      6,
+      3,
+      1,
+      1,
+      1,
+      4,
+      7,
+      4,
+      3,
+      3,
+      6,
+      2
+     ],
+     "mnemonics": "test je mov push push push lea sub cmp mov mov je mov mov mov sub je sub je cmp jne mov call mov test jne movups xor mov movaps xorps movups mov movups call mov movd dec cmp ja lea cdqe mov add jmp psrldq movq test je mov mov mov call jmp psrldq movq test je mov mov call mov mov call mov call xorps lea mov call lea call movaps jmp cmp jne xor lea mov mov call mov lea movups test mov lea mov cmovne movups call mov call mov test je call mov mov lea call mov lea mov mov movups movups mov mov mov mov lea mov mov jmp mov mov call cmp je lea call cmp je lea call jmp mov mov call cmp jne lea mov xorps mov xor movsd xor mov xor mov lea mov mov call cmp lea mov lea sete mov or test je mov and mov jmp mov and mov lea call mov lea lea call mov cmp jbe mov inc mov cmp jb mov add sub add cmp ja call mov mov mov mov mov mov mov call mov lea mov xor mov xor mov mov mov mov call lea mov lea lea mov call mov mov add pop pop pop ret call int3 nop xor mov push xor add mov push xor",
+     "strings": [
+      "Send Party Chat"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "kViewInitSig",
+   "module": "client.dll",
+   "how": "unique",
+   "pattern": "C7 41 10 FF FF FF FF 4C 89 31 48 8B FA 4C 89 71 08",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0x4A8DD0",
+     "size": 712,
+     "masked": "422FE10B0C23DC8B",
+     "twins": 1,
+     "offset": 29,
+     "insns": [
+      7,
+      11
+     ],
+     "lengths": [
+      7,
+      3,
+      3,
+      4
+     ],
+     "mnemonics": "mov mov mov mov push sub xor mov mov mov mov movzx mov mov mov lea mov test je mov inc cmp jne jmp mov lea call mov mov mov movsd movsd mov mov xor movups movups movups movups movups mov mov movups mov mov xorps movups mov mov mov test je mov test jne mov test je mov mov mov mov and shr sub mov and cmp cmovne shl or mov jmp mov mov mov mov mov mov cmp jg movsxd mov mov cmp jne mov bt jb cmp jle mov call mov mov lea and mov mov call mov cmp jge test jne cmp jg mov jmp nop lea cdq sub sar mov cmp jl movsxd mov shl test movsxd sete shl call mov mov mov test je and mov mov mov jmp mov mov inc mov mov mov mov mov mov add pop ret lea call cmp jne lea mov mov mov call lea call jmp",
+     "strings": []
+    }
+   ]
+  },
+  {
+   "name": "kViewRemoveSig",
+   "module": "client.dll",
+   "how": "all",
+   "pattern": "8B 0D ? ? ? ? 85 C9 7E ? 4C 8B 0D ? ? ? ? 49 8B C1 48 39 38 74 ? FF C3 48 83 C0 08 3B D9 7C",
+   "matches": 3,
+   "sites": [
+    {
+     "function": "0x4ADD80",
+     "size": 239,
+     "masked": "A5E860D1BEB8A621",
+     "offset": 50
+    },
+    {
+     "function": "0x6914C0",
+     "size": 249,
+     "masked": "9B9D2E6C8B9C3DC1",
+     "offset": 60
+    },
+    {
+     "function": "0x6A7E20",
+     "size": 427,
+     "masked": "51B3E0D9FBEA3E56",
+     "offset": 157
+    }
+   ]
+  },
+  {
+   "name": "kViewEvaluateSig",
+   "module": "client.dll",
+   "how": "unique",
+   "pattern": "48 89 5C 24 20 56 57 41 56 48 83 EC 70 4C 8B F2 48 8B D9 B2 01 E8 ? ? ? ? 80 BB AC 00 00 00 00",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0x4C8520",
+     "size": 580,
+     "masked": "7B7918AE5EA0C58B",
+     "twins": 1,
+     "offset": 0,
+     "insns": [
+      0,
+      10
+     ],
+     "lengths": [
+      5,
+      1,
+      1,
+      2,
+      4,
+      3,
+      3,
+      2,
+      5,
+      7
+     ],
+     "mnemonics": "mov push push push sub mov mov mov call cmp je cmp je cmp lea je test jne lea call mov test je mov call test je movzx lea lea call test je jmp lea lea mov call mov mov mov mov call movss mov cmp je mov mov test jne movzx mov jmp test jne mov cmp je mov test je cmp je mov and mov shr mov test je mov and imul add je xor cmp cmovne jmp xor mov test je mov test je mov mov call mov test je cmp je cmp jne lea mov mov mov mov test je call mov lea mov call test je mov lea call movzx mov lea mov lea movsxd lea mov movaps movdqa call lea mov call mov mov movss mov add pop pop pop ret",
+     "strings": []
+    }
+   ]
+  },
+  {
+   "name": "kTraceSite",
+   "module": "client.dll",
+   "how": "unique",
+   "pattern": "48 8D 4D F0 E8 ? ? ? ? 48 8B 0D ? ? ? ? 48 8D 45 40 48 89 44 24 30 48 8D 55 F0 48 C7 44 24 28 01 30 00 00 4C 8B CF 4C 8B C3 4C 89 64 24 20 E8 ? ? ? ?",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0x1362B30",
+     "size": 1321,
+     "masked": "EA010DE0571C3CCD",
+     "twins": 1,
+     "offset": 568,
+     "insns": [
+      116,
+      127
+     ],
+     "lengths": [
+      4,
+      5,
+      7,
+      4,
+      5,
+      4,
+      9,
+      3,
+      3,
+      5,
+      5
+     ],
+     "mnemonics": "mov push push push lea sub mov mov call mov test je mov mov call test je mov mov call test jne mov mov mov mov movaps movaps movaps call movzx xorps and movdqa or mov mov xor lea mov xor mov mov mov mov mov mov call xor mov call or mov mov movabs or mov call movzx call mov or lea call lea mov mov mov mov mov mov mov mov call xor lea call mov movaps addss xorps xorps unpcklps mov movss movaps movaps movss mulss movaps mulss mulss unpcklps movsd movss call movaps lea call mov call mov mov lea mov call mov mov call lea mov mov mov call lea mov lea call mov lea mov lea mov mov mov mov call movups mov lea mov lea movsd mov movups lea mov movsd lea movsd movss mov call movsd lea mov movsd mov call movaps lea mulss movaps mulss mulss addss addss addss movss movss movss call movaps lea call lea lea mov lea lea lea call movaps lea movaps mov mov mov lea movups lea movups movups movups movups movups movups movups movups movups movups movups movups movups movups movups sub jne movups xor lea movups movups movups movups movups movups movups lea call xor lea lea movsd movsd mov movss mov movaps movss subss movd addss mov movaps movss subss mov addss movss lea movaps mov addss subss movss movss movss mov movss movss call cmp lea movsd mov mov movaps mov mov movsd mov je lea call lea mov lea call mov add pop pop pop ret",
+     "strings": []
+    }
+   ]
+  },
+  {
+   "name": "kEntitySystemSig",
+   "module": "server.dll",
+   "how": "first",
+   "pattern": "48 8B 1D ? ? ? ? 48 89 1D ? ? ? ? 4C 63 B3",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0x1CC02B0",
+     "size": 930,
+     "masked": "D40A986637A8C86E",
+     "twins": 1,
+     "offset": 104,
+     "insns": [
+      29,
+      32
+     ],
+     "lengths": [
+      7,
+      7,
+      7
+     ],
+     "mnemonics": "mov mov mov push push push mov sub mov xor mov inc mov test jg mov call test je mov call jmp mov xor mov xor lea mov call mov mov movsxd cmp jne test jne mov cmp jle mov call mov mov mov and lea mov call mov cmp jge test jne cmp jg mov jmp nop lea cdq sub sar mov cmp jl movsxd mov shl movsxd shl test sete call mov mov test je and mov mov inc lea mov mov mov call test je mov call mov jmp mov mov mov mov mov call mov mov mov mov call mov mov call call mov mov call mov add mov call test jne mov mov call test je mov lea mov lea lea mov call mov test je mov mov call mov lea mov mov mov mov lea mov call mov call mov test je lea xor mov lea lea mov mov mov mov mov mov mov mov call mov mov mov mov mov call jmp mov lea mov call mov lea lea mov lea mov mov call mov lea lea mov mov mov call mov lea lea mov mov mov call mov lea mov mov lea mov lea call mov mov mov mov add pop pop pop ret",
+     "strings": [
+      "CGameEntitySystem::InitEntity2NetworkClasses",
+      "server_entities"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "kRewindWindowSig",
+   "module": "server.dll",
+   "how": "unique",
+   "pattern": "0F 54 35 ? ? ? ? F3 0F 59 35 ? ? ? ? F3 0F 2C C6 3D ? ? ? ? 48 0F 4E D9",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0x1F82110",
+     "size": 563,
+     "masked": "8E04C945E377EE42",
+     "twins": 1,
+     "offset": 304,
+     "insns": [
+      70,
+      75
+     ],
+     "lengths": [
+      7,
+      8,
+      4,
+      5,
+      4
+     ],
+     "mnemonics": "mov mov mov push sub mov mov mov test jne xor mov jmp movaps lea movaps call lea call mov lea xorps xorps mov call mov lea xorps mov mov mov call mov mov call test je mov mov call mov movaps call divss movaps lea call mov lea lea call movd xor cvtdq2ps mov mov addss comiss jbe mov mov lea call lea movaps call movss subss mov lea andps mulss cvttss2si cmp cmovle lea mov mov call movaps movaps mov mov mov mov mov mov add pop ret mov cmp je mov test je cmp je mov and mov shr mov test je and imul add je cmp cmovne jmp mov test je mov test je call lea xorps mov test cmovne lea mov call mov mov jmp",
+     "strings": []
+    }
+   ]
+  },
+  {
+   "name": "kServerClockSig",
+   "module": "server.dll",
+   "how": "unique",
+   "pattern": "48 8B 0D ? ? ? ? 48 85 C9 74 ? 44 8B C2 48 8D 54 24 ? E8 ? ? ? ? F3 0F 10 00 48 8B C3 F3 0F 11 03 48 83 C4 ? 5B C3 48 8B 05 ? ? ? ? 85 D2 74 ? 80 78 ? 00 74 ? F3 0F 10 48 ?",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0xA21190",
+     "size": 132,
+     "masked": "B0B76DD40D3D4481",
+     "twins": 1,
+     "offset": 9,
+     "insns": [
+      3,
+      21
+     ],
+     "lengths": [
+      7,
+      3,
+      2,
+      3,
+      5,
+      5,
+      4,
+      3,
+      4,
+      4,
+      1,
+      1,
+      7,
+      2,
+      2,
+      4,
+      2,
+      5
+     ],
+     "mnemonics": "push sub mov mov test je mov lea call movss mov movss add pop ret mov test je cmp je movss jmp movss subss mulss addss jmp movss lea call movss mov movss add pop ret",
+     "strings": []
+    }
+   ]
+  },
+  {
+   "name": "kMeleeTimeoutSig",
+   "module": "server.dll",
+   "how": "unique",
+   "pattern": "48 8B 07 48 8B CF 48 89 5C 24 ? FF 90 ? ? ? ? 48 8B 57 ? 48 8D 4C 24 ? 48 8B D8 8B 52 ? E8 ? ? ? ? 48 8D 97 ? ? ? ? 48 8D 4C 24 ? E8 ? ? ? ? 0F 2F 83 ? ? ? ?",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0x25C890",
+     "size": 119,
+     "masked": "543F49CFB605DBB3",
+     "twins": 1,
+     "offset": 23,
+     "insns": [
+      7,
+      20
+     ],
+     "lengths": [
+      3,
+      3,
+      5,
+      6,
+      4,
+      5,
+      3,
+      3,
+      5,
+      7,
+      5,
+      5,
+      7
+     ],
+     "mnemonics": "push sub mov mov call test je mov mov mov call mov lea mov mov call lea lea call comiss mov jbe mov mov call mov add pop ret xor add pop ret",
+     "strings": []
+    }
+   ]
+  },
+  {
+   "name": "kNetHandleEncoderSig",
+   "module": "server.dll",
+   "how": "all",
+   "pattern": "81 E1 FF 7F 00 00 C1 E8 0F 25 ? ? 00 00 C1 E0 ?",
+   "matches": 29,
+   "sites": [
+    {
+     "function": "0x2FEC60",
+     "size": 84,
+     "masked": "3AA498F79563126C",
+     "offset": 41
+    },
+    {
+     "function": "0x31AD50",
+     "size": 202,
+     "masked": "9A4821D2776A3414",
+     "offset": 159
+    },
+    {
+     "function": "0x324BE0",
+     "size": 202,
+     "masked": "9A4821D2776A3414",
+     "offset": 159
+    },
+    {
+     "function": "0x48B0E0",
+     "size": 959,
+     "masked": "A6435737972A6B1E",
+     "offset": 587
+    },
+    {
+     "function": "0x774160",
+     "size": 2064,
+     "masked": "0FD963F094860143",
+     "offset": 206
+    },
+    {
+     "function": "0x7A2DC0",
+     "size": 843,
+     "masked": "31E4BC9DE1801D1F",
+     "offset": 470
+    },
+    {
+     "function": "0x7A2DC0",
+     "size": 843,
+     "masked": "31E4BC9DE1801D1F",
+     "offset": 582
+    },
+    {
+     "function": "0x810B40",
+     "size": 1015,
+     "masked": "985411B8B564BA89",
+     "offset": 656
+    },
+    {
+     "function": "0x8316B0",
+     "size": 2399,
+     "masked": "94F63EB9B1137A1E",
+     "offset": 1246
+    },
+    {
+     "function": "0x99A2E0",
+     "size": 623,
+     "masked": "2AE4056F33208EB0",
+     "offset": 455
+    },
+    {
+     "function": "0x99A550",
+     "size": 524,
+     "masked": "8BE33B123804501E",
+     "offset": 364
+    },
+    {
+     "function": "0x9BB930",
+     "size": 653,
+     "masked": "764AED992D33252A",
+     "offset": 366
+    },
+    {
+     "function": "0x9BBBC0",
+     "size": 653,
+     "masked": "764AED992D33252A",
+     "offset": 366
+    },
+    {
+     "function": "0xA7AC90",
+     "size": 361,
+     "masked": "05FEA5CBE1FE427F",
+     "offset": 51
+    },
+    {
+     "function": "0xA7AE70",
+     "size": 803,
+     "masked": "0A88DFF5AF96BE0C",
+     "offset": 76
+    },
+    {
+     "function": "0xA7E370",
+     "size": 510,
+     "masked": "5C95117C765C94FD",
+     "offset": 80
+    },
+    {
+     "function": "0xB906C0",
+     "size": 919,
+     "masked": "836E270A7C90D1CA",
+     "offset": 699
+    },
+    {
+     "function": "0xBB6270",
+     "size": 84,
+     "masked": "EB00E2B3AFDD6598",
+     "offset": 41
+    },
+    {
+     "function": "0x11EF6A0",
+     "size": 84,
+     "masked": "65D3BB1D90C8D154",
+     "offset": 41
+    },
+    {
+     "function": "0x11FFDD0",
+     "size": 416,
+     "masked": "93C24325F5A50077",
+     "offset": 262
+    },
+    {
+     "function": "0x140BC70",
+     "size": 84,
+     "masked": "3AA498F79563126C",
+     "offset": 41
+    },
+    {
+     "function": "0x1422700",
+     "size": 510,
+     "masked": "17B99A30729C69EC",
+     "offset": 62
+    },
+    {
+     "function": "0x1430580",
+     "size": 84,
+     "masked": "259764FD48FC64B9",
+     "offset": 41
+    },
+    {
+     "function": "0x195D170",
+     "size": 2185,
+     "masked": "CDDB41FCADCAC7DD",
+     "offset": 1155
+    },
+    {
+     "function": "0x195D170",
+     "size": 2185,
+     "masked": "CDDB41FCADCAC7DD",
+     "offset": 1527
+    },
+    {
+     "function": "0x1965015",
+     "leaf": true,
+     "size": 17,
+     "masked": "4B42DE2C8CAE79BB",
+     "body": "81 E1 FF 7F 00 00 C1 E8 0F 25 FF 03 00 00 C1 E0 0E",
+     "twins": 29,
+     "offset": 0,
+     "insns": [
+      0,
+      4
+     ],
+     "lengths": [
+      6,
+      3,
+      5,
+      3
+     ],
+     "mnemonics": "and shr and shl",
+     "strings": []
+    },
+    {
+     "function": "0x1C90798",
+     "leaf": true,
+     "size": 17,
+     "masked": "4B42DE2C8CAE79BB",
+     "body": "81 E1 FF 7F 00 00 C1 E8 0F 25 FF 03 00 00 C1 E0 0E",
+     "twins": 29,
+     "offset": 0,
+     "insns": [
+      0,
+      4
+     ],
+     "lengths": [
+      6,
+      3,
+      5,
+      3
+     ],
+     "mnemonics": "and shr and shl",
+     "strings": []
+    },
+    {
+     "function": "0x1CFB225",
+     "leaf": true,
+     "size": 17,
+     "masked": "4B42DE2C8CAE79BB",
+     "body": "81 E1 FF 7F 00 00 C1 E8 0F 25 FF 03 00 00 C1 E0 0E",
+     "twins": 29,
+     "offset": 0,
+     "insns": [
+      0,
+      4
+     ],
+     "lengths": [
+      6,
+      3,
+      5,
+      3
+     ],
+     "mnemonics": "and shr and shl",
+     "strings": []
+    },
+    {
+     "function": "0x2227F10",
+     "size": 706,
+     "masked": "A15F505D62828750",
+     "offset": 466
+    }
+   ]
+  }
+ ]
+}

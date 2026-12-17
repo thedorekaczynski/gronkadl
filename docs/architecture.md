@@ -158,8 +158,29 @@ passing, at another address or slot: found again by name or shape), **changed**
 that read the installed game (`gk_tests` prints a `GAME` line after each) are
 compared detail by detail; the rest only count when they fail. The report and
 the run it compares against go to `%APPDATA%\gronkadl\builds\`; `--watch N`
-looks every N minutes. Nothing re-derives a broken pattern by itself yet; that
-is in CLAUDE.md's tasks.
+looks every N minutes.
+
+`python tools/anchors.py` heals a broken pattern from the last good build.
+Each pattern the code searches a whole module for (an anchor; the tool's
+table is checked against every such search in the code) is recorded in
+`tools/anchors.json` on a good build: the function its match sits in (the
+unwind table's; a leaf without an entry is its matched instructions), that
+function's size, its fingerprint with every rip-relative displacement and
+32-bit branch or call target counted as zero, where the match sits, its
+instruction sequence and the strings it references. On a build where a
+pattern no longer finds that code as the code takes it (the first match, the
+only one, or all), the function is found again: **relinked** when one
+function has the recorded size and fingerprint (the new pattern keeps the old
+one's length and wildcards, with each relocated byte a wildcard, so every
+offset the code takes into the match holds); **changed** when the candidates
+(the functions referencing a recorded string, else those of about its size)
+are ranked by how much of the instruction sequence they share. `--fix`
+rewrites `game/layout.h` only for a relink, or for a changed function that is
+clearly the one (90 % alike and 5 points ahead) whose matched instructions
+kept their lengths and whose new pattern matches as the code needs; the rest
+are printed. Then `gk_tests` checks each resolver's shape as always.
+`--selftest` breaks each anchor on purpose, its pattern and (in a copy) its
+code, and requires every heal to land where the anchor was.
 
 ## Air orbs and ground orbs
 
