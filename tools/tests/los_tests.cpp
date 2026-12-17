@@ -37,7 +37,27 @@ GK_TEST(84, "trace: the chain on the installed client.dll") {
         {c.filter, game::layout::kTraceFilter}, {c.run, game::layout::kTraceRun},
         {c.shape, game::layout::kTraceShape}, {c.result, game::layout::kTraceResult},
         {c.init, game::layout::kTraceInit}};
-    check(mem::function_size(img.m, c.ray) == 0, "the ray constructor is a leaf: no unwind entry, so it's held exact");
+    check(mem::function_size(img.m, c.ray) == 0,
+          "the ray constructor is a leaf: no unwind entry, so its masked body alone holds it");
+    // The masked fingerprints as recorded: what a relinked build is held to.
+    int masked = 0;
+    for (int i = 0; i < 7; ++i) {
+        uint64_t h = 0;
+        const bool read = trace::masked_hash(body[i].at, body[i].b.size, &h);
+        if (read && h == body[i].b.masked) ++masked;
+        else printf("        %s: masked 0x%016llXull, recorded 0x%016llXull\n", body[i].b.name,
+                    (unsigned long long)h, (unsigned long long)body[i].b.masked);
+    }
+    check(masked == 7, "every body's masked fingerprint as recorded", "%d of 7", masked);
+    // Every body decodes to its last byte, with the addresses a relink moves
+    // counted.
+    int decoded = 0, moved = 0;
+    for (int i = 0; i < 7; ++i) {
+        uint16_t r[64];
+        const int k = trace::relocations(body[i].at, body[i].b.size, r, 64);
+        if (k >= 0) ++decoded, moved += k;
+    }
+    check(decoded == 7, "every body decodes", "%d of 7, %d addresses a relink moves", decoded, moved);
     int sized = 0;
     for (int i = 1; i < 7; ++i) {
         const size_t n = mem::function_size(img.m, body[i].at);
@@ -56,25 +76,49 @@ GK_TEST(84, "trace: a relink is accepted on structure, a change isn't") {
     const trace::Chain real = trace::resolve(img.m);
     if (!real) { check(false, "the chain resolves to start from", "%s", real.why); return; }
 
-    // A relink: code bytes inside a body change, every size and call stays.
+    // A relink: an address in a body moves (a displacement, a call's
+    // target), every instruction and size stays. The result conversion's
+    // first relocatable field is changed: it isn't a call the graph follows.
+    uint16_t rel[64];
+    const int nrel = trace::relocations(real.result, game::layout::kTraceResult.size, rel, 64);
+    check(nrel > 0, "the result conversion has addresses a relink moves", "%d", nrel);
+    if (nrel <= 0) return;
     img.duplicate();
-    img.copy[img.in_copy(real.result) - img.c.base + 0x40] ^= 0x5A;
+    img.copy[img.in_copy(real.result) - img.c.base + rel[0]] ^= 0x5A;
     trace::Chain c = trace::resolve(img.c);
-    check(c.proof == trace::Proof::Structure, "changed bytes, same structure: accepted as a relink", "%s (%s)",
+    check(c.proof == trace::Proof::Structure, "a moved address: accepted as a relink", "%s (%s)",
           trace::proof_name(c.proof), c.why);
     const char* why = "";
     img.copy[img.in_copy(real.shape) - img.c.base + 0x20] ^= 0x11;
     check(!trace::intact(img.c, c, &why), "the watchdog sees code change after that", "%s", why);
 
-    // The ray constructor has nothing a relink moves: any change is real.
+    // Any other byte is a real change, at the same size.
+    img.duplicate();
+    size_t plain = 0;
+    for (size_t at = 0x10; at < game::layout::kTraceResult.size && !plain; ++at) {
+        bool moved = false;
+        for (int i = 0; i < nrel && i < 64; ++i) moved |= at >= rel[i] && at < rel[i] + 4u;
+        if (!moved) plain = at;
+    }
+    img.copy[img.in_copy(real.result) - img.c.base + plain] ^= 0x01;
+    c = trace::resolve(img.c);
+    check(!c && (strstr(c.why, "beyond the addresses") || strstr(c.why, "decode")),
+          "a changed instruction at the same size is refused", "%s", c.why);
+
+    // The ray constructor is held the same way.
     img.duplicate();
     img.copy[img.in_copy(real.ray) - img.c.base + 4] ^= 0x01;
     c = trace::resolve(img.c);
     check(!c, "a changed ray constructor is refused", "%s", c.why);
 
-    // A function that changed size is refused.
+    // A function that changed size is refused, even when only an address
+    // in it moved.
+    uint16_t init_rel[8];
+    const int ninit = trace::relocations(real.init, game::layout::kTraceInit.size, init_rel, 8);
+    check(ninit > 0, "the result initializer has addresses a relink moves", "%d", ninit);
+    if (ninit <= 0) return;
     img.duplicate();
-    img.copy[img.in_copy(real.init) - img.c.base + 0x10] ^= 0x22;   // not exact any more
+    img.copy[img.in_copy(real.init) - img.c.base + init_rel[0]] ^= 0x22;   // not exact any more
     {
         const auto* dos = (const IMAGE_DOS_HEADER*)img.copy.data();
         const auto* nt = (const IMAGE_NT_HEADERS64*)(img.copy.data() + dos->e_lfanew);

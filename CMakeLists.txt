@@ -76,7 +76,7 @@ add_library(gk_game OBJECT
   game/properties.cpp game/camera.cpp game/minimap.cpp game/spread.cpp game/chat.cpp game/orders.cpp
   game/server.cpp game/melee.cpp game/items.cpp game/console.cpp game/casting.cpp game/threats.cpp game/lagcomp.cpp
   game/protobuf.cpp game/netmsg.cpp game/fired.cpp game/outline.cpp game/material.cpp)
-target_link_libraries(gk_game PUBLIC gk_platform)
+target_link_libraries(gk_game PUBLIC gk_platform gk_minhook)   # gk_minhook: hde64, to decode the trace chain
 
 # Luau (MIT), the script VM: the compiler and VM of release 0.750, vendored in
 # third_party/luau by tools/vendor.py.

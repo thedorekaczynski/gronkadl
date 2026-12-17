@@ -3,12 +3,13 @@
 // The chain (layout.h) is found from one native caller and accepted on one of
 // two proofs:
 //   Exact      every body hashes as recorded: the build it was derived on;
-//   Structure  a relink: every call still lands on the start of a function of
-//              exactly the recorded size (the unwind table says where
-//              functions start and end), and the ray constructor, which has
-//              no relative operands to move, is byte-identical. A relink moves
-//              call displacements and leaves sizes alone; a code change
-//              almost never keeps all seven sizes.
+//   Structure  a relink: every body hashes as recorded once each instruction's
+//              rip-relative displacement and 32-bit branch or call target is
+//              counted as zero (masked_hash), and every call still lands on
+//              the start of a function of exactly the recorded size (the
+//              unwind table says where functions start and end). A relink
+//              moves those addresses and nothing else; any other byte changed
+//              is a code change, and refused.
 // Either way the first traces in a match are a self-test (los.h) before any
 // answer is believed: the result layout has to make sense in the world.
 //
@@ -38,6 +39,15 @@ Chain resolve(mem::Module client);
 bool intact(mem::Module client, const Chain& c, const char** why);
 
 const char* proof_name(Proof p);
+
+// The offsets in [at, at + n) of the bytes a relink moves: each
+// instruction's rip-relative displacement and 32-bit branch or call target
+// (decoded with MinHook's hde64), up to `max` into `out`. How many there
+// are, or -1 when the code doesn't decode.
+int relocations(uintptr_t at, size_t n, uint16_t* out, int max);
+// FNV-1a 64 over [at, at + n) with those bytes counted as zero: the same for
+// a body that was only relinked. False when it can't be read or decoded.
+bool masked_hash(uintptr_t at, size_t n, uint64_t* out);
 
 struct Hit {
     bool ran = false;        // the call returned (a fault, or no physics world: false)

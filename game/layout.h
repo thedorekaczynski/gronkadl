@@ -141,7 +141,8 @@ inline constexpr int kViewSweepBytes = 0x2000;
 // ---- the engine's point trace (game/trace.h) ----
 // The chain is found from ONE native caller that sets up a trace; everything
 // else is a call at a fixed instruction offset from there, and each function
-// is accepted only if its whole body hashes as below (TraceBody). Any byte
+// is accepted only if its whole body hashes as below (TraceBody), or hashes
+// the same with the addresses a relink moves masked out. Any other byte
 // changed in one of them turns traces off with the reason in the log, rather
 // than calling a function whose contract may have moved. gk_tests checks the
 // installed build.
@@ -160,15 +161,19 @@ inline constexpr int kTraceShapeCall = 0x13D;  // in the orchestration: call <Tr
 inline constexpr int kTraceResultCall = 0x1FB; // in TraceShape: call <result conversion>
 inline constexpr int kTraceInitCall = 0xC1;    // in TraceShape: call <result initializer>
 
-// Each function's whole body: its size (its unwind entry's) and FNV-1a 64.
-struct TraceBody { const char* name; size_t size; uint64_t hash; };
-inline constexpr TraceBody kTraceRay{"ray constructor", 0x1F, 0x7AC6EBF4C073D8ACull};
-inline constexpr TraceBody kTraceEntity{"entity trace", 0xCD, 0x19CA7747BDF3681Cull};
-inline constexpr TraceBody kTraceFilter{"skip filter", 0xE7, 0xB3820165D0E9F401ull};
-inline constexpr TraceBody kTraceRun{"orchestration", 0x484, 0x2DA6D6DAE472BC97ull};
-inline constexpr TraceBody kTraceShape{"TraceShape", 0x4CE, 0xC391ED1B2A232969ull};
-inline constexpr TraceBody kTraceResult{"result conversion", 0x2CB, 0xFBBB61BB0ECFE161ull};
-inline constexpr TraceBody kTraceInit{"result initializer", 0x258, 0x9A0D04AFD67E2FC4ull};
+// Each function's whole body: its size (its unwind entry's), FNV-1a 64 of
+// its bytes, and the same with every rip-relative displacement and 32-bit
+// branch target counted as zero (trace::masked_hash): what a relink leaves
+// alone. A body that differs only in those is accepted as relinked.
+struct TraceBody { const char* name; size_t size; uint64_t hash; uint64_t masked; };
+// The ray constructor moves no address, so its two hashes are one.
+inline constexpr TraceBody kTraceRay{"ray constructor", 0x1F, 0x7AC6EBF4C073D8ACull, 0x7AC6EBF4C073D8ACull};
+inline constexpr TraceBody kTraceEntity{"entity trace", 0xCD, 0x19CA7747BDF3681Cull, 0x834A4228AC6F840Cull};
+inline constexpr TraceBody kTraceFilter{"skip filter", 0xE7, 0xB3820165D0E9F401ull, 0x50B6743271AC352Eull};
+inline constexpr TraceBody kTraceRun{"orchestration", 0x484, 0x2DA6D6DAE472BC97ull, 0x1E450DAA2EB3CAE9ull};
+inline constexpr TraceBody kTraceShape{"TraceShape", 0x4CE, 0xC391ED1B2A232969ull, 0x64B93E2F84B5CDDEull};
+inline constexpr TraceBody kTraceResult{"result conversion", 0x2CB, 0xFBBB61BB0ECFE161ull, 0x29E06A007FB39769ull};
+inline constexpr TraceBody kTraceInit{"result initializer", 0x258, 0x9A0D04AFD67E2FC4ull, 0x2D1933126FB73801ull};
 
 // The call: entity_trace(world, Ray*, const V3* from, const V3* to,
 // skip entity, uint64 mask, out). The Ray is built by the constructor from a

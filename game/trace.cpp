@@ -1,6 +1,7 @@
 #include "game/trace.h"
 #include "core/crash.h"
 #include "game/layout.h"
+#include "third_party/minhook/src/hde/hde64.h"
 #include <windows.h>
 #include <cmath>
 #include <cstdio>
@@ -35,6 +36,78 @@ bool fnv(uintptr_t at, size_t n, uint64_t* out) {
     }
     *out = h;
     return true;
+}
+
+constexpr size_t kMaxBody = 0x1000;
+
+// hde64 predates SSE4 and AVX: an instruction in the 0F 38 or 0F 3A map, or
+// VEX-encoded (C4, C5), is decoded here. Each has a ModRM tail, so its length
+// and where its displacement sits follow from it. 0 when it isn't one.
+unsigned decode_ext(const uint8_t* c, hde64s& h) {
+    unsigned i = 0;
+    while (i < 4 && (c[i] == 0x66 || c[i] == 0xF2 || c[i] == 0xF3 || c[i] == 0x2E || c[i] == 0x3E ||
+                     c[i] == 0x26 || c[i] == 0x64 || c[i] == 0x65 || c[i] == 0x36 || c[i] == 0xF0))
+        ++i;
+    if ((c[i] & 0xF0) == 0x40) ++i;   // REX
+    unsigned imm = 0;
+    // map 0F opcodes that take an imm8 (pshufd and the shifts, cmpps, pinsrw, pextrw, shufps)
+    const auto imm_0f = [](uint8_t op) { return (op >= 0x70 && op <= 0x73) || op == 0xC2 || (op >= 0xC4 && op <= 0xC6); };
+    if (c[i] == 0x0F && (c[i + 1] == 0x38 || c[i + 1] == 0x3A)) {
+        imm = c[i + 1] == 0x3A ? 1 : 0;
+        i += 3;
+    } else if (c[i] == 0xC5) {
+        imm = imm_0f(c[i + 2]) ? 1 : 0;
+        i += 3;
+    } else if (c[i] == 0xC4) {
+        const unsigned map = c[i + 1] & 0x1F;
+        if (map < 1 || map > 3) return 0;
+        imm = map == 3 ? 1 : (map == 1 && imm_0f(c[i + 3])) ? 1 : 0;
+        i += 4;
+    } else {
+        return 0;
+    }
+    const uint8_t modrm = c[i++];
+    h = {};
+    h.flags = F_MODRM;
+    h.modrm_mod = modrm >> 6;
+    h.modrm_rm = modrm & 7;
+    unsigned disp = 0;
+    if (h.modrm_mod != 3 && h.modrm_rm == 4) {
+        const uint8_t sib = c[i++];
+        h.flags |= F_SIB;
+        if (h.modrm_mod == 0 && (sib & 7) == 5) disp = 4;
+    }
+    if (h.modrm_mod == 1) disp = 1;
+    else if (h.modrm_mod == 2 || (h.modrm_mod == 0 && h.modrm_rm == 5)) disp = 4;
+    if (disp == 4) h.flags |= F_DISP32;
+    else if (disp == 1) h.flags |= F_DISP8;
+    if (imm) h.flags |= F_IMM8;
+    h.len = (uint8_t)(i + disp + imm);
+    return h.len;
+}
+
+// Each instruction of [code, code + n): calls `each(offset, length, hde)`;
+// false when one doesn't decode or the last runs past the body's end.
+template <class F> bool walk(const uint8_t* code, size_t n, F&& each) {
+    size_t off = 0;
+    while (off < n) {
+        hde64s h{};
+        unsigned len = hde64_disasm(code + off, &h);
+        if ((h.flags & F_ERROR) || len == 0) len = decode_ext(code + off, h);
+        if (len == 0 || len > 15 || off + len > n) return false;
+        each(off, len, h);
+        off += len;
+    }
+    return true;
+}
+
+// Where the instruction's relocatable field starts, or -1: a rip-relative
+// displacement (before any immediate), or a 32-bit relative target.
+int relocatable(unsigned len, const hde64s& h) {
+    const int imm = (h.flags & F_IMM64) ? 8 : (h.flags & F_IMM32) ? 4 : (h.flags & F_IMM16) ? 2 : (h.flags & F_IMM8) ? 1 : 0;
+    if ((h.flags & F_RELATIVE) && (h.flags & F_IMM32)) return (int)len - 4;
+    if ((h.flags & F_MODRM) && (h.flags & F_DISP32) && h.modrm_mod == 0 && h.modrm_rm == 5) return (int)len - imm - 4;
+    return -1;
 }
 
 // The call graph from the site; false (and why) when a link is missing.
@@ -93,6 +166,37 @@ bool finite(V3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfi
 
 } // namespace
 
+int relocations(uintptr_t at, size_t n, uint16_t* out, int max) {
+    if (n == 0 || n > kMaxBody) return -1;
+    uint8_t code[kMaxBody + 16]{};
+    if (!mem::read(at, code, n)) return -1;
+    int count = 0;
+    const bool ok = walk(code, n, [&](size_t off, unsigned len, const hde64s& h) {
+        const int r = relocatable(len, h);
+        if (r < 0 || off + r + 4 > n) return;
+        if (count < max) out[count] = (uint16_t)(off + r);
+        ++count;
+    });
+    return ok ? count : -1;
+}
+
+bool masked_hash(uintptr_t at, size_t n, uint64_t* out) {
+    if (n == 0 || n > kMaxBody) return false;
+    uint8_t code[kMaxBody + 16]{};
+    if (!mem::read(at, code, n)) return false;
+    uint8_t masked[kMaxBody + 16];
+    memcpy(masked, code, sizeof masked);
+    const bool ok = walk(code, n, [&](size_t off, unsigned len, const hde64s& h) {
+        const int r = relocatable(len, h);
+        if (r >= 0 && off + r + 4 <= n) memset(masked + off + r, 0, 4);
+    });
+    if (!ok) return false;
+    uint64_t hash = 14695981039346656037ull;
+    for (size_t i = 0; i < n; ++i) hash = (hash ^ masked[i]) * 1099511628211ull;
+    *out = hash;
+    return true;
+}
+
 const char* proof_name(Proof p) {
     switch (p) {
     case Proof::Exact: return "exact";
@@ -125,20 +229,32 @@ Chain resolve(mem::Module m) {
         c.why = "every body as recorded";
         return c;
     }
-    // A relink? Sizes from the unwind table, and the constructor byte-identical.
-    if (c.hash[0] != L::kTraceRay.hash) { c.why = "the ray constructor changed: its code has nothing a relink moves"; return c; }
-    // The constructor is a leaf (no unwind entry) and was just checked exactly.
-    for (int i = 1; i < 7; ++i) {
+    // A relink? Every body the same with the addresses a relink moves masked
+    // out, and every size from the unwind table as recorded. The ray
+    // constructor is a leaf (no unwind entry): its masked body alone holds it.
+    static char why[112];
+    for (int i = 0; i < 7; ++i) {
+        uint64_t h = 0;
+        if (!masked_hash(l[i].at, l[i].body->size, &h)) {
+            snprintf(why, sizeof why, "the %s doesn't decode", l[i].body->name);
+            c.why = why;
+            return c;
+        }
+        if (h != l[i].body->masked) {
+            snprintf(why, sizeof why, "the %s changed beyond the addresses a relink moves", l[i].body->name);
+            c.why = why;
+            return c;
+        }
+        if (i == 0) continue;
         const size_t n = mem::function_size(m, l[i].at);
         if (n != l[i].body->size) {
-            static char why[96];
             snprintf(why, sizeof why, "the %s changed size (0x%zX, was 0x%zX)", l[i].body->name, n, l[i].body->size);
             c.why = why;
             return c;
         }
     }
     c.proof = Proof::Structure;
-    c.why = "relinked: every call and size as recorded";
+    c.why = "relinked: every body as recorded with its addresses masked";
     return c;
 }
 

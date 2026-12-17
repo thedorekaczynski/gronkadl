@@ -369,5 +369,3 @@ load). Still missing (docs/architecture.md, "Finding things in the game"):
 - Watch Steam's build id; on a new build run `gk_tests` against it and report
   what moved, what was re-found and what is off.
 - Heal a broken signature or shape from the last good build, by structure.
-- Fingerprint the trace chain with operands masked, so a changed displacement
-  doesn't turn line of sight off.
