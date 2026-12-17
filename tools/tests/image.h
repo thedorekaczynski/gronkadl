@@ -31,6 +31,13 @@ struct Image {
         if (at == std::string::npos) return false;
         return load_file(dll.substr(0, at) + "\\bin\\win64\\networksystem.dll");
     }
+    // The engine's materialsystem2.dll, from the same folder as networksystem.
+    bool load_materialsystem() {
+        std::string dll = deadlock_client();
+        const size_t at = dll.rfind("\\citadel\\bin\\win64\\client.dll");
+        if (at == std::string::npos) return false;
+        return load_file(dll.substr(0, at) + "\\bin\\win64\\materialsystem2.dll");
+    }
     // The game's server.dll, beside the client.
     bool load_server() {
         std::string dll = deadlock_client();

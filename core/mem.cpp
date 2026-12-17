@@ -290,6 +290,13 @@ int lea_refs(Module m, uintptr_t target, uintptr_t* out, int max) {
     });
 }
 
+int load_refs(Module m, uintptr_t target, uintptr_t* out, int max) {
+    return code_refs(m, target, out, max, [](const uint8_t* b, uintptr_t at, uintptr_t t) {
+        return (b[0] & 0xF0) == 0x40 && b[1] == 0x8B && (b[2] & 0xC7) == 0x05 &&
+               at + 7 + (intptr_t)disp_at(b + 3) == t;
+    });
+}
+
 int call_refs(Module m, uintptr_t target, uintptr_t* out, int max) {
     return code_refs(m, target, out, max,
                      [](const uint8_t* b, uintptr_t at, uintptr_t t) { return b[0] == 0xE8 && at + 5 + (intptr_t)disp_at(b + 1) == t; });

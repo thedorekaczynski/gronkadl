@@ -181,7 +181,6 @@ owed.
   the ring on), Developer / Probes / Crosshair against the game's own
   crosshair as it opens, and a shotgun's circle. Unknown until then:
   whether pellets scatter past the cone (`m_flPelletScatterFactor`).
-- **Chams**: hero materials through walls, from the game's own shaders.
 - **Live parry**: built and unit-tested (Combat / Parry, docs/parry.md),
   not yet seen in a match: Developer / Probes / Game / Server ready in the
   sandbox; Parry / Incoming naming an enemy's light, heavy and slide dash

@@ -49,6 +49,8 @@ uintptr_t rip(uintptr_t match, int disp, int len);
 // Every `lea r64,[rip+disp32]` in the image's executable sections that lands
 // on `target`, the first `max` of them into `out`; returns how many there are.
 int lea_refs(Module m, uintptr_t target, uintptr_t* out, int max);
+// The same for every `mov r,[rip+disp32]` (a REX-prefixed 8B load).
+int load_refs(Module m, uintptr_t target, uintptr_t* out, int max);
 // The same for every `call rel32` to `target`. A byte that only looks like a
 // call (inside another instruction) can be counted: check what calls it.
 int call_refs(Module m, uintptr_t target, uintptr_t* out, int max);

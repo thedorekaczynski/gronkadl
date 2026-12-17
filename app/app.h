@@ -41,6 +41,9 @@ bool minimap_installed();
 // the messages the client receives. Tries once.
 bool netmsg_install();
 bool netmsg_installed();
+// Each player pawn's outline decision (app/outline.cpp), found once client.dll is up.
+bool outline_install();
+bool outline_installed();
 
 // ---- los.cpp ----
 // Resolves the engine trace once client.dll is in and attaches line of
