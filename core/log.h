@@ -1,7 +1,7 @@
 // core/log.h - one log for the whole program, bounded on disk.
 //
-// Every line goes to an in-memory ring (the Developer page shows it). After
-// open(), Info and up also go to <folder>\gronkadl.log. A background thread
+// The Developer page shows recent messages. While the file is open, it
+// shares the file's rate limits and repeat folding. A background thread
 // does the writing, so no game thread ever waits on the disk.
 //
 // The limits, so a bug that logs every frame can't fill a disk:
@@ -59,8 +59,12 @@ int recent(Line* out, int cap);
 struct Stats {
     uint64_t lines;        // written to the file
     uint64_t bytes;        // written to the file this session
-    uint64_t suppressed;   // dropped by a rate limit
+    uint64_t suppressed;   // rate limits and full queue combined
     uint64_t collapsed;    // repeats counted instead of written
+    uint64_t site_drops;
+    uint64_t global_drops;
+    uint64_t queue_drops;
+    char last_source[48];  // short bracketed tag, never the entire message
 };
 Stats stats();
 

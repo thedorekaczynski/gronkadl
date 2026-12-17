@@ -19,10 +19,17 @@ void page() {
     ui::card("Totals");
     ui::stat("File", "%s", log::path()[0] ? log::path() : "not open: lines stay in memory");
     if (log::path()[0]) ui::tooltip("%s", log::path());
-    ui::stat("Written","%llu lines, %.1f KiB", (unsigned long long)s.lines, (double)s.bytes / 1024.0);
+    ui::stat("Written", "%llu %s, %.1f KiB", (unsigned long long)s.lines, s.lines == 1 ? "line" : "lines",
+             (double)s.bytes / 1024.0);
     ui::stat("Folded repeats", "%llu", (unsigned long long)s.collapsed);
-    ui::stat_tone("Dropped by rate limits", s.suppressed ? ui::Tone::Warn : ui::Tone::Neutral, "%llu",
+    ui::stat_tone("Dropped messages", s.suppressed ? ui::Tone::Warn : ui::Tone::Neutral, "%llu",
                   (unsigned long long)s.suppressed);
+    if (s.suppressed) {
+        ui::stat("Per-source limit", "%llu", (unsigned long long)s.site_drops);
+        ui::stat("Overall limit", "%llu", (unsigned long long)s.global_drops);
+        ui::stat("Queue full", "%llu", (unsigned long long)s.queue_drops);
+        if (*s.last_source) ui::stat("Last limited source", "%s", s.last_source);
+    }
 
     static log::Line lines[40];
     const int n = log::recent(lines, 40);
@@ -33,6 +40,7 @@ void page() {
         const int sec = (int)l.time;
         ui::push_id(i);
         ui::stat_tone("", tone_of(l.level), "%02d:%02d  %s", sec / 60 % 60, sec % 60, l.text);
+        ui::tooltip("%s", l.text);
         ui::pop_id();
     }
 }

@@ -82,15 +82,16 @@ void on_command(game::Command& c) {
     const uintptr_t vd = game::vdata::of(gun);
     if (!vd) return say("the gun's VData can't be read");
     Window win;
-    if (!window(mem::rv<float>(gun + f::weapon::delay_start), mem::rv<float>(gun + f::weapon::delay_paused),
+    const float start = mem::rv<float>(gun + f::weapon::delay_start);
+    if (!window(start, mem::rv<float>(gun + f::weapon::delay_paused),
                 mem::rv<float>(gun + f::weapon::delay_end), mem::rv<float>(vd + f::weapon::reload_timing_start),
                 mem::rv<float>(vd + f::weapon::reload_timing_duration), win))
         return say("the window doesn't read as one");
-    if (win.start == timing.pressed_start) return say("pressed this reload (window %.3f to %.3f)", win.open, win.close);
+    if (timing.already_pressed(start)) return say("pressed this reload (window %.3f to %.3f)", win.open, win.close);
     const float at = sim + timing.tick;
     if (!press(win, at, timing.tick, offset_ms.get() * .001f)) return say("window %.3f to %.3f, command at %.3f", win.open, win.close, at);
     if (!c.press_reload()) return say("the press didn't write");
-    timing.pressed_start = win.start;
+    timing.pressed_start = start;
     ++g_pressed;
     g_next_probe = 0;
     say("pressed at %.3f into %.3f to %.3f (tick %.4f)", at, win.open, win.close, timing.tick);

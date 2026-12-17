@@ -64,7 +64,7 @@ const Color kUnknown = rgb(0xb8c0cc, .8f);
 Probe p_marks{"Abilities", "Marks"};
 
 // Alert on entry into the buffer and immediately on crossing into lethal.
-struct Seen { uint32_t handle; int level; double said; };
+struct Seen { uint32_t handle; marks::OwlAlerts alerts; };
 Seen g_seen[game::kMaxHeroes];
 
 // A mark: `kit`'s icon in `c`, and the value under it (null for none).
@@ -178,6 +178,7 @@ void build(const game::World& w, const game::Command& c) {
     const int n_ready = ready_slots(w, c, slots, armed);
     const bool any = owl_esp || owl_notify || blow_esp || snipe_esp || n_ready > 0;
     if (!any) {
+        for (auto& state : g_seen) state = {};
         p_marks.set("none on");
         marks_live.publish();
         return;
@@ -222,28 +223,18 @@ void build(const game::World& w, const game::Command& c) {
         if (owl) {
             const bool near = owl_wide || dist <= owl_range.get() * kM;
             Seen& state = next[i];
-            state = {h.handle, 0, -1e9};
+            state.handle = h.handle;
             for (const Seen& prior : g_seen)
                 if (prior.handle == h.handle) { state = prior; break; }
-            int level = 0;
             const bool known = spirit_known && h.states.known();
             const int gap = known ? marks::owl_gap(combat::spirit_hit(owl_dmg, out_pct, resist, barrier),
                                                    h.health, h.max_health, owl_pct) : -1;
-            level = marks::owl_level(gap, owl_buffer.get(), owl_ready, known, immune || combat::spirit_immune(h), near);
+            const int level = marks::owl_level(gap, owl_buffer.get(), owl_ready, known, immune || combat::spirit_immune(h), near);
+            const bool alert = state.alerts.update(owl_notify ? level : 0, L.time);
             if (level) {
-                if (owl_esp)
-                    add(m, slots[s_owl].kit, level == 2 ? rgb(0xff4848) : rgb(0xffa32c), owl_distance ? "%.0fm" : nullptr, dist / kM);
-                if (!owl_notify) level = 0;
-                if (marks::owl_alert(state.level, level, L.time - state.said)) {
-                    const char* name = h.name[0] ? h.name : "Enemy";
-                    char distance[24]{};
-                    if (owl_distance) snprintf(distance, sizeof distance, " (%.0f m)", dist / kM);
-                    if (level == 2) notice::post(notice::Kind::Good, "Owl lethal on %s%s", name, distance);
-                    else notice::post(notice::Kind::Info, "Owl on %s%s needs %d more damage", name, distance, gap);
-                    state.said = L.time;
-                }
+                owl_status(m, slots[s_owl].kit, h.name[0] ? h.name : "Enemy", level, gap,
+                           dist / kM, owl_distance, owl_esp, alert);
             } else if (owl_esp && near && (!spirit_known || !h.states.known())) ++unknown;
-            state.level = level;
         }
         if (sniping && !immune && !combat::spirit_immune(h) && dist <= std::min(snipe_range.get() * kM, snipe.range)) {
             if (!spirit_known) { add(m, slots[s_snipe].kit, kUnknown, "?"); ++unknown; }
@@ -299,6 +290,18 @@ void draw(gfx::Renderer& r) {
 GK_SUBSCRIBE(ev::draw_world, draw, ev::order::last);
 
 } // namespace
+
+void owl_status(HeroMarks& m, const game::kit::Ability* kit, const char* name, int level, int gap,
+                float metres, bool distance, bool icon, bool alert) {
+    if (!level) return;
+    if (icon)
+        add(m, kit, level == 2 ? rgb(0xff4848) : rgb(0xffa32c), distance ? "%.0fm" : nullptr, metres);
+    if (!alert) return;
+    char suffix[24]{};
+    if (distance) snprintf(suffix, sizeof suffix, " (%.0f m)", metres);
+    if (level == 2) notice::post(notice::Kind::Good, "Owl lethal on %s%s", name, suffix);
+    else notice::post(notice::Kind::Info, "Owl on %s%s needs %d more damage", name, suffix, gap);
+}
 
 void draw_marks(gfx::Renderer& r, const game::Frame& f, const MarksLive& L) {
     for (int i = 0; i < L.n; ++i) {

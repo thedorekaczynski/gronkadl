@@ -13,6 +13,7 @@ bool crosses_unit(V3 from, V3 to, float radius, V3 origin, V3 mins, V3 maxs, V3 
 }
 
 CastAct CastRequest::step(const CastIn& in) {
+    feedback_ = nullptr;
     const bool edge = in.key && !was_key_;
     was_key_ = in.key;
     if (in.manual) {
@@ -44,7 +45,8 @@ CastAct CastRequest::step(const CastIn& in) {
     case CastPhase::Waiting:
         if (in.hold_mode ? !in.key : in.now - opened_ > in.timeout) {
             phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
-            return held_back(in.hold_mode ? "let go before it could cast" : "no target before the timeout");
+            feedback_ = in.hold_mode ? "Cast cancelled" : "Cast expired";
+            return held_back(in.hold_mode ? "let go before it could cast" : "request timed out");
         }
         if (in.lost) {
             phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
@@ -52,6 +54,7 @@ CastAct CastRequest::step(const CastIn& in) {
         }
         if (in.cancel) {
             phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
+            feedback_ = "Cast cancelled";
             return held_back("pulled away from the target");
         }
         if (in.target && in.aligned && in.ready) {
@@ -66,23 +69,26 @@ CastAct CastRequest::step(const CastIn& in) {
                                      : "waiting for the crosshair");
     case CastPhase::Casting: {
         const double since = in.now - pressed_;
-        if (in.lost) {
-            phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
-            why_ = "stopped tracking";
-            return CastAct::Pass;
-        }
+        // Completion wins over a target disappearing on the same update.
         if (in.complete) {
             phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
             why_ = "cast complete";
             return CastAct::Pass;
         }
+        if (in.lost) {
+            phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
+            why_ = "stopped tracking";
+            return CastAct::Pass;
+        }
         if (!in.started && since > kNoSign) {
-            phase_ = CastPhase::Spent;
+            phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
+            feedback_ = "Cast not accepted";
             why_ = "the game didn't take the press";
             return CastAct::Pass;
         }
         if (since > in.delay + kPastDelay) {
-            phase_ = CastPhase::Spent;
+            phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
+            feedback_ = "Cast timed out";
             why_ = "the aim held past the cast delay";
             return CastAct::Pass;
         }

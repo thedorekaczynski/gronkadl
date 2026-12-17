@@ -16,6 +16,7 @@
 // costs one frame of a mixed colour).
 #pragma once
 #include "core/base.h"
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -106,7 +107,15 @@ public:
     void format(char* out, size_t n) const override;
     void format_default(char* out, size_t n) const override;
     bool parse(std::string_view s) override;
+    // A held shortcut affects the effective value without changing what
+    // profiles, clipboard copies and the autosave version represent.
+    bool stored() const { return v_; }
+    bool get() const { return v_ || held_.load(std::memory_order_relaxed); }
+    operator bool() const { return get(); }
+    void hold(bool down) { held_.store(down, std::memory_order_relaxed); }
     void toggle() { set(!v_); }
+private:
+    std::atomic<bool> held_{false};
 };
 
 struct IntOpts { int lo = 0, hi = 100; const char* fmt = "%d"; int step = 1; };

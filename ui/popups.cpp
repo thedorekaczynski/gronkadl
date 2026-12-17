@@ -159,7 +159,7 @@ static const uint64_t kMenuId = 0x6d656e75ull;
 void context_menu_for(cfg::Var* var, Rect row) {
     g.menu_var = var; g.menu_row = row; g.menu_depth = g.depth; g.menu_at = In().mouse;
     open_popover(kMenuId, In().mouse);
-    const binds::Bind* b = binds::find(var);
+    const auto b = binds::find(var);
     g.menu_mode = b && b->mode == binds::Mode::Toggle ? 1 : 0;
     In().right_pressed = false;   // used: rows drawn after this one must not also take it
 }
@@ -222,7 +222,7 @@ void draw_context_menu() {
     // A key on a switch.
     if (var->type() == cfg::Type::Bool && !(var->flags() & cfg::NoBind)) {
         auto* b = static_cast<cfg::Bool*>(var);
-        const binds::Bind* bind = binds::find(var);
+        const auto bind = binds::find(var);
         int vk = bind ? bind->vk : 0;
         const Rect r{g.lay.x, g.lay.y, g.lay.w, M().item_h + 2};
         icon({r.x + 13, r.center().y}, Icon::keyboard, c.muted, F_IconSmall);

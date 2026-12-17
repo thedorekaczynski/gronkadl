@@ -25,8 +25,7 @@ uint64_t g_seen_sum = 0;
 uint64_t version_sum() {
     uint64_t s = 0;
     for (cfg::Var* v = cfg::Var::first(); v; v = v->next()) s += v->version();
-    for (const binds::Bind& b : binds::all()) s += (uint64_t)b.vk * 31 + (uint64_t)b.mode;
-    return s;
+    return s + binds::revision();
 }
 
 fs::path path_of(const char* profile) {
@@ -36,7 +35,7 @@ fs::path path_of(const char* profile) {
 
 json value_of(const cfg::Var& v) {
     switch (v.type()) {
-    case cfg::Type::Bool: return static_cast<const cfg::Bool&>(v).get();
+    case cfg::Type::Bool: return static_cast<const cfg::Bool&>(v).stored();
     case cfg::Type::Int: return static_cast<const cfg::Int&>(v).get();
     case cfg::Type::Float: return static_cast<const cfg::Float&>(v).get();
     default: { char buf[160]; v.format(buf, sizeof buf); return buf; }   // names, hex, key names, text
@@ -74,6 +73,7 @@ const char* folder() {
 }
 
 bool save(const char* profile) {
+    const uint64_t saving = version_sum();
     json settings = json::object();
     for (cfg::Var* v = cfg::Var::first(); v; v = v->next())
         if (!(v->flags() & cfg::NoSave)) settings[v->path()] = value_of(*v);
@@ -94,7 +94,7 @@ bool save(const char* profile) {
     }
     fs::rename(tmp, p, ec);
     if (ec) { status("Could not replace %s: %s", p.string().c_str(), ec.message().c_str()); return false; }
-    if (!profile) g_saved_sum = g_seen_sum = version_sum();
+    if (!profile) g_saved_sum = g_seen_sum = saving;
     status(profile ? "Saved profile \"%s\"" : "Saved", profile ? profile : "");
     return true;
 }
@@ -117,6 +117,7 @@ bool load(const char* profile) {
     size_t dn = 0;
     // Everything the file does not mention goes back to its default: loading a
     // profile gives exactly that profile.
+    binds::clear();
     for (cfg::Var* v = cfg::Var::first(); v; v = v->next()) if (!(v->flags() & cfg::NoSave)) v->reset();
     if (auto it = doc.find("settings"); it != doc.end() && it->is_object()) {
         for (auto& [key, value] : it->items()) {
@@ -129,10 +130,14 @@ bool load(const char* profile) {
             if (assign(*v, value)) ++applied; else ++rejected;
         }
     }
-    binds::clear();
     if (auto it = doc.find("binds"); it != doc.end() && it->is_array()) {
         for (const json& b : *it) {
-            if (!b.is_object() || !b.contains("path") || !b.contains("key")) continue;
+            if (!b.is_object() || !b.contains("path") || !b["path"].is_string() ||
+                !b.contains("key") || !b["key"].is_string() ||
+                (b.contains("mode") && (!b["mode"].is_string() || (b["mode"] != "Hold" && b["mode"] != "Toggle")))) {
+                ++rejected;
+                continue;
+            }
             cfg::Var* v = cfg::Var::find(b.value("path", ""));
             const int vk = cfg::key_from_name(b.value("key", ""));
             if (!v || v->type() != cfg::Type::Bool || vk <= 0) continue;

@@ -65,7 +65,7 @@ Each layer uses only the layers above it.
 | `esp` | Hero labels, portraits, health, ability and parry cooldowns. Drag elements on the menu preview only. World ESP includes troopers, air orbs, ground orbs with an optional team filter, and the enemy Guided Owl. |
 | `aim` | target pick, headshot ratio, the hand model (`motion`, `hand`), pSilent on the command, the FOV circle; Backtrack: a hero out of sight now is a candidate where a record of it is in sight (`combat/backtrack`), and the shot's command and every one until its bullet lands say the record's tick |
 | `trigger` | fires while a target is under the crosshair |
-| `reload` | The gun and owner must both allow Active Reload. Compute the window from the paused reload span and the gun's timing fraction and duration. The configured delay starts on the first safe tick and is capped within the window. |
+| `reload` | The gun and owner must both allow Active Reload. Compute the window from the paused reload span and the gun's timing fraction and duration. The configured delay starts on the first safe tick and is capped within the window. A pause shifts the window but the original start time identifies the reload. |
 | `combat` | what aim and trigger share: candidate targets, line of sight, the gate (game focused, menu closed); the prediction: a target's path stepped forward a tick at a time (`forecast`), the first meeting of a projectile with it (`intercept`), and the local gun's lead (`lead`); melee and Puddle Punch coming at us (`incoming`): a hit the server queued on us, or a dash that will trigger (at its timeout, at the ground for one that waits for it, or on contact) with us in its cone, when; whether a shot can't miss (`sure`): the target stepped forward under every input it could hold from now on (as it moves, stopping, running toward 16 directions at its top speed from the game's stat calculator, four jumps at the jump's VerticalSpeed), each path checked against the projectile's flight, a hit being the projectile's sphere touching the hero's core (the middle 70 % of its collision box's height, 60 % of its half-width). A dash, a movement ability, an item or a wall isn't counted. Spirit damage as it reaches health (`damage`), in the server's order: the caster's ETechDamageScale, the target's ETechArmorDamageReduction (both from the stat calculator), then the target's barrier (the barrier tracker in its modifier list). Who draws the circle at the crosshair (`circle`). Enemy abilities and items coming at us (`threats`): each cast under way, each projectile in flight and each ability bullet the server says an enemy hero fired (`game/fired`, from where it is now along its own direction) against our path, by its delivery (a unit cast on whoever it picked as it started, when it goes off; a lock-on after its lock time in its cone; a projectile or bullet flown straight or homing to where it meets us; along the aim; around the caster), plus the time it lands after that, and whether invulnerability stops it. When to press a counter that covers us for a while (`counter`): the soonest danger it wants, that what the cover grants stops (invulnerable stops whatever invulnerability does; unstoppable alone only what disables), landing just after the cover starts and unable to outlast it. Your own abilities that cover you (`guards`): each with what it grants and how long it covers from its live values (Stone Form's flight; Dust Devil's trip, its range over its speed, invulnerable and unstoppable). Which way to dash out of what flies straight at us (`sidestep`): the eight ways the movement keys give, each flown against every answered line a tick at a time, our body a capsule, at the dash's full length and at the shortest a slow can leave it (`game/threats` most_dash_cut, from the VData); the way with the most room, and the press once the first touch is within the dash's start plus its lead. Heroes left out of a pick while invisible, or while what is aimed can't hurt them (`targets`: bullet_immune, spirit_immune, invisible, from each hero's modifier states; never on unknown states). Each other hero as the client showed it on each command, keyed by the command's tick (`history`: a second of feet, box and velocity), and a shot at one of those records (`backtrack`): aimed at the record shown on tick (now + flight - shift), only when the flight is no longer than the shift, so the point is a record and never a forecast; the Hold keeps every command's tick moved until the bullet lands |
 | `abilities` | Hero-scoped binds, [cast requests and prediction](casting.md), Stone Form, Killing Blow and Assassinate. Guided Owl marks ready lethal targets in red and near-lethal targets in orange, with optional distance and alerts. Damage estimates require readable resistance and barrier. |
 | `dodge` | [Attack classification and timing](dodge.md). The menu and movement logic use the same straight-shot rule. A protective ability must cover the predicted impact interval. |
@@ -199,7 +199,9 @@ A ground orb is `C_Citadel_Pickup_AssignedCurrencies`, prefab
 trooper with the missed bounty. It is vacuumed up by its own team from 659
 units and expires (`m_bSameTeamOnly`, `m_eCollectionMethod = VacuumTrigger`);
 once taken it flies to its `m_hVacuumTarget` and is dropped from the world.
-It can't be shot: ESP shows it (World, Ground orbs), nothing targets it.
+Visuals / World / Ground orbs shows these drops. Our team only is on
+by default and hides unassigned drops as well as enemy drops. The filter
+leaves air orbs alone. Ground drops cannot be shot.
 
 Grey Talon's Guided Owl in flight is `C_Citadel_Projectile_Guided_Arrow`,
 a networked projectile of its own class: ESP marks an enemy's where it is.
@@ -257,6 +259,18 @@ frame. Posed space is Y up, feet at 0, height 1. Skinning happens in the vertex
 shader.
 
 ## Files at runtime
+
+Hold shortcuts temporarily enable a switch without changing its saved
+value. A switch edit made during a hold takes effect on release.
+Loading a profile releases previous holds before applying the profile.
+The menu and keybind display read copies of the current bindings.
+
+Developer / Log shows messages from the current session. When the log
+file is open, the list and file use the same rate limits and collapse
+consecutive duplicates. The Dropped messages total counts discarded entries.
+The breakdown separates per-source limits, the overall limit and a full
+write queue. Last limited source shows the most recent bracketed tag.
+Changing ability values remain available in Developer / Status / Probes.
 
 `%APPDATA%\gronkadl\` holds `config.json` (autosaved), `configs\<name>.json`
 (profiles), `logs\gronkadl.log` (rotated), `hero-models\` and `scripts\` (the

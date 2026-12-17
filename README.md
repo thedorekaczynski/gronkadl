@@ -20,6 +20,7 @@ powershell -File build.ps1                        # -> build\gronkadl.dll and th
 build\gk_tests.exe   <scratch-dir>                # logic, and the installed game's code checked offline
 build\gk_host.exe    <scratch-dir>                # loads, draws, unloads and reloads the DLL in a stand-in window
 build\gk_harness.exe <out-dir> [scenario]         # the menu and ESP over a made-up match, as PNGs
+python tools\review.py <out-dir> [--previous <earlier-dir>]  # open review.html in the output folder
 build\gk_loader.exe --shots <out-dir> [names]     # every loader screen and state, as PNGs
 build\gk_loader.exe --standin <scratch-dir>       # the loader loads and unloads the build in the stand-in, twice
 python tools\package.py <folder> [--version v]    # the loader's folder: the loader, the build and its manifest

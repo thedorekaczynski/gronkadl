@@ -348,7 +348,7 @@ static bool toggle_impl(const char* label, const char* help, Icon icon, bool* v,
     float left = o.ctrl.x;
     Rect hint{};
     if (var) {
-        if (const binds::Bind* b = binds::find(var)) {
+        if (const auto b = binds::find(var)) {
             char name[40];
             snprintf(name, sizeof name, "%s", cfg::key_name(b->vk));
             const float w = std::ceil(tw(name, F_Caption)) + 12;
@@ -603,7 +603,7 @@ bool button(const char* label, cfg::Key& key, Style style, const char* help, Ico
 }
 
 void bind_row(cfg::Bool& target, Icon icon) {
-    const binds::Bind* b = binds::find(&target);
+    const auto b = binds::find(&target);
     if (!b) return;
     const int vk = b->vk;
     const binds::Mode mode = b->mode;

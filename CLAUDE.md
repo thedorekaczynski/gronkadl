@@ -167,6 +167,16 @@ Keep private requests and review artifacts in the ignored local notes.
   and sample the logging stress test after the producers finish.
 - [x] Add a 0 to 500 ms Active Reload delay, bounded by the safe window.
   Cover weapon changes, missing weapons, respawn and clock corrections.
+  Keep the reload identity stable if a pause shifts its window.
+- [x] Test a cancelled hold, a rejected cast and an immediate retry.
+  Stop camera movement on completion even if the target disappears
+  in the same update. Show distinct timeout and cancellation feedback.
+- [x] Exercise Hold and Toggle through real profile saves and loads in
+  an isolated folder. Keep transient holds out of saved values, track
+  key reassignment and skip malformed bind records.
+- [x] Apply file rate limits to the recent log list. Break down dropped
+  messages by cause, report the last limited source and test that
+  earlier warnings survive a burst of changing values.
 - [ ] In a separate sandbox session, compare pSilent, Steer camera and
   Wait for crosshair at short and long range. Check turning during fire,
   a stationary objective, Tab upgrades, repeated presses while spraying,
@@ -222,6 +232,9 @@ Keep private requests and review artifacts in the ignored local notes.
   0 to 500). Distance applies to marks and alerts. Check range, execute
   boundaries, barriers, resistance, immunity, unknown values, repeat
   suppression and immediate promotion from orange to red.
+- [x] Test repeated threshold crossings and a missing sample between
+  orange and red. Preview both Owl icons and named alerts with distance
+  enabled and disabled.
 - [x] Keep [Assassinate](docs/abilities/hornet.md) to regression coverage.
   Use scaled values with the health margin and strict bonus threshold.
   Trigger and Kill charge share body damage math. Preserve Hold shots
@@ -246,6 +259,9 @@ Keep private requests and review artifacts in the ignored local notes.
 - [x] Visuals / World uses a folded map and pin for Minimap. Show
   Our team only below Ground orbs and enable that filter by default.
   Test both teams, unassigned drops and air orbs.
+- [x] Open the ESP tab explicitly after Chams. Reset the menu between
+  scenarios and fail on missing controls, empty runs and failed captures.
+  Index the previews and compare matching views across runs.
 - [ ] Confirm visible, partially obstructed and fully covered models with
   actual scene geometry, saved colors and disable behavior. Check ground
   drops from both teams with the filter on and off.

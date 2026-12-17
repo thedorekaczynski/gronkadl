@@ -297,16 +297,6 @@ void on_command(game::Command& c) {
                 st.best_off = std::fmin(st.best_off, off);
                 in.cancel = off > st.best_off + m.cancel.get();
             }
-            if ((ready || st.req.phase() == CastPhase::Casting) && mode == Steer && !in.cancel && (!in.aligned || st.req.phase() == CastPhase::Casting) &&
-                combat::can_act()) {
-                game::Angles to = aim.angles;
-                if (yaw_only) to.pitch = cam.pitch;
-                game::camera::Steer how{m.response.get() / 1000.f, m.speed.get()};
-                if (!game::camera::steer(to, how, now)) {
-                    in.lost = true;
-                    failure = "Camera unavailable";
-                }
-            }
         }
         // The cast's own state since the press.
         if (st.req.phase() == CastPhase::Casting) {
@@ -323,6 +313,19 @@ void on_command(game::Command& c) {
 
         const CastPhase before = st.req.phase();
         const CastAct act = st.req.step(in);
+        // Resolve release, timeout and completion before any camera change.
+        if (in.complete) failure = nullptr;
+        if (mode == Steer && in.target && st.req.can_steer() &&
+            (act == CastAct::Aim || (ready && !in.aligned)) && combat::can_act()) {
+            game::Angles to = aim.angles;
+            if (yaw_only) to.pitch = cam.pitch;
+            game::camera::Steer how{m.response.get() / 1000.f, m.speed.get()};
+            if (!game::camera::steer(to, how, now)) {
+                in.lost = true;
+                st.req.step(in);
+                failure = "Camera unavailable";
+            }
+        }
         if (before == CastPhase::Idle && st.req.phase() != CastPhase::Idle) {
             st.handle = sl.handle;
             st.best_off = 1e9f;
@@ -336,8 +339,8 @@ void on_command(game::Command& c) {
         else if (failure && before != CastPhase::Spent && (in.key || pending)) {
             feedback = failure;
             until = now + .5;
-        } else if (before == CastPhase::Waiting && st.req.phase() != CastPhase::Waiting) {
-            feedback = in.cancel ? "Cast cancelled" : "Cast expired";
+        } else if (st.req.feedback()) {
+            feedback = st.req.feedback();
             until = now + .5;
         }
         switch (act) {

@@ -42,6 +42,8 @@ Level g_last_level = Level::Info;
 uint32_t g_repeats = 0;
 double g_repeat_since = 0;
 uint64_t g_lines = 0, g_suppressed = 0, g_collapsed = 0;
+uint64_t g_site_drops = 0, g_global_drops = 0, g_queue_drops = 0;
+char g_last_source[48]{};
 std::atomic<uint64_t> g_bytes{0};
 
 const char* tag(Level l) {
@@ -55,6 +57,7 @@ const char* tag(Level l) {
 
 bool take(Bucket& b, float rate, float burst, double t) {
     if (b.last < 0) { b.tokens = burst; b.last = t; }
+    t = std::max(t, b.last);  // concurrent callers can acquire the lock out of timestamp order
     b.tokens = std::min(burst, b.tokens + (float)(t - b.last) * rate);
     b.last = t;
     if (b.tokens < 1) return false;
@@ -74,8 +77,8 @@ Site* site_for(const char* fmt) {
     return nullptr;
 }
 
-void append(Level level, const char* text) {
-    if (g_pending.size() > kPendingCap) { ++g_suppressed; return; }
+bool append(Level level, const char* text) {
+    if (g_pending.size() > kPendingCap) { ++g_suppressed; ++g_queue_drops; return false; }
     SYSTEMTIME st; GetLocalTime(&st);
     char head[32];
     snprintf(head, sizeof head, "%02d:%02d:%02d.%03d %s ", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, tag(level));
@@ -83,6 +86,7 @@ void append(Level level, const char* text) {
     g_pending += text;
     g_pending += '\n';
     ++g_lines;
+    return true;
 }
 
 void flush_repeats() {
@@ -94,15 +98,25 @@ void flush_repeats() {
 }
 
 // One line on its way to the file: collapsed, limited, or queued.
-void to_file(Level level, const char* fmt, const char* text, double t) {
+bool to_file(Level level, const char* fmt, const char* text, double t) {
     if (level == g_last_level && !strcmp(text, g_last)) {
         if (!g_repeats++) g_repeat_since = t;
         ++g_collapsed;
-        return;
+        return false;
     }
     Site* s = site_for(fmt);
-    if (s && !take(s->b, g_lim.site_rate, g_lim.site_burst, t)) { ++s->dropped; ++g_suppressed; return; }
-    if (!take(g_global, g_lim.rate, g_lim.burst, t)) { ++g_global_dropped; ++g_suppressed; return; }
+    const bool limited = s && !take(s->b, g_lim.site_rate, g_lim.site_burst, t);
+    if (limited || !take(g_global, g_lim.rate, g_lim.burst, t)) {
+        if (limited) { ++s->dropped; ++g_site_drops; }
+        else { ++g_global_dropped; ++g_global_drops; }
+        ++g_suppressed;
+        const char* end = text[0] == '[' ? strchr(text, ']') : nullptr;
+        if (end && end > text + 1 && end - text <= (ptrdiff_t)sizeof g_last_source)
+            snprintf(g_last_source, sizeof g_last_source, "%.*s", (int)(end - text - 1), text + 1);
+        else
+            strcpy_s(g_last_source, "Untagged");
+        return false;
+    }
     flush_repeats();
     // What was dropped since rides on this line, so a flood costs no extra lines.
     char line[640];
@@ -111,12 +125,13 @@ void to_file(Level level, const char* fmt, const char* text, double t) {
         n += snprintf(line + n, sizeof line - n, "  [+%u more like this dropped]", s->dropped);
     if (g_global_dropped && n > 0 && n < (int)sizeof line)
         snprintf(line + n, sizeof line - n, "  [+%llu lines dropped by the rate limit]", (unsigned long long)g_global_dropped);
+    if (!append(level, line)) return false;
     if (s) s->dropped = 0;
     g_global_dropped = 0;
-    append(level, line);
     strncpy(g_last, text, sizeof g_last - 1);
     g_last[sizeof g_last - 1] = 0;
     g_last_level = level;
+    return true;
 }
 
 std::wstring numbered(int i) {
@@ -219,6 +234,9 @@ bool open(const char* folder, Limits limits) {
     g_global = {};
     g_global_dropped = 0; g_last[0] = 0; g_repeats = 0;
     g_lines = g_suppressed = g_collapsed = 0; g_bytes = 0;
+    g_site_drops = g_global_drops = g_queue_drops = 0;
+    g_last_source[0] = 0;
+    g_head = g_count = 0;
     SYSTEMTIME st; GetLocalTime(&st);
     char head[192];
     snprintf(head, sizeof head, "==== session %04d-%02d-%02d %02d:%02d:%02d, pid %lu, build %s ====", st.wYear, st.wMonth,
@@ -261,16 +279,15 @@ void vwrite(Level level, const char* fmt, va_list va) {
     const double t = now();
     bool wake = false;
     AcquireSRWLockExclusive(&g_lock);
-    Line& line = g_ring[g_head];
-    line.level = level; line.time = t;
-    const size_t keep = std::min(n, sizeof line.text - 1);
-    memcpy(line.text, text, keep); line.text[keep] = 0;
-    g_head = (g_head + 1) % kRing;
-    if (g_count < kRing) ++g_count;
     if (g_diag) printf("[%s] %s\n", tag(level), text);
-    if (g_thread && (level >= Level::Info || g_diag)) {
-        to_file(level, fmt, text, t);
-        wake = level == Level::Error || g_pending.size() > kWakeAt;
+    if (!g_thread || ((level >= Level::Info || g_diag) && to_file(level, fmt, text, t))) {
+        Line& line = g_ring[g_head];
+        line.level = level; line.time = t;
+        const size_t keep = std::min(n, sizeof line.text - 1);
+        memcpy(line.text, text, keep); line.text[keep] = 0;
+        g_head = (g_head + 1) % kRing;
+        if (g_count < kRing) ++g_count;
+        wake = g_thread && (level == Level::Error || g_pending.size() > kWakeAt);
     }
     ReleaseSRWLockExclusive(&g_lock);
     if (wake) SetEvent(g_wake);
@@ -306,7 +323,8 @@ int recent(Line* out, int cap) {
 
 Stats stats() {
     AcquireSRWLockShared(&g_lock);
-    const Stats s{g_lines, g_bytes.load(), g_suppressed, g_collapsed};
+    Stats s{g_lines, g_bytes.load(), g_suppressed, g_collapsed, g_site_drops, g_global_drops, g_queue_drops, {}};
+    strcpy_s(s.last_source, g_last_source);
     ReleaseSRWLockShared(&g_lock);
     return s;
 }

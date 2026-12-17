@@ -1,5 +1,6 @@
 #include "game/angles.h"
 #include <cmath>
+#include <cstring>
 #include "features/abilities/bind_scope.h"
 #include "platform/binds.h"
 // features/abilities/cast_logic: one slot's cast request replayed command by
@@ -77,7 +78,7 @@ GK_TEST(86, "cast: a press with a target goes out in the same command, aimed unt
     check(r.acts[24] == CastAct::Pass && r.acts[40] == CastAct::Pass, "after completion, nothing is touched");
 }
 
-GK_TEST(86, "cast: a press without a target waits, then casts on the first command one qualifies") {
+GK_TEST(86, "cast: a queued test request waits until a target qualifies") {
     CastIn base;
     base.timeout = 1.2;
     // A tap: down for 3 commands; a target appears at command 40.
@@ -135,6 +136,32 @@ GK_TEST(86, "cast: a press the game refuses ends the request") {
     check(r.wire.presses == 1, "pressed once");
     check(aimed > 0 && aimed <= (int)(CastRequest::kNoSign * 64) + 1, "the aim is held only until it's clear",
           "%d commands", aimed);
+}
+
+GK_TEST(86, "cast: released requests stop steering and a refused tap can be retried immediately") {
+    CastRequest r;
+    CastIn in;
+    in.key = in.target = in.hold_mode = true;
+    in.aligned = false;
+    check(r.step(in) == CastAct::Hold && r.can_steer(), "alignment pending");
+    in.key = false;
+    check(r.step(in) == CastAct::Pass && !r.can_steer() && r.feedback() &&
+          !std::strcmp(r.feedback(), "Cast cancelled"), "release cancels before a camera turn");
+    in.hold_mode = false;
+    in.key = in.aligned = true;
+    in.delay = .2;
+    check(r.step(in) == CastAct::Press && !r.feedback(), "new tap clears feedback");
+    in.key = false;
+    in.now = .31;
+    check(r.step(in) == CastAct::Pass && !r.can_steer() && r.feedback() &&
+          !std::strcmp(r.feedback(), "Cast not accepted"), "unaccepted tap has a visible reason");
+    in.key = true;
+    in.now += kDt;
+    check(r.step(in) == CastAct::Press, "first retry goes through without another release");
+    in.key = false;
+    in.complete = in.lost = true;
+    check(r.step(in) == CastAct::Pass && !r.can_steer() && !r.feedback() &&
+          !std::strcmp(r.why(), "cast complete"), "no stale turn or false failure on completion");
 }
 
 GK_TEST(86, "cast: a press while it can't cast is left to the game") {

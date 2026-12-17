@@ -278,7 +278,7 @@ void on_command(game::Command& c) {
     const cfg::Bool* on = stone_switch();
     if (watching && on && (int)on->get() != g_test.switch_seen) {
         g_test.switch_seen = on->get();
-        const binds::Bind* b = binds::find(on);
+        const auto b = binds::find(on);
         GK_INFO("[stonetest] the Stone Form switch is %s (%s)", on->get() ? "ON" : "off",
                 b ? (GetAsyncKeyState(b->vk) & 0x8000 ? "its bind's key is down" : "its bind's key is up") : "no bind");
     }

@@ -34,6 +34,10 @@ struct MarksLive {
 
 inline Triple<MarksLive> marks_live;
 
+// The icon and notification share the same distance option.
+void owl_status(HeroMarks& m, const game::kit::Ability* kit, const char* name, int level, int gap,
+                float metres, bool distance, bool icon, bool alert);
+
 // Drawn above each hero the frame's world has, by handle. Shared by the
 // overlay and the harness.
 void draw_marks(gfx::Renderer& r, const game::Frame& f, const MarksLive& L);

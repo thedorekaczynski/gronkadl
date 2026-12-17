@@ -115,6 +115,20 @@ GK_TEST(100, "reload: offset stays within the usable window") {
     check(!gk::reload::press(w, 2.25f, tick, .5f), "never outside safe window");
 }
 
+GK_TEST(100, "reload: a pause moves the window without starting a second reload") {
+    reload::Timing timing;
+    reload::Window before{}, after{};
+    check(reload::window(50, 0, 52, .5f, .25f, before) &&
+          reload::window(50, .25f, 52.25f, .5f, .25f, after) && after.open == before.open + .25f,
+          "paused window moves by the pause");
+    timing.pressed_start = 50;
+    check(timing.already_pressed(50) && !timing.already_pressed(50.25f),
+          "same reload stays spent, a new start matching the shifted window is fresh");
+    check(!reload::window(50, -.1f, 52, .5f, .25f, after), "reject a negative pause");
+    check(!reload::press(before, 51, INFINITY) && !reload::press({0, 1, INFINITY}, 51, .015f),
+          "reject invalid clock and window");
+}
+
 GK_TEST(100, "reload: recover after a clock or weapon change") {
     reload::Timing t;
     constexpr float step = 1.f / 64;

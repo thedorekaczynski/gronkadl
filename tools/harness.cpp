@@ -63,6 +63,8 @@ namespace {
 // host runs here in place of its thread, on real time).
 bool g_script_steps = false;
 
+int failures = 0;
+
 struct Bench {
     ComPtr<ID3D11Device> dev;
     ComPtr<ID3D11DeviceContext> ctx;
@@ -145,9 +147,12 @@ struct Bench {
     void move(Point p, int n = 1) { in.feed(WM_MOUSEMOVE, 0, at(p)); frames(n); }
     void click(Point p) {
         move(p, 2);
+        // Only a second click in the same place can be a double-click.
+        const double wait = in.press_time + .41 - now();
+        if (wait > 0 && std::fabs(in.mouse.x - in.press_at.x) < 5 && std::fabs(in.mouse.y - in.press_at.y) < 5)
+            Sleep((DWORD)std::ceil(wait * 1000));
         in.feed(WM_LBUTTONDOWN, MK_LBUTTON, at(p)); frame();
         in.feed(WM_LBUTTONUP, 0, at(p)); frames(2);
-        Sleep(420);   // the next click must not read as a double-click
     }
     void rclick(Point p) {
         move(p, 2);
@@ -191,6 +196,7 @@ struct Bench {
     Rect item(const char* label, char kind = 0) const {
         for (const auto& it : ui::detail::g.items)
             if (!strcmp(it.label, label) && (!kind || it.kind == kind)) return it.rect;
+        ++failures;
         fprintf(stderr, "  ! no item \"%s\" (%c)\n", label, kind ? kind : '*');
         return {};
     }
@@ -222,7 +228,11 @@ struct Bench {
         const int cw = std::min(W - x0, (int)(crop.w * s)), ch = std::min(H - y0, (int)(crop.h * s));
         ctx->CopyResource(staging.Get(), target.Get());
         D3D11_MAPPED_SUBRESOURCE map{};
-        if (FAILED(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map))) return;
+        if (cw <= 0 || ch <= 0 || FAILED(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map))) {
+            ++failures;
+            fprintf(stderr, "  ! could not capture %s\n", name);
+            return;
+        }
         std::vector<uint8_t> bgr((size_t)cw * ch * 3);
         for (int y = 0; y < ch; ++y) {
             const uint8_t* row = (const uint8_t*)map.pData + (size_t)(y + y0) * map.RowPitch + (size_t)x0 * 4;
@@ -231,28 +241,31 @@ struct Bench {
         ctx->Unmap(staging.Get(), 0);
         char file[512];
         snprintf(file, sizeof file, "%s\\%02d-%s.png", out.c_str(), ++shots, name);
-        save_png(file, bgr.data(), cw, ch);
+        if (!save_png(file, bgr.data(), cw, ch)) {
+            ++failures;
+            fprintf(stderr, "  ! could not write %s\n", file);
+            return;
+        }
         printf("  %s\n", file);
     }
 
-    static void save_png(const char* path, const uint8_t* bgr, int w, int h) {
+    static bool save_png(const char* path, const uint8_t* bgr, int w, int h) {
         ComPtr<IWICImagingFactory> f;
-        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return;
+        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return false;
         wchar_t wpath[512];
-        MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 512);
-        ComPtr<IWICStream> stream; ComPtr<IWICBitmapEncoder> enc; ComPtr<IWICBitmapFrameEncode> frame;
-        f->CreateStream(&stream);
-        if (FAILED(stream->InitializeFromFilename(wpath, GENERIC_WRITE))) return;
-        f->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc);
-        enc->Initialize(stream.Get(), WICBitmapEncoderNoCache);
-        enc->CreateNewFrame(&frame, nullptr);
-        frame->Initialize(nullptr);
-        frame->SetSize(w, h);
+        if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 512)) return false;
+        ComPtr<IWICStream> stream;
+        ComPtr<IWICBitmapEncoder> enc;
+        ComPtr<IWICBitmapFrameEncode> frame;
         WICPixelFormatGUID fmt = GUID_WICPixelFormat24bppBGR;
-        frame->SetPixelFormat(&fmt);
-        frame->WritePixels(h, w * 3, w * h * 3, (BYTE*)bgr);
-        frame->Commit();
-        enc->Commit();
+        return SUCCEEDED(f->CreateStream(&stream)) && SUCCEEDED(stream->InitializeFromFilename(wpath, GENERIC_WRITE)) &&
+               SUCCEEDED(f->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc)) &&
+               SUCCEEDED(enc->Initialize(stream.Get(), WICBitmapEncoderNoCache)) &&
+               SUCCEEDED(enc->CreateNewFrame(&frame, nullptr)) && SUCCEEDED(frame->Initialize(nullptr)) &&
+               SUCCEEDED(frame->SetSize(w, h)) && SUCCEEDED(frame->SetPixelFormat(&fmt)) &&
+               IsEqualGUID(fmt, GUID_WICPixelFormat24bppBGR) &&
+               SUCCEEDED(frame->WritePixels(h, w * 3, w * h * 3, (BYTE*)bgr)) &&
+               SUCCEEDED(frame->Commit()) && SUCCEEDED(enc->Commit());
     }
 };
 
@@ -260,6 +273,11 @@ Bench B;
 
 // Back to a known state between scenarios.
 void reset() {
+    // Window moves, resizes and closed-menu previews must not move a later
+    // scenario's hit targets or put the menu over a HUD capture.
+    ui::show_menu(true);
+    for (auto path : {"menu.x", "menu.y", "menu.w", "menu.h"})
+        if (auto* var = cfg::Var::find(path)) var->reset();
     ui::detail::close_all_popovers();
     ui::detail::g.focus = ui::detail::g.capture = 0;
     B.move({4, 4}, 1);
@@ -305,7 +323,10 @@ void go(const char* category, const char* page, const char* tab = nullptr) {
 // A setting by path, as the config file would set it.
 void set(const char* path, const char* value) {
     cfg::Var* v = cfg::Var::find(path);
-    if (!v || !v->parse(value)) fprintf(stderr, "  ! can't set %s to %s\n", path, value);
+    if (!v || !v->parse(value)) {
+        ++failures;
+        fprintf(stderr, "  ! can't set %s to %s\n", path, value);
+    }
     B.frames(2);
 }
 
@@ -328,6 +349,7 @@ void open_hero(const char* name) {
         B.wheel(column, -2);
         B.frames(12);
     }
+    ++failures;
     fprintf(stderr, "  ! no hero page \"%s\"\n", name);
 }
 
@@ -466,6 +488,7 @@ std::shared_ptr<const script::View> script_view(const char* file) {
     script::views(list);
     for (const auto& v : list)
         if (v->file == file) return v;
+    ++failures;
     fprintf(stderr, "  ! no script %s\n", file);
     return nullptr;
 }
@@ -589,7 +612,6 @@ struct Scenario { const char* name; std::function<void()> run; };
 } // namespace
 
 int main(int argc, char** argv) {
-    static int failures = 0;
     static const auto fits = [](const char* page, bool preview = false) {
         const float overflow = ui::content_overflow();
         if (overflow > .5f || (preview && !esp::layout_fits())) {
@@ -624,7 +646,7 @@ int main(int argc, char** argv) {
         {"aim", [] { go("Combat", "Aim", "General"); B.shot("aim"); }},
         {"hover", [] { go("Combat", "Aim", "General"); B.move(B.center("Visible only")); B.frames(12); B.shot("hover"); }},
         {"tooltip", [] { go("Combat", "Aim", "General"); B.move(B.center("Visible only")); B.frames(45); B.shot("tooltip"); }},
-        {"gear", [] { go("Visuals", "Players"); B.click(B.center("Box", 'g')); B.frames(20); B.shot("gear"); }},
+        {"gear", [] { go("Visuals", "Players", "ESP"); B.click(B.center("Box", 'g')); B.frames(20); B.shot("gear"); }},
         {"heads-gear", [] {
             go("Combat", "Aim", "General");
             B.click(B.center("Limit headshots", 'g')); B.frames(20); B.shot("heads-gear");
@@ -702,7 +724,7 @@ int main(int argc, char** argv) {
         }},
         {"trigger", [] { go("Combat", "Trigger"); B.shot("trigger"); fits("Trigger"); }},
         {"parry", [] { go("Combat", "Parry"); B.shot("parry"); fits("Parry"); }},
-        {"players", [] { go("Visuals", "Players"); B.shot("players"); }},
+        {"players", [] { go("Visuals", "Players", "ESP"); B.shot("players"); }},
         {"world", [] {
             go("Visuals", "World");
             B.shot("world");
@@ -776,6 +798,36 @@ int main(int argc, char** argv) {
             B.frames(8);
             B.shot("hero-owl-no-distance");
             set("talon.owl_distance", "On");
+        }},
+        {"owl-alerts", [] {
+            esp_scene(true);
+            ui::show_menu(false);
+            B.frames(20);
+            const auto* owl = game::kit::ability("ability_guided_arrow");
+            if (!owl) ++failures;
+            for (bool distance : {true, false}) {
+                abilities::MarksLive& live = abilities::marks_live.back();
+                live = {};
+                live.time = now();
+                const auto& w = *game::frame().world;
+                for (int i = 0; i < w.heroes; ++i) {
+                    const auto& h = w.hero[i];
+                    const bool lethal = !strcmp(h.name, "Abrams");
+                    if (!lethal && strcmp(h.name, "Haze")) continue;
+                    auto& m = live.hero[live.n++];
+                    m.handle = h.handle;
+                    abilities::owl_status(m, owl, h.name, lethal ? 2 : 1, lethal ? 0 : 75,
+                                          lethal ? 21.f : 35.f, distance, true, true);
+                    if (m.n != 1 || (m.tag[0].value[0] != 0) != distance) ++failures;
+                }
+                if (live.n != 2) ++failures;
+                abilities::marks_live.publish();
+                B.frames(16);
+                B.shot(distance ? "owl-alerts" : "owl-alerts-no-distance");
+                B.frames(60 * 5);
+            }
+            esp_scene(false);
+            ui::show_menu(true); B.frames(20);
         }},
         {"hero-list", [] { open_hero("Vindicta"); B.shot("hero-vindicta"); }},
         {"hero-dodge", [] {
@@ -1015,6 +1067,7 @@ int main(int argc, char** argv) {
             B.shot("menu-size-released");
             fprintf(stderr, "  %s menu size: %.3f, %.3f while held, %.3f released\n",
                     held == before && after > before ? "PASS" : "FAIL", before, held, after);
+            if (held != before || after <= before) ++failures;
             set("menu.scale", "1");
             B.frames(4);
         }},
@@ -1029,7 +1082,15 @@ int main(int argc, char** argv) {
             B.frames(12);
             B.shot("keybind-hint");
         }},
-        {"scroll", [] { go("Visuals", "Players"); B.wheel(B.center("Hero name"), -3); B.frames(30); B.shot("scrolled"); }},
+        {"scroll", [] {
+            go("Visuals", "Players", "ESP");
+            const Rect before = B.item("Hero name");
+            B.wheel(before.center(), -3);
+            B.frames(30);
+            if (std::fabs(before.y - B.item("Hero name").y) > .5f) ++failures;
+            fits("Players wheel", true);
+            B.shot("scrolled");
+        }},
         {"search", [] {
             go("Combat", "Aim", "General");
             B.key('F', true); B.type("fov"); B.frames(30); B.shot("search");
@@ -1044,7 +1105,7 @@ int main(int argc, char** argv) {
             B.frames(10);
         }},
         {"comfortable", [] { ui::prefs::density.set(1); B.frames(2); go("Combat", "Aim", "General"); B.shot("comfortable"); ui::prefs::density.set(0); B.frames(2); }},
-        {"accent", [] { ui::prefs::accent.set(4); go("Visuals", "Players"); B.shot("accent-azure"); ui::prefs::accent.set(0); B.frames(2); }},
+        {"accent", [] { ui::prefs::accent.set(4); go("Visuals", "Players", "ESP"); B.shot("accent-azure"); ui::prefs::accent.set(0); B.frames(2); }},
         {"1440p", [] { B.size(2560, 1440); B.frames(4); go("Combat", "Aim", "General"); B.shot("1440p"); B.size(1920, 1080); B.frames(4); }},
         {"hud", [] {
             // The keybinds panel in play (menu closed), then dragged with the menu open.
@@ -1132,7 +1193,14 @@ int main(int argc, char** argv) {
              B.frames(2);
              B.shot("developer-combat");
          }},
-        {"developer-log", [] { dev("Log"); B.shot("developer-log"); }},
+        {"developer-log", [] {
+            dev("Log");
+            B.shot("developer-log");
+            for (int i = 0; i < 40; ++i) GK_INFO("[preview] Sample %d", i);
+            GK_WARN("[preview] Message after the burst");
+            B.frames(15);
+            B.shot("developer-log-burst");
+        }},
         {"notices", [] {
             using notice::Kind;
             ui::show_menu(false); B.frames(20);
@@ -1190,7 +1258,7 @@ int main(int argc, char** argv) {
         {"esp-layout", [] {
             esp::portrait.set(true);
             esp::player_name.set(true);
-            go("Visuals", "Players");
+            go("Visuals", "Players", "ESP");
             // The mesh is read on a thread of its own: give it a moment.
             for (int i = 0; i < 150; ++i) { B.frames(1); Sleep(10); }
             B.shot("esp-layout");
@@ -1261,7 +1329,7 @@ int main(int argc, char** argv) {
             B.shot("esp-full-bounds");
             esp::box_style.reset(); esp::box_fit.reset(); esp::skeleton.set(true);
             ui::show_menu(true); B.frames(30);
-            go("Visuals", "Players");
+            go("Visuals", "Players", "ESP");
             B.shot("esp-menu");
             for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::distance, &esp::troopers,
                                  &esp::orbs, &esp::ground_orbs, &esp::owl, &esp::portrait,
@@ -1365,7 +1433,7 @@ int main(int argc, char** argv) {
             run_for(1.5);
             go("Scripts", "Library");
             B.shot("scripts-library-asking");
-            if (B.listed("Crypto prices")) fprintf(stderr, "  ! a script that is off is still in the page column\n");
+            if (B.listed("Crypto prices")) { ++failures; fprintf(stderr, "  ! a script that is off is still in the page column\n"); }
             // One that doesn't compile, switched on: it asks for nothing, so it
             // starts at once, and fails.
             script::write_atomic(dir / "broken.lua", "--@name Broken\n--@about Doesn't compile.\nlocal = 1\n", error);
@@ -1378,8 +1446,8 @@ int main(int argc, char** argv) {
             B.move({4, 4});
             B.frames(20);
             B.shot("scripts-library-trouble");
-            if (B.listed("Broken")) fprintf(stderr, "  ! a script that didn't start is in the page column\n");
-            if (!B.listed("Chat presets")) fprintf(stderr, "  ! a running script is missing from the page column\n");
+            if (B.listed("Broken")) { ++failures; fprintf(stderr, "  ! a script that didn't start is in the page column\n"); }
+            if (!B.listed("Chat presets")) { ++failures; fprintf(stderr, "  ! a running script is missing from the page column\n"); }
             // Turn all off.
             go("Scripts", "Library");
             B.click(B.center("Turn all off", 'b'));
@@ -1463,7 +1531,7 @@ int main(int argc, char** argv) {
             ui::show_menu(true);
             B.frames(30);
             const Rect g = graph_on_screen("crypto.lua", 0);
-            if (g.empty()) fprintf(stderr, "  ! no crypto graph on screen\n");
+            if (g.empty()) { ++failures; fprintf(stderr, "  ! no crypto graph on screen\n"); }
             const Rect body = scripts::panel_body_of("crypto.lua", 0);
             const Rect crop{body.x - 330, body.y - 60, body.w + 360, body.h + 260};
             B.move({g.x + g.w * .62f, g.y + g.h * .5f}, 12);
@@ -1518,10 +1586,13 @@ int main(int argc, char** argv) {
     for (const Scenario& s : list) {
         if (only && !strstr(s.name, only)) continue;
         printf("%s\n", s.name);
+        fflush(stdout);
         reset();
         s.run();
     }
     crash::uninstall();
     log::close();
+    if (!B.shots) { fprintf(stderr, "No views captured\n"); ++failures; }
+    fprintf(stderr, "%d views, %d failures\n", B.shots, failures);
     return failures ? 1 : 0;
 }

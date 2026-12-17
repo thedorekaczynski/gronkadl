@@ -94,6 +94,17 @@ fields, enumerators, the convar) or by the shape of the code that uses it
 (`docs/architecture.md`, "Finding things in the game"), and `gk_tests` runs
 each search against the installed `server.dll`.
 
+## Counterspell and the cooldown display
+
+The optional [Counterspell check](dodge.md#counterspell) runs alongside
+melee parry. The candidate list records the effects that still need
+individual confirmation. Owning the item alone does not establish
+whether it can be used or what part of an effect it blocks.
+
+Under Visuals / Players / ESP, Parry cooldown uses the observed end time.
+The light blue label disappears on readiness, death, dormancy or missing
+timing data. An early cooldown reset removes the label.
+
 ## What the code doesn't show
 
 - Whether a parry stops Puddle Punch. The setting says so on its page.

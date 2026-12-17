@@ -14,7 +14,12 @@ namespace gk::abilities::marks {
 // Extra whole HP of damage required before the hit, including the strict execute threshold.
 int owl_gap(const combat::SpiritHit& hit, int health, int maximum, float threshold_pct);
 int owl_level(int gap, float buffer, bool ready, bool known, bool immune, bool in_range);
-bool owl_alert(int previous, int level, double elapsed);
+struct OwlAlerts {
+    int previous = 0;
+    int announced = 0;
+    double said = -1e9;
+    bool update(int level, double time);
+};
 struct Owl {
     bool kills = false;       // the hit takes their health and `margin`
     bool executes = false;    // the hit leaves them under the threshold

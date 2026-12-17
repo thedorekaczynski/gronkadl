@@ -4,6 +4,8 @@ Choose a mode on the hero's card. Hold Alt for manual input. Tab leaves
 upgrades to the game. A press with no hero candidate passes through so
 objectives can be targeted. A hero bind only listens while playing its
 owner. Changing heroes releases a held switch and requires a fresh press.
+Saving a profile while holding a key records the switch's underlying
+setting. A Toggle binding changes that setting on each press.
 
 | Mode | How it aims |
 |---|---|
@@ -16,6 +18,18 @@ ability. A command-only turn rotates the player's existing movement into
 the new axes. A movement ability that supplies its own movement keeps it.
 The chosen target stays fixed. Losing the victim cancels a pending cast.
 After release the assist can stop updating aim, but cannot undo the cast.
+The camera stops steering on the command that ends the request.
+
+| Feedback | What happened |
+|---|---|
+| Cast cancelled | A held request was released or the crosshair moved away. |
+| Cast expired | A queued press reached its wait limit. |
+| Cast not accepted | No start, cooldown change or completion was observed within 0.3 seconds. |
+| Cast timed out | Tracking stopped because completion was still missing after the expected windup and its grace period. |
+| Uncertain hit | Sure hits only rejected the shot when the key was released. |
+
+Feedback describes what the client observed. It cannot confirm whether
+a released projectile landed. A fresh press starts a new request.
 
 ## Sleep Dagger
 

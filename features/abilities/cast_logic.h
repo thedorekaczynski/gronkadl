@@ -62,6 +62,8 @@ public:
     CastPhase phase() const { return phase_; }
     // Why it did what it did last, for the probe.
     const char* why() const { return why_; }
+    const char* feedback() const { return feedback_; }
+    bool can_steer() const { return phase_ == CastPhase::Waiting || phase_ == CastPhase::Casting; }
     double opened() const { return opened_; }
     double pressed() const { return pressed_; }
     void reset() { *this = {}; }
@@ -78,6 +80,7 @@ private:
     bool stripping_ = false;   // the last command went out with the held key taken out
     double opened_ = 0, pressed_ = 0;
     const char* why_ = "idle";
+    const char* feedback_ = nullptr;
 };
 
 } // namespace gk::abilities

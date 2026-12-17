@@ -40,8 +40,13 @@ GK_TEST(59, "marks: Guided Owl kills, or executes after the hit") {
     check(mark(0) == 2 && mark(100) == 1 && mark(101) == 0, "red, orange and outside buffer");
     check(!mark(0, false) && !mark(0, true, false) && !mark(0, true, true, true) &&
           !mark(0, true, true, false, false), "cooldown, missing data, immune and outside range");
-    check(!mk::owl_alert(1, 1, 20) && !mk::owl_alert(0, 1, 9) && mk::owl_alert(0, 1, 10) &&
-          mk::owl_alert(1, 2, .1), "repeat suppression and instant lethal promotion");
+    mk::OwlAlerts alerts;
+    check(alerts.update(1, 0) && !alerts.update(1, .1) && alerts.update(2, .2), "immediate lethal promotion");
+    check(!alerts.update(1, .3) && !alerts.update(2, .4), "threshold bounce does not repeat the lethal alert");
+    check(!alerts.update(0, 1) && !alerts.update(1, 9) && !alerts.update(0, 10) && alerts.update(1, 11),
+          "re-entry is throttled, then eligible again");
+    check(!alerts.update(0, 11.1) && alerts.update(2, 11.2), "one missed sample cannot hide the lethal update");
+    check(alerts.update(1, 0), "a fresh clock forgets old notifications");
     check(!mk::owl(hit, 200, 1000, 22, true, 0).kills, "immune to the direct hit");
     mk::Owl o = mk::owl(hit, 300, 1000, 22, false, 0);
     check(o.kills && !o.executes, "300 health: the hit kills");

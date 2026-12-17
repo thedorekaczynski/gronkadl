@@ -17,8 +17,16 @@ int owl_level(int gap, float buffer, bool ready, bool known, bool immune, bool i
     return gap == 0 ? 2 : gap <= buffer ? 1 : 0;
 }
 
-bool owl_alert(int previous, int level, double elapsed) {
-    return level > previous && (elapsed >= 10 || (level == 2 && previous == 1));
+bool OwlAlerts::update(int level, double time) {
+    // One immediate upgrade per alert. Healing across the threshold and
+    // back must not fire a new lethal notification on each sample.
+    if (time < said) *this = {};
+    const bool rising = level > previous;
+    previous = level;
+    if (!rising || (time - said < 10 && !(level == 2 && announced == 1))) return false;
+    announced = level;
+    said = time;
+    return true;
 }
 
 Owl owl(const combat::SpiritHit& hit, int health, int max_health, float threshold_pct, bool invulnerable,

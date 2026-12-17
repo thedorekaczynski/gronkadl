@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
+#include <cstring>
 #include <thread>
 #include <vector>
 
@@ -55,10 +56,36 @@ GK_TEST(11, "log: a repeated line is written once") {
     log::open(folder().c_str());
     for (int i = 0; i < 10000; ++i) GK_WARN("config.json: unknown key \"menu.font\"");
     GK_INFO("done");
+    log::Line recent[3];
+    check(log::recent(recent, 3) == 2 && !strcmp(recent[1].text, "done"), "the menu folds the same repeats");
     log::close();
     const std::string text = slurp(log_file(0));
     check(count(text, "unknown key") == 1, "a repeated line is written once", "%zu copies", count(text, "unknown key"));
     check(text.find("repeated 9999 more times") != std::string::npos, "and its repeats are counted");
+}
+
+GK_TEST(13, "log: recent messages survive a flood and drops have a cause") {
+    log::Limits lim;
+    lim.site_burst = 1;
+    lim.burst = 2;
+    lim.site_rate = lim.rate = 0;
+    check(log::open(folder().c_str(), lim), "open bounded log");
+    GK_WARN("[setup] important");
+    for (int i = 0; i < 500; ++i) GK_INFO("[values] sampled %d", i);
+    log::Line lines[8];
+    check(log::recent(lines, 8) == 2 && !strcmp(lines[0].text, "[setup] important"),
+          "suppressed samples do not push out a warning");
+    auto s = log::stats();
+    check(s.site_drops == 499 && !s.global_drops && !strcmp(s.last_source, "values"), "source count and tag");
+    GK_INFO("[settings] changed");
+    s = log::stats();
+    check(s.global_drops == 1 && s.suppressed == 500 && !s.queue_drops && !strcmp(s.last_source, "settings"),
+          "overall limit is counted separately");
+    log::close();
+    log::open(folder().c_str());
+    s = log::stats();
+    check(!s.suppressed && !s.last_source[0] && log::recent(lines, 8) == 0, "new session starts clean");
+    log::close();
 }
 
 // Tiny files, no rate limits, 6000 distinct lines.

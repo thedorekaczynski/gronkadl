@@ -3,7 +3,7 @@
 // right-click menu; saved with the config.
 #pragma once
 #include "platform/settings.h"
-#include <span>
+#include <optional>
 
 namespace gk::binds {
 
@@ -15,16 +15,22 @@ struct Bind {
     Mode mode = Mode::Hold;
     bool down = false;     // the key, last tick
     bool wait_release = false;  // a key held across a scope change needs a fresh press
-    bool before = false;   // Hold: the switch's value when the key went down
 };
 
 constexpr int kMax = 64;
 
-// The bind on `target`, or null.
-const Bind* find(const cfg::Var* target);
+// Readers keep copies so a concurrent rebind cannot change a row mid-draw.
+struct Snapshot {
+    Bind entries[kMax];
+    int count = 0;
+    const Bind* begin() const { return entries; }
+    const Bind* end() const { return entries + count; }
+};
+std::optional<Bind> find(const cfg::Var* target);
 // vk 0 removes the bind. False when the table is full.
 bool set(cfg::Bool* target, int vk, Mode mode);
-std::span<const Bind> all();
+Snapshot all();
+uint64_t revision();
 void clear();
 
 // Nothing ships bound: every bind is one the user added, from the switch's
@@ -34,7 +40,8 @@ void clear();
 // the user is typing in the menu, so a letter typed into a field is not a bind.
 using Allowed = bool (*)(const char* path);
 void step(Bind& b, bool pressed, bool allowed);
-void tick(bool suppressed, Allowed allowed = nullptr);
+using Pressed = bool (*)(int vk);
+void tick(bool suppressed, Allowed allowed = nullptr, Pressed pressed = nullptr);
 
 const char* mode_name(Mode m);
 
