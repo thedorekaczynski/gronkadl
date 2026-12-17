@@ -63,6 +63,16 @@ uintptr_t image_address(Module m, uintptr_t stored);
 // before that.
 bool reads_disp(const uint8_t* code, size_t n, int32_t disp);
 
+// The first copy of `n` bytes (at most 255) at or after `from` in the
+// image, or 0.
+uintptr_t find_bytes(Module m, const void* bytes, size_t n, uintptr_t from = 0);
+// The first copy of `s` with its terminating zero, or 0.
+uintptr_t find_string(Module m, const char* s);
+// Every 8-byte aligned slot in the image that holds a pointer to `target`
+// (loaded, the relocated address; mapped as data, the one for its preferred
+// base), the first `max` into `out`; returns how many there are.
+int pointers_to(Module m, uintptr_t target, uintptr_t* out, int max);
+
 // MSVC RTTI: the vtable of a class by its mangled name (".?AVCFoo@@"). Also
 // on an image mapped as data (the tests): its pointers are still the ones
 // for its preferred base.

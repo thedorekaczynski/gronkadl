@@ -6,6 +6,7 @@
 #include "game/enums.h"
 #include "game/local.h"
 #include "game/minimap.h"
+#include "game/netmsg.h"
 #include "game/players.h"
 #include "game/properties.h"
 #include "game/roster.h"
@@ -76,6 +77,9 @@ void tick() {
     if (!properties::searched()) properties::find(engine::client());
     // The view the camera renders from, for Steer camera.
     if (!camera::searched()) camera::find(engine::client());
+    // The network channel's message processing and the message ids, for
+    // the messages the client receives (the app hooks it once found).
+    if (!netmsg::searched()) netmsg::find(engine::client());
 
     if (ents::refresh()) {
         skeleton::forget();   // models reload with a map

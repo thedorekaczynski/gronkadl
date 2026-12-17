@@ -201,7 +201,7 @@ void on_command(game::Command& c) {
     V3 led = tg.point;
     if (gun.known) {
         combat::Lead ld;
-        if (combat::lead(w, tg, c.eye, gun.flight, ld)) flight = ld.time, led = ld.aim;
+        if (combat::lead(w, tg, c.eye, gun.flight, ld)) flight = (float)ld.time, led = ld.aim;
     }
     const int flight_ticks = first ? (int)std::ceil(flight / rules.interval) : g.flight_ticks;
     if (flight_ticks > k) { if (first) give_up(); return; }

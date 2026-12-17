@@ -122,6 +122,42 @@ GK_TEST(106, "threats: a projectile already flying, straight and homing") {
           "homing: follows the strafe");
 }
 
+GK_TEST(106, "threats: an ability bullet the server said was fired, aged from when it arrived") {
+    const T::Threat* dagger = T::by_id("ability_sleep_dagger");
+    if (!dagger) return skip("the table lacks Sleep Dagger");
+    game::fired::Shot s;
+    s.as_bullet = true;
+    s.origin = {0, 0, 40};
+    s.angles = {0, 0, 0};          // along +x
+    s.speed = 2000;
+    s.radius = 10;
+    s.range = 3000;
+    th::Danger d;
+    check(th::from_shot(dagger, s, 0, victim({1000, 0, 0}), d) && d.sure && d.stage == th::Stage::Flying,
+          "fired at us: it lands, sure");
+    check(about(d.earliest, (1000 - 26) / 2000.f, .03f), "when it gets there", "%.3f s", d.earliest);
+    th::Danger later;
+    check(th::from_shot(dagger, s, .25f, victim({1000, 0, 0}), later) && about(later.earliest, d.earliest - .25f, .03f),
+          "a quarter second old: a quarter second sooner", "%.3f s", later.earliest);
+    check(later.line && about(later.from.x, 500, 1), "a line from where it is now", "%.1f", later.from.x);
+    check(!th::from_shot(dagger, s, 0, victim({1000, 0, 0}, {0, 400, 0}), d), "strafing out of its line: miss");
+    check(!th::from_shot(dagger, s, 0, victim({3500, 0, 0}), d), "past its range: nothing");
+    s.angles = {0, 90, 0};         // along +y
+    check(!th::from_shot(dagger, s, 0, victim({1000, 0, 0}), d), "fired the other way: nothing");
+    // Without speed or range in the message: the threat's own.
+    s.angles = {0, 0, 0};
+    s.speed = 0;
+    s.range = 0;
+    check(th::from_shot(dagger, s, 0, victim({1000, 0, 0}), d) &&
+              about(d.earliest, (1000 - 26) / dagger->speed, .03f),
+          "the row's speed when the message has none", "%.3f s at %.0f u/s", d.earliest, dagger->speed);
+    s.removed = true;
+    check(!th::from_shot(dagger, s, 0, victim({1000, 0, 0}), d), "ended early by the server: nothing");
+    s.removed = false;
+    s.as_bullet = false;
+    check(!th::from_shot(dagger, s, 0, victim({1000, 0, 0}), d), "a gun's bullet: not an ability's");
+}
+
 GK_TEST(106, "counter: the rule, then each one set apart from it") {
     const T::Threat* dagger = T::by_id("ability_sleep_dagger");
     const T::Threat* sap = T::by_id("upgrade_spirit_sap");

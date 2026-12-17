@@ -36,6 +36,12 @@ bool command_installed();
 bool minimap_install();
 bool minimap_installed();
 
+// ---- netmsg.cpp ----
+// Hooks CNetChan::ProcessMessages once game/netmsg has found it, to read
+// the messages the client receives. Tries once.
+bool netmsg_install();
+bool netmsg_installed();
+
 // ---- los.cpp ----
 // Resolves the engine trace once client.dll is in and attaches line of
 // sight (game/los.h); the tick refreshes its probes and runs the watchdog.

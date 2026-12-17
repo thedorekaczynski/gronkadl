@@ -304,21 +304,44 @@ bool reads_disp(const uint8_t* b, size_t n, int32_t disp) {
     return false;
 }
 
-namespace {
-uintptr_t find_string(Module m, const char* s) {
-    const size_t n = strlen(s) + 1;
-    if (!m || n > 255 || n > m.size) return 0;
+uintptr_t find_bytes(Module m, const void* bytes, size_t n, uintptr_t from) {
+    if (!m || n == 0 || n > 255 || n > m.size) return 0;
+    const uint8_t* s = (const uint8_t*)bytes;
     uint8_t buf[0x1100];
-    for (uintptr_t q = m.base; q < m.base + m.size; q += 0x1000) {
+    if (from < m.base) from = m.base;
+    for (uintptr_t q = from; q < m.base + m.size; q += 0x1000) {
         const size_t take = std::min<size_t>((m.base + m.size) - q, 0x1000);
-        const size_t readn = std::min<size_t>(take + n - 1, sizeof buf);
+        const size_t readn = std::min<size_t>(take + n - 1, std::min<size_t>(sizeof buf, (m.base + m.size) - q));
         if (!read(q, buf, readn)) continue;
-        for (size_t i = 0; i + n <= readn; ++i)
-            if (buf[i] == (uint8_t)s[0] && memcmp(buf + i, s, n) == 0) return q + i;
+        for (size_t i = 0; i + n <= readn && i < take; ++i)
+            if (buf[i] == s[0] && memcmp(buf + i, s, n) == 0) return q + i;
     }
     return 0;
 }
-} // namespace
+
+uintptr_t find_string(Module m, const char* s) { return find_bytes(m, s, strlen(s) + 1, 0); }
+
+int pointers_to(Module m, uintptr_t target, uintptr_t* out, int max) {
+    if (!m || target < m.base || target >= m.base + m.size) return 0;
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    uintptr_t unrelocated = target;
+    if (nt_headers(m, dos, nt)) unrelocated = target - m.base + (uintptr_t)nt.OptionalHeader.ImageBase;
+    int n = 0;
+    uint8_t buf[0x1000];
+    for (uintptr_t page = m.base; page < m.base + m.size; page += 0x1000) {
+        const size_t take = std::min<size_t>((m.base + m.size) - page, sizeof buf);
+        if (!read(page, buf, take)) continue;
+        for (size_t i = 0; i + 8 <= take; i += 8) {
+            uintptr_t v;
+            memcpy(&v, buf + i, 8);
+            if (v != target && v != unrelocated) continue;
+            if (n < max) out[n] = page + i;
+            ++n;
+        }
+    }
+    return n;
+}
 
 uintptr_t rtti_vtable(Module m, const char* mangled, int this_offset) {
     const uintptr_t name = find_string(m, mangled);

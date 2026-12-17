@@ -198,9 +198,15 @@ owed.
   rewinds across a teleport (one test shot across the drill's teleport
   missed; backtrack never shoots across one), and the latency it subtracts
   (two ticks kept off the window's edge).
-- **Received net messages**: the client's incoming message dispatch hooked,
-  protobuf decoded (enemy melee and ability cues; GE_FireBullets for
-  Dodge).
+- **Live received messages**: built and unit-tested (`game/netmsg`,
+  docs/netmsg.md; Developer / Probes / Net). Seen in a match: troopers' and
+  a bot hero's GE_FireBullets read and decoded (hundreds, none refused).
+  Not yet seen: an enemy ability fired as a bullet (its message's
+  ability_as_bullet, the ability matched to the shooter's slot, the dash
+  dodge answering it), GE_RemoveBullet, and the MeleeHit, AbilityNotify,
+  ImportantAbilityUsed and AbilityInterrupted user messages (a melee
+  pressed from the console with `+attack2` didn't swing: the melee key's
+  command is unknown).
 - **Live ground orbs and owl**: built and harness-rendered (Visuals /
   World), not yet seen in a match: ground orbs under dead troopers, gone
   when taken; an enemy Grey Talon's owl drawn as the Guided Owl icon while

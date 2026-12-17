@@ -26,11 +26,16 @@
 //                  can lock again until the channel ends. A full lock isn't
 //                  lost to invulnerability, so it has to be up before then.
 //   Ground         the point isn't read: never reported.
+// Ability bullets the server says were fired (game/fired, GE_FireBullets)
+// are judged from the message: its origin, direction, speed, radius and
+// range, aged from when it arrived. A cast whose bullet a message covers
+// isn't judged from the caster's aim as well.
 // The victim is a vertical capsule (incoming::Body). Gravity on a bullet
 // isn't counted (Sleep Dagger's 0.2 drops it under 2 u over its reach).
 #include "core/base.h"
 #include "features/combat/incoming.h"
 #include "features/combat/intercept.h"
+#include "game/fired.h"
 #include "game/kit.h"
 #include "game/threats.h"
 #include "game/world.h"
@@ -102,6 +107,12 @@ struct Flying {
     float tracking = 0;                          // seconds it still steers at its target
 };
 bool from_projectile(const game::threats::Threat* t, const Flying& p, const Victim& v, Danger& out);
+
+// One ability bullet the server said was fired (GE_FireBullets, as an
+// ability bullet), `age` seconds ago, against one victim: where it is now
+// along its own direction, at its speed (the message's, else the threat's),
+// until its range (the message's max range, else the threat's). Pure.
+bool from_shot(const game::threats::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out);
 
 // Whether a sphere at `p` of `radius` touches the victim's body with its
 // feet at `feet`. Pure.

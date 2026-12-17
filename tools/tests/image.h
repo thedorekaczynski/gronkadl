@@ -24,6 +24,13 @@ struct Image {
         dll = dll.substr(0, at) + "\\bin\\win64\\engine2.dll";
         return load_file(dll);
     }
+    // The engine's networksystem.dll, beside engine2.dll.
+    bool load_networksystem() {
+        std::string dll = deadlock_client();
+        const size_t at = dll.rfind("\\citadel\\bin\\win64\\client.dll");
+        if (at == std::string::npos) return false;
+        return load_file(dll.substr(0, at) + "\\bin\\win64\\networksystem.dll");
+    }
     // The game's server.dll, beside the client.
     bool load_server() {
         std::string dll = deadlock_client();

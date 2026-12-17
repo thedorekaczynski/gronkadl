@@ -1,8 +1,10 @@
 #include "features/combat/threats.h"
+#include "core/clock.h"
 #include "game/angles.h"
 #include "game/casting.h"
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace gk::combat::threats {
 namespace {
@@ -11,6 +13,7 @@ namespace T = game::threats;
 constexpr float kPi = 3.14159265f;
 constexpr float kStep = 1 / 64.f;
 constexpr float kLockAngle = 60;      // degrees: in front of a lock-on caster
+constexpr uint32_t kIndexMask = 0x7FFF; // an entity handle's index bits
 
 V3 chest(V3 feet, const incoming::Body& b) { return feet + V3{0, 0, (b.low + b.high) * .5f}; }
 
@@ -197,6 +200,23 @@ bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Dange
     return true;
 }
 
+bool from_shot(const T::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out) {
+    out = {};
+    if (!s.as_bullet || s.removed || age < 0) return false;
+    const float speed = s.speed > 0 ? s.speed : (t ? t->speed : 0);
+    if (speed <= 0) return false;
+    const float range = s.range > 0 ? s.range : (t ? t->range : 0);
+    const float life = (range > 0 ? range / speed : kAhead) - age;
+    if (life <= 0) return false;
+    const V3 dir = game::forward({s.angles.x, s.angles.y});
+    Flying f;
+    f.at = s.origin + dir * (speed * age);
+    f.velocity = dir * speed;
+    f.radius = s.radius > 0 ? s.radius : (t ? t->size : 0);
+    f.life = life;
+    return from_projectile(t, f, v, out);
+}
+
 int scan(const game::World& w, Danger* out, int max, int* casts) {
     if (casts) *casts = 0;
     if (!w.in_match || !w.local.valid || !out || max <= 0) return 0;
@@ -214,6 +234,39 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
     int n = 0;
     auto add = [&](const Danger& d) { if (n < max) out[n++] = d; };
 
+    // Ability bullets the server said enemy heroes fired: the shooter by its
+    // entity index, the ability by its entity's index among the shooter's
+    // slots.
+    struct Covered { uint32_t caster; const T::Threat* threat; };
+    Covered covered[16];
+    int ncov = 0;
+    game::fired::Shot shots[48];
+    const double t_now = now();
+    const int ns = game::fired::recent(shots, 48, t_now, kAhead);
+    for (int i = 0; i < ns; ++i) {
+        const game::fired::Shot& s = shots[i];
+        if (!s.as_bullet || s.removed || s.shooter < 0) continue;
+        const game::Hero* h = nullptr;
+        for (int k = 0; k < w.heroes; ++k)
+            if ((int)(w.hero[k].handle & kIndexMask) == s.shooter) h = &w.hero[k];
+        if (!h || !h->enemy) continue;
+        const T::Threat* t = nullptr;
+        for (const auto& sl : h->slot)
+            if (sl.handle && sl.kit && s.ability >= 0 && (int)(sl.handle & kIndexMask) == s.ability)
+                t = T::by_id(sl.kit->id);
+        if (t && ncov < (int)std::size(covered)) covered[ncov++] = {h->handle, t};
+        Danger d;
+        if (from_shot(t, s, (float)(t_now - s.time), me, d)) {
+            d.attacker = h->handle;
+            add(d);
+        }
+    }
+    auto is_covered = [&](uint32_t caster, const T::Threat* t) {
+        for (int i = 0; i < ncov; ++i)
+            if (covered[i].caster == caster && covered[i].threat == t) return true;
+        return false;
+    };
+
     // Casts under way, from the server.
     game::casting::Cast cs[24];
     const int nc = game::casting::scan(w, cs, 24);
@@ -230,6 +283,8 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
         // An entity projectile out already is the projectile's to report.
         const bool out_already = !c.in_delay && !c.channelling;
         if (out_already && (t->delivery == T::Delivery::Projectile || t->delivery == T::Delivery::Homing)) continue;
+        // A bullet out already that the server's message describes.
+        if (out_already && t->delivery == T::Delivery::Bullet && is_covered(c.pawn, t)) continue;
         Caster k;
         k.handle = c.pawn;
         k.feet = c.has_place ? c.origin : h->origin;
