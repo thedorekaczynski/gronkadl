@@ -204,7 +204,9 @@ def row(a: dict, b: dict) -> dict:
     targets = strip(b.get("m_nAbilityTargetTypes"), "CITADEL_UNIT_TARGET_")
     flags = strip(b.get("m_nAbilityTargetFlags"), "CITADEL_UNIT_TARGET_FLAG_")
     proj, bul = projectile(b), bullet(b)
-    homing = proj is not None and (number(proj.get("m_flTrackingEndTime")) or 0) > 0
+    # Tracked item projectiles commonly omit the optional tracking timeout.
+    homing = proj is not None and (proj.get("_class") == "citadel_tracked_projectile" or
+                                   (number(proj.get("m_flTrackingEndTime")) or 0) > 0)
     fired_as_bullet = "PROJECTILE_FIRED_AS_BULLET" in bits
     if act == "PASSIVE" or not (targets & ENEMY_HEROES):
         delivery = "None"
@@ -256,6 +258,7 @@ def row(a: dict, b: dict) -> dict:
                 speed=speed, size=radius, tracking=tracking,
                 lock=max(prop(b, "TimeToGainLockonStack") or 0, 0), cone=max(prop(b, "LockonConeAngle") or 0, 0),
                 after=max(after) if after else 0, effects=effects,
+                unit_pick=delivery in ("Projectile", "Bullet") and ("USE_INSTANT_CAST_UNIT_TARGET_UI" in bits or loc == "UNIT"),
                 through="PENETRATE_INVULNERABLE" in flags, ignores=ignores)
 
 
@@ -304,7 +307,7 @@ def table(rows: list[dict], cut: tuple[float, str]) -> str:
     for r in rows:
         flags = [f for f, on in (("Movement", r["movement"]), ("Channelled", r["channelled"]),
                                  ("Ultimate", r["ultimate"]), ("Through", r["through"]),
-                                 ("Ignores", r["ignores"]), ("Item", r["item"])) if on]
+                                 ("Ignores", r["ignores"]), ("Item", r["item"]), ("UnitPick", r["unit_pick"])) if on]
         fl = " | ".join(f"Flag::{f}" for f in flags) or "0"
         ef = " | ".join(f"Effect::{e}" for e in r["effects"]) or "0"
         lines.append(f"    {{\"{r['id']}\", 0x{r['token']:08X}u, Delivery::{r['delivery']}, uint8_t({fl}), "

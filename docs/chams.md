@@ -1,11 +1,33 @@
 # Chams
 
-Visuals / Players, Chams: enemy heroes filled with a colour, through walls
-and in sight, as solid as the Opacity slider says. The fill is drawn by
-the game's own outline pass, the one that outlines heroes and fills an
-enemy revealed by damage. Chams answers its question for each pawn, and
-draws its fill with a copy of the game's fill material at the strength
-chosen.
+Visuals / Players / Chams has two styles. Model is the default style.
+The Chams switch starts off. Color settings are saved independently.
+
+## Model
+
+The renderer copies the submitted mesh batch and identifies living
+heroes by their current pawn handles. It skips the local player, dormant
+heroes and unknown owners. The original material pointers stay intact.
+
+With Behind walls enabled, an enemy is drawn first using a solid tint
+(red by default). That pass ignores depth and writes neither depth nor
+stencil. The ordinary depth-tested pass then draws the visible parts with
+an unlit material. The result can show a visible arm and a covered torso
+in different colors. Teammates use only the front pass, if enabled.
+Behind walls refers to obstruction by geometry. It does not reveal a
+missing or culled model.
+
+The menu preview uses a sample mesh and a simulated occluder. It shows
+the color split. Only a scene with actual geometry can confirm the
+engine's draw order, coverage and edges. When the scene layout cannot
+be verified or the mesh batch cannot be copied, the game keeps its own
+draw. The model palette holds up to 96 distinct material variants.
+
+## Outline fill
+
+This style uses the game's reveal effect. It supports Opacity and Fill
+to health. A single fill color applies across the silhouette. The
+following sections describe this style.
 
 ## The game's outline pass
 
@@ -109,8 +131,5 @@ materialsystem2.dll.
   chams leaves it to the game (nothing drawn).
 - The edge width is the game's (4); mode 2 draws the fill, not a separate
   edge.
-- A material on the model itself was tried and dropped: `solidcolor.vfx`
-  has an `F_IGNOREZ` (no depth test) feature, but the heroes are skinned
-  on the GPU, a path that shader doesn't take, so models drawn with it
-  vanish or break up. A hero the engine has culled as hidden isn't drawn
-  at all that way; the outline pass draws it.
+- Model mode depends on submitted meshes. Outline fill follows the
+  engine's separate outline decision.

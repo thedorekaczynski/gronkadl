@@ -7,7 +7,7 @@ namespace gk::minimap {
 namespace {
 void card() {
     ui::card("Minimap");
-    ui::toggle(enabled, ui::Icon::radar);
+    ui::toggle(enabled, ui::Icon::map_pin);
 }
 ui::Page p{"Visuals", "World", "Units", card, ui::Icon::map, 0, 30};
 } // namespace

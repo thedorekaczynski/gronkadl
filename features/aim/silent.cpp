@@ -163,7 +163,7 @@ bool write(game::Command& c, game::Angles a) {
     // stroke. Settling home after the key is up, and turning while a shot is
     // held, write angles too, and drew the hand following your own mouse.
     if (c.attack()) g_live.stroke(g_live.time, d.pitch, d.yaw);
-    g_last = {c.number, true, a};
+    g_last = {c.number, true, a, c.tick};
     return true;
 }
 
@@ -176,6 +176,16 @@ void settle(game::Command& c, double now, const Feel& f) {
 
 void on_command(game::Command& c) {
     const double now = gk::now();
+    if (c.ability_input) {
+        g_hand.reset();
+        g_pick.reset();
+        g_hold.clear();
+        g_last = {c.number, false, {}, c.tick};
+        g_live.has_point = g_live.locked = false;
+        g_live.state = "Using an ability";
+        g_live.time = now;
+        return publish();
+    }
     // The same command again (a backup): replay what was written, don't step.
     if (c.number == g_last.number) {
         if (g_last.wrote) c.set_angles(g_last.angles.pitch, g_last.angles.yaw);

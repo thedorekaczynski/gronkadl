@@ -24,6 +24,8 @@ struct MeshShot {
     Point foot{};                     // its feet on the target, px from the top-left
     Color color{1, 1, 1, 1};          // lit: a tint on the mesh's own colours; flat: the colour
     bool flat = false;                // one colour (a chams look) instead of lit
+    float wall = -1;                  // optional flat preview split in target pixels
+    Color covered{};
     Color clear{};                    // the target where nothing is drawn (alpha 0)
     double time = 0;                  // seconds, for the idle loop
 };

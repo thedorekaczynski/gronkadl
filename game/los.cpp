@@ -70,16 +70,18 @@ bool on_game_thread() {
 float dist(V3 a, V3 b) { return length(a - b); }
 
 // One trace through the attached engine, counted.
-trace::Hit run(V3 to) {
+trace::Hit run_from(V3 from, V3 to) {
     const TraceFn t = g_trace.load();
     if (!t) return {};
     --g_left;
     ++g_mine.traces;
     ++g_mine.used;
-    trace::Hit h = t(g_eye, to, g_self);
+    trace::Hit h = t(from, to, g_self);
     if (h.faulted) detach("the engine's trace faulted: LOS is off until the DLL is reloaded");
     return h;
 }
+
+trace::Hit run(V3 to) { return run_from(g_eye, to); }
 
 // The self-test: up must be clear, down must stop at the floor.
 void self_test() {
@@ -243,11 +245,23 @@ void refresh(const World& w, double now) {
     publish();
 }
 
+Seen segment(V3 from, V3 to, uint32_t target) {
+    if (g_state.load() != State::Ready || !g_began || !on_game_thread() || g_left <= 0 || !g_self || !target)
+        return Seen::Unknown;
+    const EntityFn ent = g_entity.load();
+    const uintptr_t pawn = ent ? ent(target) : 0;
+    if (!pawn) return Seen::Unknown;
+    const trace::Hit h = run_from(from, to);
+    if (!h.ran || !(h.fraction >= 0 && h.fraction <= 1)) return Seen::Unknown;
+    if (h.start_solid) return Seen::Hidden;
+    return h.entity == pawn || h.fraction == 1 ? Seen::Visible : Seen::Hidden;
+}
+
 Probe probe(V3 dir, float range) {
     Probe p;
     if (g_state.load() != State::Ready || !on_game_thread() || g_left <= 0) return p;
     const trace::Hit h = run(g_eye + dir * range);
-    if (!h.ran || !std::isfinite(h.fraction)) return p;
+    if (!h.ran || h.start_solid || !(h.fraction >= 0 && h.fraction <= 1)) return p;
     p.ran = true;
     p.distance = h.fraction * range;
     p.entity = h.entity;

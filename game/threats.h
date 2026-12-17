@@ -36,6 +36,7 @@ enum : uint8_t {
     Ultimate = 1 << 2,
     Through = 1 << 3,      // its targeting takes invulnerable heroes (PENETRATE_INVULNERABLE)
     Ignores = 1 << 4,      // a modifier it applies lands through invulnerability (IGNORE_INVULNERABLE)
+    UnitPick = 1 << 6,     // unit selection with a projectile, no proof it can miss
     Item = 1 << 5,         // an active item, not a hero's ability
 };
 }
@@ -74,6 +75,10 @@ struct Threat {
     float after;             // seconds from going off (or the hit) to when it lands: StunDelay, DetonationDelay...
     uint16_t effects;        // Effect
     bool has(uint8_t f) const { return (flags & f) != 0; }
+    bool sidesteppable() const {
+        return (delivery == Delivery::Projectile || delivery == Delivery::Bullet) &&
+               !has(Flag::UnitPick) && tracking <= 0 && speed > 0 && after <= 0;
+    }
     bool does(uint16_t e) const { return (effects & e) != 0; }
     // Whether its hit lands on a hero that is invulnerable when it arrives.
     bool through_invulnerable() const { return (flags & (Flag::Through | Flag::Ignores)) != 0; }

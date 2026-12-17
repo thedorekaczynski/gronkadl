@@ -1,6 +1,39 @@
 #include "features/parry/logic.h"
+#include <cstring>
+#include <cmath>
 
 namespace gk::parry {
+
+SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protected_now, bool castable,
+                       float now, float start, float cooldown_end, float duration, float latest, float tick) {
+    if (!equipped || cooling || disabled || protected_now || !(now > 0 && tick > 0 && duration > 2 * tick &&
+        latest >= tick && latest + tick <= duration && duration < 5) || !std::isfinite(start) ||
+        !std::isfinite(now) || !std::isfinite(cooldown_end)) return SpellState::Unavailable;
+    if (start > 0 && start <= now && start + duration >= now + latest + tick) return SpellState::Covered;
+    if (!castable || cooldown_end > now) return SpellState::Unavailable;
+    return SpellState::Ready;
+}
+
+int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration) {
+    namespace T = game::threats;
+    if (!(tick > 0 && duration > 2 * tick && duration < 5)) return -1;
+    int pick = -1;
+    for (int i = 0; i < n; ++i) {
+        const auto& d = dangers[i];
+        const auto* t = d.threat;
+        if (!t || !(d.earliest >= tick && d.latest >= d.earliest && d.latest <= duration - tick)) continue;
+        // Never consume a parry on a cast cone. These locks are confirmed
+        // by the server, and the two straight attacks must already be flying.
+        const bool flying = d.stage == combat::threats::Stage::Flying;
+        const bool item = d.selected && flying && t->has(T::Flag::Item) && t->delivery == T::Delivery::Homing;
+        const bool lift = d.selected && d.stage == combat::threats::Stage::Casting && !strcmp(t->id, "citadel_ability_psychic_lift");
+        const bool shot = flying && d.line && d.sure &&
+            (!strcmp(t->id, "ability_sleep_dagger") || !strcmp(t->id, "citadel_ability_hook"));
+        if (!(item || lift || shot) || (pick >= 0 && dangers[pick].earliest <= d.earliest)) continue;
+        pick = i;
+    }
+    return pick;
+}
 
 const char* act_name(Act a) {
     switch (a) {

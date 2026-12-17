@@ -4,13 +4,30 @@
 
 namespace gk::abilities::marks {
 
+int owl_gap(const combat::SpiritHit& hit, int health, int maximum, float threshold_pct) {
+    const float left = health - hit.to_health;
+    if (left <= 0) return 0;
+    const float threshold = maximum * threshold_pct / 100.f;
+    if (threshold <= 0) return (int)std::ceil(left);
+    return std::max(0, (int)std::floor(left - threshold) + 1);
+}
+
+int owl_level(int gap, float buffer, bool ready, bool known, bool immune, bool in_range) {
+    if (!ready || !known || immune || !in_range || gap < 0) return 0;
+    return gap == 0 ? 2 : gap <= buffer ? 1 : 0;
+}
+
+bool owl_alert(int previous, int level, double elapsed) {
+    return level > previous && (elapsed >= 10 || (level == 2 && previous == 1));
+}
+
 Owl owl(const combat::SpiritHit& hit, int health, int max_health, float threshold_pct, bool invulnerable,
         float margin) {
     Owl o;
     o.left = health - hit.to_health;
-    o.kills = combat::kills(hit, health, margin);
+    o.kills = !invulnerable && combat::kills(hit, health, margin);
     o.executes = !o.kills && !invulnerable && threshold_pct > 0 && max_health > 0 &&
-                 threshold_pct / 100 > o.left / (float)max_health;
+                 o.left < max_health * threshold_pct / 100.f;
     return o;
 }
 
@@ -26,8 +43,8 @@ float charge(const Snipe& s, float scope_start, float clock) {
     return s.min_charge + (1 - s.min_charge) * t;
 }
 
-float snipe_damage(float damage, float low_bonus, float low_pct, int health, int max_health) {
-    const bool low = max_health > 0 && low_pct > (float)health * 100 / (float)max_health;
+float snipe_damage(float damage, float low_bonus, float low_pct, int health, int max_health, float margin) {
+    const bool low = max_health > 0 && low_pct > (health + std::max(0.f, margin)) * 100 / (float)max_health;
     return damage + (low ? low_bonus : 0);
 }
 

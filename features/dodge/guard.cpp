@@ -45,7 +45,12 @@ namespace gd = combat::guards;
 constexpr double kRetry = .5;
 
 // One per guard, in kGuardSets order.
-Probe g_probe[kGuardSetCount] = {{"Abilities", "Stone Form dodge"}, {"Abilities", "Dust Devil dodge"}};
+Probe g_probe[kGuardSetCount] = {{"Abilities", "Stone Form dodge"}, {"Abilities", "Dust Devil dodge"},
+                                  {"Abilities", "Shadow Transformation dodge"},
+                                  {"Abilities", "Return to Shadows dodge"},
+                                  {"Abilities", "Enchanter's Satchel dodge"},
+                                  {"Abilities", "Quantum Entanglement dodge"},
+                                  {"Abilities", "Sanguine Retreat dodge"}};
 Now g_now[kGuardSetCount];
 double g_pressed = -10;
 
@@ -131,6 +136,7 @@ void run(int i, game::Command& c, const game::World& w, const game::abilities::S
     char what[160];
     describe(what, sizeof what, w, d[k]);
     if (!c.press_ability(s)) return p.set("the press didn't write; %s", what);
+    c.defended = true;
     g_pressed = t;
     GK_INFO("[dodge] %s against %s", g->name, what);
     p.set("pressed against %s", what);
@@ -141,6 +147,7 @@ void run(int i, game::Command& c, const game::World& w, const game::abilities::S
 }
 
 void on_command(game::Command& c) {
+    if (c.defended) return;
     if (!any_on()) {
         for (Probe& p : g_probe) p.set("off");
         return;
@@ -158,7 +165,7 @@ void on_command(game::Command& c) {
         for (Probe& p : g_probe) p.set("your abilities are unreadable");
         return;
     }
-    for (int i = 0; i < kGuardSetCount; ++i) run(i, c, w, slots);
+    for (int i = 0; i < kGuardSetCount && !c.defended; ++i) run(i, c, w, slots);
 }
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat + 4);
 

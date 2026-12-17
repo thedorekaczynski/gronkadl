@@ -21,6 +21,7 @@
 //            it is let go, so the drop doesn't turn into a late cast.
 #pragma once
 #include <cstdint>
+#include "core/base.h"
 
 namespace gk::abilities {
 
@@ -34,7 +35,11 @@ enum class CastAct : uint8_t {
     Aim,     // the aim written; the key as built
 };
 
+bool crosses_unit(V3 from, V3 to, float radius, V3 origin, V3 mins, V3 maxs, V3 velocity, float start, float end);
+
 struct CastIn {
+    bool manual = false;
+    bool lost = false;
     double now = 0;
     bool key = false;          // the slot's key is down in this command, as the game built it
     bool hold_mode = false;    // Hold: the request lasts while the key is down; Press: until the timeout
@@ -53,6 +58,7 @@ struct CastIn {
 class CastRequest {
 public:
     CastAct step(const CastIn& in);
+    bool held() const { return was_key_; }
     CastPhase phase() const { return phase_; }
     // Why it did what it did last, for the probe.
     const char* why() const { return why_; }

@@ -35,6 +35,7 @@ cbuffer View:register(b0){
     float4 rot;     // cos yaw, sin yaw, cos pitch, sin pitch
     float4 place;   // clip scale x, clip scale y, clip x of the feet, clip y of the feet
     float4 color;   // rgb: lit, a tint on the vertex colours; flat, the colour; a = 1 flat, 0 lit
+    float4 covered; // flat preview below anim.w, zero alpha hides the covered part
     float4 anim;    // palette row of frame A, of frame B, the blend between them
 };
 Buffer<float4> palette:register(t0);
@@ -52,7 +53,13 @@ Out hero(In i){
     o.n=turn(mul((float3x3)m,i.n.xyz));o.c=i.c;return o;}
 float4 pixel(Out i):SV_TARGET{
     if(i.c.a<.5)discard;   // an alpha-tested material's cut-out part
-    if(color.a>.5)return float4(color.rgb,1);
+    if(color.a>.5) {
+        if(anim.w>=0 && i.pos.y>=anim.w) {
+            if(covered.a<.5)discard;
+            return float4(covered.rgb,1);
+        }
+        return float4(color.rgb,1);
+    }
     float3 n=normalize(i.n);
     float key=max(0,dot(n,normalize(float3(-.45,.6,1))));
     float fill=max(0,dot(n,normalize(float3(.85,.1,-.5))));
@@ -265,7 +272,7 @@ struct Mesh::Impl {
             {"BLENDINDICES", 0, DXGI_FORMAT_R16G16B16A16_UINT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0},
             {"BLENDWEIGHT", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0},
             {"COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 28, D3D11_INPUT_PER_VERTEX_DATA, 0}};
-        D3D11_BUFFER_DESC cb{}; cb.ByteWidth = 64; cb.Usage = D3D11_USAGE_DYNAMIC;
+        D3D11_BUFFER_DESC cb{}; cb.ByteWidth = 80; cb.Usage = D3D11_USAGE_DYNAMIC;
         cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER; cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         D3D11_RASTERIZER_DESC rs{}; rs.FillMode = D3D11_FILL_SOLID; rs.CullMode = D3D11_CULL_NONE; rs.DepthClipEnable = TRUE;
         D3D11_DEPTH_STENCIL_DESC ds{}; ds.DepthEnable = TRUE;
@@ -365,10 +372,11 @@ ID3D11ShaderResourceView* Mesh::render(Renderer& r, int w, int h, const MeshShot
     const UINT a = (UINT)at % m.frames, b = (a + 1) % m.frames;
     const float pitch = .05f;
     const float fw = (float)w, fh = (float)h;
-    const float v[16] = {std::cos(s.yaw), std::sin(s.yaw), std::cos(pitch), std::sin(pitch),
+    const float v[20] = {std::cos(s.yaw), std::sin(s.yaw), std::cos(pitch), std::sin(pitch),
                          2 * s.height / fw, 2 * s.height / fh, 2 * s.foot.x / fw - 1, 1 - 2 * s.foot.y / fh,
                          s.color.r, s.color.g, s.color.b, s.flat ? 1.f : 0.f,
-                         (float)(a * m.bones * 3), (float)(b * m.bones * 3), (float)(at - std::floor(at)), 0};
+                         s.covered.r, s.covered.g, s.covered.b, s.covered.a,
+                         (float)(a * m.bones * 3), (float)(b * m.bones * 3), (float)(at - std::floor(at)), s.wall * k};
     D3D11_MAPPED_SUBRESOURCE map{};
     if (FAILED(ctx->Map(cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) return nullptr;
     memcpy(map.pData, v, sizeof v);

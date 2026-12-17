@@ -2,6 +2,8 @@
 // whether it surely lands (cast_aim.h).
 #include "features/abilities/cast_aim.h"
 #include "core/mem.h"
+#include "features/abilities/cast_logic.h"
+#include "game/los.h"
 #include "features/combat/forecast.h"
 #include "features/combat/lead.h"
 #include "game/fields.h"
@@ -16,9 +18,6 @@ namespace f = game::fields;
 namespace kit = game::kit;
 
 Shot shot_of(uintptr_t ability) {
-    static thread_local Shot cache[8];
-    for (Shot& s : cache)
-        if (s.entity == ability) return s;
     Shot s;
     s.entity = ability;
     game::weapon::Bullet b;
@@ -34,10 +33,34 @@ Shot shot_of(uintptr_t ability) {
     } else {
         s.why = "it has no projectile record";
     }
-    static thread_local int next = 0;
-    cache[next] = s;
-    next = (next + 1) % 8;
     return s;
+}
+
+const char* blocked(const game::World& w, V3 eye, const Aim& aim, uint32_t target, double delay) {
+    const auto& f = aim.projectile.flight;
+    const float dist = length(aim.point - eye);
+    if (!aim.ok || !(dist > 1) || !(aim.flight > 0) || !f.valid()) return "No intercept";
+    const V3 dir = (aim.point - eye) * (1 / dist);
+    // Sample the falling arc, including the initial distance ahead of the eye.
+    // Check moving troopers in their own frame at the projected passage time.
+    const int parts = std::clamp((int)std::ceil(aim.flight * std::sqrt(f.gravity / 8.f)), 1, 6);
+    V3 from = eye;
+    for (int i = 0; i < parts; ++i) {
+        const double t = aim.flight * (i + 1) / parts;
+        const V3 to = game::ballistics::at(f, eye, dir, t);
+        for (int j = 0; j < w.units; ++j) {
+            const auto& u = w.unit[j];
+            if (u.kind != game::UnitKind::Trooper || !u.enemy || u.health <= 0 || u.dormant) continue;
+            if (crosses_unit(from, to, f.radius, u.origin, u.mins, u.maxs, u.velocity,
+                             (float)(delay + aim.flight * i / parts), (float)(delay + t)))
+                return "Trooper in the way";
+        }
+        const auto seen = game::los::segment(from, to, target);
+        if (seen == game::los::Seen::Hidden) return "Path blocked";
+        if (seen != game::los::Seen::Visible) return "Path unknown";
+        from = to;
+    }
+    return nullptr;
 }
 
 Aim aim_for(const game::World& w, V3 eye, const kit::Ability& a, uintptr_t ability, const combat::Target& t,
@@ -49,6 +72,7 @@ Aim aim_for(const game::World& w, V3 eye, const kit::Ability& a, uintptr_t abili
     moved.point = at;
     float bias = 0;
     const Shot s = a.aim == kit::Aim::Projectile ? shot_of(ability) : Shot{};
+    out.projectile = s;
     combat::Lead ld;
     if (s.known && combat::lead(w, moved, eye, s.flight, ld, delay)) {
         out.point = ld.aim;
@@ -56,7 +80,10 @@ Aim aim_for(const game::World& w, V3 eye, const kit::Ability& a, uintptr_t abili
         out.flight = ld.time;
         bias = s.bias;
     } else {
-        if (a.aim == kit::Aim::Projectile) out.why = s.known ? "its projectile can't reach them" : s.why;
+        if (a.aim == kit::Aim::Projectile) {
+            out.why = s.known ? "no intercept" : s.why;
+            return out;
+        }
         // Where they will be when the cast goes out.
         static thread_local combat::Track track;
         const game::motion::Rules rules = combat::live_rules();
@@ -85,8 +112,8 @@ bool sure_of(const game::World& w, V3 eye, uintptr_t ability, const combat::Targ
         why = "not a hero";
         return false;
     }
-    const Shot s = shot_of(ability);
-    if (!s.known) {
+    const Shot& s = aim.projectile;
+    if (!s.known || s.entity != ability) {
         why = s.why;
         return false;
     }

@@ -1,3 +1,5 @@
+#include "features/combat/lead.h"
+#include "game/threats.h"
 // game/ballistics, game/motion, features/combat/intercept and forecast: a
 // bullet flown the way the game steps it (gravity added to its fall speed
 // each tick, then the move), a hero stepped the way the game moves one, and
@@ -185,4 +187,34 @@ GK_TEST(58, "forecast: a jumping hero is met in the air") {
     check(combat::intercept({0, 0, 64}, f, tr, s), "a meeting found");
     const float off = distance(bal::at(f, {0, 0, 64}, unit(s.aim - V3{0, 0, 64}), s.time), tr.at(s.time));
     check(off < .5f, "on the arc, not where it stood", "%.3f u apart; it moved %.0f u", off, distance(tr.at(s.time), chest));
+}
+
+GK_TEST(58, "forecast: Sleep Dagger refreshes a lead for a stop or turn") {
+    const auto* row = game::threats::by_id("ability_sleep_dagger");
+    check(row && row->speed == 3500 && row->size == 24.5f && std::fabs(row->delay - .2f) < .001f, "installed dagger data");
+    if (!row) return;
+    static game::World w;
+    w.heroes = 1;
+    auto& h = w.hero[0];
+    h.ground = true;
+    h.origin = {1400, 0, 0};
+    combat::Target t{};
+    t.kind = combat::Kind::Hero;
+    t.index = 0;
+    t.point = h.origin + V3{0, 0, 40};
+    bal::Flight flight;
+    flight.speed = row->speed;
+    flight.tick = kTick;
+    flight.gravity = 800 * .2f;
+    flight.radius = row->size;
+    combat::Lead ld;
+    auto predict = [&](float speed, double delay) {
+        h.velocity = {0, speed, 0};
+        return combat::lead(w, t, {0, 0, 40}, flight, ld, delay);
+    };
+    check(predict(300, row->delay) && ld.meet.y > 170 && ld.aim.z > ld.meet.z, "windup plus flight and drop");
+    const float lead = ld.meet.y;
+    check(predict(300, .02) && ld.meet.y < lead - 45, "remaining windup shrinks");
+    check(predict(0, .01) && std::fabs(ld.meet.y) < .1, "stopped");
+    check(predict(-300, 0) && ld.meet.y < -110, "reversed");
 }

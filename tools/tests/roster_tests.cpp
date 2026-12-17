@@ -19,6 +19,39 @@ bool none(const char* cls) {
 }
 } // namespace
 
+GK_TEST(90, "world: ground pickup ownership and observed parry cooldown") {
+    Unit u;
+    u.kind = UnitKind::GroundOrb;
+    LocalPlayer me;
+    me.valid = true;
+    check(!own_ground_orb(u, me), "two unknown teams never match");
+    me.team = 2;
+    u.team = 3;
+    check(!own_ground_orb(u, me), "enemy pickup hidden");
+    me.team = 3;
+    check(own_ground_orb(u, me), "friendly pickup shown");
+    me.valid = false;
+    check(!own_ground_orb(u, me), "an invalid player cannot claim a pickup");
+    me.valid = true;
+    me.team = u.team = 2;
+    check(own_ground_orb(u, me), "other team friendly pickup");
+    u.kind = UnitKind::Orb;
+    check(!own_ground_orb(u, me), "air orb outside this filter");
+    Hero h;
+    h.alive = true;
+    check(parry_remaining(h, 100) == 0, "no parry by default");
+    h.parry_end = 102.5f;
+    check(parry_remaining(h, 100) == 2.5f, "countdown from game time");
+    check(parry_remaining(h, 0) == 0 && parry_remaining(h, 102.5f) == 0, "unknown clock or ready");
+    h.parry_end = 101.25f;
+    check(parry_remaining(h, 101) == .25f, "reduced cooldown");
+    h.alive = false;
+    check(parry_remaining(h, 101) == 0, "death hides the old timer");
+    h.alive = true;
+    h.parry_end = 0;
+    check(parry_remaining(h, 101) == 0, "early reset removes countdown");
+}
+
 GK_TEST(90, "roster: classes") {
     check(is("C_CitadelPlayerPawn", roster::Kind::Hero), "a player pawn is a hero");
     check(none("CCitadelFamiliarClonePlayerPawn") && none("C_BasePlayerPawn"), "not its relatives");

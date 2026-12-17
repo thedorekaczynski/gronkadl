@@ -4,7 +4,7 @@
 //
 // Once a second on the game's thread: each signature slot's property views,
 // live and base. A probe per slot (Abilities / 1..4) and one for the views
-// themselves; the log gets the whole list each time a slot's numbers change.
+// themselves. Routine changes stay in the probes.
 //
 // The formula check: the same values computed the way another hero's are
 // (game/properties' formula, with no ability entity) on your own hero, next
@@ -65,8 +65,8 @@ void can_cast(const game::abilities::Slot (&slots)[4]) {
     }
 }
 double g_next = 0;
-char g_last[4][512];
-char g_last_miss[256];
+bool g_mismatch = false;
+double g_next_warning = 0;
 
 bool same(float a, float b) { return std::fabs(a - b) <= 1e-3f * std::fmax(1.f, std::fabs(b)); }
 
@@ -99,8 +99,12 @@ void formula_check(uintptr_t pawn, const game::abilities::Slot (&slots)[4]) {
         return;
     }
     p_formula.set("%d of %d values agree%s%s", agree, compared, miss[0] ? ". First apart: " : "", miss);
-    if (miss[0] && std::strcmp(miss, g_last_miss) != 0) GK_WARN("[ability values] formula apart: %s", miss);
-    std::memcpy(g_last_miss, miss, sizeof miss);
+    // Probes carry changing values. Log only the onset of disagreement.
+    if (miss[0] && !g_mismatch && now() >= g_next_warning) {
+        GK_WARN("[ability values] formula apart: %s", miss);
+        g_next_warning = now() + 60;
+    }
+    g_mismatch = miss[0] != 0;
 }
 
 void on_command(game::Command&) {
@@ -146,10 +150,6 @@ void on_command(game::Command&) {
         }
         if (!n) snprintf(text + at, sizeof text - at, " no views");
         p_slot[s].set("%d views, %d live, %d off base. %s", n, live, above, text);
-        if (std::strcmp(text, g_last[s]) != 0) {
-            GK_INFO("[ability values] slot %d %s", s + 1, text);
-            std::memcpy(g_last[s], text, sizeof text);
-        }
     }
 }
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::late);

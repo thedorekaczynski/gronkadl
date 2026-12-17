@@ -1,0 +1,161 @@
+#include "features/chams/model.h"
+#include "features/chams/settings.h"
+#include "core/clock.h"
+#include "game/entities.h"
+#include "game/material.h"
+#include "game/world.h"
+#include "platform/probe.h"
+#include <windows.h>
+#include <cstdio>
+#include <iterator>
+
+namespace gk::chams::model {
+namespace {
+
+// Engine bindings outlive queued draws. Cache each colour once, and wait
+// for picker input to settle before allocating another one.
+struct Material {
+    unsigned rgb = 0;
+    bool hidden = false;
+    uintptr_t binding = 0;
+    std::atomic<uintptr_t> compiled{};
+};
+Material cache[96];
+int used = 0;
+game::material::Api api;
+char reason[160]{};
+Probe status{"Chams", "Models"};
+Probe passes{"Chams", "Draws"};
+
+Material* make(unsigned tint, bool hidden) {
+    for (int i = 0; i < used; ++i)
+        if (cache[i].rgb == tint && cache[i].hidden == hidden) return &cache[i];
+    if (used == (int)std::size(cache)) {
+        snprintf(reason, sizeof reason, "Colour cache full. Reload to add more colours.");
+        return nullptr;
+    }
+    if (!api) api = game::material::locate();
+    if (!api) {
+        snprintf(reason, sizeof reason, "%s", api.why);
+        return nullptr;
+    }
+    char text[1536], name[80];
+    model_text(rgb(tint), hidden, text, sizeof text);
+    snprintf(name, sizeof name, "gk_model_%p_%d_%06x", (void*)&cache[used], hidden, tint);
+    auto& m = cache[used];
+    m.binding = game::material::make(api, name, text, reason, sizeof reason);
+    if (!m.binding) return nullptr;
+    m.rgb = tint;
+    m.hidden = hidden;
+    ++used;
+    return &m;
+}
+
+struct Palette {
+    Material* front = nullptr;
+    Material* back = nullptr;
+    Material* ally = nullptr;
+};
+struct Selection {
+    unsigned front, back, ally;
+    bool covered, team;
+    bool operator==(const Selection&) const = default;
+};
+struct Owner { uint32_t handle; bool enemy; };
+struct State {
+    double time = 0;
+    Palette palette;
+    int n = 0;
+    Owner owners[game::kMaxHeroes];
+};
+SRWLOCK lock = SRWLOCK_INIT;
+State published{};
+
+uintptr_t resolve(Material* m) {
+    if (!m) return 0;
+    const uintptr_t ptr = mem::rv<uintptr_t>(m->binding);
+    if (ptr && m->compiled.load() != ptr) {
+        if (!game::scene::ready(ptr)) return 0;
+        m->compiled.store(ptr);
+    }
+    return ptr;
+}
+
+Paint select(uintptr_t scene, const void* context) {
+    const auto& s = *static_cast<const State*>(context);
+    const auto handle = mem::rv<uint32_t>(scene + game::scene::kOwner);
+    for (int i = 0; i < s.n; ++i) {
+        const auto& owner = s.owners[i];
+        if (owner.handle != handle) continue;
+        if (!game::ents::from_handle(handle)) return {};
+        if (!owner.enemy) return {resolve(s.palette.ally), 0};
+        const auto front = resolve(s.palette.front);
+        const auto back = resolve(s.palette.back);
+        if (!front || (s.palette.back && !back)) return {};
+        return {front, back};
+    }
+    return {};
+}
+} // namespace
+
+bool prepare(Batch& batch, const game::scene::Mesh* meshes, int count) {
+    if (!TryAcquireSRWLockShared(&lock)) return false;
+    const State s = published;
+    ReleaseSRWLockShared(&lock);
+    return s.n && now() - s.time < .5 && batch.prepare(meshes, count, select, &s);
+}
+
+void update(double time, bool on) {
+    static Palette palette;
+    static Selection last{};
+    static double due = 0;
+    static bool dirty = false;
+    if (!on) {
+        requested = false;
+        status.set("off");
+        return;
+    }
+    const Selection want{to_rgb(enemy_color.get()), to_rgb(hidden_color.get()), to_rgb(team_color.get()),
+                         behind.get(), teammates.get()};
+    if (!requested.load() || !(want == last)) {
+        due = time + (requested.load() ? .3 : 0);
+        last = want;
+        dirty = true;
+    }
+    requested = true;
+    if (!bound.load()) {
+        feature.set(Health::Degraded, "Waiting for model drawing");
+        status.set("waiting for scene draw");
+        return;
+    }
+    if (dirty && time >= due) {
+        Palette p;
+        p.front = make(want.front, false);
+        if (p.front && want.covered) p.back = make(want.back, true);
+        if (p.front && (!want.covered || p.back) && want.team) p.ally = make(want.ally, false);
+        dirty = !p.front || (want.covered && !p.back) || (want.team && !p.ally);
+        if (!dirty) palette = p;
+        due = time + 5;
+    }
+    State s{};
+    s.time = time;
+    s.palette = palette;
+    if (!want.covered) s.palette.back = nullptr;
+    const auto& w = game::world::for_worker();
+    if (w.local.valid && w.local.team && palette.front) {
+        for (int i = 0; i < w.heroes && s.n < game::kMaxHeroes; ++i) {
+            const auto& h = w.hero[i];
+            if (!h.handle || h.handle == w.local.pawn || !h.team || h.dormant || !h.alive) continue;
+            if (h.enemy || want.team) s.owners[s.n++] = {h.handle, h.enemy};
+        }
+    }
+    AcquireSRWLockExclusive(&lock);
+    published = s;
+    ReleaseSRWLockExclusive(&lock);
+    passes.set("%u visible, %u covered, %u faults", visible_calls.load(), hidden_calls.load(), failures.load());
+    status.set("%d heroes, %d materials, %s", s.n, used, dirty ? reason : "ready");
+    if (dirty) feature.set(Health::Degraded, "Updating model colours");
+    else feature.set(Health::Ok);
+}
+
+} // namespace gk::chams::model

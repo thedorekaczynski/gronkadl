@@ -8,8 +8,16 @@
 // earliest. A press is held back while the earliest is further off than
 // the parry lasts.
 #include "features/combat/incoming.h"
+#include "features/combat/threats.h"
 
 namespace gk::parry {
+
+enum class SpellState { Unavailable, Ready, Covered };
+SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protected_now, bool castable,
+                       float now, float start, float cooldown_end, float duration, float latest, float tick);
+
+// First supported spell reaching us during one confirmed parry window.
+int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration);
 
 // Our parry, in server time.
 struct Own {

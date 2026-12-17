@@ -87,6 +87,7 @@ void draw_units(gfx::Renderer& r, const game::Frame& f, Counts& n) {
             break;
         }
         case game::UnitKind::GroundOrb:
+            if (own_ground && !game::own_ground_orb(u, w.local)) continue;
             if (!ground_orbs || game::range_to(w, u.origin) > orb_range || !game::unit_rect(f, u, b)) continue;
             mark::orb(r, b, ground_orb_color, orb_style);
             ++n.ground_orbs;

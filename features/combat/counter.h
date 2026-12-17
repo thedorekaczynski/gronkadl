@@ -8,7 +8,7 @@
 //   - invulnerability stops it (Danger::stoppable) and the caller wants it
 //     (Wants: what counts by default, then each ability or item the user
 //     set apart from that);
-//   - it can't land before the cover starts (earliest >= starts - one tick);
+//   - it can't land before the cover starts (earliest >= starts);
 //   - it lands within `early` seconds after the cover would start, so the
 //     cover isn't spent long before the hit;
 //   - the cover holds until it can't land any more (latest), less a lock-on's
@@ -39,6 +39,7 @@ namespace Against {
 enum : uint8_t {
     Ultimates = 1,       // enemy ultimates
     Disables = 2,        // anything that stuns, sleeps, silences, lifts, pulls, roots, hexes or locks on
+    TrackedItems = 8,    // items that follow a target
     Everything = 4,      // any ability or item invulnerability stops
 };
 }

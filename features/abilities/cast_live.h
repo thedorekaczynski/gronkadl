@@ -10,6 +10,7 @@ namespace gk::abilities {
 struct CastLive {
     double time = 0;              // gk::now() of the last command
     const char* state = "";       // string literals only
+    const char* feedback = "";
     bool open = false;            // a request waits or is going out
     char ability[32]{};
     float cone = 0;               // degrees around the crosshair

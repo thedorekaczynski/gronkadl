@@ -1,11 +1,12 @@
 #include "features/combat/counter.h"
+#include <cmath>
 
 namespace gk::combat::counter {
 namespace {
 namespace T = game::threats;
-constexpr float kTick = 1 / 64.f;
 constexpr uint16_t kDisables = T::Effect::Stun | T::Effect::Sleep | T::Effect::Silence | T::Effect::Immobilize |
-                               T::Effect::Restrict | T::Effect::Hex | T::Effect::Lift | T::Effect::Pull;
+                               T::Effect::Restrict | T::Effect::Disarm | T::Effect::NoMovement | T::Effect::NoDash |
+                               T::Effect::Hex | T::Effect::Lift | T::Effect::Pull;
 
 bool among(uint32_t token, const uint32_t* list, int n) {
     for (int i = 0; i < n; ++i) if (list[i] == token) return true;
@@ -16,6 +17,7 @@ bool among(uint32_t token, const uint32_t* list, int n) {
 bool stoppable(const T::Threat& t) { return t.delivery != T::Delivery::None && !t.through_invulnerable(); }
 
 bool by_rule(const T::Threat& t, uint8_t rule) {
+    if ((rule & Against::TrackedItems) && t.has(T::Flag::Item) && t.delivery == T::Delivery::Homing) return true;
     if (rule & Against::Everything) return true;
     if ((rule & Against::Ultimates) && t.has(T::Flag::Ultimate)) return true;
     return (rule & Against::Disables) && (t.does(kDisables) || t.delivery == T::Delivery::LockOn);
@@ -42,11 +44,14 @@ bool wanted(const threats::Danger& d, const Wants& w, uint8_t grants) {
 }
 
 int decide(const threats::Danger* d, int n, const Cover& c, float early, const Wants& w) {
+    if (!d || !(c.starts >= 0 && c.lasts > 0 && early >= 0) ||
+        !std::isfinite(c.starts + c.lasts + early)) return -1;
     int best = -1;
     for (int i = 0; i < n; ++i) {
         const threats::Danger& x = d[i];
         if (!wanted(x, w, c.grants)) continue;
-        if (x.earliest < c.starts - kTick) continue;               // lands before the cover: too late
+        if (!(x.latest >= x.earliest && x.grace >= 0) || !std::isfinite(x.latest + x.grace)) continue;
+        if (x.earliest < c.starts) continue;               // lands before the cover: too late
         if (x.earliest > c.starts + early) continue;               // not yet
         if (x.latest - x.grace > c.starts + c.lasts) continue;     // outlasts the cover
         if (best < 0 || x.earliest < d[best].earliest) best = i;

@@ -47,6 +47,8 @@
 #include "game/fields.h"
 #include "game/kit.h"
 #include "game/properties.h"
+#include "game/roster.h"
+#include <windows.h>
 #include "game/weapon.h"
 #include "game/world.h"
 #include "platform/events.h"
@@ -83,8 +85,8 @@ struct SlotState {
     // The ability's state at the press, to see the cast start and complete.
     float completed = 0, cooldown_start = 0;
     int charges = -1;
+    bool waited_unsafe = false;
     bool delay_seen = false;
-    double steered = 0;               // when Steer camera last turned the view
 };
 SlotState g_slot[4];
 
@@ -112,7 +114,10 @@ void on_command(game::Command& c) {
     CastLive& L = cast_live.back();
     L = {};
     L.time = now;
+    static const char* feedback = "";
+    static double until = 0;
     auto publish = [&](const char* state) {
+        if (now < until) L.feedback = feedback;
         L.state = state;
         cast_live.publish();
         static double next = 0;
@@ -122,9 +127,14 @@ void on_command(game::Command& c) {
         }
     };
     const game::World& w = game::world::for_command();
-    if (!w.in_match || !w.local.valid || !w.local.entity || !c.has_eye) return publish("not in a match");
+    const bool manual = (GetAsyncKeyState(VK_TAB) & 0x8000) || (GetAsyncKeyState(VK_MENU) & 0x8000);
     game::abilities::Slot slots[4];
-    if (!game::abilities::signature(w.local.entity, slots)) return publish("your abilities are unreadable");
+    if (!w.in_match || !w.local.valid || !w.local.entity || !c.has_eye || !(now - w.time <= .1) ||
+        !game::abilities::signature(w.local.entity, slots)) {
+        for (auto& slot : g_slot) slot = {};
+        until = 0;
+        return publish("waiting for current ability data");
+    }
 
     const char* state = "ready";
     const game::Angles cam{c.pitch, c.yaw};
@@ -152,6 +162,28 @@ void on_command(game::Command& c) {
         }
         const Aimed& m = *as->aimed;
         const int mode = testing ? Silent : as->mode->get();
+        const bool missile = a->aim == kit::Aim::Projectile;
+        if (missile) game::roster::want(game::roster::Kind::Trooper);
+        const bool key = c.holds_ability(i);
+        // A second tap replaces an uncommitted request. It cannot take
+        // a forgotten target from the previous attempt.
+        if (key && !st.req.held() && st.req.phase() == CastPhase::Waiting) st = {};
+        const bool pending = st.req.phase() == CastPhase::Casting || st.req.phase() == CastPhase::Waiting;
+        if (key || pending) c.ability_input = true;
+        if (manual && !testing) {
+            st = {};
+            CastIn pass;
+            pass.key = key;
+            pass.manual = true;
+            st.req.step(pass);
+            until = 0;
+            continue;
+        }
+        if (!testing && key && st.req.phase() == CastPhase::Idle && st.req.held()) continue;
+        if (!testing && !key && !pending) {
+            st = {};
+            continue;
+        }
         // pSilent and Steer turn only left and right; Wait turns nothing.
         const bool yaw_only = !testing && mode != Wait && m.yaw_only;
         static char not_ready[64];   // the test's why: static, as its literals are
@@ -178,18 +210,19 @@ void on_command(game::Command& c) {
         in.delay = full;
 
         // Only worth the work while a request could be open.
-        const bool engaged = st.req.phase() != CastPhase::Idle || (in.key && st.req.phase() == CastPhase::Idle);
+        const bool engaged = pending || in.key;
         Aim aim;
         combat::Target tg{};
         // Sure hits only: checked before the press, not once it is out. The
         // live test checks it for the record and casts either way.
-        const bool projectile = a->aim == kit::Aim::Projectile && st.req.phase() != CastPhase::Casting;
+        const bool projectile = missile && st.req.phase() != CastPhase::Casting;
+        const char* failure = nullptr;
         const bool gate = !testing && m.sure && projectile;
         const bool want_sure = gate || (testing && projectile);
         combat::Sure sure{};
         const char* sure_why = "";
         bool sure_checked = false;
-        if (engaged && st.req.phase() != CastPhase::Spent) {
+        if (engaged && st.req.phase() != CastPhase::Spent && (pending || ready)) {
             combat::Filter flt;
             flt.heroes = true;
             flt.enemies_only = true;
@@ -199,24 +232,39 @@ void on_command(game::Command& c) {
             flt.half_fov = m.cone;
             combat::want(flt);
             combat::Target t[32];
-            const int n = combat::sight::filter(w, t, combat::gather(w, c.eye, cam, flt, t, 32), flt.point,
+            const int candidates = combat::gather(w, c.eye, cam, flt, t, 32);
+            const int n = combat::sight::filter(w, t, candidates, flt.point,
                                                 {(bool)m.visible_only, combat::sight::Without::Refuse});
+            if (candidates && !n && missile && m.visible_only) failure = "No clear path";
             int pick = -1;
             for (int k = 0; k < n; ++k)
                 if (t[k].handle == st.target) pick = k;
-            if (pick < 0)
+            if (pick < 0 && !pending)
                 for (int k = 0; k < n; ++k)
                     if (pick < 0 || t[k].off < t[pick].off) pick = k;
             if (pick >= 0) {
                 tg = t[pick];
                 const double delay = st.req.phase() == CastPhase::Casting ? left : full;
                 aim = aim_for(w, c.eye, *a, sl.entity, tg, delay);
-                in.target = aim.ok;
+                if (!aim.ok) failure = "No intercept";
+                else if (missile && m.visible_only) failure = casting::blocked(w, c.eye, aim, tg.handle, delay);
+                in.target = !failure;
                 if (in.target && want_sure) {
                     sure_checked = true;
                     const bool ok = sure_of(w, c.eye, sl.entity, tg, aim, delay, sure, sure_why);
                     if (gate) in.target = ok;
                 }
+            }
+        }
+        if (!testing && engaged && st.req.phase() != CastPhase::Spent) {
+            // No hero at the press means a manual throw, including objectives.
+            // A locked request may never switch victims or wait behind cover.
+            in.manual = !pending && !tg.handle && !failure;
+            in.lost = failure || (pending && !tg.handle);
+            if (pending && !tg.handle && !failure) failure = "Target lost";
+            if (pending && gate && !in.key && st.req.phase() == CastPhase::Waiting && (!in.target || st.waited_unsafe)) {
+                in.lost = true;
+                if (!failure) failure = "Uncertain hit";
             }
         }
         if (sure_checked) {
@@ -236,7 +284,7 @@ void on_command(game::Command& c) {
             const float off = off_deg(cam, aim.angles);
             // Wait and Steer: on target within its size (the projectile's
             // radius added) or the alignment, whichever is wider.
-            const Shot s = a->aim == kit::Aim::Projectile ? shot_of(sl.entity) : Shot{};
+            const Shot& s = aim.projectile;
             const float size = size_deg(tg, c.eye, s.known ? s.flight.radius : 0);
             const float on = std::fmax(m.alignment.get(), size);
             // Yaw only: the assist turns left and right, the height is yours.
@@ -249,11 +297,15 @@ void on_command(game::Command& c) {
                 st.best_off = std::fmin(st.best_off, off);
                 in.cancel = off > st.best_off + m.cancel.get();
             }
-            if (mode == Steer && st.req.phase() == CastPhase::Waiting && !in.aligned && combat::can_act()) {
+            if ((ready || st.req.phase() == CastPhase::Casting) && mode == Steer && !in.cancel && (!in.aligned || st.req.phase() == CastPhase::Casting) &&
+                combat::can_act()) {
                 game::Angles to = aim.angles;
                 if (yaw_only) to.pitch = cam.pitch;
                 game::camera::Steer how{m.response.get() / 1000.f, m.speed.get()};
-                if (game::camera::steer(to, how, now)) st.steered = now;
+                if (!game::camera::steer(to, how, now)) {
+                    in.lost = true;
+                    failure = "Camera unavailable";
+                }
             }
         }
         // The cast's own state since the press.
@@ -264,7 +316,9 @@ void on_command(game::Command& c) {
             const bool done = completed != st.completed && std::isfinite(completed) && completed > 0;
             const bool spent = sl.cooldown_start != st.cooldown_start || sl.charges != st.charges;
             in.started = st.delay_seen || done || spent;
-            in.complete = done || (st.delay_seen && !in_delay) || (!st.delay_seen && spent);
+            // Some charges are reserved before the delay first appears.
+            in.complete = done || (st.delay_seen && !in_delay) ||
+                          (!st.delay_seen && spent && now - st.req.pressed() >= in.delay);
         }
 
         const CastPhase before = st.req.phase();
@@ -274,18 +328,47 @@ void on_command(game::Command& c) {
             st.best_off = 1e9f;
             st.target = 0;
         }
-        if (in.target && st.req.phase() == CastPhase::Waiting) st.target = tg.handle;
+        if (tg.handle && st.req.phase() == CastPhase::Waiting) {
+            st.target = tg.handle;
+            st.waited_unsafe = gate && !in.target;
+        }
+        if (act == CastAct::Press || in.manual) until = 0;
+        else if (failure && before != CastPhase::Spent && (in.key || pending)) {
+            feedback = failure;
+            until = now + .5;
+        } else if (before == CastPhase::Waiting && st.req.phase() != CastPhase::Waiting) {
+            feedback = in.cancel ? "Cast cancelled" : "Cast expired";
+            until = now + .5;
+        }
         switch (act) {
         case CastAct::Pass: break;
-        case CastAct::Hold: c.hold_ability(i); break;
+        case CastAct::Hold:
+            if (!c.hold_ability(i)) {
+                in.manual = true;
+                st.req.step(in);
+                feedback = "Could not hold cast";
+                until = now + .5;
+            }
+            break;
         case CastAct::Press:
             st.completed = mem::rv<float>(sl.entity + f::ability::cast_completed);
             st.cooldown_start = sl.cooldown_start;
             st.charges = sl.charges;
             st.delay_seen = false;
             st.target = tg.handle;
-            if (mode == Silent ? c.set_angles(yaw_only ? cam.pitch : aim.angles.pitch, aim.angles.yaw) : true)
-                c.press_ability(i);
+            if ((mode == Silent && !c.set_angles(yaw_only ? cam.pitch : aim.angles.pitch, aim.angles.yaw)) ||
+                !c.press_ability(i)) {
+                in.manual = true;
+                st.req.step(in);
+                feedback = "Cast input unavailable";
+                until = now + .5;
+                if (testing) {
+                    g_test.why = feedback;
+                    g_test.running = false;
+                    g_test_slot = -1;
+                }
+                break;
+            }
             GK_INFO("[cast] %s at %s, %.1f deg off the crosshair, %s%s, cast delay %.2f s (%s)%s", a->name, tg.name,
                     off_deg(cam, aim.angles), aim.flight >= 0 ? "led" : "aimed at the point",
                     aim.why[0] ? aim.why : "", full, live_delay ? "live" : "base",
@@ -309,7 +392,12 @@ void on_command(game::Command& c) {
             }
             break;
         case CastAct::Aim:
-            if (mode == Silent && in.target) c.set_angles(yaw_only ? cam.pitch : aim.angles.pitch, aim.angles.yaw);
+            if (mode == Silent && in.target && !c.set_angles(yaw_only ? cam.pitch : aim.angles.pitch, aim.angles.yaw)) {
+                in.manual = true;
+                st.req.step(in);
+                feedback = "Aim update unavailable";
+                until = now + .5;
+            }
             break;
         }
         // The live test ends with its request.
@@ -332,12 +420,12 @@ void on_command(game::Command& c) {
             snprintf(L.ability, sizeof L.ability, "%s", a->name);
             if (aim.ok) {
                 L.has_point = true;
-                L.point = aim.point;
+                L.point = c.eye + game::forward(aim.angles) * distance(c.eye, aim.point);
                 L.meet = aim.meet;
                 L.target_point = tg.point;
                 L.led = aim.flight >= 0;
             }
-            L.sure_on = gate || (m.sure && a->aim == kit::Aim::Projectile);
+            L.sure_on = gate;
             L.sure = sure_checked ? sure.sure() : st.req.phase() == CastPhase::Casting;
             L.ways = sure.ways;
             L.hits = sure.hits;
@@ -366,7 +454,7 @@ void on_command(game::Command& c) {
     }
     publish(state);
 }
-GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat + 10);   // after aim: a cast's aim wins its commands
+GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat - 11);   // reserve ability input before trigger and gun aim
 
 } // namespace
 

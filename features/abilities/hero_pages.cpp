@@ -77,6 +77,8 @@ const Extra kOwl[] = {
     {&owl_esp, ui::Icon::skull, kAnyMode, nullptr, true},
     {&owl_wide, ui::Icon::map, kAnyMode, nullptr, true, &owl_esp},
     {&owl_range, ui::Icon::ruler, kAnyMode, nullptr, true, &owl_esp},
+    {&owl_distance, ui::Icon::ruler, kAnyMode, nullptr, true},
+    {&owl_buffer, ui::Icon::heart, kAnyMode, nullptr, true},
     {&owl_notify, ui::Icon::bell, kAnyMode, nullptr, true},
 };
 const Extra kBlow[] = {
@@ -134,7 +136,7 @@ void aimed_gear(const kit::Ability& a, Aimed& m, int mode) {
     ui::toggle_color(m.circle, m.color, ui::Icon::circle);
     ui::begin_disabled(a.aim != kit::Aim::Projectile);
     ui::toggle(m.prediction, ui::Icon::map_pin);
-    ui::toggle(m.sure, ui::Icon::target);
+    if (strcmp(a.id, "ability_sleep_dagger")) ui::toggle(m.sure, ui::Icon::target);
     ui::end_disabled();
     ui::choice(m.request, ui::Icon::hand);
     ui::begin_disabled(m.request.get() != RequestPress);
@@ -168,6 +170,10 @@ void ability_card(const kit::Ability& a, const char* tag) {
         if (s->aimed) ui::slider(s->aimed->cone, resolve(kCone));
         ui::end_disabled();
         if (s->aimed) {
+            if (!strcmp(a.id, "ability_sleep_dagger")) {
+                ui::toggle(s->aimed->sure, ui::Icon::target);
+                ui::note("Hold Alt to throw manually. Tab passes upgrades through.");
+            }
             ui::toggle(s->aimed->ready, ui::Icon::circle_dot);
             if (ui::gear("When the mark shows.")) {
                 ui::toggle(s->aimed->ready_kills, ui::Icon::skull);
@@ -176,7 +182,10 @@ void ability_card(const kit::Ability& a, const char* tag) {
         }
     }
     for (const Extra& e : extras_of(a)) {
-        const bool used = (e.own || !s || on) && (e.own || (e.modes >> mode & 1)) && (!e.gate || *e.gate);
+        const bool owl_filter = e.var == &owl_wide || e.var == &owl_range;
+        const bool used = (e.own || !s || on) && (e.own || (e.modes >> mode & 1)) &&
+                          (owl_filter ? (owl_esp || owl_notify) : (!e.gate || *e.gate)) &&
+                          (e.var != &owl_range || !owl_wide);
         ui::begin_disabled(!used);
         control(e);
         ui::end_disabled();

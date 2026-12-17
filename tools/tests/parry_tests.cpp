@@ -12,6 +12,47 @@ namespace inc = gk::combat::incoming;
 namespace M = gk::game::melee;
 using gk::parry::Act;
 
+GK_TEST(106, "parry: Counterspell uses confirmed single impacts inside the window") {
+    using State = parry::SpellState;
+    auto state = [](bool owned, bool cooling, bool disabled, bool immune, bool ready, float end, float start = 0) {
+        return parry::spell_state(owned, cooling, disabled, immune, ready, 10, start, end, .8f, .3f, 1.f/64);
+    };
+    check(state(true, false, false, false, true, 10) == State::Ready, "both available");
+    check(state(false, false, false, false, true, 0) == State::Unavailable, "not bought");
+    check(state(true, true, false, false, true, 0) == State::Unavailable, "item on cooldown");
+    check(state(true, false, true, false, true, 0) == State::Unavailable, "item disabled");
+    check(state(true, false, false, true, true, 0) == State::Unavailable, "already protected");
+    check(state(true, false, false, false, false, 0) == State::Unavailable, "cast refused");
+    check(state(true, false, false, false, true, 11) == State::Unavailable, "parry on cooldown");
+    check(state(true, false, false, false, false, 11, 9.9f) == State::Covered, "no second response while covered");
+    namespace th = combat::threats;
+    th::Danger d[2]{};
+    d[0].threat = game::threats::by_id("upgrade_glitch");
+    d[0].earliest = d[0].latest = .3f;
+    const auto pick = [&] { return parry::spell_pick(d, 2, 1.f/64, .8f); };
+    check(pick() < 0, "no blind parry on an item windup");
+    d[0].stage = th::Stage::Flying;
+    check(pick() < 0, "missing item lock");
+    d[0].selected = true;
+    check(pick() == 0, "Cursed Relic in flight");
+    d[1].threat = game::threats::by_id("citadel_ability_psychic_lift");
+    d[1].earliest = d[1].latest = .2f;
+    check(pick() == 0, "unconfirmed lift cannot displace the item");
+    d[1].selected = true;
+    check(pick() == 1, "earlier lift wins");
+    d[1].latest = .9f;
+    d[0].threat = game::threats::by_id("upgrade_mystical_piano");
+    check(pick() < 0, "no delayed zone or impact outlasting the window");
+    d[0].threat = game::threats::by_id("ability_sleep_dagger");
+    d[0].line = d[0].sure = true;
+    check(pick() == 0, "flying Sleep Dagger");
+    d[0].threat = game::threats::by_id("citadel_ability_hook");
+    check(pick() == 0, "in-flight hook");
+    d[0].sure = false;
+    check(pick() < 0, "uncertain hook");
+    check(parry::spell_pick(d, 2, 0, .8f) < 0, "missing tick");
+}
+
 namespace {
 constexpr float kTick = 1 / 64.f;
 constexpr uint32_t kMe = 0x1234, kHim = 0x5678;

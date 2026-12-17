@@ -7,12 +7,14 @@
 
 namespace gk::chams {
 
-inline Feature feature{"chams", "Chams", "Heroes filled with a colour through walls, by the game's own outline pass."};
+inline Feature feature{"chams", "Chams", "Colour hero models in sight and behind cover."};
 
+inline cfg::Choice style{"chams.style", "Style", 0, {"Model", "Outline fill"}};
+inline cfg::Bool behind{"chams.behind", "Behind walls", true, "Draw the covered parts of enemy models in a separate colour."};
+inline cfg::Color hidden_color{"chams.color.hidden", "Behind walls colour", rgb(0xff3737)};
 inline cfg::Bool enabled{"chams.enabled", "Chams", false,
-                         "Enemy heroes filled with a colour, through walls and in sight, drawn by the game's own "
-                         "outline pass."};
-inline cfg::Color enemy_color{"chams.color.enemy", "Enemies", rgb(0xef3b3b)};
+                         "Highlight hero models in the world."};
+inline cfg::Color enemy_color{"chams.color.enemy", "Visible", rgb(0x40ec82)};
 inline cfg::Float opacity{"chams.opacity", "Opacity", 100, {.lo = 10, .hi = 100, .fmt = "%.0f%%", .step = 5},
                           "How solid the fill is: at 100% each hero is one flat colour."};
 inline cfg::Bool teammates{"chams.teammates", "Teammates", false, "Teammates filled too, in their own colour."};

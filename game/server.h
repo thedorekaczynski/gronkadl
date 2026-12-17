@@ -72,6 +72,9 @@ const Shapes& shapes();      // valid while ready()
 // cut to the bits the network carries (Shapes::serial_mask) the same; 0
 // when not ready or the slot holds another. Any thread (guarded reads).
 uintptr_t from_handle(uint32_t handle);
+// Match the selected victim by index and serial. Missing information never confirms a target.
+bool lift_targets(uint32_t ability, uint32_t victim);
+bool projectile_targets(uint32_t projectile, uint32_t victim);
 // The entity's RTTI class name ("CCitadel_Ability_HoldMelee"), or null.
 const char* class_name(uintptr_t entity);
 // A server entity's VData, checked by RTTI; 0 when none.

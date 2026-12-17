@@ -10,7 +10,7 @@
 
 namespace gk::abilities::casting {
 
-// The ability's projectile, read once per ability entity.
+// The ability's projectile, read for the current entity and upgrades.
 struct Shot {
     uintptr_t entity = 0;
     bool known = false;               // `flight` is its projectile's
@@ -24,6 +24,7 @@ struct Shot {
 Shot shot_of(uintptr_t ability);
 
 struct Aim {
+    Shot projectile{};
     bool ok = false;
     game::Angles angles{};
     V3 point{};          // aimed straight at
@@ -31,6 +32,9 @@ struct Aim {
     double flight = -1;  // seconds, a projectile's
     const char* why = "";
 };
+
+// Null for a clear trajectory. Otherwise the reason to stop the request.
+const char* blocked(const game::World& w, V3 eye, const Aim& aim, uint32_t target, double delay);
 
 // Where to aim `ability`'s cast from `eye` at `t`, `delay` seconds before it
 // goes out: a projectile led with its own flight, a ground cast at their

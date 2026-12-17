@@ -8,6 +8,7 @@
 #include "ui/art.h"
 #include "ui/theme.h"
 #include "ui/ui.h"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -19,7 +20,7 @@ namespace T = game::threats;
 namespace kit = game::kit;
 namespace co = combat::counter;
 
-constexpr float kCell = 26, kGap = 5, kCaptionH = 18;
+constexpr float kCell = 23, kGap = 4, kCaptionH = 18;
 constexpr int kListMax = 13;   // 13 of "%08x," fit in a setting's 128
 
 // "b1b905a9,0c0ffee0" -> tokens.
@@ -74,19 +75,20 @@ int g_hero = 0;
 
 void add(const List& d, Line& l, const T::Threat* t) {
     if (!t || t->delivery == T::Delivery::None || has(l.cell, l.n, t) || l.n >= 32) return;
-    if (d.only_can && !d.can(*t)) return;
+    if (!d.can(*t)) return;
     l.cell[l.n++] = t;
 }
 
 int lines(const List& d, Line* out, int max) {
     int n = 0;
     const game::World* w = game::frame().world;
-    if (w && w->in_match)
+    if (!g_hero && w && w->in_match)
         for (int i = 0; i < w->heroes && n < max - 2; ++i) {
             const game::Hero& h = w->hero[i];
             if (!h.enemy) continue;
             Line l;
             l.hero = kit::hero_named(h.name);
+            if (!l.hero) continue;
             l.name = h.name;
             for (const game::abilities::Slot& s : h.slot)
                 if (s.kit) add(d, l, T::by_id(s.kit->id));
@@ -104,16 +106,22 @@ int lines(const List& d, Line* out, int max) {
             l.hero = &h;
             l.name = h.name;
             for (const kit::Ability& a : kit::kit_of(h)) add(d, l, T::by_id(a.id));
-            if (l.n) out[n++] = l;
+            if (l.n || g_hero) out[n++] = l;
         }
     }
-    // Every active item that can reach you.
-    Line items;
-    items.name = "Items";
+    Line tracked, items;
+    tracked.name = "Tracked items";
+    items.name = d.straight_only ? "Straight projectiles" : "Other items";
     int count = 0;
     const T::Threat* all = T::all(count);
-    for (int i = 0; i < count; ++i)
-        if (all[i].has(T::Flag::Item)) add(d, items, &all[i]);
+    for (int i = 0; i < count; ++i) {
+        const auto& t = all[i];
+        if (!t.has(T::Flag::Item)) continue;
+        const auto* it = game::items::by_id(t.token);
+        if (!it || !it->sold || it->street_brawl) continue;
+        add(d, t.delivery == T::Delivery::Homing ? tracked : items, &t);
+    }
+    if (tracked.n && n < max) out[n++] = tracked;
     if (items.n && n < max) out[n++] = items;
     return n;
 }
@@ -144,41 +152,47 @@ float place(const List& d, const Line* l, int n, const Pass& p, const Picks& pic
             if (p.r) p.r->text({p.x0, y + 2}, L.name, c.muted, ui::F_Caption);
             y += kCaptionH;
         }
-        const float left = L.hero ? p.x0 + kCell + kGap : p.x0;   // a hero's: under the portrait's right
+        // Give long names the spare width. Four abilities still fit on
+        // one line, and the two shop rows use the same compact spacing.
+        const float left = L.hero ? p.x0 + std::min(112.f, p.width - 4 * kCell - 3 * kGap) : p.x0;
+        const float cell_size = L.hero ? kCell : 22.f;
+        const float step = L.hero ? kCell + kGap : 24.f;
         float x = left;
         if (p.r && L.hero) {
+            p.r->rect({p.x0, y, p.width, kCell}, alpha(c.field, .45f), 6);
             const Rect pic{p.x0, y, kCell, kCell};
+            p.r->text_fit({pic.r() + kGap, y + 4}, L.name, c.text, ui::F_Caption, left - pic.r() - 2 * kGap);
+            if (!L.n) p.r->text({left, y + 4}, "No eligible attacks", c.muted, ui::F_Caption);
             const bool drawn = ui::art::draw(*p.r, pic,
                                              ui::art::icon(L.hero->icon.x, L.hero->icon.y, L.hero->icon.w,
                                                            L.hero->icon.h, ui::art::Look::Picture),
                                              {1, 1, 1, on ? 1.f : .5f}, 6);
             if (!drawn) p.r->rect(pic, c.field, 6);
-            if (p.a->hovered && pic.contains(p.a->mouse)) ui::area_tooltip(pic, "%s", L.name);
+            if (p.a->hovered && Rect{pic.x, y, left - pic.x, kCell}.contains(p.a->mouse)) ui::area_tooltip(pic, "%s", L.name);
         }
         auto cell = [&](const T::Threat& t) {
-            if (x + kCell > p.x0 + p.width + .5f) {
+            if (x + cell_size > p.x0 + p.width + .5f) {
                 x = left;
                 y += kCell + kGap;
             }
-            const Rect box{x, y, kCell, kCell};
-            x += kCell + kGap;
+            const Rect box{x, y, cell_size, cell_size};
+            x += step;
             if (!p.r) return;
             gfx::Renderer& r = *p.r;
-            const bool can = d.can(t);
             const bool answered = answers(d, picked, t);
             const bool over = p.a->hovered && box.contains(p.a->mouse);
-            r.rect(box, over && can ? c.field_hover : c.field, 6);
+            r.rect(box, over ? c.field_hover : c.field, 6);
             const kit::Ability* kk = kit::ability(t.id);
-            Color tint = answered ? c.text : can ? c.faint : c.disabled;
+            Color tint = answered ? c.text : c.faint;
             if (!on) tint = alpha(tint, tint.a * .5f);
-            const Rect glyph{box.x + 4, box.y + 4, kCell - 8, kCell - 8};
+            const Rect glyph{box.x + 3, box.y + 3, box.w - 6, box.h - 6};
             bool drawn = false;
             if (kk && (kk->flags & kit::Flag::Picture))
                 // The shop's picture fills the cell in its colours; only its
                 // brightness and the frame say answered.
                 drawn = ui::art::draw(r, box, ui::art::icon(kk->icon.x, kk->icon.y, kk->icon.w, kk->icon.h,
                                                             ui::art::Look::Picture),
-                                      {1, 1, 1, (answered ? 1.f : over && can ? .7f : .4f) * (on ? 1.f : .5f)}, 6);
+                                      {1, 1, 1, (answered ? 1.f : over ? .7f : .4f) * (on ? 1.f : .5f)}, 6);
             else if (kk)
                 drawn = ui::art::draw(r, glyph, ui::art::icon(kk->icon.x, kk->icon.y, kk->icon.w, kk->icon.h,
                                                               ui::art::Look::Glyph), tint);
@@ -188,10 +202,12 @@ float place(const List& d, const Line* l, int n, const Pass& p, const Picks& pic
                         box.center().y - r.font_height(ui::F_Label) * .5f},
                        letter, tint, ui::F_Label);
             }
-            if (answered) r.rect(box, alpha(c.good, on ? .9f : .4f), 6, 1.5f);
-            if (!can) r.line({box.x + 5, box.b() - 5}, {box.r() - 5, box.y + 5}, alpha(c.bad, .8f), 1.5f);
-            if (over) ui::area_tooltip(box, "%s", name_of(t));
-            if (over && p.a->pressed && on && can && !flip(d, t))
+            if (answered) {
+                r.rect(box, alpha(c.good, on ? .95f : .55f), 6, 1.5f);
+                r.rect({box.r() - 7, box.b() - 7, 6, 6}, c.good, 3);
+            }
+            if (over) ui::area_tooltip(box, "%s  /  %s", name_of(t), answered ? "Selected" : "Off");
+            if (over && p.a->pressed && on && !flip(d, t))
                 notice::post(notice::Kind::Warn, "Too many icons changed: click one back first");
         };
         for (int k = 0; k < L.n; ++k) cell(*L.cell[k]);
@@ -248,13 +264,12 @@ void grid(const List& d, bool on) {
     static const char* names[80];
     static int count = 0;
     if (!count) {
-        names[count++] = "None";
+        names[count++] = "Current enemies";
         for (const kit::Hero& h : kit::heroes())
             if (count < 80) names[count++] = h.name;
     }
     ui::select("Hero", &g_hero, names, count,
-               "A hero's abilities below, to set them before you meet them. In a match your enemies show on their "
-               "own.",
+               "Show the current enemies or choose one hero to edit in advance.",
                ui::Icon::users);
 
     Line l[16];
@@ -266,7 +281,7 @@ void grid(const List& d, bool on) {
     // The width is the card's, known once the area is placed: the height
     // takes last frame's. Each card keeps its own.
     struct Width { const char* id; float w; };
-    static Width s_width[4]{};
+    static Width s_width[12]{};
     Width* slot = nullptr;
     for (Width& k : s_width)
         if (k.id == d.id || (!slot && !k.id)) slot = &k;
@@ -279,7 +294,7 @@ void grid(const List& d, bool on) {
     width = a.rect.w;
     gfx::Renderer& r = *a.r;
     const ui::Palette& c = ui::colors();
-    const char* caption = heroes ? d.framed : "Enemies show here in a match.";
+    const char* caption = !on ? "Enable this defense to edit" : heroes ? "Green marks selected attacks" : "Choose a hero to see abilities";
     r.text({a.rect.x, a.rect.y + 2}, caption, c.faint, ui::F_Caption);
     if (any) {
         // Back to the rule.
@@ -288,7 +303,7 @@ void grid(const List& d, bool on) {
         const Rect link{a.rect.r() - w, a.rect.y, w, kCaptionH - 2};
         const bool over = a.hovered && link.contains(a.mouse);
         r.text({link.x, link.y + 2}, label, over ? c.text : c.muted, ui::F_Caption);
-        if (over) ui::area_tooltip(link, "Back to ultimates and disables, nothing else.");
+        if (over) ui::area_tooltip(link, "Restore the default selection for this defense.");
         if (over && a.pressed) reset(d);
     }
     place(d, l, n, Pass{&r, &a, a.rect.x, a.rect.y + kCaptionH, a.rect.w}, picked, on);

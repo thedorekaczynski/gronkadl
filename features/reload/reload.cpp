@@ -30,11 +30,7 @@ namespace gk::reload {
 namespace {
 namespace f = game::fields;
 
-constexpr float kTickMin = 1.f / 256, kTickMax = .1f;   // a step outside these is a pause or a jump, not a tick
-
-float g_last_sim = 0;
-float g_tick = 0;               // the smallest simulation step seen
-float g_pressed_start = -1;     // the reload (by its start) already pressed
+Timing timing;
 int g_pressed = 0;
 
 Probe p_reload{"Reload", "Active reload"};
@@ -57,6 +53,7 @@ bool fields_ok() {
 
 void on_command(game::Command& c) {
     if (!active.get()) {
+        timing = {};
         feature.set(Health::Off);
         return;
     }
@@ -66,21 +63,16 @@ void on_command(game::Command& c) {
     }
     const game::World& w = game::world::for_command();
     const uintptr_t pawn = w.local.entity;
-    if (!pawn) {
+    if (!w.in_match || !w.local.valid || !pawn) {
+        timing = {};
         feature.set(Health::Waiting, "waiting for a match");
         return;
     }
     feature.set(Health::Ok);
 
     const float sim = mem::rv<float>(pawn + f::entity::sim_time);
-    if (std::isfinite(sim) && sim > g_last_sim) {
-        const float step = sim - g_last_sim;
-        if (g_last_sim > 0 && step >= kTickMin && step <= kTickMax) g_tick = g_tick > 0 ? std::min(g_tick, step) : step;
-        g_last_sim = sim;
-    }
-
     const uintptr_t gun = game::weapon::active(pawn);
-    if (!gun) return say("no gun in hand");
+    if (!timing.observe(pawn, gun, sim)) return say(gun ? "waiting for simulation timing" : "no gun in hand");
     if (!mem::rv<uint8_t>(gun + f::weapon::in_reload)) return say("not reloading; %d pressed", g_pressed);
     if (!mem::rv<uint8_t>(gun + f::weapon::can_active_reload)) return say("this gun has no active reload");
     game::modifiers::States states;
@@ -94,15 +86,14 @@ void on_command(game::Command& c) {
                 mem::rv<float>(gun + f::weapon::delay_end), mem::rv<float>(vd + f::weapon::reload_timing_start),
                 mem::rv<float>(vd + f::weapon::reload_timing_duration), win))
         return say("the window doesn't read as one");
-    if (win.start == g_pressed_start) return say("pressed this reload (window %.3f to %.3f)", win.open, win.close);
-    if (!(g_tick > 0)) return say("the tick isn't measured yet");
-    const float at = sim + g_tick;
-    if (!press(win, at, g_tick)) return say("window %.3f to %.3f, command at %.3f", win.open, win.close, at);
+    if (win.start == timing.pressed_start) return say("pressed this reload (window %.3f to %.3f)", win.open, win.close);
+    const float at = sim + timing.tick;
+    if (!press(win, at, timing.tick, offset_ms.get() * .001f)) return say("window %.3f to %.3f, command at %.3f", win.open, win.close, at);
     if (!c.press_reload()) return say("the press didn't write");
-    g_pressed_start = win.start;
+    timing.pressed_start = win.start;
     ++g_pressed;
     g_next_probe = 0;
-    say("pressed at %.3f into %.3f to %.3f (tick %.4f)", at, win.open, win.close, g_tick);
+    say("pressed at %.3f into %.3f to %.3f (tick %.4f)", at, win.open, win.close, timing.tick);
 }
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::late + 10);
 

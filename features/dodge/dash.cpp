@@ -159,6 +159,7 @@ void report(bool in_match, gate::Why why, float stamina) {
 }
 
 void on_command(game::Command& c) {
+    if (c.defended) return;
     if (!dash) return p_dash.set("off");
     const game::World& w = game::world::for_command();
     if (!w.in_match || !w.local.valid || !w.local.entity) {
@@ -244,6 +245,7 @@ void on_command(game::Command& c) {
     const ss::Way& way = ways[pick.way];
     if (!c.set_move(way.forward, way.left) || !c.press_key((uint64_t)dash_key.wide()))
         return p_dash.set("the press didn't write against %s", what);
+    c.defended = true;
     g_press.at = t;
     g_press.way = way;
     g_press.way_index = pick.way;

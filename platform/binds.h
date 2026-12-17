@@ -14,6 +14,7 @@ struct Bind {
     int vk = 0;
     Mode mode = Mode::Hold;
     bool down = false;     // the key, last tick
+    bool wait_release = false;  // a key held across a scope change needs a fresh press
     bool before = false;   // Hold: the switch's value when the key went down
 };
 
@@ -31,7 +32,9 @@ void clear();
 
 // Reads the keyboard and applies the binds. Worker thread. `suppressed` while
 // the user is typing in the menu, so a letter typed into a field is not a bind.
-void tick(bool suppressed);
+using Allowed = bool (*)(const char* path);
+void step(Bind& b, bool pressed, bool allowed);
+void tick(bool suppressed, Allowed allowed = nullptr);
 
 const char* mode_name(Mode m);
 

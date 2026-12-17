@@ -233,10 +233,11 @@ dmg   = (Damage + bonus) x charge, + HeadshotBonus % on the head hitgroups
 applied as spirit (ability) damage, so it goes through the target's resist and barrier
 (`features/combat/damage`).
 
-**Assist** (`features/abilities/snipe.cpp`): Trigger fires while the crosshair's ray enters a visible
-enemy the charge kills (a body shot is assumed); pSilent aims the shot at the visible enemy in the cone,
-the head when it can be seen. A kill has to hold for Lethal dwell; Hold shots until lethal takes your
-attack out until the charge kills or is full. Kill charge draws `charge_needed` over each enemy in range.
+**Assist.** Trigger requires the current crosshair trace to contact the target first.
+It uses body damage and a health margin before counting the low-health bonus.
+Kill charge shows that body threshold. The aimed mode can use a visible head.
+The target must remain lethal throughout Lethal dwell. Hold shots until lethal
+continues to hold a nonlethal manual shot even at full charge.
 
 **Cast check.** Unscoped (`m_flScopeStartTime` 0), `CCitadel_Ability_Hornet_Snipe` is busy (BusyWithAction) while the owner holds the handle at +0xCC (as Riposte; not in the schema); otherwise, and always when scoped, the common check.
 

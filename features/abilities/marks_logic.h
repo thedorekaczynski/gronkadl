@@ -11,6 +11,10 @@ namespace gk::abilities::marks {
 // Its Damage to everyone in ExplosionRadius, then, after the hit, an
 // execute when health left / max health < LowHealthEnemyThresholdPct / 100
 // (strict; 0 below T3) and the target isn't invulnerable.
+// Extra whole HP of damage required before the hit, including the strict execute threshold.
+int owl_gap(const combat::SpiritHit& hit, int health, int maximum, float threshold_pct);
+int owl_level(int gap, float buffer, bool ready, bool known, bool immune, bool in_range);
+bool owl_alert(int previous, int level, double elapsed);
 struct Owl {
     bool kills = false;       // the hit takes their health and `margin`
     bool executes = false;    // the hit leaves them under the threshold
@@ -36,7 +40,7 @@ struct Snipe {
 float charge(const Snipe& s, float scope_start, float clock);
 // Damage = Damage, plus LowHealthEnemyDamageBonus while health x 100 / max
 // health < LowHealthEnemyThresholdPct (strict).
-float snipe_damage(float damage, float low_bonus, float low_pct, int health, int max_health);
+float snipe_damage(float damage, float low_bonus, float low_pct, int health, int max_health, float margin = 0);
 // The charge a kill needs on them: damage x charge x (1 + headshot/100 on
 // the head), then the resist and the barrier, must take health + margin.
 // Above 1: no charge kills. `outgoing` is the caster's amplification

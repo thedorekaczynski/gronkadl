@@ -105,3 +105,25 @@ GK_TEST(100, "reload: the buttons pressed are the client's IN_ values") {
     }
     check(wrong == 0, "every key in game/layout.h matches", "%d wrong of %zu", wrong, std::size(keys));
 }
+
+GK_TEST(100, "reload: offset stays within the usable window") {
+    const gk::reload::Window w{1, 2, 2.25f};
+    constexpr float tick = 1.f / 64;
+    check(!gk::reload::press(w, 2.05f, tick, .1f), "delay pending");
+    check(gk::reload::press(w, 2.125f, tick, .1f), "delayed command");
+    check(gk::reload::press(w, 2.25f - 2 * tick, tick, .5f), "oversized delay capped");
+    check(!gk::reload::press(w, 2.25f, tick, .5f), "never outside safe window");
+}
+
+GK_TEST(100, "reload: recover after a clock or weapon change") {
+    reload::Timing t;
+    constexpr float step = 1.f / 64;
+    check(!t.observe(1, 2, 50) && t.observe(1, 2, 50 + step) && t.tick == step, "learn a tick");
+    t.pressed_start = 49;
+    check(!t.observe(1, 2, 50) && t.pressed_start == 49, "prediction correction keeps the sent press");
+    check(!t.observe(1, 0, 51) && t.observe(1, 2, 51 + step) && t.pressed_start == 49, "temporary missing gun");
+    check(t.observe(1, 3, 52) && t.pressed_start == -1, "new weapon can press");
+    t.pressed_start = 51;
+    check(!t.observe(1, 3, 1) && t.pressed_start == -1 && t.observe(1, 3, 1 + step), "clock reset recovers");
+    check(!t.observe(4, 3, 5) && t.observe(4, 3, 5 + step), "respawn measures a new tick");
+}

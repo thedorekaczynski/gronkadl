@@ -1,10 +1,26 @@
 #include "features/abilities/cast_logic.h"
+#include "game/angles.h"
 
 namespace gk::abilities {
+
+bool crosses_unit(V3 from, V3 to, float radius, V3 origin, V3 mins, V3 maxs, V3 velocity, float start, float end) {
+    const V3 pad{radius, radius, radius};
+    const V3 a = from - origin - velocity * start;
+    const V3 b = to - origin - velocity * end;
+    const float len = length(b - a);
+    float hit = 0;
+    return len > 0 && game::ray_box(a, (b - a) * (1 / len), mins - pad, maxs + pad, &hit) && hit <= len;
+}
 
 CastAct CastRequest::step(const CastIn& in) {
     const bool edge = in.key && !was_key_;
     was_key_ = in.key;
+    if (in.manual) {
+        phase_ = CastPhase::Idle;
+        stripping_ = false;
+        why_ = "manual input";
+        return CastAct::Pass;
+    }
     // Once the key is taken out of a command while it is held, it stays out
     // until it is let go: let back in, the game would read a new press.
     auto held_back = [&](const char* why) {
@@ -27,11 +43,15 @@ CastAct CastRequest::step(const CastIn& in) {
         [[fallthrough]];
     case CastPhase::Waiting:
         if (in.hold_mode ? !in.key : in.now - opened_ > in.timeout) {
-            phase_ = CastPhase::Spent;
+            phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
             return held_back(in.hold_mode ? "let go before it could cast" : "no target before the timeout");
         }
+        if (in.lost) {
+            phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
+            return held_back("target lost or blocked");
+        }
         if (in.cancel) {
-            phase_ = CastPhase::Spent;
+            phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
             return held_back("pulled away from the target");
         }
         if (in.target && in.aligned && in.ready) {
@@ -46,6 +66,11 @@ CastAct CastRequest::step(const CastIn& in) {
                                      : "waiting for the crosshair");
     case CastPhase::Casting: {
         const double since = in.now - pressed_;
+        if (in.lost) {
+            phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
+            why_ = "stopped tracking";
+            return CastAct::Pass;
+        }
         if (in.complete) {
             phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
             why_ = "cast complete";

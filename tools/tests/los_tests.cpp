@@ -220,6 +220,8 @@ GK_TEST(85, "los: walls, targets, the cache and the budget") {
     check(los::check(7, los::Part::Head, {1000, 300, 200}) == los::Seen::Visible,
           "a point past the target but in the open: visible (the ray reached its end)");
 
+    check(los::segment(kEye, {1000, 300, 50}, 7) == los::Seen::Visible, "clear cast trajectory");
+    check(los::segment(kEye, {1000, -300, 50}, 8) == los::Seen::Hidden, "cast path behind wall");
     const int calls = g_fake.calls;
     los::begin(kEye, 1, 1.02);
     los::check(7, los::Part::Chest, {1000, 300, 50});

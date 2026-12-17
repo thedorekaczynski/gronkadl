@@ -19,6 +19,7 @@
 #include "core/log.h"
 #include "game/camera.h"
 #include "game/command.h"
+#include "game/angles.h"
 #include "game/engine.h"
 #include "game/layout.h"
 #include "platform/notice.h"
@@ -89,6 +90,12 @@ void on_command() {
         if (wanted) {
             c.writable = !g_stopped;
             game::on_command.emit(c);
+            // Only rebase a player's own movement, once after the final turn.
+            if (c.wrote && !c.moved && (c.forward || c.left) && game::wrap180(c.yaw - c.bound_yaw) != 0) {
+                float forward = c.forward, left = c.left;
+                game::rebase_move(c.bound_yaw, c.yaw, forward, left);
+                c.set_move(forward, left);
+            }
             if (c.wrote) {
                 ++g_writes;
                 g_last = {c.entry, c.angles, c.number, c.wrote_pitch, c.wrote_yaw, true};

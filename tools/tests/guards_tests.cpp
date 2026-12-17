@@ -31,7 +31,7 @@ bool no_speed(void* ctx, const char* name, float& out) {
 GK_TEST(111, "guards: Dust Devil covers its trip, Stone Form its flight, each by what it grants") {
     const gd::Guard* devil = gd::find("mirage_tornado");
     const gd::Guard* stone = gd::find("citadel_ability_tengu_stone_form");
-    check(devil && stone && gd::count() == 2, "both entries");
+    check(devil && stone && gd::count() == 7, "all seven entries");
     if (!devil || !stone) return;
     check(devil->grants == (co::Grant::Invulnerable | co::Grant::Unstoppable) && !strcmp(devil->hero, "Mirage"),
           "Dust Devil: invulnerable and unstoppable, Mirage's");
@@ -41,9 +41,32 @@ GK_TEST(111, "guards: Dust Devil covers its trip, Stone Form its flight, each by
 
     // The trip: 787.4 u at 944.9 u/s is the 0.83 s measured in a match.
     co::Cover c;
+    const auto* shadow = gd::find("citadel_ability_infinity_slash");
+    const auto channel = [](void*, const char* key, float& value) {
+        value = 1.5f;
+        return !strcmp(key, "AbilityChannelTime");
+    };
+    check(shadow && shadow->cover(channel, nullptr, c) && c.lasts > 1.4f && c.starts + c.lasts <= 1.5f,
+          "Shadow Transformation covers only the channel");
+    check(shadow && !shadow->cover(devil_values, nullptr, c), "no channel value, no ultimate");
+    const auto phase = [](void*, const char* key, float& value) {
+        if (!strcmp(key, "AbilityChannelTime")) value = 3;
+        else if (!strcmp(key, "AbilityCastDelay")) value = .15f;
+        else if (!strcmp(key, "AbilityDuration")) value = .65f;
+        else return false;
+        return true;
+    };
+    for (int i = 0; i < gd::count(); ++i) {
+        const auto& guard = gd::at(i);
+        if (i < 3) continue;
+        check(guard.cover(phase, nullptr, c) && c.grants == guard.grants, "reads protective phase", "%s", guard.name);
+        if (i == 3) check(c.lasts > 2.9f && c.lasts < 3, "Calico channel");
+        if (i == 4) check(c.starts > .15f && c.starts < .18f, "Pocket waits for cast delay");
+        if (i >= 5) check(c.lasts > .6f && c.lasts < .65f, "teleport duration");
+    }
     check(devil->cover(devil_values, nullptr, c), "Dust Devil's cover from its values");
     check(std::fabs(c.starts - (.1f + 2 / 64.f)) < 1e-4f, "starts after its cast delay, from the next tick");
-    check(c.lasts > .8f && c.lasts < .833f, "lasts the trip, a tick short", "%.3f s", c.lasts);
+    check(c.lasts > .78f && c.starts + c.lasts < .1f + .833f, "ends before the trip finishes", "%.3f s", c.lasts);
     check(c.grants == devil->grants, "carries its grant");
     check(!devil->cover(no_speed, nullptr, c), "no speed, no cover");
     check(gd::travel(.1f, 787.f, 0, co::Grant::Invulnerable).lasts == 0, "a speed of 0 makes no trip");
@@ -77,4 +100,32 @@ GK_TEST(111, "guards: Dust Devil covers its trip, Stone Form its flight, each by
     const co::Cover unstoppable{cover.starts, cover.lasts, co::Grant::Unstoppable};
     check(co::decide(&x, 1, unstoppable, .08f, co::Against::Everything) < 0, "unstoppable: not against damage");
     check(co::decide(&x, 1, cover, .08f, co::Against::Everything) == 0, "invulnerable: yes");
+}
+
+GK_TEST(111, "guards: every defensive window has a hard beginning and end") {
+    const auto inputs = [](void* ctx, const char* name, float& value) {
+        if (devil_values(ctx, name, value)) return true;
+        if (strcmp(name, "AbilityDuration") && strcmp(name, "AbilityChannelTime")) return false;
+        value = .65f;
+        return true;
+    };
+    th::Danger d[2]{};
+    d[0].threat = T::by_id("upgrade_glitch");
+    d[0].stoppable = true;
+    for (int i = 0; i < gd::count(); ++i) {
+        const auto& guard = gd::at(i);
+        co::Cover c;
+        check(guard.cover(inputs, nullptr, c), "window read", "%s", guard.name);
+        const auto pick = [&] { return co::decide(d, 1, c, .2f, co::Against::TrackedItems); };
+        d[0].earliest = d[0].latest = c.starts - .001f;
+        check(pick() < 0, "before protection", "%s", guard.name);
+        d[0].earliest = c.starts;
+        d[0].latest = c.starts + c.lasts;
+        check(pick() == 0, "exact fit", "%s", guard.name);
+        d[0].latest += .001f;
+        check(pick() < 0, "outlasts protection", "%s", guard.name);
+        d[1] = d[0];
+        d[1].earliest = d[1].latest = c.starts + .05f;
+        check(co::decide(d, 2, c, .2f, co::Against::TrackedItems) == 1, "second threat covered", "%s", guard.name);
+    }
 }

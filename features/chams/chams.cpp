@@ -8,6 +8,7 @@
 #include "core/clock.h"
 #include "core/log.h"
 #include "features/chams/logic.h"
+#include "features/chams/model.h"
 #include "features/chams/settings.h"
 #include "game/entities.h"
 #include "game/material.h"
@@ -98,8 +99,15 @@ void tick(const ev::Tick& t) {
     View& v = g_view.back();
     v.time = t.time;
     v.n = 0;
-    v.wants = {enabled.get(), enabled.get() && teammates.get(), to_health.get(), enemy_color.get(), team_color.get()};
-    const bool solid = fill(enabled.get() && t.in_match, t.time);
+    const bool models = enabled && style.get() == 0 && t.in_match;
+    model::update(t.time, models);
+    const bool outline = enabled && style.get() == 1;
+    v.wants = {outline, outline && teammates.get(), to_health.get(), enemy_color.get(), team_color.get()};
+    const bool solid = fill(outline && t.in_match, t.time);
+    if (models) {
+        g_view.publish();
+        return;
+    }
     if (!enabled.get()) {
         feature.set(Health::Off);
         g_view.publish();

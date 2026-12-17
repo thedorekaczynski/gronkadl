@@ -11,6 +11,7 @@
 // that needs fresh memory looks the handle up again (game/entities.h), which
 // also proves the entity is still the same one.
 #pragma once
+#include <cmath>
 #include "core/base.h"
 #include "game/abilities.h"
 #include "game/modifiers.h"
@@ -57,6 +58,7 @@ struct Hero {
     // Its four signature slots: what sits there and the cooldown, re-read ten
     // times a second (game/abilities). Cooldowns are in World::clock's time.
     abilities::Slot slot[4]{};
+    float parry_end = 0;   // game time, zero if ready or unknown
     // Every shop item it holds (game/items), by the token of its name (the
     // items table's id), read with the slots: the client's entity for each,
     // else the match server's. -1 when unread.
@@ -120,6 +122,14 @@ struct LocalPlayer {
     bool form = false;
     modifiers::States states;
 };
+
+inline bool own_ground_orb(const Unit& u, const LocalPlayer& local) {
+    return u.kind == UnitKind::GroundOrb && local.valid && local.team > 0 && local.team == u.team;
+}
+
+inline float parry_remaining(const Hero& h, float clock) {
+    return h.alive && !h.dormant && clock > 0 && h.parry_end > clock && std::isfinite(h.parry_end) ? h.parry_end - clock : 0;
+}
 
 struct World {
     uint64_t serial = 0;               // grows by one per build; 0 = nothing yet

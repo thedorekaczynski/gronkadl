@@ -31,6 +31,7 @@
 #include "core/log.h"
 #include "game/game.h"
 #include "platform/binds.h"
+#include "features/abilities/bind_scope.h"
 #include "platform/config.h"
 #include "platform/events.h"
 #include "platform/lifecycle.h"
@@ -97,13 +98,16 @@ void worker() {
             next_render_try = t0 + .5;
         }
         if (!started) { ev::startup.emit(); started = true; }
-        binds::tick(ui::menu_visible() && ui::typing());
+        binds::tick(ui::menu_visible() && ui::typing(), [](const char* path) {
+            return abilities::bind_applies(path, game::world::for_worker());
+        });
         config::autosave_tick();
         game::tick();
         if (!command_installed()) command_install();   // once client.dll is in; tries once
         if (!minimap_installed()) minimap_install();   // the same, after the schema
         if (!netmsg_installed()) netmsg_install();     // once game/netmsg has looked
         if (!outline_installed()) outline_install();   // once client.dll is up
+        scene_install();
         los_install();                                 // the same; then its watchdog
         los_tick(t0);
         outside::tick(t0);

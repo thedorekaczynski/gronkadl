@@ -14,6 +14,9 @@ struct Angles { float pitch = 0, yaw = 0; };
 // A difference in degrees, wrapped to (-180, 180].
 float wrap180(float deg);
 
+// Express the same world-space movement in a command with a different yaw.
+void rebase_move(float from_yaw, float to_yaw, float& forward, float& left);
+
 // The unit direction the angles look along.
 V3 forward(Angles a);
 

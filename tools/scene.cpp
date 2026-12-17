@@ -117,6 +117,7 @@ void build(game::World& w) {
     game::Hero haze = hero("Haze", "nightjar", {520, 170, 0}, 78, 430, 720, true);
     slot(haze, 0, 96, 104.4f);    // Sleep Dagger: 4.4 s of 8 left (another player's: the server would say only the ult)
     slot(haze, 3, 40, 162);       // the ultimate: 62 s left
+    haze.parry_end = 102.5f;
     haze.slot[0].tiers = 2;       // two upgrades on the first, one on the second
     haze.slot[1].tiers = 1;
     // Items held: Knockdown and Silence Wave on Haze, Spirit Sap on Abrams.

@@ -2,9 +2,25 @@
 // features/chams/logic - how a hero is outlined, from what chams wants and
 // what is known of the hero. Pure.
 #include "core/base.h"
+#include "game/scene.h"
 #include "game/outline.h"
 
 namespace gk::chams {
+
+struct Paint {
+    uintptr_t visible = 0, hidden = 0;
+};
+
+// A separate compact pass for covered surfaces, plus one complete batch
+// with the visible materials. The original engine batch is never edited.
+struct Batch {
+    alignas(16) game::scene::Mesh full[game::scene::kLimit];
+    alignas(16) game::scene::Mesh behind[game::scene::kLimit];
+    int count = 0;
+    bool prepare(const game::scene::Mesh* meshes, int n, Paint (*select)(uintptr_t, const void*), const void* ctx);
+};
+
+void model_text(Color color, bool hidden, char* out, size_t size);
 
 struct Wants {
     bool enemies = false;

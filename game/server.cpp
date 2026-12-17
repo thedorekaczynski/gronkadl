@@ -227,6 +227,25 @@ uintptr_t from_handle(uint32_t h) {
     return ready() ? lookup(g_system.load(std::memory_order_acquire), h) : 0;
 }
 
+bool lift_targets(uint32_t ability, uint32_t victim) {
+    const uintptr_t e = from_handle(ability);
+    if (!e || !victim || !F::lift_crash.usable() || !F::lift_targets.usable() ||
+        !mem::rtti_is(e, "CCitadel_Ability_PsychicLift")) return false;
+    // Cast start stores a single handle after the crash vector. The lift list
+    // itself is populated only when the delay ends. Reject a changed layout.
+    const int pick = F::lift_crash.get() + sizeof(V3);
+    if (F::lift_targets.get() - pick != 8) return false;
+    return same_handle(mem::rv<uint32_t>(e + pick), victim, shapes().serial_mask);
+}
+
+bool projectile_targets(uint32_t projectile, uint32_t victim) {
+    const uintptr_t e = from_handle(projectile);
+    if (!e || !victim) return false;
+    const auto* field = mem::rtti_is(e, "CCitadelTrackedProjectile") ? &F::tracking_target :
+                        mem::rtti_is(e, "CCitadelConfigurableTrackedProjectile") ? &F::configurable_target : nullptr;
+    return field && field->usable() && same_handle(mem::rv<uint32_t>(e + field->get()), victim, shapes().serial_mask);
+}
+
 const char* class_name(uintptr_t e) { return e ? mem::rtti_name(e) : nullptr; }
 
 uintptr_t vdata(uintptr_t e) {

@@ -44,12 +44,51 @@ const T::Threat& row(const char* id) {
 bool about(float a, float b, float tol) { return std::fabs(a - b) <= tol; }
 } // namespace
 
+GK_TEST(106, "threats: tracked items follow a strafing target without a tracking timeout") {
+    const char* ids[] = {"upgrade_glitch", "upgrade_withering_whip", "upgrade_greater_withering_whip",
+                         "upgrade_containment", "upgrade_focus_lens", "upgrade_rupture", "upgrade_spirit_sap"};
+    for (const char* id : ids) {
+        const auto& t = row(id);
+        check(t.delivery == T::Delivery::Homing && !t.sidesteppable(), "never dash", "%s", id);
+        const auto v = victim({400, 0, 0}, {0, 300, 0});
+        th::Danger d;
+        check(!th::from_cast(t, caster(), {t.delay, 0}, v, d), "wait for the real lock", "%s", id);
+        th::Flying f;
+        f.at = {0, 0, 40};
+        f.launch_speed = t.speed;
+        check(!th::from_projectile(&t, f, v, d), "no observed victim", "%s", id);
+        f.target = v.handle;
+        check(th::from_projectile(&t, f, v, d) && d.selected, "first tick with launch speed", "%s", id);
+        const float first = d.earliest;
+        f.at.x = 320;
+        check(th::from_projectile(&t, f, v, d) && d.earliest < first, "contact approaches", "%s", id);
+        f.life = 0;
+        check(!th::from_projectile(&t, f, v, d), "expired", "%s", id);
+        f.life = th::kAhead;
+        f.velocity = {t.speed, 0, 0};
+        f.target = v.handle + 0x8000;
+        check(!th::from_projectile(&t, f, v, d), "same index, wrong serial", "%s", id);
+        f.target = v.handle;
+        check(th::from_projectile(&t, f, v, d) && !d.line && !d.sure, "in flight", "%s", id);
+        check(co::wanted(d, co::Wants{co::Against::TrackedItems}), "guard eligible", "%s", id);
+        f.target = v.handle + 1;
+        check(!th::from_projectile(&t, f, v, d), "teammate targeted", "%s", id);
+        f.target = 0;
+        f.velocity.x *= -1;
+        check(!th::from_projectile(&t, f, v, d), "travelling away", "%s", id);
+    }
+}
+
 GK_TEST(106, "threats: Telekinesis lifts the hero Wraith picked, as its delay ends") {
     const T::Threat& lift = row("citadel_ability_psychic_lift");
     check(lift.delivery == T::Delivery::Unit, "the row is there");
     th::Danger d;
     const th::Victim v = victim({300, 0, 0});
-    check(th::from_cast(lift, caster(), {.45f, 1.25f}, v, d), "aimed at: it lands");
+    auto chosen = caster();
+    check(!th::from_cast(lift, chosen, {.45f, 1.25f}, v, d), "aim alone cannot confirm the lift");
+    chosen.picked = v.handle;
+    check(!th::from_cast(lift, chosen, {0, 1.25f}, v, d), "channel has begun");
+    check(th::from_cast(lift, chosen, {.45f, 1.25f}, v, d) && d.selected, "pending confirmed lift");
     check(about(d.earliest, .45f, .001f) && about(d.latest, .45f, .001f), "once, as the delay ends", "%.3f %.3f",
           d.earliest, d.latest);
     check(d.stoppable && d.stage == th::Stage::Casting && d.attacker == 3 && d.victim == 7,
@@ -57,13 +96,20 @@ GK_TEST(106, "threats: Telekinesis lifts the hero Wraith picked, as its delay en
     // Picked as the cast starts: running out of its reach during the delay
     // doesn't save you.
     th::Danger run;
-    check(th::from_cast(lift, caster(), {.45f, 1.25f}, victim({300, 0, 0}, {346, 0, 0}), run) &&
+    check(th::from_cast(lift, chosen, {.45f, 1.25f}, victim({300, 0, 0}, {346, 0, 0}), run) &&
               about(run.earliest, .45f, .001f),
           "running away doesn't save you", "%.3f s", run.earliest);
     // 30 degrees off the aim: someone else is picked.
     const float a = 30 * 3.14159265f / 180;
     check(!th::from_cast(lift, caster(), {.45f, 1.25f}, victim({300 * std::cos(a), 300 * std::sin(a), 0}), d),
           "off the aim: not picked");
+    auto locked = caster({-1, 0, 0});
+    locked.picked = v.handle;
+    check(th::from_cast(lift, locked, {.12f, 1.25f}, victim({600, 0, 0}), d) &&
+              about(d.earliest, .12f, .001f) && !d.line, "confirmed victim after turning away and leaving range");
+    locked = caster();
+    locked.picked = v.handle + 1;
+    check(!th::from_cast(lift, locked, {.12f, 1.25f}, v, d), "selected teammate even while facing us");
     // Out of its 10 m.
     check(!th::from_cast(lift, caster(), {.45f, 1.25f}, victim({600, 0, 0}), d), "out of reach: nothing");
 }
@@ -76,7 +122,7 @@ GK_TEST(106, "threats: Knockdown's stun lands 2 s after the cast") {
 }
 
 GK_TEST(106, "threats: a straight shot misses a hero strafing out of its line") {
-    T::Threat shot = row("citadel_ability_psychic_lift");
+    T::Threat shot = row("citadel_ability_hook");
     shot.delivery = T::Delivery::Projectile;
     shot.speed = 1200;
     shot.size = 10;
@@ -117,7 +163,9 @@ GK_TEST(106, "threats: a projectile already flying, straight and homing") {
     check(!th::from_projectile(nullptr, f, victim({600, 0, 0}, {0, 400, 0}), d), "sidestepped");
     f.velocity = {675, 0, 0};
     f.tracking = 1;
-    check(th::from_projectile(T::by_id("citadel_ability_psychic_lift"), f, victim({400, 60, 0}, {0, 300, 0}), d) &&
+    check(!th::from_projectile(T::by_id("citadel_ability_psychic_lift"), f, victim({400, 0, 0}), d),
+          "no second hit from the visual trail");
+    check(th::from_projectile(nullptr, f, victim({400, 60, 0}, {0, 300, 0}), d) &&
               !d.sure,
           "homing: follows the strafe");
 }

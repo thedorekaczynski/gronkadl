@@ -31,6 +31,18 @@ GK_TEST(59, "spirit damage: amplified, resisted, then the barrier") {
 GK_TEST(59, "marks: Guided Owl kills, or executes after the hit") {
     // 300 damage into 1000 max: 400 health dies, 520 is left at 220 = 22 %.
     const cb::SpiritHit hit = cb::spirit_hit(300, 0, 0, 0);
+    check(mk::owl_gap(hit, 400, 1000, 0) == 100 && mk::owl_gap(hit, 300, 1000, 0) == 0, "base owl buffer");
+    check(mk::owl_gap(hit, 520, 1000, 22) == 1 && mk::owl_gap(hit, 519, 1000, 22) == 0, "strict execute gap");
+    check(mk::owl_gap(cb::spirit_hit(300, 0, 20, 40), 300, 1000, 0) == 100, "resistance and barrier");
+    auto mark = [](int gap, bool ready = true, bool known = true, bool immune = false, bool near = true) {
+        return mk::owl_level(gap, 100, ready, known, immune, near);
+    };
+    check(mark(0) == 2 && mark(100) == 1 && mark(101) == 0, "red, orange and outside buffer");
+    check(!mark(0, false) && !mark(0, true, false) && !mark(0, true, true, true) &&
+          !mark(0, true, true, false, false), "cooldown, missing data, immune and outside range");
+    check(!mk::owl_alert(1, 1, 20) && !mk::owl_alert(0, 1, 9) && mk::owl_alert(0, 1, 10) &&
+          mk::owl_alert(1, 2, .1), "repeat suppression and instant lethal promotion");
+    check(!mk::owl(hit, 200, 1000, 22, true, 0).kills, "immune to the direct hit");
     mk::Owl o = mk::owl(hit, 300, 1000, 22, false, 0);
     check(o.kills && !o.executes, "300 health: the hit kills");
     o = mk::owl(hit, 519, 1000, 22, false, 0);
@@ -63,6 +75,7 @@ GK_TEST(59, "marks: Assassinate's charge and the charge a kill needs") {
     check(near(mk::charge(s, 10, 13), 1), "past full: 100 %");
     check(near(mk::snipe_damage(90, 90, 50, 499, 1000), 180) && near(mk::snipe_damage(90, 90, 50, 500, 1000), 90),
           "the low-health bonus only under the threshold (strict)");
+    check(mk::snipe_damage(90, 90, 50, 490, 1000, 15) == 90, "regeneration margin crosses bonus threshold");
     const float body = mk::charge_needed(s, false, 0, 0, 0, 150, 0);
     check(near(body, .75f), "150 health from 200: 75 %", "%.3f", body);
     const float head = mk::charge_needed(s, true, 0, 0, 0, 150, 0);

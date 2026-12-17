@@ -7,13 +7,9 @@
 // their names in two text settings, one for "answered though the rule says
 // no", one for "never answered".
 //
-// The grid: in a match, a line per enemy hero (their portrait, then each
-// ability of theirs the dodger can answer); then the hero picked in the
-// card's Hero list, any hero, so they can be set before they are met (the
-// pick isn't saved, what is answered is); then every active item the shop
-// sells that can reach you, with the shop's icon. Framed in green:
-// answered. Dim: not. Crossed out: the dodger can't answer it (a dodger can
-// also leave those out). A click flips one; its tooltip is its name.
+// Show current enemies or one hero chosen in advance, then eligible shop
+// items. Each row contains only attacks this defense can answer. A green
+// border marks a selected attack. Choices persist independently per defense.
 #include "features/combat/counter.h"
 #include "game/threats.h"
 #include "platform/settings.h"
@@ -27,8 +23,7 @@ struct List {
     cfg::Text* off;                                      // never answered
     uint8_t rule;                                        // counter::Against: with nothing clicked
     bool (*can)(const game::threats::Threat&);           // whether it can answer one at all
-    bool only_can;                                       // leave out what it can't answer
-    const char* framed;                                  // the caption: "Framed: dashed out of."
+    bool straight_only;
 };
 
 // The picks as they are in the settings now. Any thread.

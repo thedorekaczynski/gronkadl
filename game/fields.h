@@ -324,6 +324,10 @@ inline Offset active_time{"CAbilityMeleeParryVData", "m_flActiveTime", 0x1088};
 namespace server {
 inline constexpr const char* kModule = "server.dll";
 inline Offset subclass{"CBaseEntity", "m_nSubclassID", 0x31C, "server.dll"};
+inline Offset configurable_target{"CCitadelConfigurableTrackedProjectile", "m_hTarget", 0x974, "server.dll"};
+inline Offset tracking_target{"CCitadelTrackedProjectile", "m_hTarget", 0x974, "server.dll"};
+inline Offset lift_crash{"CCitadel_Ability_PsychicLift", "m_vCrashPosition", 0x1564, "server.dll"};
+inline Offset lift_targets{"CCitadel_Ability_PsychicLift", "m_vecLiftTargets", 0x1578, "server.dll"};
 inline Offset rules_paused_ticks{"CGameRules", "m_nTotalPausedTicks", 0xD8, "server.dll"};
 inline Offset rules_pause_start{"CGameRules", "m_nPauseStartTick", 0xDC, "server.dll"};
 inline Offset rules_paused{"CGameRules", "m_bGamePaused", 0xE0, "server.dll"};

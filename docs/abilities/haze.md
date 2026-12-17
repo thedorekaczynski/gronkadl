@@ -66,8 +66,9 @@ Modifiers:
 0.2 s cast delay completes. On a hit it deals the `Damage` view unchanged (65 + 2.2 x spirit power) as
 spirit damage, then applies the sleep. ExplosionRadius is 0 at base and no upgrade raises it.
 
-**Assist**: the cast assist (`features/abilities/cast.cpp`) aims it at the pelvis and leads it through the
-cast delay.
+**Assist.** The [cast assist](../casting.md) defaults to the pelvis. It updates the
+intercept through the windup and cancels a pending request if its target disappears.
+Hold Alt for a manual throw. Tab passes upgrades through.
 
 <!-- /study -->
 

@@ -9,6 +9,7 @@ namespace {
 void card() {
     ui::card("Reload");
     ui::toggle(active, ui::Icon::refresh);
+    ui::slider(offset_ms, ui::Icon::stopwatch);
 }
 ui::Page p{"Combat", "Trigger", "General", card, ui::Icon::bolt, 0, 25};
 } // namespace

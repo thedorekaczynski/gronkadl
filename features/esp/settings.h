@@ -33,6 +33,8 @@ inline cfg::Bool abilities{"esp.abilities", "Ability cooldowns", true, "Their ab
 inline cfg::Bool upgrades{"esp.abilities.upgrades", "Upgrade pips", true,
                           "Under each ability, a mark for each of its three upgrades: lit once bought."};
 inline cfg::Bool distance{"esp.distance", "Distance", false, "How far the hero is from you, in metres."};
+inline cfg::Bool parry_timer{"esp.parry", "Parry cooldown", true, "Shows the remaining time until the next parry."};
+inline cfg::Color parry_color{"esp.color.parry", "Parry colour", rgb(0x55d9ff)};
 inline cfg::Bool status{"esp.status", "Invulnerable, invisible", true,
                         "A word over the hero while they can't be hurt (Invulnerable, Bullet immune, Spirit immune) "
                         "or are hidden from you (Invisible)."};
@@ -40,11 +42,9 @@ inline cfg::Bool enemies_only{"esp.enemies_only", "Enemies only", false};
 inline cfg::Bool visible_only{"esp.visible_only", "Only heroes in sight", false};
 inline cfg::Float hide_text_below{"esp.hide_text_below", "Hide labels below", 28, {.lo = 0, .hi = 160, .fmt = "%.0f px"},
                                   "Boxes shorter than this lose their labels. Boxes stay at any range."};
-inline cfg::Bool edit_on_screen{"esp.edit_on_screen", "Edit on the hero", true,
-                                "While the menu is open, drag a label or bar on a real hero in the match to move it, as on the Layout card."};
 
 // Where each element sits around the box (features/esp/layout): a side and an
-// order, 0 nearest. Set by dragging, on the preview or on a hero; never shown
+// order, 0 nearest. Set by dragging, on the menu preview; never shown
 // as a list.
 struct Spot { cfg::Choice side; cfg::Int order; };
 inline Spot spot[layout::kElements] = {
@@ -67,6 +67,8 @@ inline Spot spot[layout::kElements] = {
     // Over the names.
     {{"esp.layout.status.side", "Status side", layout::Top, {"Left", "Right", "Top", "Bottom"}},
      {"esp.layout.status.order", "Status order", 2, {.lo = 0, .hi = 9}}},
+    {{"esp.layout.parry.side", "Parry side", layout::Top, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.parry.order", "Parry order", 3, {.lo = 0, .hi = 9}}},
 };
 static_assert(sizeof spot / sizeof spot[0] == layout::kElements, "a saved spot for every element");
 
@@ -77,6 +79,7 @@ inline cfg::Bool orbs{"esp.orbs", "Air orbs", false, "The soul orbs that float u
 inline cfg::Color orb_color{"esp.color.orb", "Air orb colour", rgb(0x8be9ff)};
 inline cfg::Bool ground_orbs{"esp.ground_orbs", "Ground orbs", false,
                              "The souls a trooper leaves on the ground: its team collects them by walking close."};
+inline cfg::Bool own_ground{"esp.ground_orbs.own", "Our team only", true, "Hide enemy and unassigned ground orbs."};
 inline cfg::Color ground_orb_color{"esp.color.ground_orb", "Ground orb colour", rgb(0xf2c94c)};
 inline cfg::Choice orb_style{"esp.orbs.style", "Orb marker", 3, {"Box", "Corners", "Cross", "Dot"},
                              "Dot is a small mark with no box: the quietest."};

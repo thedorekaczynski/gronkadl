@@ -1,10 +1,8 @@
 // features/abilities/marks.cpp - the kill marks a hero's card draws over
 // enemies: the ultimate's own icon above their head when it would kill them,
-// each behind its own switch on the card; green when you can do it now,
-// yellow when it would but not yet:
-//   Guided Owl: enemies the hit kills, or its T3 execute after the hit
-//     finishes, in range or map-wide; yellow while the ultimate cools down;
-//     and a notice when one becomes lethal while it is ready;
+// each behind its own switch on the card.
+//   Guided Owl: red for a lethal hit or execute, orange within the HP
+//     buffer. Both require a ready owl. Distance and alerts are optional.
 //   Killing Blow: while ready, enemies under its health threshold within its
 //     leap;
 //   Assassinate: the charge that kills them under the icon ("62%"); yellow
@@ -65,21 +63,9 @@ const Color kUnknown = rgb(0xb8c0cc, .8f);
 
 Probe p_marks{"Abilities", "Marks"};
 
-// Owl notices: who was lethal last time, and when each was last announced.
-struct Seen { uint32_t handle; bool lethal; double said; };
+// Alert on entry into the buffer and immediately on crossing into lethal.
+struct Seen { uint32_t handle; int level; double said; };
 Seen g_seen[game::kMaxHeroes];
-int g_seen_n = 0;
-
-Seen& seen(uint32_t handle) {
-    for (int i = 0; i < g_seen_n; ++i) if (g_seen[i].handle == handle) return g_seen[i];
-    if (g_seen_n < game::kMaxHeroes) {
-        g_seen[g_seen_n] = {handle, false, -1e9};
-        return g_seen[g_seen_n++];
-    }
-    static Seen spare;
-    spare = {handle, false, -1e9};
-    return spare;
-}
 
 // A mark: `kit`'s icon in `c`, and the value under it (null for none).
 void add(HeroMarks& m, const game::kit::Ability* kit, Color c, const char* fmt = nullptr, ...) {
@@ -156,6 +142,8 @@ int lands(const game::World& w, V3 eye, const ab::Slot& sl, const Ready& r, int 
     const casting::Aim aim = casting::aim_for(w, eye, *sl.kit, sl.entity, *t, r.delay);
     if (!aim.ok) return 0;   // out of its projectile's reach, or no direction to them
     if (r.range > 0 && distance(eye, aim.meet) > r.range) return 0;
+    if (sl.kit->aim == kit::Aim::Projectile && r.m->visible_only &&
+        casting::blocked(w, eye, aim, t->handle, r.delay)) return 0;
     int verdict = 1;
     if (r.m->ready_kills) {
         if (!r.damage_known || !spirit_known) verdict = -1;
@@ -176,6 +164,7 @@ void build(const game::World& w, const game::Command& c) {
     L = {};
     L.time = now();
     if (!w.in_match || !w.local.valid || !w.local.entity) {
+        for (auto& state : g_seen) state = {};
         marks_live.publish();
         return;
     }
@@ -213,6 +202,7 @@ void build(const game::World& w, const game::Command& c) {
     float out_pct = 0;
     const bool out_known = combat::outgoing(w.local.entity, out_pct);
     int marked = 0, unknown = 0;
+    Seen next[game::kMaxHeroes]{};
     for (int i = 0; i < w.heroes; ++i) {
         const game::Hero& h = w.hero[i];
         if (!h.enemy || !h.alive || h.dormant || h.health <= 0 || h.max_health <= 0) continue;
@@ -231,31 +221,37 @@ void build(const game::World& w, const game::Command& c) {
             add(m, slots[s_blow].kit, kReady);
         if (owl) {
             const bool near = owl_wide || dist <= owl_range.get() * kM;
-            bool lethal = false;
-            if (spirit_known) {
-                const marks::Owl o = marks::owl(combat::spirit_hit(owl_dmg, out_pct, resist, barrier), h.health,
-                                                h.max_health, owl_pct,
-                                                !h.states.known() || h.states.has(game::states::invulnerable), 0);
-                lethal = o.kills || o.executes;
-                if (owl_esp && near && lethal) add(m, slots[s_owl].kit, owl_ready ? kReady : kNotYet);
-            } else if (owl_esp && near) {
-                add(m, slots[s_owl].kit, kUnknown, "?");
-                ++unknown;
-            }
-            Seen& s = seen(h.handle);
-            if (owl_notify && owl_ready && lethal && !s.lethal && L.time - s.said > 10) {
-                notice::post(notice::Kind::Good, "Guided Owl is lethal on %s", h.name[0] ? h.name : "an enemy");
-                s.said = L.time;
-            }
-            s.lethal = lethal;
+            Seen& state = next[i];
+            state = {h.handle, 0, -1e9};
+            for (const Seen& prior : g_seen)
+                if (prior.handle == h.handle) { state = prior; break; }
+            int level = 0;
+            const bool known = spirit_known && h.states.known();
+            const int gap = known ? marks::owl_gap(combat::spirit_hit(owl_dmg, out_pct, resist, barrier),
+                                                   h.health, h.max_health, owl_pct) : -1;
+            level = marks::owl_level(gap, owl_buffer.get(), owl_ready, known, immune || combat::spirit_immune(h), near);
+            if (level) {
+                if (owl_esp)
+                    add(m, slots[s_owl].kit, level == 2 ? rgb(0xff4848) : rgb(0xffa32c), owl_distance ? "%.0fm" : nullptr, dist / kM);
+                if (!owl_notify) level = 0;
+                if (marks::owl_alert(state.level, level, L.time - state.said)) {
+                    const char* name = h.name[0] ? h.name : "Enemy";
+                    char distance[24]{};
+                    if (owl_distance) snprintf(distance, sizeof distance, " (%.0f m)", dist / kM);
+                    if (level == 2) notice::post(notice::Kind::Good, "Owl lethal on %s%s", name, distance);
+                    else notice::post(notice::Kind::Info, "Owl on %s%s needs %d more damage", name, distance, gap);
+                    state.said = L.time;
+                }
+            } else if (owl_esp && near && (!spirit_known || !h.states.known())) ++unknown;
+            state.level = level;
         }
-        if (sniping && !immune && dist <= std::min(snipe_range.get() * kM, snipe.range)) {
+        if (sniping && !immune && !combat::spirit_immune(h) && dist <= std::min(snipe_range.get() * kM, snipe.range)) {
             if (!spirit_known) { add(m, slots[s_snipe].kit, kUnknown, "?"); ++unknown; }
             else {
                 // The same charge the trigger fires at (snipe.cpp): body
                 // damage, your margin on top of their health.
                 marks::Snipe s = snipe.s;
-                s.damage = marks::snipe_damage(s.damage, snipe.low_bonus, snipe.low_pct, h.health, h.max_health);
+                s.damage = marks::snipe_damage(s.damage, snipe.low_bonus, snipe.low_pct, h.health, h.max_health, snipe_margin.get());
                 const float need = std::max(
                     marks::charge_needed(s, false, out_pct, resist, barrier, h.health, snipe_margin.get()),
                     s.min_charge);
@@ -280,6 +276,7 @@ void build(const game::World& w, const game::Command& c) {
     }
     p_marks.set("%d marked%s%s", marked, unknown ? "; spirit resist or barrier unreadable on " : "",
                 unknown ? "some" : "");
+    std::copy_n(next, game::kMaxHeroes, g_seen);
     marks_live.publish();
 }
 

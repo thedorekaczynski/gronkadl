@@ -30,9 +30,10 @@ GK_TEST(10, "log: a runaway stays small") {
     Sleep(3000);
     const log::Stats mid = log::stats();
     Sleep(6000);
-    const log::Stats s = log::stats();
     stop = true;
     for (auto& t : ts) t.join();
+    // Sample both counters after the last producer finished its call.
+    const log::Stats s = log::stats();
     log::close();
     const uint64_t bytes = size_of(log_file(0));
     check(bytes < 32 * 1024, "runaway logging stays small", "%llu calls in 9 s -> %llu bytes on disk",

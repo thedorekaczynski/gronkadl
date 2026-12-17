@@ -18,8 +18,7 @@ cfg::Bool snipe_draw{"vindicta.draw_cone", "Draw when scoped", true,
 cfg::Color snipe_color{"vindicta.cone_color", "Cone colour", rgb(0xffffff, .35f)};
 cfg::Bool snipe_auto{"vindicta.auto_fire", "Fire when lethal", true, "pSilent: the shot goes out by itself once it kills."};
 cfg::Bool snipe_wait{"vindicta.wait_lethal", "Hold shots until lethal", false,
-                     "A shot you fire at an enemy waits until the charge kills them, or until it is full, "
-                     "instead of going out weak."};
+                     "Only release a scoped shot when the target is lethal, including at full charge."};
 cfg::Float snipe_margin{"vindicta.margin_hp", "Kill margin", 15, {.lo = 0, .hi = 100, .fmt = "%.0f HP"},
                         "Extra damage required on top of their health, for regeneration and rounding."};
 cfg::Int snipe_dwell{"vindicta.dwell_ms", "Lethal dwell", 40, {.lo = 0, .hi = 300, .fmt = "%d ms"},
@@ -32,17 +31,18 @@ cfg::Bool snipe_esp{"vindicta.esp", "Kill charge", true,
                     "figure your game has for them, which may not count their items."};
 cfg::Float snipe_range{"vindicta.esp_range", "Kill charge range", 100, {.lo = 10, .hi = 300, .fmt = "%.0f m"},
                        "Drawn only on enemies this close."};
-cfg::Bool owl_esp{"talon.owl_esp", "Lethal to owl", true,
-                  "Guided Owl's icon over enemies it would kill now: the hit at your spirit power against their "
-                  "health, spirit resistance and barrier, or the execute of its third upgrade when the hit leaves "
-                  "them under its threshold. Green while your ultimate is ready, yellow while it cools down. "
-                  "Their resistance is the figure your game has for them, which may not count their items."};
+cfg::Bool owl_esp{"talon.owl_esp", "Owl targets", true,
+                  "While Guided Owl is ready, red means lethal and orange means within the HP buffer. "
+                  "Show distance adds metres below the owl."};
 cfg::Bool owl_wide{"talon.owl_mapwide", "Map-wide", true,
-                   "Marks them anywhere on the map, not only within the range below: the owl flies to them."};
+                   "Allow marks and alerts at any distance."};
 cfg::Float owl_range{"talon.owl_range", "Range", 100, {.lo = 10, .hi = 300, .fmt = "%.0f m"},
                      "Without Map-wide, marked only on enemies this close."};
-cfg::Bool owl_notify{"talon.owl_notify", "Notify when lethal", true,
-                     "A notice when an enemy becomes lethal to the owl while your ultimate is ready."};
+cfg::Bool owl_distance{"talon.owl_distance", "Show distance", true, "Metres to the target under the owl and in alerts."};
+cfg::Float owl_buffer{"talon.owl_buffer", "Near lethal", 100, {.lo = 0, .hi = 500, .fmt = "%.0f HP", .step = 5},
+                      "Also show enemies within this much health of a kill. Set to zero for lethal targets only."};
+cfg::Bool owl_notify{"talon.owl_notify", "Owl alerts", true,
+                     "Show the enemy, distance and damage still needed when Guided Owl is ready."};
 cfg::Bool blow_esp{"shiv.blow_esp", "Executable", true,
                    "While it's ready: Killing Blow's icon over enemies it would execute now, under its health "
                    "threshold, not immune, and within its leap and slash."};
@@ -61,7 +61,7 @@ constexpr const char* kAiming[] = {"pSilent", "Steer camera", "Wait for crosshai
 constexpr const char* kAimHelp =
     "Aims this ability's cast. pSilent points only the cast at the target: the camera never moves. Steer camera "
     "turns your view onto the target first. Wait for crosshair moves nothing and holds the cast until you are "
-    "on target.";
+    "on target. Hold Alt for a manual cast. Tab always passes upgrades through.";
 
 // The abilities with modes of their own; every other aimed ability takes kAiming.
 struct Own { const char* id; const char* const* names; int count; const char* help; };
@@ -124,8 +124,7 @@ Aimed::Aimed(const kit::Ability& a)
       p_response(path_of(a, "response_ms")), p_speed(path_of(a, "speed")), p_alignment(path_of(a, "alignment")),
       p_yaw(path_of(a, "yaw_only")), p_ready(path_of(a, "ready")), p_ready_kills(path_of(a, "ready_kills")),
       visible_only(p_visible.c_str(), "Visible only", true,
-                   "Targets only what the game's line-of-sight trace can see. Off, a target behind cover can be "
-                   "cast at."),
+                   "Checks sight and the predicted projectile path. Cover or an intervening trooper cancels a pending cast."),
       cone(p_cone.c_str(), "Target cone", 20, {.lo = 2, .hi = 90, .fmt = "%.0f\xC2\xB0"},
            "How far from the crosshair a target may be."),
       point(p_point.c_str(), "Aim at", point_for(a), {"Head", "Chest", "Pelvis"},
@@ -133,15 +132,15 @@ Aimed::Aimed(const kit::Ability& a)
       circle(p_circle.c_str(), "Cone circle", true, "The target cone, drawn around the crosshair while the cast waits "
                                                     "or goes out."),
       color(p_color.c_str(), "Circle colour", rgb(0xffffff, .35f)),
-      prediction(p_prediction.c_str(), "Prediction marker", true, "Where the projectile meets the target."),
+      prediction(p_prediction.c_str(), "Prediction marker", true, "Where to aim, updated during the cast delay."),
       sure(p_sure.c_str(), "Sure hits only", false,
-           "Casts only when the projectile still hits whatever they do from now on: keep running, stop, run any "
-           "way or jump. A dash, a movement ability or an item can still take them out of it."),
+           "Wait for all simulated paths to intersect the shot. This can reject a moving target. "
+           "Hold Alt for a manual throw."),
       request(p_request.c_str(), "Request", RequestPress, {"Press", "Hold"},
-              "Press: one press asks for a cast, which waits for a target until the timeout. Hold: the request "
-              "lasts while the key is held."),
+              "Press waits for alignment on the chosen hero. Hold waits only while pressed. Without a target "
+              "the cast is manual. Hold Alt to aim manually even near a hero."),
       timeout(p_timeout.c_str(), "Request timeout", 1200, {.lo = 200, .hi = 3000, .fmt = "%d ms", .step = 50},
-              "Press: how long a cast waits for a target before it is dropped."),
+              "How long a press can wait for alignment or a safer shot."),
       cancel(p_cancel.c_str(), "Cancel angle", 6, {.lo = 1, .hi = 15, .fmt = "%.1f\xC2\xB0"},
              "Pulling the crosshair this far away from the target drops a waiting cast."),
       response(p_response.c_str(), "Camera response", 240, {.lo = 80, .hi = 800, .fmt = "%.0f ms"},
@@ -154,9 +153,8 @@ Aimed::Aimed(const kit::Ability& a)
                "pSilent and Steer camera turn only left and right: up and down stay yours, and the cast waits until "
                "your own aim's height is on them."),
       ready(p_ready.c_str(), "Ready mark", false,
-            "Its icon in green over an enemy while casting it now would land: it's ready, they're in its range and "
-            "line of sight (Visible only), and with Sure hits only on, nothing they do gets them out of it. Shown "
-            "with the assist off too."),
+            "Show a green icon for an eligible target, even with the assist off. Sure hits only requires "
+            "all simulated paths to intersect the shot."),
       ready_kills(p_ready_kills.c_str(), "Only when it kills", false,
                   "The mark only while its Damage, after their spirit resist and barrier, takes all their health. "
                   "A grey mark with \"?\" when that can't be read (an ability whose damage isn't one hit).") {}

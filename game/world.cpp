@@ -5,6 +5,7 @@
 #include "game/items.h"
 #include "game/kit.h"
 #include "game/local.h"
+#include "game/melee.h"
 #include "game/properties.h"
 #include "game/roster.h"
 #include "game/server.h"
@@ -100,7 +101,7 @@ int8_t read_items(uintptr_t e, uint32_t (&out)[Hero::kMaxItems]) {
 }
 
 void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
-    struct Cached { uint32_t handle; double at; abilities::Slot slot[4]; uint32_t item[Hero::kMaxItems]; int8_t items; };
+    struct Cached { uint32_t handle; double at; abilities::Slot slot[4]; uint32_t item[Hero::kMaxItems]; int8_t items; float parry_end; };
     static Cached cache[kMaxHeroes];   // the worker only
     Cached* c = nullptr;
     for (Cached& k : cache)
@@ -108,8 +109,9 @@ void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
     if (!c) {   // the stalest entry goes
         c = &cache[0];
         for (Cached& k : cache) if (k.at < c->at) c = &k;
-        *c = {handle, -1, {}, {}, -1};
+        *c = {handle, -1, {}, {}, -1, 0};
     }
+    if (!h.alive || h.dormant) c->parry_end = 0;
     if (g_time - c->at >= .1 || g_time < c->at) {
         abilities::signature(e, c->slot);
         abilities::ultimate(controller, c->slot[3]);
@@ -119,10 +121,16 @@ void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
         // The tiers bought, from the player data the server sends for everyone.
         for (abilities::Slot& s : c->slot)
             s.tiers = s.kit ? (int8_t)properties::upgrade_tiers(controller, properties::ability_id(s.kit->id)) : int8_t(-1);
+        melee::Parry parry;
+        c->parry_end = 0;
+        if (h.alive && !h.dormant && f::ability::cooling.usable() && melee::parry(e, parry) && std::isfinite(parry.cooldown_end) && parry.cooldown_end > parry.start &&
+            mem::rv<uint8_t>(parry.entity + f::ability::cooling) == 1)
+            c->parry_end = parry.cooldown_end;
         c->items = read_items(e, c->item);
         c->at = g_time;
     }
     for (int i = 0; i < 4; ++i) h.slot[i] = c->slot[i];
+    h.parry_end = c->parry_end;
     h.items = c->items;
     for (int i = 0; i < Hero::kMaxItems; ++i) h.item[i] = c->item[i];
 }

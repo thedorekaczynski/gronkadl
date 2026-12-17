@@ -13,6 +13,14 @@
 #include "features/parry/logic.h"
 #include "features/parry/settings.h"
 #include "game/command.h"
+#include "game/abilities.h"
+#include "game/entities.h"
+#include "game/fields.h"
+#include "game/items.h"
+#include "game/orders.h"
+#include "game/properties.h"
+#include "game/roster.h"
+#include "game/states.h"
 #include "game/enums.h"
 #include "game/melee.h"
 #include "game/server.h"
@@ -46,7 +54,76 @@ void say(const char* fmt, auto... args) {
     p_parry.set(fmt, args...);
 }
 
+Probe spell_status{"Parry", "Counterspell"};
+
+void interest(const ev::Tick&) {
+    if (enabled && spells) game::roster::want(game::roster::Kind::Projectile);
+}
+GK_SUBSCRIBE(ev::tick, interest, ev::order::world);
+
+void counterspell(game::Command& c) {
+    namespace F = game::fields;
+    namespace st = game::states;
+    namespace th = combat::threats;
+    if (!enabled || !spells) return spell_status.set("off");
+    const auto& w = game::world::for_command();
+    const auto& me = w.local;
+    if (!w.in_match || !me.valid || !me.entity || !game::server::ready() || now() - w.time > .1)
+        return spell_status.set("waiting for a local match");
+    static const auto* item = game::items::by_name("upgrade_counterspell");
+    if (!item || !F::weapon::subclass.usable() || !F::ability::cooling.usable() || !F::ability::cooldown_end.usable())
+        return spell_status.set("item data unavailable");
+    uint32_t handles[64];
+    const int count = game::abilities::handles(me.entity, handles);
+    uintptr_t e = 0;
+    for (int i = 0; i < count; ++i) {
+        const auto candidate = game::ents::from_handle(handles[i]);
+        if (candidate && mem::rv<uint32_t>(candidate + F::weapon::subclass) == item->id) {
+            e = candidate;
+            break;
+        }
+    }
+    if (!e) return spell_status.set(count > 0 ? "not equipped" : "inventory unknown");
+    uint8_t cooling = 0;
+    float end = 0;
+    if (!mem::read(e + F::ability::cooling, &cooling, sizeof cooling) || cooling > 1 ||
+        !mem::read(e + F::ability::cooldown_end, &end, sizeof end) || !std::isfinite(end) || !(w.clock > 0))
+        return spell_status.set("cooldown unknown");
+    const bool cooldown = cooling || end > w.clock;
+    const bool disabled = !me.states.known() || me.states.has(st::items_disabled);
+    const bool protected_now = me.states.has(st::invulnerable);
+    if (cooldown) return spell_status.set("item cooling down");
+    if (disabled || protected_now) return spell_status.set("items unavailable or already protected");
+    game::melee::Parry own;
+    const float clock = game::server::time(), tick = game::server::interval();
+    if (!held_key.usable() || !game::melee::parry(me.entity, own) || !std::isfinite(clock) ||
+        !std::isfinite(own.cooldown_end) || !(tick > 0)) return spell_status.set("parry unavailable");
+    const auto duration = game::properties::get(e, "SpellParryDuration");
+    if (!duration || !(duration.v > tick && duration.v < 5)) return spell_status.set("window unknown");
+    th::Danger dangers[16];
+    const int n = th::scan(w, dangers, 16);
+    const int pick = spell_pick(dangers, n, tick, duration.v);
+    if (pick < 0) return spell_status.set(own.cooldown_end > clock ? "parry cooling down" : "equipped, watching");
+    const auto& d = dangers[pick];
+    const auto state = spell_state(e != 0, cooldown, disabled, protected_now,
+                                   game::orders::check(own.entity) == game::orders::kSuccess,
+                                   clock, own.start, own.cooldown_end, duration.v, d.latest, tick);
+    if (state == SpellState::Covered) {
+        c.defended = true;
+        return spell_status.set("inside parry window");
+    }
+    if (state != SpellState::Ready) return spell_status.set("parry unavailable");
+    if (clock >= g_pressed_at && clock - g_pressed_at < kRetry) return;
+    if (!c.press_key((uint64_t)held_key.wide())) return spell_status.set("press failed");
+    g_pressed_at = clock;
+    c.defended = true;
+    ++g_presses;
+    spell_status.set("pressed for %s in %.2f s", d.kit ? d.kit->name : d.threat->id, d.earliest);
+}
+GK_SUBSCRIBE(game::on_command, counterspell, ev::order::combat + 3);
+
 void on_command(game::Command& c) {
+    if (c.defended) return;
     if (!enabled.get()) {
         feature.set(Health::Off);
         return;

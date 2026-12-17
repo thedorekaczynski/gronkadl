@@ -82,6 +82,8 @@ extern cfg::Float snipe_range;     // metres: drawn only on enemies this close
 extern cfg::Bool owl_esp;         // indicator: a Guided Owl would kill them now
 extern cfg::Bool owl_wide;         // ...anywhere on the map
 extern cfg::Float owl_range;       // metres, when not map-wide
+extern cfg::Bool owl_distance;
+extern cfg::Float owl_buffer;
 extern cfg::Bool owl_notify;       // a notice when someone becomes lethal to the owl
 extern cfg::Bool blow_esp;         // indicator: Killing Blow would execute them
 extern cfg::Choice stone_target;   // StoneTarget: the closest enemy, or the one nearest the crosshair

@@ -2,6 +2,8 @@
 // mode, and whether it is on right now. Placed by dragging it while the menu
 // is open. Settings live on Interface / HUD.
 #include "platform/binds.h"
+#include "features/abilities/bind_scope.h"
+#include "game/frame.h"
 #include "platform/events.h"
 #include "ui/hud.h"
 #include <cstdio>
@@ -25,6 +27,8 @@ void draw(gfx::Renderer&) {
     int n = 0, bound = 0;
     for (const binds::Bind& b : binds::all()) {
         if (!b.target || !b.vk || n == binds::kMax) continue;
+        const auto* world = game::frame().world;
+        if (!abilities::bind_applies(b.target->path(), world && world->in_match && world->local.valid ? world->local.hero : "")) continue;
         ++bound;
         const bool on = b.target->get();
         if (active_only && !on) continue;

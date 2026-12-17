@@ -12,9 +12,9 @@
 #include "features/abilities/marks_live.h"
 #include "features/aim/live.h"
 #include "features/aim/settings.h"
-#include "features/esp/edit.h"
 #include "features/esp/preview.h"
 #include "features/esp/settings.h"
+#include "features/chams/settings.h"
 #include "features/crosshair/crosshair.h"
 #include "features/crosshair/settings.h"
 #include "features/minimap/settings.h"
@@ -267,11 +267,22 @@ void reset() {
 }
 
 // Draws the world from tools/scene instead of the (absent) game, or stops.
-void esp_scene(bool on) {
+void esp_scene(bool on, bool full = false) {
     static game::World world;
     static game::Matrix matrix;
     if (!on) { game::fake_frame(nullptr, nullptr); return; }
     scene::build(world);
+    if (full) {
+        for (const char* name : {"Grey Talon", "Deadman Danny", "Wraith"}) {
+            const auto* hero = game::kit::hero_named(name);
+            if (!hero || world.heroes == game::kMaxHeroes) continue;
+            auto& enemy = world.hero[world.heroes++];
+            enemy = world.hero[0];
+            enemy.handle += world.heroes;
+            snprintf(enemy.name, sizeof enemy.name, "%s", name);
+            for (int i = 0; i < 4; ++i) enemy.slot[i].kit = game::kit::signature(*hero, i);
+        }
+    }
     const scene::Camera c = scene::camera();
     matrix = game::look(c.eye, c.pitch, c.yaw, c.fov, {(float)B.W, (float)B.H});
     game::fake_frame(&world, &matrix);
@@ -405,9 +416,9 @@ void marks_engaged() {
     const Want want[] = {
         {"Haze", {"citadel_ability_hornet_snipe", rgb(0x5ee07a), "48%"},
          {"citadel_ability_shiv_killing_blow", rgb(0x5ee07a), ""}, {"ability_sleep_dagger", rgb(0x5ee07a), ""}},
-        {"Abrams", {"citadel_ability_hornet_snipe", rgb(0xffd166), "62%"}, {"ability_guided_arrow", rgb(0xffd166), ""},
+        {"Abrams", {"citadel_ability_hornet_snipe", rgb(0xffd166), "62%"}, {"ability_guided_arrow", rgb(0xff4848), "21m"},
          {nullptr, {}, ""}},
-        {"Vyper", {"citadel_ability_hornet_snipe", rgb(0xffd166), "85%"}, {"ability_guided_arrow", rgb(0xb8c0cc, .8f), "?"},
+        {"Vyper", {"citadel_ability_hornet_snipe", rgb(0xffd166), "85%"}, {"ability_guided_arrow", rgb(0xffa32c), ""},
          {nullptr, {}, ""}},
     };
     auto put = [](abilities::Tag& t, const Mark& m) {
@@ -579,6 +590,13 @@ struct Scenario { const char* name; std::function<void()> run; };
 
 int main(int argc, char** argv) {
     static int failures = 0;
+    static const auto fits = [](const char* page, bool preview = false) {
+        const float overflow = ui::content_overflow();
+        if (overflow > .5f || (preview && !esp::layout_fits())) {
+            fprintf(stderr, "  ! %s overflow %.1f, preview fits %d\n", page, overflow, esp::layout_fits());
+            ++failures;
+        }
+    };
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     B.out = argc > 1 ? argv[1] : "shots";
     const char* only = argc > 2 ? argv[2] : nullptr;
@@ -682,10 +700,25 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "  ! drag burst lost release or failed to stay at the screen edge\n");
             }
         }},
-        {"trigger", [] { go("Combat", "Trigger"); B.shot("trigger"); }},
-        {"parry", [] { go("Combat", "Parry"); B.shot("parry"); }},
+        {"trigger", [] { go("Combat", "Trigger"); B.shot("trigger"); fits("Trigger"); }},
+        {"parry", [] { go("Combat", "Parry"); B.shot("parry"); fits("Parry"); }},
         {"players", [] { go("Visuals", "Players"); B.shot("players"); }},
-        {"world", [] { go("Visuals", "World"); B.shot("world"); }},
+        {"world", [] {
+            go("Visuals", "World");
+            B.shot("world");
+            fits("World");
+            esp::ground_orbs.set(true);
+            minimap::enabled.set(true);
+            B.frames(15);
+            B.shot("world-filter");
+            fits("World filter");
+            ui::prefs::scale.set(.75f); B.frames(20);
+            B.shot("world-small");
+            fits("World small");
+            ui::prefs::scale.set(1);
+            esp::ground_orbs.reset();
+            minimap::enabled.reset();
+        }},
         {"crosshair", [] { go("Visuals", "Crosshair"); B.shot("crosshair"); }},
         // The crosshair over the made-up match, from a made-up gun: the ring
         // at a 2 degree spread, each style, and a shotgun's circle.
@@ -736,6 +769,14 @@ int main(int argc, char** argv) {
             B.shot("hero-silver");
             esp_scene(false);
         }},
+        {"hero-owl", [] {
+            open_hero("Grey Talon");
+            B.shot("hero-owl");
+            set("talon.owl_distance", "Off");
+            B.frames(8);
+            B.shot("hero-owl-no-distance");
+            set("talon.owl_distance", "On");
+        }},
         {"hero-list", [] { open_hero("Vindicta"); B.shot("hero-vindicta"); }},
         {"hero-dodge", [] {
             // Combat / Dodge: the dash's card and Stone Form's side by side.
@@ -761,6 +802,7 @@ int main(int argc, char** argv) {
                 B.key(VK_DOWN);
                 B.key(VK_RETURN);
                 B.frames(20);
+                B.move({4, 4}); B.frames(12);
                 B.shot("dodge-hero");
                 B.click({r.r() - 40, r.center().y});
                 B.frames(10);
@@ -776,7 +818,7 @@ int main(int argc, char** argv) {
             const ui::detail::Item* dash_grid = nullptr;
             for (const auto& it : ui::detail::g.items)
                 if (it.kind == 'v' && !strcmp(it.label, "dash-grid")) dash_grid = &it;
-            if (!dash_grid) fprintf(stderr, "  ! no dash grid on the Dodge page\n");
+            if (!dash_grid) { ++failures; fprintf(stderr, "  ! no dash grid on the Dodge page\n"); }
             {
                 // Set for Stone Form: the second in its list.
                 const Rect r = B.item("Set for");
@@ -785,22 +827,32 @@ int main(int argc, char** argv) {
                 B.key(VK_DOWN);
                 B.key(VK_RETURN);
                 B.frames(20);
+                B.move({4, 4}); B.frames(12);
                 B.shot("dodge-match-stone");
+                esp_scene(true, true);
+                B.frames(12); B.shot("dodge-full");
+                fits("Dodge full");
+                ui::prefs::scale.set(.75f); B.frames(20);
+                B.shot("dodge-match-small");
+                fits("Dodge small");
+                esp_scene(true);
+                ui::prefs::scale.set(1); B.frames(20);
             }
             const ui::detail::Item* grid = nullptr;
             for (const auto& it : ui::detail::g.items)
                 if (it.kind == 'v' && !strcmp(it.label, "stone-grid")) grid = &it;
-            if (!grid) fprintf(stderr, "  ! no Stone Form grid on the Dodge page\n");
+            if (!grid) { ++failures; fprintf(stderr, "  ! no Stone Form grid on the Dodge page\n"); }
             else {
                 // The first enemy's first ability: right of their portrait,
                 // under the caption.
-                const Point first{grid->rect.x + 31 + 13, grid->rect.y + 18 + 13};
+                const Point first{grid->rect.x + 112 + 11, grid->rect.y + 18 + 11};
+                const Point reset{grid->rect.r() - 10, grid->rect.y + 8};
                 B.move(first);
                 B.frames(60);
                 B.shot("dodge-tooltip");
                 // The first item, one Haze holds: the items' first line,
                 // under three enemy lines and the items' label.
-                const Point item{grid->rect.x + 13, grid->rect.y + 18 + 3 * 31 + 4 + 18 + 13};
+                const Point item{grid->rect.x + 13, grid->rect.y + 18 + 3 * 27 + 4 + 18 + 11};
                 B.move(item);
                 B.frames(60);
                 B.shot("dodge-item");
@@ -814,8 +866,14 @@ int main(int argc, char** argv) {
                 if (off) off->format(a, sizeof a);
                 if (on) on->format(b, sizeof b);
                 fprintf(stderr, "  dodge picks: off [%s] on [%s]\n", a, b);
-                B.click(first);   // back to the default
+                if (!off || !on || (!a[0] && !b[0])) { ++failures; fprintf(stderr, "  ! selection lost\n"); }
+                B.click(reset);
                 B.frames(10);
+                if (off) off->format(a, sizeof a);
+                if (on) on->format(b, sizeof b);
+                if (a[0] || b[0]) { ++failures; fprintf(stderr, "  ! reset failed\n"); }
+                B.move({4, 4});
+                B.shot("dodge-restored");
             }
             {
                 // Set for Dust Devil: the third, one past Stone Form.
@@ -825,11 +883,25 @@ int main(int argc, char** argv) {
                 B.key(VK_DOWN);
                 B.key(VK_RETURN);
                 B.frames(20);
+                B.move({4, 4}); B.frames(12);
                 B.shot("dodge-match-devil");
                 bool devil = false;
                 for (const auto& it : ui::detail::g.items)
                     devil |= it.kind == 'v' && !strcmp(it.label, "devil-grid");
-                if (!devil) fprintf(stderr, "  ! no Dust Devil grid on the Dodge page\n");
+                if (!devil) { ++failures; fprintf(stderr, "  ! no Dust Devil grid on the Dodge page\n"); }
+                for (const char* id : {"shadow-grid", "calico-grid", "pocket-grid", "dynamo-grid", "mina-grid"}) {
+                    B.click({r.r() - 40, r.center().y});
+                    B.frames(10); B.key(VK_DOWN); B.key(VK_RETURN);
+                    B.move({4, 4}); B.frames(24);
+                    B.shot(id);
+                    fits(id);
+                    if (B.item(id, 'v').w <= 0) ++failures;
+                }
+                // Return to the first entry so later scenarios start on Dash.
+                B.click({r.r() - 40, r.center().y});
+                B.frames(10);
+                for (int i = 0; i < 7; ++i) B.key(VK_UP);
+                B.key(VK_RETURN); B.frames(20);
             }
             esp_scene(false);
             set("ivy.dodge", "Off");
@@ -894,6 +966,7 @@ int main(int argc, char** argv) {
                 }
             }
             fprintf(stderr, "  %s %d hero pages, %d scroll\n", over ? "FAIL" : "PASS", pages, over);
+            if (over || !pages) ++failures;
 
             open_hero("Haze");
             B.key('F', true); B.type("dagger"); B.frames(30); B.shot("search-dagger");
@@ -1095,6 +1168,25 @@ int main(int argc, char** argv) {
         }},
         // The Layout card: the hero name dragged from the top to the right,
         // mid-drag and dropped; then the health bar to the bottom.
+        {"chams", [] {
+            chams::enabled.set(true);
+            go("Visuals", "Players", "Chams");
+            for (int i = 0; i < 100; ++i) { B.frames(1); Sleep(10); }
+            B.shot("chams-model");
+            fits("Chams");
+            ui::prefs::scale.set(.75f); B.frames(20);
+            B.shot("chams-small");
+            fits("Chams small");
+            ui::prefs::scale.set(1); B.frames(20);
+            chams::behind.set(false);
+            chams::teammates.set(true);
+            B.frames(12); B.shot("chams-visible");
+            chams::style.set(1);
+            chams::to_health.set(true);
+            B.frames(12); B.shot("chams-fill");
+            chams::style.reset(); chams::behind.reset(); chams::enabled.reset();
+            chams::to_health.reset(); chams::teammates.reset();
+        }},
         {"esp-layout", [] {
             esp::portrait.set(true);
             esp::player_name.set(true);
@@ -1102,10 +1194,22 @@ int main(int argc, char** argv) {
             // The mesh is read on a thread of its own: give it a moment.
             for (int i = 0; i < 150; ++i) { B.frames(1); Sleep(10); }
             B.shot("esp-layout");
+            fits("Players", true);
             // At the smallest menu size the hero still stands in its box.
             ui::prefs::scale.set(.75f); B.frames(20);
             B.shot("esp-layout-small");
+            fits("Players small", true);
             ui::prefs::scale.set(1); B.frames(20);
+            esp::distance.set(true);
+            esp::health_text.set(true);
+            B.frames(10);
+            B.shot("esp-labels");
+            fits("Players with all labels", true);
+            B.click(B.center("Player ESP", 'g')); B.frames(20);
+            if (B.item("Enemies only").w <= 0) ++failures;
+            B.shot("esp-filters");
+            B.key(VK_ESCAPE); B.frames(10);
+            esp::distance.reset();
             // The health number, then dragged on its own to the right of the box.
             esp::health_text.set(true); B.frames(4);
             B.shot("esp-layout-health-number");
@@ -1115,6 +1219,7 @@ int main(int argc, char** argv) {
                 const Point num{box.x - 4 - std::round(esp::health_width.get()) - 3 - 8, box.y + 6};
                 B.drag(num, {box.r() + 30, box.center().y}, 12); B.frames(10);
                 B.shot("esp-layout-health-number-moved");
+                if (esp::spot[esp::layout::HealthNumber].side.get() != esp::layout::Right) ++failures;
             }
             esp::health_text.reset();
             for (auto& s : esp::spot) { s.side.reset(); s.order.reset(); }
@@ -1126,9 +1231,13 @@ int main(int argc, char** argv) {
             B.release(right);
             B.frames(10);
             B.shot("esp-layout-dropped");
-            B.drag({box.x - 5, box.center().y}, {box.center().x, box.b() + 40}, 12);
+            if (esp::spot[esp::layout::HeroName].side.get() != esp::layout::Right) ++failures;
+            const Rect moved = esp::layout_box();
+            B.drag({moved.x - 5, moved.center().y}, {moved.center().x, moved.b() + 34}, 12);
             B.frames(10);
             B.shot("esp-layout-health-bottom");
+            if (esp::spot[esp::layout::Health].side.get() != esp::layout::Bottom) ++failures;
+            fits("Players after drag", true);
             // The next hero, by the picker's arrow.
             B.click(esp::layout_next_arrow());
             for (int i = 0; i < 150; ++i) { B.frames(1); Sleep(10); }
@@ -1136,55 +1245,6 @@ int main(int argc, char** argv) {
             for (auto& s : esp::spot) { s.side.reset(); s.order.reset(); }
             esp::portrait.reset();
             esp::player_name.reset();
-        }},
-        // Edit on the hero: with the menu open, a hero's name dragged from its
-        // top to its right in the made-up match (the menu moved aside).
-        {"esp-on-hero", [] {
-            esp_scene(true);
-            for (cfg::Bool* b : {&esp::player_name, &esp::portrait, &esp::abilities}) b->set(true);
-            esp::enemies_only.set(false);
-            ui::show_menu(true); B.frames(30);
-            go("Visuals", "Players");
-            // The menu to the left edge, off the heroes.
-            cfg::Var* mx = cfg::Var::find("menu.x");
-            if (mx) mx->parse("0");
-            B.frames(4);
-            const float s = ui::scale();
-            // The biggest hero on screen.
-            int pick = -1;
-            for (int i = 0; i < 32; ++i) {
-                const Rect b = esp::edit::noted_box(i);
-                if (b.empty()) break;
-                if (b.x / s > ui::menu_rect().r() && (pick < 0 || b.h > esp::edit::noted_box(pick).h)) pick = i;
-            }
-            if (pick < 0) {
-                const Rect m = ui::menu_rect();
-                fprintf(stderr, "  ! no hero beside the menu (menu %.0f..%.0f, live %d)\n", m.x, m.r(), (int)esp::edit::live());
-                for (int i = 0; i < 32 && !esp::edit::noted_box(i).empty(); ++i) {
-                    const Rect b = esp::edit::noted_box(i);
-                    fprintf(stderr, "    hero %d at %.0f,%.0f %.0fx%.0f px\n", i, b.x, b.y, b.w, b.h);
-                }
-                esp_scene(false);
-                return;
-            }
-            auto ui_of = [s](Rect px) { return Rect{px.x / s, px.y / s, px.w / s, px.h / s}; };
-            const Rect box = ui_of(esp::edit::noted_box(pick));
-            const Rect name = ui_of(esp::edit::noted_element(pick, esp::layout::HeroName));
-            const Rect crop{box.x - 160, box.y - 120, box.w + 320, box.h + 220};
-            B.move(name.center(), 3);
-            B.shot("esp-on-hero-hover", crop);
-            const Point to{box.r() + 30, box.y + box.h * .4f};
-            B.hold(name.center(), to, 12);
-            B.shot("esp-on-hero-dragging", crop);
-            B.release(to);
-            B.move({box.x - 120, box.b() + 80}, 6);
-            B.shot("esp-on-hero-dropped", crop);
-            printf("  hero name side after the drop: %d (right = %d)\n", esp::spot[esp::layout::HeroName].side.get(),
-                   (int)esp::layout::Right);
-            for (auto& sp : esp::spot) { sp.side.reset(); sp.order.reset(); }
-            for (cfg::Bool* b : {&esp::player_name, &esp::portrait, &esp::abilities, &esp::enemies_only}) b->reset();
-            if (mx) mx->parse("-1");
-            esp_scene(false);
         }},
         // ESP over the made-up match (tools/scene): what the game would show.
         {"esp", [] {
@@ -1235,6 +1295,13 @@ int main(int argc, char** argv) {
             cast_engaged(true, false, "if they run left");
             B.frames(2);
             B.shot("cast-marker-not-sure");
+            auto& failed = abilities::cast_live.back();
+            failed = {};
+            failed.time = now();
+            failed.feedback = "Trooper in the way";
+            abilities::cast_live.publish();
+            B.frames(1);
+            B.shot("cast-blocked");
             esp_scene(false);
         }},
         // The hero cards' marks over enemies.

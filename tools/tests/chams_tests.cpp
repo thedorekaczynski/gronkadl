@@ -13,6 +13,46 @@ using namespace gk;
 using namespace gk::test;
 namespace ol = gk::game::outline;
 
+GK_TEST(114, "chams: model batches preserve originals and separate covered surfaces") {
+    using game::scene::Mesh;
+    Mesh m[4]{};
+    for (int i = 0; i < 4; ++i) { m[i].object = i + 1; m[i].material = 10 + i; }
+    auto paint = [](uintptr_t object, const void*) -> chams::Paint {
+        if (object == 2) return {101, 102};
+        if (object == 4) return {103, 0};
+        return {};
+    };
+    chams::Batch b;
+    check(b.prepare(m, 4, paint, nullptr) && b.count == 1, "only the enemy submitted twice");
+    check(b.behind[0].material == 102 && b.behind[0].object == 2 && b.full[1].material == 101, "two materials");
+    check(b.full[0].material == 10 && b.full[2].material == 12 && b.full[3].material == 103, "other surfaces preserved");
+    check(m[1].material == 11 && m[3].material == 13, "originals untouched");
+    check(!b.prepare(m, 1, paint, nullptr) && b.count == 0, "no match");
+    check(!b.prepare(m, game::scene::kLimit+1, paint, nullptr), "oversized batch passes through");
+    char text[1536];
+    chams::model_text(rgb(0xff0000), true, text, sizeof text);
+    check(strstr(text, "F_IGNOREZ = 1") && strstr(text, "F_DISABLE_Z_WRITE = 1") &&
+          strstr(text, "F_DISABLE_STENCIL_WRITE = 1") && strstr(text, "1.000000, 0.000000, 0.000000"), "hidden red without writes");
+    chams::model_text(rgb(0x00ff00), false, text, sizeof text);
+    check(strstr(text, "pbr.vfx") && !strstr(text, "F_IGNOREZ") && strstr(text, "0.000000, 1.000000, 0.000000"), "normal depth");
+}
+
+GK_TEST(114, "chams: scene draw layout in the installed engine") {
+    Image img;
+    auto dll = deadlock_client();
+    const auto at = dll.rfind("\\citadel\\bin\\win64\\client.dll");
+    if (at == std::string::npos || !img.load_file(dll.substr(0, at) + "\\bin\\win64\\scenesystem.dll")) {
+        skip("no game installation");
+        return;
+    }
+    const auto fn = game::scene::locate(img.m);
+    check(fn != 0, "animatable mesh draw");
+    if (!fn) return;
+    img.duplicate();
+    *(uint8_t*)(img.c.base + (fn - img.m.base)) = 0;
+    check(!game::scene::locate(img.c), "changed layout refused");
+}
+
 GK_TEST(114, "outline: the decision in the installed client.dll, by the variable it reads") {
     Image img;
     if (!img.load()) { skip("no installed Deadlock found (set GK_CLIENT_DLL)"); return; }

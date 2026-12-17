@@ -56,6 +56,7 @@ void refresh(const World& w, double now);
 // A ray along the view for the QA readout: what it hit and how far.
 struct Probe { bool ran = false; float distance = 0; uintptr_t entity = 0; };
 Probe probe(V3 dir, float range);
+Seen segment(V3 from, V3 to, uint32_t target);
 
 // ---- any thread ----
 struct Status {

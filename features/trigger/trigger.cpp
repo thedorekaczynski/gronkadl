@@ -76,6 +76,7 @@ void on_command(game::Command& c) {
     const double now = gk::now();
     g_last_command = now;
     g_live.time = now;
+    if (c.ability_input) return stop(now, "Using an ability");
     if (!enabled) {
         feature.set(Health::Off);
         return stop(now, "Off");

@@ -1,3 +1,7 @@
+#include "game/angles.h"
+#include <cmath>
+#include "features/abilities/bind_scope.h"
+#include "platform/binds.h"
 // features/abilities/cast_logic: one slot's cast request replayed command by
 // command at the game's 64 a second. What each case pins down is what the
 // game would see: whether a press reaches it, in which command, and that a
@@ -140,4 +144,67 @@ GK_TEST(86, "cast: a press while it can't cast is left to the game") {
     bool untouched = true;
     for (CastAct a : r.acts) untouched &= a == CastAct::Pass;
     check(untouched && r.wire.presses == 1, "every command passes as built");
+}
+
+GK_TEST(86, "cast: ability binds belong to the active hero") {
+    using namespace gk;
+    check(bind_applies("abilities.citadel_ability_tengu_stone_form.on", "Ivy"), "Ivy can hold Stone Form");
+    check(!bind_applies("abilities.citadel_ability_tengu_stone_form.on", "Haze"), "not on Haze");
+    check(!bind_applies("ivy.dodge", "") && !bind_applies("talon.owl_distance", "Ivy"), "hero options scoped");
+    check(bind_applies("reload.active", "Haze"), "global setting unaffected");
+    static cfg::Bool option{"test.bind.scope", "Scoped", false, nullptr, cfg::Detached};
+    binds::Bind b{&option, 'E', binds::Mode::Hold};
+    binds::step(b, true, true);
+    check(option.get(), "held");
+    binds::step(b, true, false);
+    check(!option.get(), "restored on switch");
+    binds::step(b, true, true);
+    check(!option.get(), "no synthetic press when switching back");
+    binds::step(b, false, true);
+    binds::step(b, true, true);
+    check(option.get(), "fresh press works");
+    binds::step(b, false, true);
+}
+
+GK_TEST(86, "cast: manual input, cover, release and fresh requests") {
+    CastRequest r;
+    CastIn in;
+    in.key = in.manual = true;
+    check(r.step(in) == CastAct::Pass && r.phase() == CastPhase::Idle, "Tab or no hero leaves the key alone");
+    in.manual = false;
+    in.target = true;
+    check(r.step(in) == CastAct::Pass, "no takeover of a held manual cast");
+    in.key = false;
+    r.step(in);
+    in.key = true;
+    in.aligned = false;
+    check(r.step(in) == CastAct::Hold, "wait for crosshair");
+    in.lost = true;
+    check(r.step(in) == CastAct::Hold && r.phase() == CastPhase::Spent, "cover cancels");
+    in.lost = false;
+    in.aligned = true;
+    check(r.step(in) == CastAct::Hold, "no late cast on reappearance");
+    in.key = false;
+    r.step(in);
+    in.key = true;
+    check(r.step(in) == CastAct::Press, "fresh press works");
+    in.lost = true;
+    check(r.step(in) == CastAct::Pass, "no stale aim after target loss");
+}
+
+GK_TEST(86, "cast: moving troopers and movement during a command turn") {
+    using namespace gk;
+    auto blocked = [](float x, float y, float speed) {
+        return crosses_unit({0, 0, 40}, {700, 0, 40}, 24.5f, {x, y, 0},
+                            {-12, -12, 0}, {12, 12, 72}, {0, speed, 0}, .2f, .4f);
+    };
+    check(blocked(350, 0, 0), "trooper before the hero");
+    check(!blocked(780, 0, 0), "trooper behind the hero");
+    check(blocked(350, 90, -300), "crossing during flight");
+    check(!blocked(350, 0, 300), "trooper leaves during windup");
+    float f = 1, l = 0;
+    game::rebase_move(0, 90, f, l);
+    check(f == 0 && std::fabs(l + 1) < .001f, "W keeps world direction through a quarter turn");
+    game::rebase_move(90, 360, f, l);
+    check(std::fabs(f - 1) < .001f && l == 0, "returns across wrap");
 }

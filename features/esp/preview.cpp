@@ -53,6 +53,7 @@ game::Hero sample(const game::kit::Hero& k, float clock) {
     }
     // The first ability: 8 s cooldowns, ready for 2 s between.
     const float start = std::floor(clock / 10) * 10;
+    h.parry_end = clock + 2.5f;
     h.slot[0].cooling = true;
     h.slot[0].cooldown_start = start;
     h.slot[0].cooldown_end = start + 8;
@@ -75,6 +76,7 @@ gfx::Mesh g_mesh;
 int g_hero = -1;   // into kit::heroes(); -1 = not picked yet (Haze)
 Rect g_box{};      // the last drawn box, and the next-hero arrow (layout_box)
 Point g_next{};
+bool g_fits = false;
 
 const game::kit::Hero* stage_hero() {
     const auto all = game::kit::heroes();
@@ -118,9 +120,41 @@ void side_band(gfx::Renderer& r, Rect b, int side, Color c) {
 
 } // namespace
 
+void model_preview(Color front, Color back) {
+    ui::card("Preview");
+    const auto a = ui::area("model-preview", 284);
+    if (!a.r) return;
+    auto& r = *a.r;
+    const Rect st = a.rect;
+    const auto* k = stage_hero();
+    const float wall = std::round(st.h * .52f);
+    r.rect(st, rgb(0x14191e), 8);
+    r.rect({st.x, st.y + wall, st.w, st.h - wall}, rgb(0x262d37), 6);
+    if (k) {
+        g_mesh.load(mesh_path(k->code).c_str());
+        const float scale = r.scale();
+        gfx::MeshShot s;
+        s.time = now();
+        s.height = st.h * .78f * scale;
+        s.yaw = .42f;
+        s.flat = true;
+        s.foot = {st.w * .5f * scale, st.h * .9f * scale};
+        s.color = front;
+        s.covered = back;
+        s.wall = wall * scale;
+        s.clear = rgb(0x171c22);
+        if (auto* view = g_mesh.render(r, (int)std::lround(st.w * scale), (int)std::lround(st.h * scale), s))
+            r.texture(st, view, {1,1,1,1}, 8);
+        else r.text_centered(st, g_mesh.state() == gfx::Mesh::State::Failed ? "Model unavailable" : "Loading model", ui::colors().muted, ui::F_Small);
+    }
+    r.line({st.x, st.y + wall}, {st.r(), st.y + wall}, rgb(0x596170), 1);
+    r.text({st.x + 10, st.y + 9}, "Visible", front, ui::F_Small);
+    r.text({st.x + 10, st.b() - 24}, back.a ? "Behind walls" : "Hidden", back.a ? back : ui::colors().muted, ui::F_Small);
+    ui::end_area();
+}
+
 void layout_card() {
-    ui::card("Layout");
-    const ui::Area a = ui::area("esp-layout-stage", 340);
+    const ui::Area a = ui::area("esp-layout-stage", 292);
     if (!a.r) return;
     gfx::Renderer& r = *a.r;
     const ui::Palette& pal = ui::colors();
@@ -128,7 +162,7 @@ void layout_card() {
 
     // The stage: a dark room, with the hero picker on a strip at the bottom.
     r.rect(st, rgb(0x15171b), 8);
-    constexpr float kHint = 28, kPicker = 46;
+    constexpr float kHint = 28, kPicker = 36;
     const float strip_y = st.b() - kPicker;
     r.rect({st.x, strip_y, st.w, kPicker}, rgb(0x1d2026), 8);
 
@@ -142,21 +176,30 @@ void layout_card() {
     // between the hint and the picker: elements put under the box or beside
     // it take their room from the space, not from the picker.
     const Rect room{st.x + 8, st.y + kHint, st.w - 16, strip_y - 8 - (st.y + kHint)};
-    const float bh = std::round(std::fmin(st.h * .5f, room.h * .62f)), bw = std::round(bh * .42f);
-    Rect b{0, 0, bw, bh};
-    {
+    float bh = std::round(room.h * .62f);
+    Rect b{};
+    for (;;) {
+        b = {0, 0, std::round(bh * .42f), bh};
         Items at_origin;
         items_for(r, h, b, kSampleMetres, clock, at_origin);
         const L::Placed p = L::place(b, at_origin, kElementGap);
         Rect all = b;
         for (int e = 0; e < L::kElements; ++e)
             if (p.shown[e]) all = unite(all, p.rect[e]);
-        float dx = room.center().x - all.center().x, dy = room.center().y - all.center().y;
-        // Too big for the room: keep the box's top and left edges in it first.
-        dx = std::fmax(dx, room.x - all.x);
-        dy = std::fmax(std::fmin(dy, room.b() - all.b()), room.y - all.y);
-        b = {std::round(b.x + dx), std::round(b.y + dy), bw, bh};
+        // Keep the hero centred horizontally even with a portrait on one
+        // side. Leave the picker clear as more labels stack above or below.
+        const float excess = std::max(all.h - room.h, all.w - room.w);
+        if (excess > 0 && bh > 48) {
+            bh = std::max(48.f, bh - std::ceil(excess));
+            continue;
+        }
+        const float left = room.x - all.x;
+        const float right = std::max(left, room.r() - all.r());
+        b.x = std::round(std::clamp(room.center().x - b.w * .5f, left, right));
+        b.y = std::round(room.center().y - all.center().y);
+        break;
     }
+    const float bw = b.w;
     g_box = b;
     // A soft shadow where the feet stand.
     r.rect({b.center().x - bw * .75f, b.b() - 3, bw * 1.5f, 6}, rgb(0x000000, .35f), 3);
@@ -195,7 +238,7 @@ void layout_card() {
         }
     }
     const char* note = g_mesh.state() == gfx::Mesh::State::Failed ? g_mesh.status() : nullptr;
-    r.text_centered({st.x, pick_y - 9, st.w, 18}, k->name, pal.muted, ui::F_Small);
+    r.text_centered({st.x, pick_y - (note ? 15 : 9), st.w, 18}, k->name, pal.text, ui::F_Small);
     if (note) r.text_fit({st.x + 40, st.b() - 16}, note, pal.faint, ui::F_Small, st.w - 80);
     const Color c = box_visible.get();
     if (box) mark::box(r, b, c, box_style);
@@ -235,6 +278,10 @@ void layout_card() {
 
     L::Placed placed;
     draw_elements(r, h, b, c, kSampleMetres, clock, shown_items, &placed);
+    Rect bounds = b;
+    for (int e = 0; e < L::kElements; ++e)
+        if (placed.shown[e]) bounds = unite(bounds, placed.rect[e]);
+    g_fits = bounds.x >= st.x && bounds.r() <= st.r() && bounds.y >= st.y + kHint - 1 && bounds.b() < strip_y;
 
     // What can be grabbed, and what is held.
     if (dragging && g_drag.element >= 0) {
@@ -247,12 +294,13 @@ void layout_card() {
         r.rect(expand(placed.rect[hovered], 3), alpha(pal.text, .6f), 4, 1);
         r.text({st.x + 12, st.y + 10}, L::name(hovered), pal.muted, ui::F_Small);
     } else {
-        r.text({st.x + 12, st.y + 10}, "Drag to move", pal.faint, ui::F_Small);
+        r.text({st.x + 12, st.y + 8}, "Drag labels to move", pal.muted, ui::F_Small);
     }
     ui::end_area();
 }
 
 Rect layout_box() { return g_box; }
 Point layout_next_arrow() { return g_next; }
+bool layout_fits() { return g_fits; }
 
 } // namespace gk::esp

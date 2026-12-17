@@ -7,12 +7,10 @@
 // ahead, and each ability's row in the game's data (game/threats).
 //
 // How each delivery is judged (game/threats.h, Delivery):
-//   Unit, Homing   the hero the caster aims at within its reach when it goes
-//                  off: the one whose body is nearest its aim line, within
-//                  kPickAngle. Which hero the server picked isn't read, so
-//                  `sure` stays off. A homing projectile then flies at its
-//                  speed straight at the victim's chest each tick until it
-//                  touches them.
+//   Unit, Homing   Telekinesis uses the server's selected pawn during the
+//                  cast delay. Tracked items wait for a confirmed projectile
+//                  target. Other casts can only estimate the pick from aim
+//                  and range. Homing flight steers toward the moving body.
 //   Projectile, Bullet  straight along the caster's aim from its eye at its
 //                  speed: the first tick it touches the victim's body. Ones
 //                  already in flight: from where they are, along their own
@@ -54,6 +52,7 @@ struct Danger {
     Stage stage = Stage::Casting;
     float earliest = 0;                          // seconds from now it lands
     float latest = 0;                            // seconds from now it can still land (a channel's end)
+    bool selected = false;                       // victim confirmed by a matching target handle
     bool sure = false;                           // in flight and touching the victim's path: no pick to guess
     bool stoppable = false;                      // invulnerability on the victim when it lands stops it
     float distance = 0;                          // from the caster or the projectile to the victim, units
@@ -87,6 +86,7 @@ struct Caster {
     V3 eye{};                                    // where it aims from
     V3 aim{};                                    // unit vector it faces
     V3 feet{};
+    uint32_t picked = 0;   // confirmed target, if known
 };
 
 // A cast's timing, seconds from now. `goes_off` is negative for one that
@@ -103,7 +103,9 @@ bool from_cast(const game::threats::Threat& t, const Caster& c, const Timing& tm
 struct Flying {
     V3 at{}, velocity{};
     float radius = 0;                            // its trigger radius
+    float launch_speed = 0;                      // first sample before velocity is available
     float life = kAhead;                         // seconds it has left
+    uint32_t target = 0;                         // confirmed target, if known
     float tracking = 0;                          // seconds it still steers at its target
 };
 bool from_projectile(const game::threats::Threat* t, const Flying& p, const Victim& v, Danger& out);

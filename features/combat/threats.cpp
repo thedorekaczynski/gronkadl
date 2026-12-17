@@ -1,6 +1,9 @@
 #include "features/combat/threats.h"
 #include "core/clock.h"
 #include "game/angles.h"
+#include "game/states.h"
+#include "game/server.h"
+#include <cstring>
 #include "game/casting.h"
 #include <algorithm>
 #include <cmath>
@@ -83,7 +86,13 @@ bool touches(V3 p, float radius, V3 feet, const incoming::Body& b) {
 bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Victim& v, Danger& out) {
     out = {};
     if (t.delivery == T::Delivery::None || t.delivery == T::Delivery::Ground || v.path.n < 1) return false;
+    // Tracked items require an observed projectile. The reworked lift
+    // only exists as a pending cast with a selected victim.
+    if (t.delivery == T::Delivery::Homing && t.has(T::Flag::Item)) return false;
     const float t0 = tm.goes_off;
+    if (!std::isfinite(t0) || !std::isfinite(tm.channel)) return false;
+    if (!std::strcmp(t.id, "citadel_ability_psychic_lift") &&
+        (!c.picked || c.picked != v.handle || t0 <= 0)) return false;
     const V3 feet0 = feet_at(v, t0);
     const V3 body0 = chest(feet0, v.body);
     const float dist = length(body0 - c.eye);
@@ -93,6 +102,7 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
     // keeps it: judged on where the victim is now, the nearest to that we
     // have, not where they run to during the delay.
     auto picked = [&] {
+        if (c.picked) return c.picked == v.handle;
         const V3 at = chest(feet_at(v, 0), v.body);
         return reach > 0 && length(at - c.eye) <= reach + v.body.radius && angle_off(c.eye, c.aim, at) <= kPickAngle;
     };
@@ -116,7 +126,7 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
         life = t.speed > 0 && reach > 0 ? reach / t.speed : kAhead;
         land = fly(c.eye, c.aim, t.speed, t.size, false, t0, life, v);
         until = land;
-        line = t.speed > 0 && t.tracking <= 0;
+        line = t.sidesteppable();
         break;
     }
     case T::Delivery::Aimed: {
@@ -154,6 +164,7 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
     if (land > kAhead) return false;
     const float grace = out.grace;
     fill(out, t, c.handle, v);
+    out.selected = c.picked && c.picked == v.handle;
     out.grace = grace;
     out.stage = t0 > 0 ? Stage::Casting : Stage::Channelling;
     out.earliest = land;
@@ -171,12 +182,25 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
 
 bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Danger& out) {
     out = {};
-    const float speed = length(p.velocity);
-    if (speed < 1 || v.path.n < 1) return false;
-    const V3 dir = p.velocity * (1 / speed);
-    // A homing one goes after the hero it's heading at: count it for this
-    // victim only when they're within a wide cone of its flight.
-    const bool homing = p.tracking > 0 && angle_off(p.at, dir, chest(feet_at(v, 0), v.body)) <= 35;
+    if (v.path.n < 1 || !(p.life > 0) || !std::isfinite(p.life)) return false;
+    if (t && t->delivery == T::Delivery::Unit) return false;
+    const bool item = t && t->delivery == T::Delivery::Homing && t->has(T::Flag::Item);
+    if (item && !p.target) return false;
+    float speed = length(p.velocity);
+    V3 dir{};
+    if (!std::isfinite(speed)) return false;
+    if (speed >= 1) dir = p.velocity * (1 / speed);
+    else if (item && p.launch_speed > 0 && std::isfinite(p.launch_speed)) {
+        // A confirmed lock can precede the first velocity sample.
+        speed = p.launch_speed;
+        const V3 to = chest(feet_at(v, 0), v.body) - p.at;
+        if (length(to) > 0) dir = to * (1 / length(to));
+    } else return false;
+    // An observed lock takes precedence over the instantaneous heading.
+    if (p.target && p.target != v.handle) return false;
+    const bool tracking = p.tracking > 0 || (t && t->delivery == T::Delivery::Homing && t->tracking <= 0);
+    if (tracking && !p.target && angle_off(p.at, dir, chest(feet_at(v, 0), v.body)) > 35) return false;
+    const bool homing = tracking;
     const float radius = p.radius > 0 ? p.radius : (t && t->size > 0 ? t->size : 8);
     float land = fly(p.at, dir, speed, radius, homing, 0, std::min(p.life, kAhead), v);
     if (land < 0) return false;
@@ -187,9 +211,10 @@ bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Dange
     if (!t) out.threat = nullptr, out.kit = nullptr;
     out.stage = Stage::Flying;
     out.earliest = out.latest = land;
+    out.selected = p.target && p.target == v.handle;
     out.sure = !homing;
     out.distance = length(chest(feet_at(v, 0), v.body) - p.at);
-    if (!homing && p.tracking <= 0) {
+    if (!homing && t && t->sidesteppable()) {
         out.line = true;
         out.from = p.at;
         out.velocity = p.velocity;
@@ -219,7 +244,9 @@ bool from_shot(const T::Threat* t, const game::fired::Shot& s, float age, const 
 
 int scan(const game::World& w, Danger* out, int max, int* casts) {
     if (casts) *casts = 0;
-    if (!w.in_match || !w.local.valid || !out || max <= 0) return 0;
+    const double age = now() - w.time;
+    if (!w.in_match || !w.local.valid || !w.local.pawn || !out || max <= 0 ||
+        !(age >= 0 && age <= .1)) return 0;
     const game::LocalPlayer& lp = w.local;
     Victim me;
     me.handle = lp.pawn;
@@ -232,7 +259,12 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
         me.path.p[i] = lp.origin + V3{lp.velocity.x * t, lp.velocity.y * t, 0};
     }
     int n = 0;
-    auto add = [&](const Danger& d) { if (n < max) out[n++] = d; };
+    // Full invulnerability only. Damage immunity alone need not block a disable.
+    const bool protected_now = lp.states.known() && lp.states.has(game::states::invulnerable);
+    auto add = [&](const Danger& d) {
+        if (protected_now && d.stoppable) return;
+        if (n < max) out[n++] = d;
+    };
 
     // Ability bullets the server said enemy heroes fired: the shooter by its
     // entity index, the ability by its entity's index among the shooter's
@@ -285,7 +317,14 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
         if (out_already && (t->delivery == T::Delivery::Projectile || t->delivery == T::Delivery::Homing)) continue;
         // A bullet out already that the server's message describes.
         if (out_already && t->delivery == T::Delivery::Bullet && is_covered(c.pawn, t)) continue;
+        // A tracked item can be aimed at a nearby teammate. Wait for the
+        // projectile with its confirmed victim instead of spending a guard on aim.
+        if (t->has(T::Flag::Item) && t->delivery == T::Delivery::Homing) continue;
         Caster k;
+        if (!std::strcmp(t->id, "citadel_ability_psychic_lift")) {
+            if (!c.in_delay || c.delay_end() <= c.now || !game::server::lift_targets(c.handle, me.handle)) continue;
+            k.picked = me.handle;
+        }
         k.handle = c.pawn;
         k.feet = c.has_place ? c.origin : h->origin;
         const float eye = h->has_head ? std::max(32.f, h->head.z - h->origin.z) : 64.f;
@@ -306,9 +345,16 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
         const game::Unit& u = w.unit[i];
         if ((u.kind != game::UnitKind::Projectile && u.kind != game::UnitKind::Owl) || !u.enemy) continue;
         const T::Threat* t = T::by_token(u.ability);
+        // Telekinesis' visual trail cannot cause a second hit.
+        if (t && t->delivery == T::Delivery::Unit) continue;
         Flying f;
+        if (t && t->delivery == T::Delivery::Homing && t->has(T::Flag::Item)) {
+            if (!game::server::projectile_targets(u.handle, me.handle)) continue;
+            f.target = me.handle;
+        }
         f.at = u.origin;
         f.velocity = u.velocity;
+        f.launch_speed = u.speed;
         if (u.lifetime > 0 && u.born > 0) f.life = std::max(0.f, u.born + u.lifetime - w.clock);
         if (t && t->tracking > 0 && u.born > 0) f.tracking = std::max(0.f, u.born + t->tracking - w.clock);
         Danger d;

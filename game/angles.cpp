@@ -17,6 +17,15 @@ float wrap180(float d) {
     return d;
 }
 
+void rebase_move(float from_yaw, float to_yaw, float& forward, float& left) {
+    const float d = wrap180(from_yaw - to_yaw) * kRad;
+    const float f = forward * std::cos(d) - left * std::sin(d);
+    const float l = forward * std::sin(d) + left * std::cos(d);
+    const float scale = std::fmax(1.f, std::fmax(std::fabs(f), std::fabs(l)));
+    forward = std::fabs(f) < 1e-6f ? 0 : f / scale;
+    left = std::fabs(l) < 1e-6f ? 0 : l / scale;
+}
+
 V3 forward(Angles a) {
     const float cp = std::cos(a.pitch * kRad);
     return {cp * std::cos(a.yaw * kRad), cp * std::sin(a.yaw * kRad), -std::sin(a.pitch * kRad)};

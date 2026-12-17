@@ -42,6 +42,7 @@ bool minimap_installed();
 bool netmsg_install();
 bool netmsg_installed();
 // Each player pawn's outline decision (app/outline.cpp), found once client.dll is up.
+void scene_install();
 bool outline_install();
 bool outline_installed();
 

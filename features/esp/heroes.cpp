@@ -2,7 +2,6 @@
 // stick figure on each hero in this frame's world. What it decides lives
 // here; how things look is marks.cpp; where a hero is, game/screen.
 #include "core/clock.h"
-#include "features/esp/edit.h"
 #include "features/esp/elements.h"
 #include "features/esp/marks.h"
 #include "features/esp/settings.h"
@@ -45,11 +44,6 @@ void draw_hero(gfx::Renderer& r, const game::Frame& f, const game::Hero& h, game
     const float metres = metres_to(*f.world, h);
     Items items;
     items_for(r, h, b, metres, f.world->clock, items);
-    // With the menu open they can be dragged on the hero (features/esp/edit).
-    if (edit::live()) {
-        edit::seen(h.handle, b, items);
-        edit::adjust(items);
-    }
     draw_elements(r, h, b, c, metres, f.world->clock, items);
 }
 

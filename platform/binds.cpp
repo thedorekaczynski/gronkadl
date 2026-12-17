@@ -25,7 +25,8 @@ bool set(cfg::Bool* target, int vk, Mode mode) {
             g_binds[at] = g_binds[--g_n];
         }
     } else if (at >= 0) {
-        g_binds[at].vk = vk; g_binds[at].mode = mode; g_binds[at].down = false;
+        if (g_binds[at].mode == Mode::Hold && g_binds[at].down) target->set(g_binds[at].before);
+        g_binds[at] = Bind{target, vk, mode};
     } else if (g_n < kMax) {
         g_binds[g_n++] = Bind{target, vk, mode};
     } else {
@@ -36,23 +37,34 @@ bool set(cfg::Bool* target, int vk, Mode mode) {
 }
 
 std::span<const Bind> all() { return {g_binds, (size_t)g_n}; }
-void clear() { AcquireSRWLockExclusive(&g_lock); g_n = 0; ReleaseSRWLockExclusive(&g_lock); }
+void clear() {
+    AcquireSRWLockExclusive(&g_lock);
+    for (int i = 0; i < g_n; ++i) step(g_binds[i], false, false);
+    g_n = 0;
+    ReleaseSRWLockExclusive(&g_lock);
+}
 
-void tick(bool suppressed) {
+void step(Bind& b, bool pressed, bool allowed) {
+    if (!pressed) b.wait_release = false;
+    else if (!allowed) b.wait_release = true;
+    const bool down = pressed && allowed && !b.wait_release;
+    if (down == b.down) return;
+    b.down = down;
+    if (b.mode == Mode::Toggle) {
+        if (down) b.target->toggle();
+    } else if (down) {
+        b.before = b.target->get();
+        b.target->set(true);
+    } else {
+        b.target->set(b.before);
+    }
+}
+
+void tick(bool suppressed, Allowed allowed) {
     AcquireSRWLockExclusive(&g_lock);
     for (int i = 0; i < g_n; ++i) {
         Bind& b = g_binds[i];
-        const bool down = !suppressed && (GetAsyncKeyState(b.vk) & 0x8000) != 0;
-        if (down == b.down) continue;
-        b.down = down;
-        if (b.mode == Mode::Toggle) {
-            if (down) b.target->toggle();
-        } else if (down) {
-            b.before = b.target->get();
-            b.target->set(true);
-        } else {
-            b.target->set(b.before);
-        }
+        step(b, (GetAsyncKeyState(b.vk) & 0x8000) != 0, !suppressed && (!allowed || allowed(b.target->path())));
     }
     ReleaseSRWLockExclusive(&g_lock);
 }

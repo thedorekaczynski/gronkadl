@@ -79,6 +79,8 @@ struct Command {
     // Whether this command holds ability slot 0-3's key (the held plane, as
     // the game built it or as written since).
     bool holds_ability(int slot) const;
+    bool ability_input = false;    // current ability input owns this command's aim
+    bool defended = false;         // another assist already covered this command
     bool moved = false;            // set_move wrote this call
     // Presses the primary attack (IN_ATTACK) in this command, held and as a
     // new press, in both button records. The game decides whether it fires.

@@ -142,226 +142,119 @@ start. The hideout's own Abrams stands still.
 
 ## Tasks
 
-The one list. Delete an item when it lands; the code and
-docs/architecture.md describe what exists.
+Checked boxes cover implementation and offline tests. Open boxes describe
+the remaining observations needed to establish behavior in a match.
+Keep private requests and review artifacts in the ignored local notes.
 
-### Goal
+### Input, prediction and diagnostics
 
-Finish every item below, one after another, without stopping between
-them. Stop only when each has landed or is blocked on something only the
-owner can do; name the block and go on to the next.
+- [x] [Sleep Dagger and cast requests](docs/casting.md). Check delay,
+  speed, drop and radii. Refresh the aim point and prediction marker
+  through windup. Simulate stops, turns and reversals.
+- [x] With Visible only, check the path for walls and crossing troopers.
+  Cancel on target loss. Never redirect a pending cast to a new victim.
+  Give brief feedback and allow a fresh press.
+- [x] Keep Sure hits only optional. Pass Tab upgrades and Alt manual
+  input through. With no hero candidate, allow an objective throw.
+  Let a held unsafe request wait and cancel it on release.
+- [x] Separate pSilent, Steer camera and Wait for crosshair. Preserve
+  movement direction on command turns. Give ability input priority
+  over gun aim and trigger while firing.
+- [x] Scope binds and the keybind display to the active hero. Restore
+  held switches on a hero change. Check Ivy's Stone Form binding
+  outside Ivy's kit.
+- [x] Keep changing ability values in probes. Throttle formula warnings
+  and sample the logging stress test after the producers finish.
+- [x] Add a 0 to 500 ms Active Reload delay, bounded by the safe window.
+  Cover weapon changes, missing weapons, respawn and clock corrections.
+- [ ] In a separate sandbox session, compare pSilent, Steer camera and
+  Wait for crosshair at short and long range. Check turning during fire,
+  a stationary objective, Tab upgrades, repeated presses while spraying,
+  a target leaving cover, a crossing trooper and a target stopping during
+  windup. Compare the last marker with the actual release direction.
+  Include a direct shot at Bebop, a walker near an enemy and a turn
+  while holding forward. Compare strict and ordinary prediction.
+- [ ] Check Active Reload across interrupted reloads and a respawn.
+  Verify the underlying cause of the intermittent missed press.
+- [ ] Check Ivy's held bind while switching heroes. Measure message
+  drops over a full match and identify any remaining noisy sources.
 
-1. Take the next item that can be done now, build work first. A "Live"
-   item needs a sandbox match: `tools\live.ps1 reload`, then its tests.
-2. Source of truth first (Rules above). When the owner states how the game
-   behaves, test it in the match at once, through the Developer probes
-   and `live.ps1 console`. Whether an ability can be cast comes from the
-   game's own check (`game/orders` through `values::ready`), never a
-   cooldown test of our own.
-3. Build it in the right layer: shared logic once in `game/` or
-   `features/combat/`, a feature in its own folder.
-4. QA it (Build and test above); run the long QA in the background and keep
-   working meanwhile; look at every new or changed shot.
-5. Update this list: delete what landed, rewrite what moved (what is left,
-   what is unknown). Update docs/ to match.
-6. Commit with a conventional prefix, push to the open pull request's
-   branch and bring its description up to date. Never push to master,
-   merge or force-push without the owner's word.
+### 1. Dodge decisions and Enemy attacks
 
-When the list is done or every item left is blocked: a report of what
-landed (commits), what is blocked and why, and the live checks still
-owed.
+- [x] [Attack classifications and protective windows](docs/dodge.md).
+  The dash and grid share the straight-shot rule. Tests cover all seven
+  tracked items, a first movement sample, changing distance, mismatched
+  victim and serial, expiry, Wraith's cast deadline and visual trail.
+  Check the start and end of all seven modeled windows and overlapping
+  threats. Keep conditional defenses and unknown ground placement separate.
+- [x] Group eligible attacks by current enemies or a selected hero,
+  tracked items and other shop items. Keep Street Brawl items out of
+  regular choices. Review empty, selected, partial and full rosters,
+  both menu scales, tooltips, selection and reset. Use the hero names
+  in Set for and show full ability names on the cards. Check Dash
+  and all seven defenses individually.
+- [ ] Compare predicted contact with actual impact for Cursed Relic,
+  Disarming Hex, Rusted Barrel, Decay, Focus Lens, Slowing Hex and Spirit
+  Sap. Include close launches, strafing and a teammate beside the victim.
+  Verify the first observable projectile tick and Wraith's stored target
+  across turns and range changes. Compare a genuine straight shot.
+- [ ] Measure protected ticks for Ivy, Mirage, Calico, Pocket, Dynamo,
+  Mina and Yamato. Include obstacles, interrupted casts, cooldowns,
+  early exits, existing invulnerability and effects that bypass it.
+  Require phase evidence before expanding to Apollo or Ethereal Shift.
 
-### Combat and HUD
+### 2. Counterspell and parry
 
-- **Live active reload**: built and unit-tested (Combat / Trigger, Reload),
-  not yet seen in a match: with the Active Reload item, every reload hit
-  (the game's own success effect), Developer / Probes / Reload showing the
-  window and the command's time. Unknown until then: whether the local
-  pawn's m_flSimulationTime plus a tick is the time the server judges the
-  press by (the client compares against its global current time, which
-  isn't read).
-- **Live crosshair**: built and harness-rendered (Visuals / Crosshair), not
-  yet seen in a match: the ring against where shots land (`firetest` with
-  the ring on), Developer / Probes / Crosshair against the game's own
-  crosshair as it opens, and a shotgun's circle. Unknown until then:
-  whether pellets scatter past the cone (`m_flPelletScatterFactor`).
-- **Live parry**: built and unit-tested (Combat / Parry, docs/parry.md),
-  not yet seen in a match: Developer / Probes / Game / Server ready in the
-  sandbox; Parry / Incoming naming an enemy's light, heavy and slide dash
-  at us with its timing, and a hit queued on us; the press starting a parry
-  (m_flParryStartTime) and the hit blocked. Test with an enemy mimic bot
-  (it copies your melee back at you) and the gym bot. Unknown until then: whether a
-  parry stops Puddle Punch, and whether a dash collects along the
-  attacker's facing or its m_vGoalDir.
-- **Live Backtrack**: built and unit-tested (Combat / Aim, Backtrack;
-  docs/lagcomp.md), the server honouring a moved tick proven by
-  `live.ps1 backtest` (moved 4/4 hit, unmoved 1/4). Not yet seen: the aim
-  option itself firing at a hero that just went behind cover and hitting,
-  Aim / Backtrack holding the shot. Unknown until then: whether the server
-  rewinds across a teleport (one test shot across the drill's teleport
-  missed; backtrack never shoots across one), and the latency it subtracts
-  (two ticks kept off the window's edge).
-- **Live received messages**: built and unit-tested (`game/netmsg`,
-  docs/netmsg.md; Developer / Probes / Net). Seen in a match: troopers' and
-  a bot hero's GE_FireBullets read and decoded (hundreds, none refused).
-  Not yet seen: an enemy ability fired as a bullet (its message's
-  ability_as_bullet, the ability matched to the shooter's slot, the dash
-  dodge answering it), GE_RemoveBullet, and the MeleeHit, AbilityNotify,
-  ImportantAbilityUsed and AbilityInterrupted user messages (a melee
-  pressed from the console with `+attack2` didn't swing: the melee key's
-  command is unknown).
-- **Live ground orbs and owl**: built and harness-rendered (Visuals /
-  World), not yet seen in a match: ground orbs under dead troopers, gone
-  when taken; an enemy Grey Talon's owl drawn as the Guided Owl icon while
-  it flies (Developer / Probes / ESP and Game / Roster count them).
-- **Live upgrade pips**: built, unit-tested and harness-rendered (Visuals /
-  Players, Ability cooldowns' gear), not yet seen in a match: Developer /
-  Probes / Abilities / Your upgrade tiers against the game's own upgrade
-  marks as you buy each tier, and an enemy bot's pips as it buys its own.
-- **Live minimap**: built and unit-tested (Visuals / World), not yet seen
-  in a match: enemies on the game's map where they are, the death marker
-  on a dead one, the icon back after a respawn, Developer / Minimap counting
-  edits and every one put back. Unknown until then: whether the client is
-  sent enemy pawns it can't see (if not, it shows no more than the game
-  does), and whether the game's own targeting rules still hide some.
-- **Live dash dodge**: built and unit-tested (Combat / Dodge, Dash;
-  `features/dodge`, `features/combat/sidestep`), not yet seen in a match:
-  a bot Bebop's Grapple Arm dashed out of sideways, Developer / Probes /
-  Abilities / Dash dodge naming it and the way; the card's Now line against
-  your stamina, a stun and a slow that disables dashing; no press without
-  stamina. Unknown until then: whether IN_INNATE_1 is the button the dash
-  key sends (inferred from the enum and `+in_innate1`), whether the dash
-  takes its direction from the move keys written with the press, and
-  whether the stat calculator's EGroundDashDistanceInMeters carries a
-  slow's cut (the dash is counted at the shortest a slow can leave it
-  either way).
-- **Live invulnerable and invisible**: built and unit-tested (Aim and
-  Trigger: Skip invisible heroes, Skip what bullets can't hurt; the cast
-  assist leaves out who its ability can't hurt; Visuals / Players,
-  Invulnerable, invisible), not yet seen in a match: an enemy bot under an
-  invisibility left out and marked Invisible, and one in Stone Form marked
-  Invulnerable. Unknown until then: whether the client is sent an
-  invisible enemy's states at all.
-- **Dodge by moving, what is known** (for the dash and anything after it):
-  - Ability bullets: one `CCitadelBulletManager` (its RTTI vtable), a map
-    of handlers, each with a vector of live `CCitadel_Bullet_Base`; a bullet
-    exists from its GE_FireBullets message at age 0 (no catch-up) and holds
-    shooter, ability handle, origin, direction, speed, gravity, range,
-    lifetime and age. Objects are recycled: key one by pointer and creation
-    tick.
-  - What hits us: a sphere of the bullet's radius swept against our
-    hitboxes; bullets skip the shooter's team by collision layer.
-  - Projectile launch: the aim raised by its vertical bias, velocity =
-    forward x speed + the view's up x up-speed, the start pulled back from
-    walls by its physics radius (the client's preview and the server agree).
-  - Dash: the Innate_1 slot (`IN_INNATE_1`, 1 << 44, inferred, untested),
-    1 stamina, about 394 u over 0.62 to 0.72 s; blocked by stun, immobilize,
-    sleep and movement restriction.
-  - Unproven: an enemy ability bullet or entity projectile seen live on the
-    client (the bots cast none in the run), homing targets (server only),
-    and which command the default roll key sends.
-- **Live chat from a script**: `game/chat` sends to the team and to
-  everyone in a match (`tools/live.ps1 console "!team ..." "!say ..."`).
-  Not yet seen: a line from chat-presets.lua itself, by its Send now button
-  and by its key, after it is turned on in the Library.
+- [x] Add optional Counterspell under Auto parry. Test ownership, item
+  cooldown, parry readiness, disables, existing protection, impact timing
+  and target confirmation. Share a per-command defense decision.
+- [x] Player ESP has a light-blue parry cooldown. Test the clock,
+  cooldown reduction, early reset, missing data and death.
+- [ ] Verify each [Counterspell candidate](docs/dodge.md#counterspell)
+  against a real effect, including partial damage, debuffs and follow-up
+  hits. Check the parry timer on both a successful and missed parry,
+  then confirm when the next parry becomes available.
 
-### Hero assists
+### 3. Grey Talon and Vindicta
 
-Every setting is per ability, on its card on its hero's page (Heroes):
-nothing is shared. Built and unit-tested, not yet tried in a match: the
-aimed-ability cast (`features/abilities/cast.cpp`), Assassinate (`snipe`),
-Killing Blow (`blow`), the marks over enemies (`marks`), Stone Form at her
-live MoveSpeedMax, and spirit damage after resist and barrier
-(`features/combat/damage`). How each ability works: its study in
-docs/abilities. Left:
+- [x] Guided Owl marks and named alerts require a ready owl. Red means
+  lethal now. Orange means within the adjustable HP buffer (100 default,
+  0 to 500). Distance applies to marks and alerts. Check range, execute
+  boundaries, barriers, resistance, immunity, unknown values, repeat
+  suppression and immediate promotion from orange to red.
+- [x] Keep [Assassinate](docs/abilities/hornet.md) to regression coverage.
+  Use scaled values with the health margin and strict bonus threshold.
+  Trigger and Kill charge share body damage math. Preserve Hold shots
+  until lethal at full charge. No additional boon multiplier assumed.
+- [ ] Confirm Owl alerts at map distance with and without the distance
+  label and verify actual damage against equipped targets.
 
-- **Live cast test**: `tools/live.ps1 casttest [slot] [casts]` run on Haze
-  (Sleep Dagger, slot 1) and Shiv (Serrated Knives, slot 1); Grey Talon's
-  Charged Shot (hold to keep, release to fire, aimed at the release) through
-  the same press; Bebop's Grapple Arm with Yaw only in pSilent, cast only
-  once your own pitch is on them.
-- **Live hero runtimes**: in a match, each mark against the game (an enemy
-  marked lethal dies to the hit; Executable against the game's own "can
-  kill"); Assassinate firing on the scoped attack (the attack button is
-  inferred from the cast button hint) in Trigger and pSilent; Killing Blow's
-  pSilent press steering the leap. Developer / Abilities (Marks, Assassinate,
-  Killing Blow) say what each is doing.
-- **Enemy resist**: whether the client's stat calculator gives an enemy's
-  ETechArmorDamageReduction from their items is unknown until a bot holds
-  items (each mark's setting says so). Not in the damage: the caster's resist
-  pierce (MODIFIER_VALUE 35) and the target's taken increases and reductions
-  (the aggregators' rules aren't decoded).
-- **Live Steer camera**: the turn through the game's SetViewAngles, seen in
-  a match (smooth, onto the target, mouse still in charge).
-- **Live guard dodges**: built and unit-tested (Combat / Dodge, Stone Form
-  and Dust Devil; `features/combat/guards`; docs/abilities/tengu.md and
-  mirage.md), not yet seen dodging in a match: with each on, a Wraith bot's
-  Telekinesis, a Knockdown from a bot holding it (`shop give`), and Lash's
-  Death Slam each met before they land (Dust Devil also against Abrams'
-  Shoulder Charge, which only disables), Developer / Probes / Abilities /
-  Stone Form dodge and Dust Devil dodge naming each cast and its time.
-  Seen: Dust Devil's live cover (0.13 s to 0.95 s) and the game's own cast
-  check refusing it on cooldown. Unknown until then: whether an entity
-  projectile's m_abilityID is the token of its ability's name (an unmatched
-  one isn't dodged), and how close the forecast lands to the server's own
-  hit time.
-- **The cast check under a disable**: `game/orders` (Developer / Probes /
-  Abilities / Can cast, slot 1..4) runs each class's own rules through the
-  ability's vtable. Seen in a match: ready, in cooldown, and Djinn's Mark
-  not active until Mirage's shots mark an enemy, then ready. Not yet seen:
-  a slot refused for a stun, a silence or another cast in progress; Djinn's
-  Mark's icon lit while the check says ready, and its press dealing the
-  marks' damage (two presses through `live.ps1 console` dealt none).
-- **Live ready marks**: built and harness-rendered (each aimed card's Ready
-  mark, its gear's Only when it kills), not yet seen in a match: the green
-  icon over an enemy exactly while the cast assist would cast and land (in
-  range, in sight, sure with Sure hits only), gone on cooldown; with Only
-  when it kills, a Sleep Dagger marked lethal killing. `lethal-dagger.lua`
-  against the same enemies.
-- **Paradoxical Swap's reach**: its card leads the swap as an ability
-  bullet (3500 u/s, radius 32.4); the bullet record's range is 10000 u.
-  The server sends each fired bullet its own max range (CMsgFireBullets
-  max_range), and Swap's target check has no distance test; whether that
-  max range is its 25 m AbilityCastRange is unproven. One Swap cast in a
-  match settles it (the client's bullet holds its range); until then a
-  target past 25 m can be cast at.
+### 4. Chams and visual settings
 
-### Live ability values and prediction
+- [x] Restore the two [model passes](docs/chams.md) and separate red
+  behind-wall color. Test material choices, teammate selection, untouched
+  originals, oversized batches and the scene layout. Review preview
+  occlusion and the separate Outline fill controls for opacity and health.
+- [x] Reorganize Visuals / Players / ESP. Keep a centered preview on
+  the left, Appearance and Labels and cooldowns on the right. Put filters
+  and colors under the Player ESP gear. Allow dragging only in the menu.
+  Check health number, name and bar placement and switching heroes.
+- [x] Check for scrolling on Players, Chams, World and the six-enemy
+  Dodge page at 75% and 100%. Keep the preview clear of the hero picker
+  with labels, portrait, cooldowns and distance enabled. Check all
+  hero pages for overflow at the default size.
+- [x] Visuals / World uses a folded map and pin for Minimap. Show
+  Our team only below Ground orbs and enable that filter by default.
+  Test both teams, unassigned drops and air orbs.
+- [ ] Confirm visible, partially obstructed and fully covered models with
+  actual scene geometry, saved colors and disable behavior. Check ground
+  drops from both teams with the filter on and off.
 
-Every number an assist or the ESP uses is the **current** one (spirit power,
-items, upgrades, every multiplier), or is labelled as the base. Where it
-comes from in the client: `docs/abilities/values.md`.
+### 5. Earlier open checks
 
-- **Live check of the values**: in a match, the Developer probes
-  (Abilities / Slot 1..4) against the game's own tooltip numbers, with spirit
-  power from items; Abilities / Formula check (the formula against the
-  evaluator on your own hero, docs/abilities/values.md) agreeing on every
-  value; and `dynamo-ult.lua` on Dynamo. Whether enemy item modifiers reach
-  the client is unproven until a bot holds items: unknown until then.
-- **Prediction for casts, live**: the lead through the cast delay and the
-  sure-hit gate (`features/combat/sure`, Sure hits only on each projectile
-  card) are built and unit-tested; the top speed it takes (run plus sprint,
-  units a second) matches the fastest your hero runs. Still to prove in a
-  match: `leadtest`, and `casttest` showing every cast the gate calls sure
-  hits. An entity projectile's speed is its
-  VData's, before the projectile speed modifiers; one that homes isn't led.
-- **Each hero's top speed, live**: Developer's top speed (run plus sprint
-  from the stat calculator) against how fast a bot of each hero really
-  runs, and again after a hero swap, so the sure-hit check never uses a
-  stale speed.
-
-### Items
-
-- **Live item prices**: each item's numbers and parts are in the generated
-  table; not yet seen in a match: `shop buy` of an item built from one you
-  hold, the log's "paid" equal to "the table's price" (items::cost_with),
-  and an item built from two held parts.
-- **Live script stats and items**: `game.stats` built and unit-tested, not
-  yet seen in a match: each hero's stats against the game's own stat panel,
-  and an enemy bot's items once it holds some.
-
-### Everything a user would expect
-
-- Walk every page, control and script API as a user would; anything that
-  looks like it should work and doesn't is listed here and built.
+- [ ] Compare spirit resistance before and after equipping a bot.
+  The client stat and barrier are required for an estimate. The readings
+  do not establish enemy item replication, pierce or incoming modifiers.
+- [ ] Compare Paradoxical Swap's fired max range with its 25 m cast
+  range, the 13 m upgrade and 10000-unit bullet record. Static data
+  alone cannot determine the fired value. Keep the limit unchanged.
