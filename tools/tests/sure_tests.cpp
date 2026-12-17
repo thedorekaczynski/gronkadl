@@ -101,7 +101,8 @@ GK_TEST(59, "sure hit: close and instant is sure, far is not") {
     // 1500 u, no delay: 0.43 s of flight.
     game::Hero far = hero({1500, 0, 0});
     dir = lead_dir(far, eye, f, 0, far.origin + V3{0, 0, 40});
-    check(cb::sure_hit(far, core, eye, dir, f, 0, e, r, s) && !s.sure(), "1500 u: not sure", "%d of %d", s.hits, s.ways);
+    const bool far_hit = cb::sure_hit(far, core, eye, dir, f, 0, e, r, s);   // before the check, which prints s
+    check(far_hit && !s.sure(), "1500 u: not sure", "%d of %d", s.hits, s.ways);
     check(s.clearance < 0, "a miss shows as a negative clearance", "%.1f", s.clearance);
 }
 
@@ -167,7 +168,7 @@ GK_TEST(59, "sure hit: a jump is a way out of a low shot") {
     check(cb::sure_hit(h, cb::core_of(h), eye, unit(h.origin + V3{0, 0, 14} - eye), f, 0, e, r, s), "runs");
     check(!s.sure() && std::strncmp(s.miss, "if they jump", 12) == 0, "the jump gets out", "%s", s.miss);
     e.jump = 0;
-    check(cb::sure_hit(h, cb::core_of(h), eye, unit(h.origin + V3{0, 0, 14} - eye), f, 0, e, r, s) && s.sure(),
-          "without the jump it is sure", "%d of %d (%s)", s.hits, s.ways, s.miss);
+    const bool level = cb::sure_hit(h, cb::core_of(h), eye, unit(h.origin + V3{0, 0, 14} - eye), f, 0, e, r, s);
+    check(level && s.sure(), "without the jump it is sure", "%d of %d (%s)", s.hits, s.ways, s.miss);
     check(s.ways == 18, "and the jumps aren't counted", "%d", s.ways);
 }

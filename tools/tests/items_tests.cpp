@@ -49,8 +49,8 @@ GK_TEST(104, "items: by name and by id find the same row") {
 GK_TEST(104, "items: each item's own numbers and the items it builds from") {
     const items::Item* a = items::by_name("upgrade_high_velocity_mag");
     float speed = 0;
-    check(a && items::property(*a, "BonusBulletSpeedPercent", speed) && speed == 45,
-          "High-Velocity Rounds: BonusBulletSpeedPercent 45, from its VData", "%.1f", speed);
+    const bool has = a && items::property(*a, "BonusBulletSpeedPercent", speed);   // before the check, which prints it
+    check(has && speed == 45, "High-Velocity Rounds: BonusBulletSpeedPercent 45, from its VData", "%.1f", speed);
     bool provides = false;
     if (a)
         for (const items::Property& p : items::properties(*a))

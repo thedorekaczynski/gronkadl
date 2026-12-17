@@ -13,9 +13,14 @@ using namespace gk::test;
 
 GK_TEST(86, "properties: the VData's text values") {
     float v = 0;
-    check(game::properties::parse("0.2", v) && std::fabs(v - .2f) < 1e-6f, "a plain number", "%g", v);
-    check(game::properties::parse("8m", v) && std::fabs(v - 8 * 39.37f) < 1e-3f, "metres become units", "%g", v);
-    check(game::properties::parse("5.75m", v) && std::fabs(v - 226.4f) < .1f, "Stone Form's stun radius", "%g", v);
+    // Each parsed before the check that prints v: a call's arguments may be
+    // evaluated in any order.
+    bool ok = game::properties::parse("0.2", v);
+    check(ok && std::fabs(v - .2f) < 1e-6f, "a plain number", "%g", v);
+    ok = game::properties::parse("8m", v);
+    check(ok && std::fabs(v - 8 * 39.37f) < 1e-3f, "metres become units", "%g", v);
+    ok = game::properties::parse("5.75m", v);
+    check(ok && std::fabs(v - 226.4f) < .1f, "Stone Form's stun radius", "%g", v);
     check(game::properties::parse("-65", v) && v == -65, "negative");
     check(!game::properties::parse("1.5x", v), "an unknown suffix is refused");
     check(!game::properties::parse("", v) && !game::properties::parse("m", v), "nothing is refused");

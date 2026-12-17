@@ -102,11 +102,16 @@ GK_TEST(101, "chat: the channel, as the chat box builds it") {
 
 GK_TEST(101, "chat: a line is cleaned, not rewritten") {
     std::string out;
-    check(chat::clean("gg wp", out) && out == "gg wp", "as typed", "%s", out.c_str());
-    check(chat::clean("a\"; quit", out) && out == "a\"; quit", "quotes and semicolons stay: it isn't a console line", "%s",
-          out.c_str());
-    check(chat::clean("one\ntwo\r\x01", out) && out == "onetwo", "control characters dropped", "%s", out.c_str());
-    check(chat::clean("   spaced   ", out) && out == "spaced", "trimmed", "%s", out.c_str());
+    // Each line is cleaned before its check, which prints `out`: a call's
+    // arguments may be evaluated in any order.
+    bool ok = chat::clean("gg wp", out);
+    check(ok && out == "gg wp", "as typed", "%s", out.c_str());
+    ok = chat::clean("a\"; quit", out);
+    check(ok && out == "a\"; quit", "quotes and semicolons stay: it isn't a console line", "%s", out.c_str());
+    ok = chat::clean("one\ntwo\r\x01", out);
+    check(ok && out == "onetwo", "control characters dropped", "%s", out.c_str());
+    ok = chat::clean("   spaced   ", out);
+    check(ok && out == "spaced", "trimmed", "%s", out.c_str());
     check(!chat::clean("  \n ", out), "nothing left: nothing sent");
     check(!chat::clean("", out), "an empty line: nothing sent");
     // Too long: cut at a character, not inside one (each "é" is two bytes).

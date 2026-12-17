@@ -85,8 +85,9 @@ GK_TEST(95, "script header: fields and permissions") {
 
 GK_TEST(95, "script net: addresses") {
     std::string host, path, error;
-    check(script::net::parse_url("https://API.coingecko.com/api/v3/x?y=1#frag", host, path, error) &&
-              host == "api.coingecko.com" && path == "/api/v3/x?y=1",
+    // Parsed before the check: its arguments may be evaluated in any order.
+    const bool parsed = script::net::parse_url("https://API.coingecko.com/api/v3/x?y=1#frag", host, path, error);
+    check(parsed && host == "api.coingecko.com" && path == "/api/v3/x?y=1",
           "host lower-cased, query kept, fragment dropped", "%s %s", host.c_str(), path.c_str());
     check(script::net::parse_url("https://example.org", host, path, error) && path == "/", "no path is /");
     check(script::net::parse_url("https://example.org:443/a", host, path, error) && host == "example.org", "port 443 is https's");
@@ -112,12 +113,16 @@ GK_TEST(95, "script vm: the sandbox has no files, processes or debug, and its li
     script::Vm vm({16u << 20, .05, .5});
     vm.seal();
     std::string error;
-    check(run(vm, "assert(io == nil and os == nil and debug == nil and require == nil and loadstring == nil and dofile == nil)", error),
-          "io, os, debug, require, loadstring, dofile: none", "%s", error.c_str());
+    // Each chunk runs before the check that prints its error: a call's
+    // arguments may be evaluated in any order.
+    bool ok = run(vm, "assert(io == nil and os == nil and debug == nil and require == nil and loadstring == nil and dofile == nil)", error);
+    check(ok, "io, os, debug, require, loadstring, dofile: none", "%s", error.c_str());
     check(!run(vm, "string.upper = nil", error), "a library can't be changed");
     check(!run(vm, "math.pi = 3", error), "nor a value in one");
-    check(run(vm, "x = 1; assert(x == 1)", error), "its own globals are its own", "%s", error.c_str());
-    check(run(vm, "assert(string.format('%05.1f', 3.14159) == '003.1')", error), "the string library works", "%s", error.c_str());
+    ok = run(vm, "x = 1; assert(x == 1)", error);
+    check(ok, "its own globals are its own", "%s", error.c_str());
+    ok = run(vm, "assert(string.format('%05.1f', 3.14159) == '003.1')", error);
+    check(ok, "the string library works", "%s", error.c_str());
 }
 
 GK_TEST(95, "script vm: memory and time are capped") {
@@ -128,7 +133,8 @@ GK_TEST(95, "script vm: memory and time are capped") {
         const bool ok = run(vm, "local t = {} for i = 1, 1e7 do t[i] = string.rep('x', 64) .. i end", error);
         check(!ok && error.find("memory") != std::string::npos, "past the cap: an out-of-memory error", "%s", error.c_str());
         check(vm.memory() <= vm.memory_cap(), "and it never went over", "%zu of %zu", vm.memory(), vm.memory_cap());
-        check(run(vm, "y = 2", error), "the VM still works after", "%s", error.c_str());
+        const bool after = run(vm, "y = 2", error);
+        check(after, "the VM still works after", "%s", error.c_str());
         check(vm.memory() < vm.memory_cap() / 2, "with what the failed chunk built collected", "%zu", vm.memory());
     }
     {
@@ -142,7 +148,9 @@ GK_TEST(95, "script vm: memory and time are capped") {
         check(took < .5, "close to its budget", "%.3f s", took);
         check(run(vm, "function f() local n = 0 while true do n = n + 1 end end", error), "a function that would loop loads");
         const double t1 = now();
-        check(!vm.call("f", error) && now() - t1 < .3, "and a call to it is stopped at the call budget", "%s", error.c_str());
+        const bool called = vm.call("f", error);
+        const double call_took = now() - t1;
+        check(!called && call_took < .3, "and a call to it is stopped at the call budget", "%s", error.c_str());
     }
 }
 
@@ -155,20 +163,29 @@ GK_TEST(95, "script store: keyed values survive a reload, logs keep their order"
     std::string error;
     {
         script::Store s(dir);
-        check(s.load(error), "an empty folder is an empty store", "%s", error.c_str());
-        check(s.set("p:76561190000000001", {{"names", {"Jerry", "Jer"}}, {"matches", 3}}, error), "a record is set", "%s", error.c_str());
+        // Each call before the check that prints its error: a call's
+        // arguments may be evaluated in any order.
+        bool ok = s.load(error);
+        check(ok, "an empty folder is an empty store", "%s", error.c_str());
+        ok = s.set("p:76561190000000001", {{"names", {"Jerry", "Jer"}}, {"matches", 3}}, error);
+        check(ok, "a record is set", "%s", error.c_str());
         check(s.set("count", 7, error) && s.set("gone", "x", error), "two more");
         check(s.set("gone", nullptr, error) && !s.get("gone"), "null removes");
         check(!s.set("", 1, error), "an empty key is refused");
-        check(s.flush(error), "it writes", "%s", error.c_str());
+        ok = s.flush(error);
+        check(ok, "it writes", "%s", error.c_str());
         check(!s.dirty() && exists((dir / "store.json").string()), "store.json is there");
         check(!exists((dir / "store.json.tmp").string()), "and no temporary file is left behind");
-        for (int i = 0; i < 30; ++i) check(s.append("matches", {{"n", i}}, error), "append", "%s", error.c_str());
+        for (int i = 0; i < 30; ++i) {
+            ok = s.append("matches", {{"n", i}}, error);
+            check(ok, "append", "%s", error.c_str());
+        }
         check(!s.append("bad name!", 1, error), "a log name with odd characters is refused");
     }
     {
         script::Store s(dir);
-        check(s.load(error), "it reads back", "%s", error.c_str());
+        const bool ok = s.load(error);
+        check(ok, "it reads back", "%s", error.c_str());
         const nlohmann::json* p = s.get("p:76561190000000001");
         check(p && (*p)["matches"] == 3 && (*p)["names"][1] == "Jer", "the record is as it was");
         check(s.get("count") && *s.get("count") == 7 && !s.get("gone"), "and the rest");
@@ -801,9 +818,11 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
     std::vector<nlohmann::json> rows;
     std::string error;
     script::Store met(dir / "data" / "met-before");
-    check(met.load(error) && met.get("p:76561190000000002"), "met-before recorded the players", "%s", error.c_str());
-    check(met.tail("matches", 5, rows, error) && rows.size() == 1, "and logged the match once, through the reload",
-          "%zu", rows.size());
+    // Each call before the check that prints what it wrote.
+    const bool loaded = met.load(error);
+    check(loaded && met.get("p:76561190000000002"), "met-before recorded the players", "%s", error.c_str());
+    const bool tailed = met.tail("matches", 5, rows, error);
+    check(tailed && rows.size() == 1, "and logged the match once, through the reload", "%zu", rows.size());
 
     script::net::fake(nullptr);
     values = {};

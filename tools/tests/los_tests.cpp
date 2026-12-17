@@ -67,7 +67,8 @@ GK_TEST(84, "trace: the chain on the installed client.dll") {
     check(sized == 6, "the other six start where the graph says, at their recorded size (chained entries included)",
           "%d of 6", sized);
     const char* why = "";
-    check(trace::intact(img.m, c, &why), "and the watchdog finds it intact", "%s", why);
+    const bool held = trace::intact(img.m, c, &why);   // before the check, which prints why
+    check(held, "and the watchdog finds it intact", "%s", why);
 }
 
 GK_TEST(84, "trace: a relink is accepted on structure, a change isn't") {
@@ -90,7 +91,8 @@ GK_TEST(84, "trace: a relink is accepted on structure, a change isn't") {
           trace::proof_name(c.proof), c.why);
     const char* why = "";
     img.copy[img.in_copy(real.shape) - img.c.base + 0x20] ^= 0x11;
-    check(!trace::intact(img.c, c, &why), "the watchdog sees code change after that", "%s", why);
+    const bool still = trace::intact(img.c, c, &why);
+    check(!still, "the watchdog sees code change after that", "%s", why);
 
     // Any other byte is a real change, at the same size.
     img.duplicate();

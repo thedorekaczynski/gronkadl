@@ -15,8 +15,8 @@ GK_TEST(57, "angles: the game's convention, both ways") {
     check(angles_to(eye, {100, 0, 100}, a) && std::fabs(a.pitch) < 1e-4f && std::fabs(a.yaw) < 1e-4f,
           "straight ahead along +x is 0 / 0");
     check(angles_to(eye, {0, 100, 100}, a) && std::fabs(a.yaw - 90) < 1e-3f, "+y is yaw 90");
-    check(angles_to(eye, {100, 0, 0}, a) && std::fabs(a.pitch - 45) < 1e-3f, "below is positive pitch", "%.2f",
-          a.pitch);
+    const bool below = angles_to(eye, {100, 0, 0}, a);   // before the check, which prints a.pitch
+    check(below && std::fabs(a.pitch - 45) < 1e-3f, "below is positive pitch", "%.2f", a.pitch);
     check(!angles_to(eye, eye, a), "a point on the eye has no angles");
 
     // angles_to and forward invert each other.
@@ -57,8 +57,8 @@ GK_TEST(57, "angles: wrapping and distance off the crosshair") {
 GK_TEST(57, "angles: the crosshair's ray against a box") {
     const V3 lo{90, -10, 0}, hi{110, 10, 72};
     float t = 0;
-    check(ray_box({0, 0, 36}, forward({0, 0}), lo, hi, &t) && std::fabs(t - 90) < 1e-3f, "a hit, at the near face",
-          "%.2f", t);
+    const bool hit = ray_box({0, 0, 36}, forward({0, 0}), lo, hi, &t);   // before the check, which prints t
+    check(hit && std::fabs(t - 90) < 1e-3f, "a hit, at the near face", "%.2f", t);
     check(!ray_box({0, 0, 36}, forward({0, 20}), lo, hi), "20 degrees off misses a 20-unit box at 100");
     check(!ray_box({0, 0, 36}, forward({0, 180}), lo, hi), "a box behind is not hit");
     check(!ray_box({0, 0, 100}, forward({0, 0}), lo, hi), "nor one below a level ray");
