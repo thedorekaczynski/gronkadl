@@ -152,6 +152,7 @@ void build(game::World& w) {
     // Souls a trooper left on the ground, and an enemy Grey Talon's owl overhead.
     const V3 ground[] = {{700, -340, 6}, {735, -310, 6}};
     for (const V3& o : ground) w.unit[w.units++] = unit(game::UnitKind::GroundOrb, o, false, 0);
+    w.unit[w.units++] = unit(game::UnitKind::GroundOrb, {700, 190, 6}, true, 0);
     w.unit[w.units++] = unit(game::UnitKind::Owl, {900, 260, 260}, true, 0);
 }
 

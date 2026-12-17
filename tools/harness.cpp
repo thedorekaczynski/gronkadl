@@ -209,7 +209,7 @@ struct Bench {
     }
 
     // Saves the frame, cropped to the menu window plus its shadow (or `crop`).
-    void shot(const char* name, Rect crop = {}) {
+    std::vector<uint8_t> shot(const char* name, Rect crop = {}) {
         if (crop.empty()) {
             // The window and anything open over it, plus room for shadows.
             Rect m = ui::menu_rect();
@@ -231,7 +231,7 @@ struct Bench {
         if (cw <= 0 || ch <= 0 || FAILED(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map))) {
             ++failures;
             fprintf(stderr, "  ! could not capture %s\n", name);
-            return;
+            return {};
         }
         std::vector<uint8_t> bgr((size_t)cw * ch * 3);
         for (int y = 0; y < ch; ++y) {
@@ -244,9 +244,10 @@ struct Bench {
         if (!save_png(file, bgr.data(), cw, ch)) {
             ++failures;
             fprintf(stderr, "  ! could not write %s\n", file);
-            return;
+            return {};
         }
         printf("  %s\n", file);
+        return bgr;
     }
 
     static bool save_png(const char* path, const uint8_t* bgr, int w, int h) {
@@ -1323,7 +1324,17 @@ int main(int argc, char** argv) {
                 b->set(true);
             esp::enemies_only.set(false);   // Dynamo too: an ally's cooldowns are all known
             ui::show_menu(false); B.frames(20);
-            B.shot("esp-world");
+            const auto own = B.shot("esp-world");
+            esp::own_ground.set(false);
+            B.frames(2);
+            const auto both = B.shot("esp-ground-both-teams");
+            esp::own_ground.reset();
+            B.frames(2);
+            const auto restored = B.shot("esp-ground-own-team");
+            if (own.empty() || both.empty() || own == both || own != restored) {
+                ++failures;
+                fprintf(stderr, "  ! ground orb filter did not change and restore the view\n");
+            }
             esp::box_style.set(1); esp::box_fit.set(1); esp::skeleton.set(false);
             B.frames(2);
             B.shot("esp-full-bounds");
