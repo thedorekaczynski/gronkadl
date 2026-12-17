@@ -13,7 +13,11 @@ if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
     if (-not $vs) { throw 'No MSVC x64 toolset found.' }
     $env:PATH = (Split-Path $vswhere -Parent) + ';' + $env:PATH
     foreach ($line in (& $env:ComSpec /d /c "call `"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set")) {
-        if ($line -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process') }
+        # Windows PowerShell deletes a variable when assigned an empty
+        # string. Leave inherited empty values alone, including Git options.
+        if ($line -match '^([^=]+)=(.+)$') {
+            [Environment]::SetEnvironmentVariable($matches[1], $matches[2], 'Process')
+        }
     }
     # The IDE's CMake and Ninja, when the developer environment did not add them.
     foreach ($tool in @('CMake\CMake\bin', 'CMake\Ninja')) {

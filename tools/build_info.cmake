@@ -6,7 +6,11 @@
 # rebuilds nothing. GK_GIT_DIRTY is a short hash of the uncommitted changes:
 # empty for a clean tree, and different for every different set of edits.
 execute_process(COMMAND git rev-parse --short=10 HEAD
-                WORKING_DIRECTORY ${SRC} OUTPUT_VARIABLE hash OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+                WORKING_DIRECTORY "${SRC}" OUTPUT_VARIABLE hash OUTPUT_STRIP_TRAILING_WHITESPACE
+                RESULT_VARIABLE git_status ERROR_VARIABLE git_error)
+if(NOT git_status EQUAL 0 AND EXISTS "${SRC}/.git")
+  message(WARNING "Could not read build revision (${git_status}) ${git_error}")
+endif()
 execute_process(COMMAND git diff HEAD -- .
                 WORKING_DIRECTORY ${SRC} OUTPUT_VARIABLE diff ERROR_QUIET)
 if(NOT hash)
