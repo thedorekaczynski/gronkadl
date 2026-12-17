@@ -106,6 +106,7 @@ build\gk_loader.exe --standin <scratch>    # the loader's load and unload, in th
 build\gk_loader.exe --look [exe]           # what the loader sees of the game, and whether it's up
 python tools\package.py <folder>           # the loader's folder (the loader, the build, its manifest); --check
 powershell -File tools\live.ps1 reload     # unload and inject the newest build into the running game
+python tools\ability_study.py --export --check  # compare ability sheets with fresh game data
 python tools\schema.py --check             # every field offset in the code against the installed client
 python tools\items.py --check              # the items table against the installed game's data
 python tools\threats.py --check            # how each ability and active item reaches an enemy, against the game's data
@@ -139,3 +140,61 @@ off: `console "sv_cheats 1" "givegold 5000"` for souls.
 A moving enemy to shoot at: in the hideout, `console "citadel_bot_drill 1"`
 spawns a bot drill target that flies, dives at you and goes back to its
 start. The hideout's own Abrams stands still.
+
+## Tasks
+
+These observations require a sandbox match. Keep each entry until the
+result has been recorded. Offline simulations alone cannot confirm it.
+
+### Input, prediction and diagnostics
+
+- [ ] In a separate sandbox session, compare pSilent, Steer camera and
+  Wait for crosshair at short and long range. Check turning during fire,
+  a stationary objective, Tab upgrades, repeated presses while spraying,
+  a target leaving cover, a crossing trooper and a target stopping during
+  windup. Compare the last marker with the actual release direction.
+  Include a direct shot at Bebop, a walker near an enemy and a turn
+  while holding forward. Compare strict and ordinary prediction.
+- [ ] Check Active Reload across interrupted reloads and a respawn.
+  Verify the underlying cause of the intermittent missed press.
+- [ ] Check Ivy's held bind while switching heroes. Measure message
+  drops over a full match and identify any remaining noisy sources.
+
+### 1. Dodge decisions and Enemy attacks
+
+- [ ] Compare predicted contact with actual impact for Cursed Relic,
+  Disarming Hex, Rusted Barrel, Decay, Focus Lens, Slowing Hex and Spirit
+  Sap. Include close launches, strafing and a teammate beside the victim.
+  Verify the first observable projectile tick and Wraith's stored target
+  across turns and range changes. Compare a genuine straight shot.
+- [ ] Measure protected ticks for Ivy, Mirage, Calico, Pocket, Dynamo,
+  Mina and Yamato. Include obstacles, interrupted casts, cooldowns,
+  early exits, existing invulnerability and effects that bypass it.
+  Require phase evidence before expanding to Apollo or Ethereal Shift.
+
+### 2. Counterspell and parry
+
+- [ ] Verify each [Counterspell candidate](docs/dodge.md#counterspell)
+  against a real effect, including partial damage, debuffs and follow-up
+  hits. Check the parry timer on both a successful and missed parry,
+  then confirm when the next parry becomes available.
+
+### 3. Grey Talon
+
+- [ ] Confirm Owl alerts at map distance with and without the distance
+  label and verify actual damage against equipped targets.
+
+### 4. Chams and visual settings
+
+- [ ] Confirm visible, partially obstructed and fully covered models with
+  actual scene geometry, saved colors and disable behavior. Check ground
+  drops from both teams with the filter on and off.
+
+### 5. Earlier open checks
+
+- [ ] Compare spirit resistance before and after equipping a bot.
+  The client stat and barrier are required for an estimate. The readings
+  do not establish enemy item replication, pierce or incoming modifiers.
+- [ ] Compare Paradoxical Swap's fired max range with its 25 m cast
+  range, the 13 m upgrade and 10000-unit bullet record. Static data
+  alone cannot determine the fired value. Keep the limit unchanged.

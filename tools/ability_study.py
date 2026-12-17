@@ -5,6 +5,7 @@ Reads the decompiled VData and the English localization, exported from the
 installed game (Source2Viewer-CLI):
 
     python tools/ability_study.py --export      # export into .research/vdata, then write
+    python tools/ability_study.py --check       # compare without rewriting the sheets
     python tools/ability_study.py               # write from what's already exported
 
 Each sheet holds, per signature ability (and each form's), what the data says:
@@ -21,6 +22,7 @@ import argparse
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -57,16 +59,65 @@ def clean(s: str) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-def fill(s: str, props: dict) -> str:
-    """{s:Prop} -> the property's base value, as the tooltip shows before scaling."""
+def substitute(text: str, values: dict[str, str], hero: str) -> str:
+    """Only use explicit property names and units supplied by the data."""
     def one(m):
-        p = props.get(m.group(1))
-        return str(p.get("m_strValue", "?")).strip('"') if isinstance(p, dict) else "{" + m.group(1) + "}"
-    return re.sub(r"\{s:(\w+)\}", one, s)
+        name = m[1]
+        value = hero if name == "hero_name" else values.get(name)
+        if not value:
+            return f"`{name}?`"
+        # The localization may supply the same unit as the data, e.g. 13m + m.
+        unit = re.match(r"(m|s|%)(?![A-Za-z])", text[m.end():])
+        if unit and value.endswith(unit[1]):
+            value = value[:-1]
+        return value
+
+    return re.sub(r"\{s:(\w+)\}", one, text)
+
+
+def fill(text: str, props: dict, hero: str) -> str:
+    values = {key: str(p["m_strValue"]).strip('"') for key, p in props.items()
+              if isinstance(p, dict) and p.get("m_strValue") is not None}
+    return substitute(text, values, hero)
 
 
 # ---- one ability ------------------------------------------------------------------------------
 STATES = re.compile(r"MODIFIER_STATE_\w+")
+
+
+def tier_description(text: str, tier: dict, props: dict, hero: str) -> str:
+    """Resolve a tier from its own rows, including explicit localization aliases."""
+    bonuses = {}
+    for row in tier.get("m_vecPropertyUpgrades", []) or []:
+        if not isinstance(row, dict):
+            continue
+        key, value = row.get("m_strPropertyName"), row.get("m_strBonus")
+        kind = row.get("m_eUpgradeType")
+        if not key or value is None or kind not in (None, "EAddToBase", "EAddToScale"):
+            continue
+        suffix = "_scale" if kind == "EAddToScale" else ""
+        prop = props.get(key) or {}
+        for name in (key, prop.get("m_strLocTokenOverride")):
+            if name:
+                bonuses.setdefault((name + suffix).casefold(), []).append((key, str(value).strip()))
+
+    values = {}
+    for token in re.findall(r"\{s:(\w+)\}", text):
+        matches = set(bonuses.get(token.casefold(), ()))
+        if len(matches) == 1:
+            values[token] = next(iter(matches))[1]
+    return substitute(text, values, hero)
+
+
+def upgrade_label(row: dict) -> str:
+    key = row.get("m_strPropertyName", "?")
+    kind = row.get("m_eUpgradeType")
+    if kind:
+        key += " " + {"EAddToBase": "base addition", "EMultiplyBase": "base multiplier",
+                      "EAddToScale": "scaling addition", "EMultiplyScale": "scaling multiplier"}.get(kind, kind)
+    if row.get("m_eScaleStatFilter"):
+        key += " (" + row["m_eScaleStatFilter"] + ")"
+    return f"{key} {row.get('m_strBonus', '?')}"
 
 
 def strip(prefix: str, v) -> str:
@@ -134,17 +185,19 @@ def motion(b: dict) -> list[tuple[str, str]]:
     return out
 
 
-def sheet(a: dict, b: dict, loc: dict) -> str:
+def sheet(a: dict, b: dict, loc: dict, hero: str) -> str:
     props = b.get("m_mapAbilityProperties", {}) or {}
     lines = [f"### {a['slot'] + 1}. {a['name']} (`{a['id']}`)" + (f", form {a['form']}" if a["form"] else ""), ""]
 
     desc = loc.get(a["id"] + "_desc", "")
     if desc:
-        lines += ["> " + fill(clean(desc), props), ""]
-    for t in (1, 2, 3):
+        lines += ["> " + fill(clean(desc), props, hero), ""]
+    tiers = b.get("m_vecAbilityUpgrades") or []
+    for t in range(1, max(3, len(tiers)) + 1):
         d = loc.get(f"{a['id']}_t{t}_desc")
         if d:
-            lines.append(f"- T{t}: {fill(clean(d), props)}")
+            tier = tiers[t - 1] if t <= len(tiers) else {}
+            lines.append(f"- T{t}: {tier_description(clean(d), tier, props, hero)}")
     if lines[-1].startswith("- T"):
         lines.append("")
 
@@ -174,7 +227,7 @@ def sheet(a: dict, b: dict, loc: dict) -> str:
 
     ups = []
     for t, u in enumerate(b.get("m_vecAbilityUpgrades", []) or [], 1):
-        bonus = [f"{x.get('m_strPropertyName')} {x.get('m_strBonus')}" for x in u.get("m_vecPropertyUpgrades", []) or []
+        bonus = [upgrade_label(x) for x in u.get("m_vecPropertyUpgrades", []) or []
                  if isinstance(x, dict)]
         ups.append(f"T{t}: " + (", ".join(bonus) or "-"))
     if ups:
@@ -200,26 +253,39 @@ def studies(path: Path) -> dict[str, str]:
             re.findall(r"<!-- study:(\S+) -->\n(.*?)<!-- /study -->", path.read_text(encoding="utf-8"), re.S)}
 
 
-def write(kit, abilities: dict, loc: dict) -> int:
-    OUT.mkdir(parents=True, exist_ok=True)
+def write(kit, abilities: dict, loc: dict, check=False) -> int:
+    if not check:
+        OUT.mkdir(parents=True, exist_ok=True)
+    stale = []
     n = 0
     for h in kit:
         path = OUT / f"{h['code']}.md"
         kept = studies(path)
+        missing = kept.keys() - {a["id"] for a in h["abilities"]}
+        if missing:
+            raise SystemExit(f"{path.name} has unmatched studies {sorted(missing)}")
         parts = [f"# {h['name']} (`{h['code']}`)", "",
                  "Generated by `tools/ability_study.py` from the installed game's VData and localization. "
                  "The study under each ability is written by hand and kept on a rerun. Distances are engine "
-                 f"units ({UNITS_PER_METRE} a metre) unless they end in m; numbers in the descriptions are "
-                 "base values, before spirit power and items.", ""]
+                 f"units ({UNITS_PER_METRE} a metre) unless they end in m. Tier descriptions use upgrade "
+                 "values. The property table shows base values before spirit power and items. "
+                 "A question mark after a property name indicates an unresolved tooltip value.", ""]
         forms = {i + 1: f for i, f in enumerate(h["forms"])}
         for a in h["abilities"]:
             if a["form"] == 1 and a is next(x for x in h["abilities"] if x["form"] == 1):
                 f = forms[1]
                 parts += [f"## {f['name']} form (from `{f['by']}`)", ""]
-            parts.append(sheet(a, abilities.get(a["id"], {}), loc))
+            parts.append(sheet(a, abilities[a["id"]], loc, h["name"]))
             parts += [f"<!-- study:{a['id']} -->", kept.get(a["id"], "_Not studied yet._\n"), "<!-- /study -->", ""]
             n += 1
-        path.write_text("\n".join(parts), encoding="utf-8", newline="\n")
+        rendered = "\n".join(parts)
+        if check:
+            if not path.exists() or path.read_text(encoding="utf-8") != rendered:
+                stale.append(path.name)
+        else:
+            path.write_text(rendered, encoding="utf-8", newline="\n")
+    if stale:
+        raise SystemExit("Outdated ability sheets: " + ", ".join(stale))
     return n
 
 
@@ -228,10 +294,18 @@ def export(game: Path) -> None:
     vpk = game / game_art.VPK
     DATA.mkdir(parents=True, exist_ok=True)
     for f in FILES:
-        r = subprocess.run([str(cli), "-i", str(vpk), "-o", str(DATA / f"{f}.vdata"), "-d", "-f", f"scripts/{f}.vdata_c"],
-                           capture_output=True, encoding="utf-8", errors="replace")
-        if r.returncode:
-            raise SystemExit("Source2Viewer-CLI failed: " + (r.stderr or r.stdout)[-800:])
+        # The extractor can return success after a failed write. A cached
+        # export must never make a check against fresh data pass.
+        with tempfile.NamedTemporaryFile(dir=DATA, suffix=".vdata", delete=False) as temp:
+            target = Path(temp.name)
+        try:
+            r = subprocess.run([str(cli), "-i", str(vpk), "-o", str(target), "-d", "-f", f"scripts/{f}.vdata_c"],
+                               capture_output=True, encoding="utf-8", errors="replace")
+            if r.returncode or not target.is_file() or not target.stat().st_size:
+                raise SystemExit(f"Could not export {f}: " + (r.stderr or r.stdout)[-800:])
+            target.replace(DATA / f"{f}.vdata")
+        finally:
+            target.unlink(missing_ok=True)
     for name, rel in (("citadel_heroes_english.txt", game_art.LOC_ABILITIES),
                       ("citadel_gc_hero_names_english.txt", game_art.LOC_HEROES)):
         (DATA / name).write_bytes((game / rel).read_bytes())
@@ -241,6 +315,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--game", default=None, help="the Deadlock folder (default: found through Steam)")
     ap.add_argument("--export", action="store_true", help="export the VData and localization first")
+    ap.add_argument("--check", action="store_true", help="compare generated sheets without changing them")
     a = ap.parse_args()
     if a.export:
         export(source2.game_arg(a.game))
@@ -250,7 +325,7 @@ def main() -> int:
     hero_names = game_art.tokens(DATA / "citadel_gc_hero_names_english.txt")
     kit = game_art.build_kit(heroes_text, abilities_text, hero_names, loc)
     abilities = KV3.parse(abilities_text)
-    n = write(kit, abilities, loc)
+    n = write(kit, abilities, loc, check=a.check)
     print(f"{len(kit)} heroes, {n} abilities -> {OUT.relative_to(ROOT)}")
     return 0
 
