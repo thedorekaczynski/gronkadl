@@ -550,7 +550,7 @@ void draw_menu() {
     if (g_visible) {
         const int edge = g_drag ? (g_drag & ~Move) : edge_at(win, In().mouse);
         if (!g_drag && edge && In().pressed && !any_popover()) {
-            g_drag = edge; g_drag_from = win; g_drag_at = In().mouse; In().pressed = false;
+            g_drag = edge; g_drag_from = win; g_drag_at = In().press_at; In().pressed = false;
         }
         if (g_drag && !(g_drag & Move)) {
             const Point d = In().mouse - g_drag_at;
@@ -560,14 +560,20 @@ void draw_menu() {
             if (g_drag & Rt) n.w = std::max(minw, g_drag_from.w + d.x);
             if (g_drag & T) { n.y = std::min(g_drag_from.y + d.y, g_drag_from.b() - minh); n.h = g_drag_from.b() - n.y; }
             if (g_drag & B) n.h = std::max(minh, g_drag_from.h + d.y);
-            s_x.set((int)std::lround(n.x)); s_y.set((int)std::lround(n.y));
+            s_x.set(std::max(8, (int)std::lround(n.x))); s_y.set(std::max(8, (int)std::lround(n.y)));
             s_w.set((int)std::lround(n.w)); s_h.set((int)std::lround(n.h));
             win = window_rect();
         }
         if (g_drag & Move) {
             const Point d = In().mouse - g_drag_at;
-            s_x.set((int)std::lround(g_drag_from.x + d.x)); s_y.set((int)std::lround(g_drag_from.y + d.y));
-            win = window_rect();
+            // Move in render-local coordinates. Negative config positions mean
+            // "center", so clamp before saving and publish only on release.
+            win.x = std::clamp(std::round(g_drag_from.x + d.x), 8.f, std::max(8.f, r.width() - 8 - win.w));
+            win.y = std::clamp(std::round(g_drag_from.y + d.y), 8.f, std::max(8.f, r.height() - 8 - win.h));
+            if (!In().down) {
+                s_x.set((int)std::lround(win.x));
+                s_y.set((int)std::lround(win.y));
+            }
         }
         if (g_drag && !In().down) g_drag = 0;
         if (edge && !g.active) g.cursor = cursor_for(edge);
@@ -638,7 +644,7 @@ void draw_menu() {
     // page and its cards as much as the rail). Every
     // control claims its press through press(), which sets g.active first.
     if (g_visible && !g_drag && In().pressed && !g.active && !any_popover() && win.contains(In().mouse)) {
-        g_drag = Move; g_drag_from = win; g_drag_at = In().mouse;
+        g_drag = Move; g_drag_from = win; g_drag_at = In().press_at;
     }
     // Esc closes the menu when nothing else is using it.
     if (g_visible && In().key_pressed(VK_ESCAPE) && !g.focus && !g.capture && !any_popover()) {

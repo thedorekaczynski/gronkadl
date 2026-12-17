@@ -578,6 +578,7 @@ struct Scenario { const char* name; std::function<void()> run; };
 } // namespace
 
 int main(int argc, char** argv) {
+    static int failures = 0;
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     B.out = argc > 1 ? argv[1] : "shots";
     const char* only = argc > 2 ? argv[2] : nullptr;
@@ -662,9 +663,24 @@ int main(int argc, char** argv) {
             B.shot("move-held", {0, 0, 1920, 1080});
             B.release(to); B.frames(4);
             const Rect n = ui::menu_rect();
-            if (std::fabs(n.x - (w.x - 240)) > 2 || std::fabs(n.y - (w.y - 140)) > 2)
+            if (std::fabs(n.x - (w.x - 240)) > 2 || std::fabs(n.y - (w.y - 140)) > 2) {
+                ++failures;
                 fprintf(stderr, "  ! dragging the page didn't move the window: %.0f,%.0f from %.0f,%.0f\n", n.x, n.y, w.x, w.y);
+            }
             B.drag({n.r() - 60, n.b() - 50}, {n.r() - 60 + 240, n.b() - 50 + 140}, 3); B.frames(4);
+            B.in.feed(WM_LBUTTONDOWN, MK_LBUTTON, B.at(from));
+            B.frame();
+            for (int i = 0; i < 1024; ++i) {
+                B.in.feed(WM_SETCURSOR, 0, 0);
+                B.in.feed(WM_MOUSEMOVE, MK_LBUTTON, B.at({from.x - i, from.y - i}));
+            }
+            B.in.feed(WM_LBUTTONUP, 0, B.at({0, 0}));
+            B.frame();
+            B.move(from);
+            if (B.in.down || ui::menu_rect().x != 8 || ui::menu_rect().y != 8) {
+                ++failures;
+                fprintf(stderr, "  ! drag burst lost release or failed to stay at the screen edge\n");
+            }
         }},
         {"trigger", [] { go("Combat", "Trigger"); B.shot("trigger"); }},
         {"parry", [] { go("Combat", "Parry"); B.shot("parry"); }},
@@ -1440,5 +1456,5 @@ int main(int argc, char** argv) {
     }
     crash::uninstall();
     log::close();
-    return 0;
+    return failures ? 1 : 0;
 }

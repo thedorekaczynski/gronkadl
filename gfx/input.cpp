@@ -7,8 +7,14 @@
 namespace gk::gfx {
 
 void Input::feed(UINT m, WPARAM w, LPARAM l) {
+    // Window housekeeping (especially WM_SETCURSOR) needs no queue slot.
+    if (m != WM_KILLFOCUS && m != WM_SETFOCUS && !(m >= WM_MOUSEFIRST && m <= WM_MOUSELAST) &&
+        !(m >= WM_KEYFIRST && m <= WM_KEYLAST)) return;
     AcquireSRWLockExclusive(&lock_);
-    if (count_ < std::size(queue_)) queue_[count_++] = {m, w, l};
+    // Only the latest position between button/key events affects this frame.
+    if (m == WM_MOUSEMOVE && count_ && queue_[count_ - 1].message == m)
+        queue_[count_ - 1] = {m, w, l};
+    else if (count_ < std::size(queue_)) queue_[count_++] = {m, w, l};
     ReleaseSRWLockExclusive(&lock_);
 }
 

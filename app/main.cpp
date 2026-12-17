@@ -81,6 +81,11 @@ bool unload_signalled() {
 }
 
 void worker() {
+    // Leave scheduling headroom for voice capture when the CPU is busy.
+    if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL))
+        GK_WARN("[app] couldn't lower worker priority (%lu)", GetLastError());
+    else
+        GK_INFO("[app] worker priority below normal");
     ev::Tick t{};
     double last = now(), next_render_try = 0, next_probe = 0;
     bool started = false;
