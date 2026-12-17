@@ -110,6 +110,8 @@ python tools\schema.py --check             # every field offset in the code agai
 python tools\items.py --check              # the items table against the installed game's data
 python tools\threats.py --check            # how each ability and active item reaches an enemy, against the game's data
 python tools\schema.py <Class> | --grep X  # look a class or field up, from the DLL on disk
+python tools\build_watch.py                # on a new game build (Steam's build id), gk_tests and every --check
+                                           # against it: moved, off, changed, passing again; --force, --watch N, --status
 ```
 
 `tools\live.ps1` also does `log`, `probes`, `shot`, `set <path> <value>`,
@@ -366,6 +368,4 @@ comes from in the client: `docs/abilities/values.md`.
 Most patches change nothing (fields by name, functions by pattern, each
 load). Still missing (docs/architecture.md, "Finding things in the game"):
 
-- Watch Steam's build id; on a new build run `gk_tests` against it and report
-  what moved, what was re-found and what is off.
 - Heal a broken signature or shape from the last good build, by structure.

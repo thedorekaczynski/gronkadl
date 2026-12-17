@@ -33,8 +33,13 @@ void check(bool ok, const char* what, const char* fmt = "", ...);
 void skip(const char* why, ...);
 
 // The installed game's client.dll ("" if none): GK_CLIENT_DLL, else found
-// through Steam's library folders (tools/tests/install.cpp).
+// through Steam's library folders (tools/tests/install.cpp). Asking marks
+// the running case as one that reads the installed game: the runner then
+// prints a GAME line after it, so a tool comparing two game builds
+// (tools/build_watch.py) knows its details may follow the build, and the
+// other cases' don't.
 std::string deadlock_client();
+bool& case_reads_game();
 
 // ---- the scratch folder ----
 const std::string& folder();

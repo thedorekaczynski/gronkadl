@@ -23,6 +23,7 @@ build\gk_harness.exe <out-dir> [scenario]         # the menu and ESP over a made
 build\gk_loader.exe --shots <out-dir> [names]     # every loader screen and state, as PNGs
 build\gk_loader.exe --standin <scratch-dir>       # the loader loads and unloads the build in the stand-in, twice
 python tools\package.py <folder> [--version v]    # the loader's folder: the loader, the build and its manifest
+python tools\build_watch.py [--force|--watch N]   # on a new game build, every check against it: what moved, what is off
 ```
 
 ## Use

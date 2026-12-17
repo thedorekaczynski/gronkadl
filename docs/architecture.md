@@ -147,8 +147,19 @@ the same file on disk (the class records in `.data`: names, sizes, field
 tables, bases) and compares every `Offset` and `Size` in the code with it;
 `--fix` rewrites the numbers that moved. `tools/schema.py <Class>` prints a
 class with its inherited fields, `--grep <regex>` finds a field anywhere: the
-way to look a new field up. Nothing re-derives a broken pattern by itself
-yet; the updater is in CLAUDE.md's tasks.
+way to look a new field up.
+
+`python tools/build_watch.py` reads Steam's build id from the app manifest
+beside the game. On a build it hasn't checked, it runs `gk_tests` and the
+`--check` of schema, items, threats and game_art against it, and compares
+each check with the last build's run: **off** (failing now), **moved** (still
+passing, at another address or slot: found again by name or shape), **changed**
+(still passing, another count or value) and **passing again**. Only the cases
+that read the installed game (`gk_tests` prints a `GAME` line after each) are
+compared detail by detail; the rest only count when they fail. The report and
+the run it compares against go to `%APPDATA%\gronkadl\builds\`; `--watch N`
+looks every N minutes. Nothing re-derives a broken pattern by itself yet; that
+is in CLAUDE.md's tasks.
 
 ## Air orbs and ground orbs
 

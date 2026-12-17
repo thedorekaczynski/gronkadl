@@ -38,7 +38,13 @@ std::vector<std::string> libraries(const std::string& steam) {
 
 } // namespace
 
+bool& case_reads_game() {
+    static bool reads = false;
+    return reads;
+}
+
 std::string deadlock_client() {
+    case_reads_game() = true;
     char env[MAX_PATH];
     const DWORD n = GetEnvironmentVariableA("GK_CLIENT_DLL", env, sizeof env);
     if (n && n < sizeof env) return exists(env) ? env : "";
