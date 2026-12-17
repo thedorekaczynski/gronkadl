@@ -123,7 +123,18 @@ Modifiers:
 - `modifier_mirage_tornado_mover` (m_AdditionalTornadoMover)
 
 <!-- study:mirage_tornado -->
-_Not studied yet._
+Mirage turns into the tornado AbilityCastDelay (0.1 s) after the press and travels AbilityCastRange
+(20 m, 787.4 u, ETechRange scaled) forward at TornadoSpeed (944.9 u/s): 0.83 s at base. For that trip
+his pawn's modifier states hold INVULNERABLE, UNSTOPPABLE and CHARGING; none of them is in the VData
+above (the ability's code sets them), so they come from his own state mask as the client has it.
+Afterwards WhirlwindDuration (4 s) of evasion follows, which isn't invulnerability.
+
+**Dodge** (`features/dodge/guard.cpp` with `features/combat/guards.cpp`, its card on Combat / Dodge,
+its switch also on Mirage's hero page): casts Dust Devil just before an enemy ability or active item
+lands that what it grants stops. Invulnerable stops whatever invulnerability does; unstoppable alone
+stops only what disables. The cover starts after the cast delay plus the server's next tick and lasts
+the trip less a tick, both from the live values (range over speed, items and upgrades in). The trip
+carries him 20 m the way he faces; the dodge doesn't turn him first.
 
 <!-- /study -->
 
@@ -178,7 +189,7 @@ Modifiers:
 - `modifier_base` (m_AutoIntrinsicModifiers[0].m_PassiveVictimModifier.m_RevealModifier): MODIFIER_STATE_VISIBLE_TO_ENEMY
 
 <!-- study:mirage_sand_phantom -->
-_Not studied yet._
+**Cast check.** `CAbility_Mirage_SandPhantom` is NotActive until its marks are on someone (`m_bHasVictims`), then runs the common check. The HUD greys the icon until then.
 
 <!-- /study -->
 
@@ -228,6 +239,6 @@ Modifiers:
 - `modifier_mirage_traveler_movement_speed` (m_BuffModifier)
 
 <!-- study:mirage_teleport -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Mirage_Teleport` is UnableToTeleport while the owner is INVALID_TELEPORT_TARGET, then runs the common check.
 
 <!-- /study -->

@@ -44,15 +44,18 @@ using schema::Status;
 class Value {
 public:
     // `prefix` + `name` is the enumerator: "MODIFIER_STATE_" + "SCOPED".
-    Value(const char* prefix, const char* name, int checked);
+    // A `checked` value past 32 bits (a button, IN_ABILITY_HELD = 1 << 42)
+    // makes it a wide one: read it with wide().
+    Value(const char* prefix, const char* name, int64_t checked);
     Value(const Value&) = delete;
     Value& operator=(const Value&) = delete;
 
-    int get() const { return value_; }
-    operator int() const { return value_; }
+    int get() const { return (int)value_; }
+    operator int() const { return (int)value_; }
+    int64_t wide() const { return value_; }
     const char* prefix() const { return prefix_; }
     const char* name() const { return name_; }
-    int checked() const { return checked_; }
+    int64_t checked() const { return checked_; }
     State state() const { return state_; }
     bool usable() const { return state_ != State::Missing; }
 
@@ -63,8 +66,8 @@ private:
     friend struct Resolver;
     const char* prefix_;
     const char* name_;
-    int checked_;
-    int value_;
+    int64_t checked_;
+    int64_t value_;
     State state_ = State::Dumped;
     Value* next_ = nullptr;
 };

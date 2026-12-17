@@ -4,6 +4,7 @@
 #include "platform/binds.h"
 #include "platform/config.h"
 #include "platform/notice.h"
+#include "script/host.h"
 #include "ui/prefs.h"
 #include "ui/ui.h"
 #include <cstdio>
@@ -25,11 +26,6 @@ void menu() {
     ui::keybind(key, ui::Icon::keyboard);
     ui::toggle(take_input, ui::Icon::mouse);
     ui::toggle(developer, ui::Icon::code);
-
-    ui::card("About");
-    ui::stat("Build", "%s%s%s", build::hash(), build::dirty()[0] ? "+" : "", build::dirty());
-    ui::stat("Built", "%s", build::time());
-    if (log::path()[0]) ui::stat("Log", "%s", log::path());
 }
 
 // A profile action's result, on screen: "Saved profile ranked", or why not.
@@ -71,7 +67,6 @@ void profiles() {
     ui::end_disabled();
 
     ui::card("Everything");
-    ui::stat("Live config", "%s", config::status());
     if (ui::button("Reload the live config", ui::Style::Secondary, "Back to what is saved on disk.", ui::Icon::refresh)) config::load();
     if (ui::button(g_reset_armed ? "Click again to reset every setting" : "Reset every setting", ui::Style::Danger,
                    "Back to defaults, binds included. The live config is overwritten on the next autosave.", ui::Icon::trash)) {
@@ -85,21 +80,45 @@ void profiles() {
     (void)g_confirm_at;
 }
 
+// Every key in use, in one place: switches with a key, the key settings, and
+// the keys given to scripts' settings and buttons.
 void bind_list() {
-    ui::card("Key binds");
-    const auto all = binds::all();
-    if (all.empty()) {
+    ui::card("Switches");
+    // A copy: a row that removes its bind changes the table.
+    std::vector<cfg::Bool*> targets;
+    for (const binds::Bind& b : binds::all()) targets.push_back(b.target);
+    if (targets.empty())
         ui::note("Right-click any switch to give it a key: Hold keeps it on while the key is down, Toggle flips it on each press.");
-        return;
-    }
-    // The switches themselves: their chips show the key; right-click edits.
-    for (const binds::Bind& b : all) {
-        ui::push_id(b.target->path());
-        ui::toggle(*b.target);
-        ui::tooltip("%s  \xC2\xB7  %s, %s\nRight-click to change.", b.target->path(), cfg::key_name(b.vk), binds::mode_name(b.mode));
+    for (cfg::Bool* t : targets) {
+        ui::push_id(t->path());
+        ui::bind_row(*t, ui::Icon::keyboard);
         ui::pop_id();
     }
-    if (ui::button("Remove all binds", ui::Style::Danger, nullptr, ui::Icon::trash)) binds::clear();
+    if (!targets.empty() && ui::button("Remove every switch's key", ui::Style::Danger, nullptr, ui::Icon::trash))
+        binds::clear();
+
+    ui::card("Keys");
+    for (cfg::Var* v = cfg::Var::first(); v; v = v->next())
+        if (v->type() == cfg::Type::Key) ui::keybind(*static_cast<cfg::Key*>(v), ui::Icon::keyboard);
+
+    // A card per script with a key set: its key settings and its buttons'.
+    std::vector<std::shared_ptr<const script::View>> list;
+    script::views(list);
+    for (const auto& view : list) {
+        if (!view->box) continue;
+        bool any = false;
+        for (const auto& w : view->box->widgets)
+            any |= w->var && w->var->type() == cfg::Type::Key && static_cast<const cfg::Key&>(*w->var).get() != 0;
+        if (!any) continue;
+        ui::push_id(view->file.c_str());
+        ui::card(view->header.name.empty() ? view->file.c_str() : view->header.name.c_str());
+        for (const auto& w : view->box->widgets) {
+            if (!w->var || w->var->type() != cfg::Type::Key) continue;
+            auto& k = static_cast<cfg::Key&>(*w->var);
+            if (k.get() != 0) ui::keybind(k, w->kind == script::Widget::Button ? ui::Icon::bolt : ui::Icon::keyboard);
+        }
+        ui::pop_id();
+    }
 }
 
 ui::Page p_menu{"Settings", "Menu", "General", menu, ui::Icon::sliders, 0, 0};

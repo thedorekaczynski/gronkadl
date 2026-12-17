@@ -4,6 +4,7 @@
 #include "ui/internal.h"
 #include "ui/pages.h"
 #include "ui/prefs.h"
+#include "ui/profile.h"
 #include "platform/config.h"
 #include "platform/notice.h"
 #include <atomic>
@@ -414,6 +415,13 @@ void draw_content(Rect area, uint64_t view) {
         target -= In().wheel * 72;
         g.anims[sk ^ 2] = {(float)g.time, 0, g.frame};
     }
+    // Something that unfolded asked to be seen: scroll until its bottom is
+    // in view, never so far that its top leaves.
+    if (g.reveal_set) {
+        g.reveal_set = false;
+        const float need = g.reveal.b() + 2 + 10 - area.h, cap = g.reveal.y - 10;
+        if (need > target) target = std::max(target, std::min(need, cap));
+    }
     target = std::clamp(target, 0.f, max_scroll);
     snap(sk ^ 1, target);
     const float scroll = std::round(spring(sk, target, .14f) * R().scale()) / R().scale();
@@ -423,6 +431,7 @@ void draw_content(Rect area, uint64_t view) {
     g.lay.clip = area;
     const int ncols = inner_w >= 440 ? 2 : 1;
     const float top = area.y + 2 - scroll;
+    g.content_top = top;
     const gfx::Renderer::Mark mark = R().mark();
 
     if (g_search[0]) {
@@ -495,7 +504,12 @@ void draw_content(Rect area, uint64_t view) {
 
 // ---- frame ------------------------------------------------------------------------------------------
 void begin(gfx::Renderer& r, gfx::Input& in, double time, float width_px, float height_px) {
-    const float scale = std::clamp(height_px / 1080.f, .75f, 3.f) * user_scale();
+    // Menu size takes effect once the mouse button is up. Resized under a
+    // held button, the menu moves the slider being dragged, which changes
+    // the size again, back and forth.
+    static float s_user = 0;
+    if (!in.down || s_user == 0) s_user = user_scale();
+    const float scale = std::clamp(height_px / 1080.f, .75f, 3.f) * s_user;
     const int gen = font_generation();
     if (scale != g_baked || gen != g_baked_gen || g_scale == 0) {
         r.set_fonts(font_specs(), scale);
@@ -514,6 +528,11 @@ void draw_menu() {
     const double since_hide = g.time - g_hidden_at;
     if (!g_visible && since_hide > .12) return;
     if (categories().empty()) return;
+    // Developer / Menu: what building it all costs, every return included.
+    struct Timed {
+        Timed() { profile::begin_menu(); }
+        ~Timed() { profile::end_menu(); }
+    } timed;
     // A page came or went (a script's): where we are is found again by name.
     static uint64_t s_tree = 0;
     if (!g_where_loaded || s_tree != tree_version()) {

@@ -1,0 +1,386 @@
+"""How every hero ability and active item reaches an enemy, from the installed game's own data.
+
+    python tools/threats.py [--game <Deadlock folder>] [--cli <Source2Viewer-CLI.exe>]
+    python tools/threats.py --check      exit 1 when the game's data differs from the table
+
+Writes game/threats.generated.h, the table game/threats.cpp serves: for each
+ability in every hero's kit (game/kit.h), then each active item the shop
+sells that can reach an enemy hero, how it gets to its victim, its timing
+and size, what its modifiers do to whoever they land on, and what the game's
+targeting lets through invulnerability. Where the server's code shows a
+delivery the data doesn't (CODE below), the code wins.
+
+From scripts/abilities.vdata:
+
+  delivery   None      passive, or never aimed at an enemy hero (its target
+                       types name no enemy hero)
+             LockOn    a lock that fills while it sees you (TimeToGainLockonStack)
+             Homing    an entity projectile that tracks its target
+                       (m_mapProjectileInfos: m_flSpeed > 0, m_flTrackingEndTime > 0)
+             Projectile  an entity projectile flying on its own
+             Bullet    fired as an ability bullet (PROJECTILE_FIRED_AS_BULLET,
+                       or PROJECTILE with only a bullet record)
+             Unit      on a unit picked at the cast (USE_INSTANT_CAST_UNIT_TARGET_UI)
+             Ground    at a point on the ground (GROUND, MINIMAP_GROUND)
+             Around    around the caster (SELF, CUSTOM, DEPLOYED_OBJECT)
+             Aimed     along or in front of the caster's aim: a line, cone or
+                       sphere (the rest: NONE, or UNIT with NO_TARGET)
+             Movement is a flag on any of these: the caster moves (MOVEMENT).
+  timing     AbilityCastDelay, AbilityChannelTime (9999: until stopped)
+  size       its reach (the largest of REACH: AbilityCastRange, else its own
+             length, SlashLength, BeamLength), how wide it hits (the largest
+             of RADII, or half of WIDTHS), the projectile's or bullet's speed
+             and radius, the projectile's tracking time; a lock-on's time to
+             lock (TimeToGainLockonStack) and its cone (LockonConeAngle)
+  after      the seconds from going off, or the hit, to when it lands (the
+             largest of AFTER: Knockdown's StunDelay, a DetonationDelay)
+  effects    what it does to a hero it lands on, as bits: every
+             MODIFIER_STATE_ its modifiers enable (m_nEnabledStateMask on any
+             modifier subclass inside the ability; some may be the caster's
+             own, a channel's self-slow), each effect property it sets
+             above 0 (StunDuration, SleepDuration, LiftHeight, PullDistance;
+             EFFECT_PROPERTIES), and the state a modifier class names when
+             its code sets it with no mask in the data
+             (modifier_citadel_silenced, a *_asleep, a *_root; CLASS_EFFECTS,
+             not counting watchers, procs, auras or immunities)
+  invulnerable  through: its target flags carry PENETRATE_INVULNERABLE, so
+             its targeting takes an invulnerable unit; ignores: a modifier
+             it applies carries MODIFIER_ATTRIBUTE_IGNORE_INVULNERABLE
+
+Lengths are engine units (the data's metres x 39.37). Every number is the
+VData's base, before spirit power, items and upgrades.
+
+Needs ValveResourceFormat's CLI; the game is found through Steam
+(tools/source2.py).
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import game_art  # noqa: E402  (the VPK path, the localization reader, the kit)
+import items  # noqa: E402  (murmur2: the engine's token of a name)
+import source2  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+TABLE = ROOT / "game" / "threats.generated.h"
+UNITS_PER_METRE = 39.37
+
+# The states that stop or hold a hero, in the table's bit order (game/threats.h, Effect).
+EFFECTS = [
+    ("STUNNED", "Stun"),
+    ("IS_ASLEEP", "Sleep"),
+    ("SILENCED", "Silence"),
+    ("DISARMED", "Disarm"),
+    ("IMMOBILIZED", "Immobilize"),
+    ("COMMAND_RESTRICTED", "Restrict"),
+    ("HEXED", "Hex"),
+    ("SLOWED", "Slow"),
+    ("SILENCE_MOVEMENT_ABILITES", "NoMovement"),
+    ("DASH_DISABLED_DEBUFF", "NoDash"),
+    (None, "Lift"),
+    (None, "Pull"),
+]
+# Properties that say what lands on the victim, when set above 0.
+EFFECT_PROPERTIES = {
+    "StunDuration": "Stun", "StompStunDuration": "Stun", "WallStunDuration": "Stun",
+    "SleepDuration": "Sleep", "MinimumSleepTime": "Sleep", "MinSleepTime": "Sleep",
+    "SilenceDuration": "Silence", "SilenceOnHeavyDuration": "Silence",
+    "DisarmDuration": "Disarm",
+    "ImmobilizeDuration": "Immobilize", "RootDuration": "Immobilize", "PetrifyDuration": "Immobilize",
+    "FreezeDuration": "Immobilize",
+    "HexDuration": "Hex",
+    "RestrictionDuration": "Restrict",
+    "LiftHeight": "Lift",
+    "PullDistance": "Pull", "PullDuration": "Pull",
+}
+# A modifier class whose code sets a state the data's mask doesn't show (the
+# shared modifier_citadel_silenced, Sleep Dagger's _asleep): the state its name
+# says. The first word that matches decides.
+CLASS_EFFECTS = [
+    (re.compile(r"silenc"), "Silence"),
+    (re.compile(r"stun|knockdown"), "Stun"),
+    (re.compile(r"sleep"), "Sleep"),
+    (re.compile(r"disarm"), "Disarm"),
+    (re.compile(r"immobiliz|_root\b|_root_|freeze|petrify"), "Immobilize"),
+    (re.compile(r"hex"), "Hex"),
+    (re.compile(r"_lift\b|psychiclift"), "Lift"),
+]
+# Not the victim's state: the area that applies it, the item's passive proc
+# and its watcher, a stack building up to it, an immunity after it.
+NOT_THE_STATE = re.compile(r"aura|proc|watcher|buildup|immun|exploding|contraptions$")
+# How far it reaches from the caster: the largest of these it sets.
+REACH = ("AbilityCastRange", "Range", "SlashLength", "BeamLength", "PathLength", "StompRange", "DashRange",
+         "MeleeAttackLength", "ZombieWallLength")
+# How wide it hits: the largest radius, or half the largest width.
+RADII = ("Radius", "AbilityRadius", "AoERadius", "ExplodeRadius", "ImpactRadius", "DamageRadius", "SlamRadius",
+         "ExplosionRadius", "BlastRadius", "PullRadius", "SlashRadius", "DashRadius", "ChargeRadius", "LeapRadius",
+         "VacuumRadius", "WaveEndRadius", "ShockRadius", "KnockupRadius", "MeleeRadius", "OnLandDamageRadius")
+WIDTHS = ("BeamWidth", "PathWidth", "StompWidth", "KnightChargeWidth", "InitialWidth", "TimeWallWidth")
+# Seconds between going off (or the hit) and when it lands: the largest it sets.
+AFTER = ("StunDelay", "ExplodeDelay", "DetonationDelay", "ShockDelay", "LiftInitialDelay", "LightningStrikeDelay")
+ENEMY_HEROES = {"HERO_ENEMY", "ALL_ENEMY", "HERO", "ALL"}
+# Where the server's code shows what the data doesn't: the delivery it really
+# has, and why.
+CODE = {
+    # CCitadel_Ability_PsychicLift: the target is picked as the cast starts and
+    # lifted when the cast delay ends, with no re-check; its projectile record
+    # is only the trail drawn to the target, not something that can miss.
+    "citadel_ability_psychic_lift": "Unit",
+}
+
+
+def strip(value, prefix: str) -> set[str]:
+    return {x.strip().replace(prefix, "") for x in str(value or "").split("|") if x.strip()}
+
+
+def number(text) -> float | None:
+    """A property's text as a number: "8m" in units, "0.45" as is, "" or a formula as None."""
+    s = str(text or "").strip()
+    m = re.fullmatch(r"(-?\d+(?:\.\d+)?|-?\.\d+)\s*(m?)", s)
+    if not m:
+        return None
+    v = float(m.group(1))
+    return v * UNITS_PER_METRE if m.group(2) == "m" else v
+
+
+def prop(b: dict, key: str) -> float | None:
+    p = (b.get("m_mapAbilityProperties") or {}).get(key)
+    return number(p.get("m_strValue")) if isinstance(p, dict) else None
+
+
+def walk(node):
+    """Every dict inside `node`, itself included."""
+    if isinstance(node, dict):
+        yield node
+        for v in node.values():
+            yield from walk(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from walk(v)
+
+
+def modifiers(b: dict):
+    """Every modifier subclass inside the ability (a dict whose _class starts with modifier_)."""
+    for d in walk(b):
+        if str(d.get("_class", "")).startswith("modifier_"):
+            yield d
+
+
+def class_effect(cls: str) -> set[str]:
+    """The state a modifier class's name says it sets on its victim, if any."""
+    if NOT_THE_STATE.search(cls):
+        return set()
+    for pattern, name in CLASS_EFFECTS:
+        if pattern.search(cls):
+            return {name}
+    return set()
+
+
+def projectile(b: dict) -> dict | None:
+    """The entity projectile it fires: the first projectile record with a speed."""
+    for key, info in (b.get("m_mapProjectileInfos") or {}).items():
+        if isinstance(info, dict) and (number(info.get("m_flSpeed")) or 0) > 0:
+            return info
+    return None
+
+
+def bullet(b: dict) -> dict | None:
+    infos = b.get("m_mapWeaponInfos") or {}
+    info = infos.get("primary") if isinstance(infos.get("primary"), dict) else next(
+        (v for v in infos.values() if isinstance(v, dict)), None)
+    return info
+
+
+def row(a: dict, b: dict) -> dict:
+    bits = strip(b.get("m_AbilityBehaviorsBits"), "CITADEL_ABILITY_BEHAVIOR_")
+    act = str(b.get("m_eAbilityActivation", "")).replace("CITADEL_ABILITY_ACTIVATION_", "")
+    loc = str(b.get("m_eAbilityTargetingLocation", "")).replace("CITADEL_ABILITY_TARGETING_LOCATION_", "")
+    targets = strip(b.get("m_nAbilityTargetTypes"), "CITADEL_UNIT_TARGET_")
+    flags = strip(b.get("m_nAbilityTargetFlags"), "CITADEL_UNIT_TARGET_FLAG_")
+    proj, bul = projectile(b), bullet(b)
+    homing = proj is not None and (number(proj.get("m_flTrackingEndTime")) or 0) > 0
+    fired_as_bullet = "PROJECTILE_FIRED_AS_BULLET" in bits
+    if act == "PASSIVE" or not (targets & ENEMY_HEROES):
+        delivery = "None"
+    elif prop(b, "TimeToGainLockonStack") is not None:
+        delivery = "LockOn"
+    elif fired_as_bullet:
+        delivery = "Bullet"
+    elif proj is not None:
+        delivery = "Homing" if homing else "Projectile"
+    elif "PROJECTILE" in bits and bul is not None:
+        delivery = "Bullet"
+    elif "USE_INSTANT_CAST_UNIT_TARGET_UI" in bits:
+        delivery = "Unit"
+    elif loc in ("GROUND", "MINIMAP_GROUND"):
+        delivery = "Ground"
+    elif loc in ("SELF", "CUSTOM", "DEPLOYED_OBJECT"):
+        delivery = "Around"
+    else:
+        delivery = "Aimed"
+    if delivery != "None":
+        delivery = CODE.get(a["id"], delivery)
+    speed = radius = tracking = 0.0
+    if delivery in ("Homing", "Projectile") and proj is not None:
+        speed = number(proj.get("m_flSpeed")) or 0
+        radius = number(proj.get("m_flTriggerRadius")) or 0
+        tracking = number(proj.get("m_flTrackingEndTime")) or 0
+    elif delivery == "Bullet" and bul is not None:
+        speed = number(bul.get("m_flBulletSpeed")) or 0
+        radius = number(bul.get("m_flBulletRadius")) or 0
+    states, ignores = set(), False
+    named = set()
+    for m in modifiers(b):
+        states |= strip(m.get("m_nEnabledStateMask"), "MODIFIER_STATE_")
+        if "MODIFIER_ATTRIBUTE_IGNORE_INVULNERABLE" in str(m.get("m_nAttributes", "")):
+            ignores = True
+        named |= class_effect(str(m.get("_class", "")))
+    named |= {EFFECT_PROPERTIES[k] for k in (b.get("m_mapAbilityProperties") or {})
+              if k in EFFECT_PROPERTIES and (prop(b, k) or 0) > 0}
+    effects = [name for state, name in EFFECTS if (state and state in states) or name in named]
+    radii = [v for v in (prop(b, k) for k in RADII) if v] + [v / 2 for v in (prop(b, k) for k in WIDTHS) if v]
+    reach = [v for v in (prop(b, k) for k in REACH) if v]
+    after = [v for v in (prop(b, k) for k in AFTER) if v and v > 0]
+    return dict(id=a["id"], token=items.murmur2(a["id"].lower().encode()), delivery=delivery,
+                movement="MOVEMENT" in bits, channelled="CHANNELLED" in bits,
+                ultimate=b.get("m_eAbilityType") == "EAbilityType_Ultimate",
+                item=b.get("m_eAbilityType") == "EAbilityType_Item",
+                delay=max(prop(b, "AbilityCastDelay") or 0, 0), channel=max(prop(b, "AbilityChannelTime") or 0, 0),
+                range=max(reach) if reach else 0, radius=max(radii) if radii else 0,
+                speed=speed, size=radius, tracking=tracking,
+                lock=max(prop(b, "TimeToGainLockonStack") or 0, 0), cone=max(prop(b, "LockonConeAngle") or 0, 0),
+                after=max(after) if after else 0, effects=effects,
+                through="PENETRATE_INVULNERABLE" in flags, ignores=ignores)
+
+
+DASH_CUT = "MODIFIER_VALUE_MOVEMENT_GROUND_DASH_REDUCTION_PERCENT"
+
+
+def dash_cut(data: dict) -> tuple[float, str]:
+    """The most any ability or item in the game cuts a victim's ground dash by, percent, with every
+    upgrade bought: the property whose m_eProvidedPropertyType is the ground dash reduction, its base
+    plus each tier's bonus to it. And whose it is."""
+    worst, who = 0.0, ""
+    for name, b in data.items():
+        if not isinstance(b, dict):
+            continue
+        props = b.get("m_mapAbilityProperties") or {}
+        for key, p in props.items():
+            if not (isinstance(p, dict) and p.get("m_eProvidedPropertyType") == DASH_CUT):
+                continue
+            total = number(p.get("m_strValue")) or 0
+            for up in b.get("m_vecAbilityUpgrades") or []:
+                for pu in (up or {}).get("m_vecPropertyUpgrades") or []:
+                    if isinstance(pu, dict) and pu.get("m_strPropertyName") == key:
+                        total += number(pu.get("m_strBonus")) or 0
+            if abs(total) > worst:
+                worst, who = abs(total), name
+    return min(worst, 100.0), who
+
+
+def num(v: float) -> str:
+    s = f"{v:.4g}"
+    return s + ("f" if "." in s or "e" in s else ".f")
+
+
+def table(rows: list[dict], cut: tuple[float, str]) -> str:
+    lines = [
+        "// Generated by tools/threats.py from the installed game's VData. Do not edit:",
+        "// run the tool again. Included by game/threats.cpp only.",
+        "#pragma once",
+        "#include \"game/threats.h\"",
+        "",
+        "namespace gk::game::threats::data {",
+        "",
+        "// id, token, delivery, flags, delay, channel, range, radius, speed, size, tracking, lock, cone, after, effects",
+        "constexpr Threat kThreats[] = {",
+    ]
+    for r in rows:
+        flags = [f for f, on in (("Movement", r["movement"]), ("Channelled", r["channelled"]),
+                                 ("Ultimate", r["ultimate"]), ("Through", r["through"]),
+                                 ("Ignores", r["ignores"]), ("Item", r["item"])) if on]
+        fl = " | ".join(f"Flag::{f}" for f in flags) or "0"
+        ef = " | ".join(f"Effect::{e}" for e in r["effects"]) or "0"
+        lines.append(f"    {{\"{r['id']}\", 0x{r['token']:08X}u, Delivery::{r['delivery']}, uint8_t({fl}), "
+                     f"{num(r['delay'])}, {num(r['channel'])}, {num(r['range'])}, {num(r['radius'])}, "
+                     f"{num(r['speed'])}, {num(r['size'])}, {num(r['tracking'])}, {num(r['lock'])}, "
+                     f"{num(r['cone'])}, {num(r['after'])}, uint16_t({ef})}},")
+    lines += ["};", "",
+              "// The most any ability or item cuts a ground dash by, percent, every upgrade bought",
+              f"// ({cut[1]}'s, MOVEMENT_GROUND_DASH_REDUCTION_PERCENT).",
+              f"constexpr float kMostDashCut = {num(cut[0])};",
+              "", "} // namespace gk::game::threats::data", ""]
+    return "\n".join(lines)
+
+
+def build(game: Path, cli: Path) -> str:
+    vpk = game / game_art.VPK
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        for n in ("abilities", "heroes"):
+            r = subprocess.run([str(cli), "-i", str(vpk), "-o", str(work / f"{n}.vdata"), "-d", "-f", f"scripts/{n}.vdata_c"],
+                               capture_output=True, encoding="utf-8", errors="replace")
+            if r.returncode:
+                raise SystemExit("Source2Viewer-CLI failed: " + (r.stderr or r.stdout)[-800:])
+        abilities_text = (work / "abilities.vdata").read_text(encoding="utf-8-sig")
+        heroes_text = (work / "heroes.vdata").read_text(encoding="utf-8-sig")
+    hero_names = game_art.tokens(game / game_art.LOC_HEROES)
+    ability_names = game_art.tokens(game / game_art.LOC_ABILITIES)
+    kit = game_art.build_kit(heroes_text, abilities_text, hero_names, ability_names)
+    data = source2.KV3.parse(abilities_text)
+    rows, seen = [], set()
+    for h in kit:
+        for a in h["abilities"]:
+            if a["id"] in seen:
+                continue
+            seen.add(a["id"])
+            b = data.get(a["id"])
+            if not isinstance(b, dict):
+                raise SystemExit(f"{a['id']}: in the kit but not in abilities.vdata")
+            rows.append(row(a, b))
+    if not rows:
+        raise SystemExit("no abilities: has the format changed?")
+    # Every active item the shop sells that can reach an enemy hero.
+    n_kit = len(rows)
+    for i in items.items_of(data, {}, {}):
+        if not (i["active"] and i["sold"]):
+            continue
+        r = row({"id": i["name"]}, data[i["name"]])
+        if r["delivery"] != "None":
+            rows.append(r)
+    if len(rows) == n_kit:
+        raise SystemExit("no active item reaches an enemy hero: has the format changed?")
+    cut = dash_cut(data)
+    if cut[0] <= 0:
+        raise SystemExit("nothing cuts a ground dash: has the format changed?")
+    return table(rows, cut)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--game", default=None, help="the Deadlock folder (default: found through Steam)")
+    ap.add_argument("--cli", default=None, help="Source2Viewer-CLI.exe (default: tools/source2.py's)")
+    ap.add_argument("--check", action="store_true", help="only say whether the table matches the installed game")
+    a = ap.parse_args()
+    text = build(source2.game_arg(a.game), Path(a.cli) if a.cli else source2.default_cli())
+    n = text.count("\n    {")
+    if a.check:
+        current = TABLE.read_text(encoding="utf-8") if TABLE.is_file() else ""
+        if current != text:
+            print(f"FAIL threats: {TABLE.relative_to(ROOT)} differs from the installed game; run tools/threats.py")
+            return 1
+        print(f"PASS threats: {n} abilities, as in the installed game")
+        return 0
+    TABLE.write_text(text, encoding="utf-8", newline="\n")
+    print(f"{n} abilities -> {TABLE.relative_to(ROOT)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

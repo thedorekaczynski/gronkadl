@@ -62,15 +62,21 @@ struct Size : Offset {
 };
 
 enum class Status { NotYet, Done, Unavailable };
-// Resolves every Offset, on the worker. NotYet while the schema system or the
-// module's type scope isn't there (keep calling); Done once every offset has a
-// verdict; Unavailable when the schema system can't be walked (dumped values
-// stay). Cheap after Done.
+// Resolves every client.dll Offset, on the worker. NotYet while the schema
+// system or the client's type scope isn't there (keep calling); Done once
+// every offset has a verdict; Unavailable when the schema system can't be
+// walked (dumped values stay). Cheap after Done.
 Status resolve();
+// The same for the Offsets of another module, which may load late or never
+// (server.dll is there only while this process hosts the match): NotYet
+// until its type scope is, then Done or Unavailable. Until Done its offsets
+// hold their dumped values: code reading that module waits for Done.
+Status resolve_module(const char* module);
 // Forget the verdicts: the next resolve() looks everything up again.
 void reset();
 
 struct Summary { int total, resolved, moved, missing; Status status; };
 Summary summary();
+Summary summary(const char* module);
 
 } // namespace gk::game::schema

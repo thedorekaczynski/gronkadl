@@ -83,6 +83,9 @@ inline constexpr uint32_t kBaseHasButtons = 0x2;
 inline constexpr int kButtonHasBits = 0x10;             // CInButtonStatePB: uint32
 inline constexpr uint32_t kButtonHasHeldPressed = 0x3;  // planes 0 and 1
 inline constexpr uint64_t kAbilityKey[4] = {1ull << 33, 1ull << 34, 1ull << 35, 1ull << 36};   // IN_ABILITY1..4
+inline constexpr uint64_t kAttackKey = 1;   // IN_ATTACK (Command::attack reads the same bit)
+inline constexpr uint64_t kReloadKey = 1ull << 13;   // IN_RELOAD
+// gk_tests checks every key here against the client's IN_ enumerators.
 // IN_FORWARD, IN_BACK, IN_MOVELEFT, IN_MOVERIGHT: the keys a written move replaces.
 inline constexpr uint64_t kForwardKey = 8, kBackKey = 16, kLeftKey = 512, kRightKey = 1024;
 inline constexpr uint64_t kPlanarKeys = kForwardKey | kBackKey | kLeftKey | kRightKey;
@@ -97,6 +100,22 @@ inline constexpr int kChunkSlots = 512;
 // The resolver compares the handle with the uint32 just before
 // m_nameStringTableIndex: identity + (nameStringableIndex - 4).
 inline constexpr int kIdentityHandleBeforeName = 4;
+// A handle as the server sends it: and ecx,7FFFh; shr eax,15; and eax,<serial
+// mask>; shl eax,<index bits>; or eax,ecx. The client keeps the same serial
+// bits above its own 15-bit index, so a server handle matches a client one
+// on its index and its serial cut to the mask (game/server).
+inline constexpr const char* kNetHandleEncoderSig = "81 E1 FF 7F 00 00 C1 E8 0F 25 ? ? 00 00 C1 E0 ?";
+inline constexpr int kNetHandleSerialMask = 10;   // the and's imm32
+inline constexpr int kNetHandleIndexBits = 16;    // the shl's imm8
+
+// The server's rewind target for a player's command (CLagCompensationManager,
+// the target-time virtual): the command's client_tick when it lies within a
+// window of the server's tick less the player's latency, else that tick less
+// latency. The window test: andps xmm6,[abs mask]; mulss xmm6,[1000.0];
+// cvttss2si eax,xmm6; cmp eax,<ms>; cmovle rbx,rcx (game/server).
+inline constexpr const char* kRewindWindowSig = "0F 54 35 ? ? ? ? F3 0F 59 35 ? ? ? ? F3 0F 2C C6 3D ? ? ? ? 48 0F 4E D9";
+inline constexpr int kRewindWindowScale = 11;   // the mulss's rip disp32: the float that makes milliseconds
+inline constexpr int kRewindWindowMs = 20;      // the cmp's imm32
 
 // ---- CModelState / CModel (bones) ----
 // CModelState's runtime CTransform array: a pointer at m_modelState + 0x80,
@@ -122,7 +141,8 @@ inline constexpr int kViewSweepBytes = 0x2000;
 // ---- the engine's point trace (game/trace.h) ----
 // The chain is found from ONE native caller that sets up a trace; everything
 // else is a call at a fixed instruction offset from there, and each function
-// is accepted only if its whole body hashes as below (TraceBody). Any byte
+// is accepted only if its whole body hashes as below (TraceBody), or hashes
+// the same with the addresses a relink moves masked out. Any other byte
 // changed in one of them turns traces off with the reason in the log, rather
 // than calling a function whose contract may have moved. gk_tests checks the
 // installed build.
@@ -141,15 +161,19 @@ inline constexpr int kTraceShapeCall = 0x13D;  // in the orchestration: call <Tr
 inline constexpr int kTraceResultCall = 0x1FB; // in TraceShape: call <result conversion>
 inline constexpr int kTraceInitCall = 0xC1;    // in TraceShape: call <result initializer>
 
-// Each function's whole body: its size (its unwind entry's) and FNV-1a 64.
-struct TraceBody { const char* name; size_t size; uint64_t hash; };
-inline constexpr TraceBody kTraceRay{"ray constructor", 0x1F, 0x7AC6EBF4C073D8ACull};
-inline constexpr TraceBody kTraceEntity{"entity trace", 0xCD, 0x19CA7747BDF3681Cull};
-inline constexpr TraceBody kTraceFilter{"skip filter", 0xE7, 0xB3820165D0E9F401ull};
-inline constexpr TraceBody kTraceRun{"orchestration", 0x484, 0x2DA6D6DAE472BC97ull};
-inline constexpr TraceBody kTraceShape{"TraceShape", 0x4CE, 0xC391ED1B2A232969ull};
-inline constexpr TraceBody kTraceResult{"result conversion", 0x2CB, 0xFBBB61BB0ECFE161ull};
-inline constexpr TraceBody kTraceInit{"result initializer", 0x258, 0x9A0D04AFD67E2FC4ull};
+// Each function's whole body: its size (its unwind entry's), FNV-1a 64 of
+// its bytes, and the same with every rip-relative displacement and 32-bit
+// branch target counted as zero (trace::masked_hash): what a relink leaves
+// alone. A body that differs only in those is accepted as relinked.
+struct TraceBody { const char* name; size_t size; uint64_t hash; uint64_t masked; };
+// The ray constructor moves no address, so its two hashes are one.
+inline constexpr TraceBody kTraceRay{"ray constructor", 0x1F, 0x7AC6EBF4C073D8ACull, 0x7AC6EBF4C073D8ACull};
+inline constexpr TraceBody kTraceEntity{"entity trace", 0xCD, 0x19CA7747BDF3681Cull, 0x834A4228AC6F840Cull};
+inline constexpr TraceBody kTraceFilter{"skip filter", 0xE7, 0xB3820165D0E9F401ull, 0x50B6743271AC352Eull};
+inline constexpr TraceBody kTraceRun{"orchestration", 0x484, 0x2DA6D6DAE472BC97ull, 0x1E450DAA2EB3CAE9ull};
+inline constexpr TraceBody kTraceShape{"TraceShape", 0x4CE, 0xC391ED1B2A232969ull, 0x64B93E2F84B5CDDEull};
+inline constexpr TraceBody kTraceResult{"result conversion", 0x2CB, 0xFBBB61BB0ECFE161ull, 0x29E06A007FB39769ull};
+inline constexpr TraceBody kTraceInit{"result initializer", 0x258, 0x9A0D04AFD67E2FC4ull, 0x2D1933126FB73801ull};
 
 // The call: entity_trace(world, Ray*, const V3* from, const V3* to,
 // skip entity, uint64 mask, out). The Ray is built by the constructor from a
@@ -164,5 +188,215 @@ inline constexpr int kTraceStartSolid = 0xBB;  // uint8: the ray began inside so
 // native caller uses 0x3001 (no players or NPCs), which can't say "the
 // ray reached the target" by hitting it.
 inline constexpr uint64_t kTraceMask = 0x1C3003;
+
+// ---- an ability's property views (game/properties.h) ----
+// Each ability class keeps a view per property its code reads: built in its
+// constructor by one initializer, listed in a global CUtlVector of view
+// pointers (count at +0, data at +8, allocation count at +0x10), and taken
+// out of it again when the view is destroyed. The value is the evaluator's
+// to give: it rereads the owner's stats when its cache is stale.
+//
+// The initializer: owner handle cleared (mov dword [rcx+10h],-1), then the
+// rest of the view zeroed; it interns the name into +0x30 (lea rdx,[rcx+30h])
+// and stores the owner's handle (mov [rsi+10h],ecx).
+inline constexpr const char* kViewInitSig = "C7 41 10 FF FF FF FF 4C 89 31 48 8B FA 4C 89 71 08";
+inline constexpr const char* kViewInitName = "48 8D 51 30";            // lea rdx,[rcx+30h]
+inline constexpr const char* kViewInitOwner = "89 4E 10";              // mov [rsi+10h],ecx
+// The append: movsxd rax,[rip+count]; mov ecx,[rip+allocation count].
+inline constexpr const char* kViewInitAppend = "48 63 05 ? ? ? ? 8B 0D";
+inline constexpr int kViewArrayData = 0x8, kViewArrayAlloc = 0x10;
+// The remover: a linear search of the array for the view, then the rest
+// moved down one. mov ecx,[rip+count] ... mov r9,[rip+data]; cmp [rax],rdi.
+inline constexpr const char* kViewRemoveSig =
+    "8B 0D ? ? ? ? 85 C9 7E ? 4C 8B 0D ? ? ? ? 49 8B C1 48 39 38 74 ? FF C3 48 83 C0 08 3B D9 7C";
+inline constexpr int kViewRemoveData = 0xA;    // in the remover match: mov r9,[rip+disp32], length 7
+// The evaluator: float (view, context 0). Refreshes the view (dl = 1), then
+// recomputes into +0x38 unless its cache byte at +0xAC still holds.
+inline constexpr const char* kViewEvaluateSig =
+    "48 89 5C 24 20 56 57 41 56 48 83 EC 70 4C 8B F2 48 8B D9 B2 01 E8 ? ? ? ? 80 BB AC 00 00 00 00";
+inline constexpr const char* kViewEvaluateStore = "F3 0F 11 43 38 C6 83 AC 00 00 00 00";   // movss [rbx+38h]; cache byte off
+inline constexpr const char* kViewEvaluateOwner = "48 8D 4B 10 E8";        // lea rcx,[rbx+10h]; call <handle to entity>
+inline constexpr int kViewOwner = 0x10;        // uint32 entity handle of the ability that owns it
+inline constexpr int kViewName = 0x30;         // const char*, the property's name in the game's string pool
+inline constexpr int kViewsMax = 1 << 16;      // more views than this is not the array
+
+// ---- a value with no ability entity (game/properties.h, "formula") ----
+// The evaluator computes with CAbilityPropertyView::GetValueWithUpgrades
+// (view, upgrade info, apply stats, stat context): the property's own number
+// with the upgrade bonuses its bits allow, then the scale function over the
+// stats the game's stat calculator gives for the context's entity. Our own
+// view for another hero's ability: its VData property, the refresh marked
+// done, and a context the game builds for their pawn and the ability's id.
+//
+// In the evaluator: mov r8b,1; mov rcx,rbx; mov rdx,[rax]; call <it>;
+// movss [rbx+38h],xmm0.
+inline constexpr const char* kWithUpgradesCall = "41 B0 01 48 8B CB 48 8B 10 E8 ? ? ? ? F3 0F 11 43 38";
+inline constexpr int kWithUpgradesCallAt = 9;  // the E8 in that match
+// Its own reads: cmp byte [rcx+3Dh],0 (a frozen value) and
+// cmp qword [rsi+28h],0 (no property: 0); the required bits:
+// movzx eax,word [r14+disp8]; and ax,bx; cmp ax,word [r14+disp8].
+inline constexpr const char* kWithUpgradesFrozen = "80 79 3D 00";
+inline constexpr const char* kWithUpgradesProperty = "48 83 7E 28 00";
+inline constexpr const char* kWithUpgradesBits = "41 0F B7 46 ? 66 23 C3 66 41 3B 46";
+inline constexpr int kWithUpgradesBitsDisp = 4;   // the disp8 in that match: m_nRequiredUpgradeBits
+// The evaluator's refresh: mov dl,1; call <it>. It skips a view whose +0x3C
+// is set (cmp byte [rcx+3Ch],0 at its start) and sets it once done
+// (mov byte [rdi+3Ch],1), after copying the context it built to +0x40
+// (movsd [rdi+40h],xmm0).
+inline constexpr const char* kRefreshCall = "B2 01 E8";
+inline constexpr const char* kRefreshSkip = "80 79 3C 00";
+inline constexpr const char* kRefreshDone = "C6 47 3C 01";
+inline constexpr const char* kRefreshContext = "F2 0F 11 47 40";
+// In the refresh, the VData by id: mov ecx,<category>; mov rdx,[rdi+8];
+// mov edx,[rdx+5Ch]; call <lookup (category, id)>.
+inline constexpr const char* kByIdCall = "B9 ? 00 00 00 48 8B 57 08 8B 52 ? E8";
+inline constexpr int kByIdCategory = 1, kByIdCallAt = 12;
+// The lookup checks the VData's category: cmp [rcx+8],ebx.
+inline constexpr const char* kByIdCheck = "39 59 08";
+// In the refresh, the context with no ability entity: mov r8d,[rbx+0Ch]
+// (the VData's id); lea rcx,[rsp+20h]; mov rdx,rax; call <build (out, pawn, id)>.
+inline constexpr const char* kContextCall = "44 8B 43 0C 48 8D 4C 24 20 48 8B D0 E8";
+inline constexpr int kContextCallAt = 12;
+// The builder reads the entity's modifier property: cmp qword [rdx+disp32],0.
+inline constexpr const char* kContextModifiers = "48 83 BA ? ? ? ? 00";
+inline constexpr int kContextModifiersDisp = 3;
+// Our view: 0xB0 bytes like the game's.
+inline constexpr int kViewSize = 0xB0;
+inline constexpr int kViewProperty = 0x28;     // CitadelAbilityProperty_t*
+inline constexpr int kViewResolved = 0x3C;     // the refresh has run
+inline constexpr int kViewFrozen = 0x3D;       // a fixed value at +0x38
+inline constexpr int kViewContext = 0x40;      // the stat context
+inline constexpr int kContextSize = 0x48;
+
+// ---- a hero's stat (game/properties.h, stat) ----
+// GetValueWithUpgrades asks the stat calculator for each stat its scale
+// function needs: mov ecx,r15d (the stat); call <stat (id, context)>;
+// inc r12d. The calculator resolves the context's entity handle and works on
+// that entity's modifier property: mov rdx,[rcx+disp32]; test rdx,rdx.
+// The movement code asks it the same way, with a context built for the pawn
+// and ability id 0.
+inline constexpr const char* kStatCall = "41 8B CF E8 ? ? ? ? 41 FF C4";
+inline constexpr int kStatCallAt = 3;
+inline constexpr const char* kStatModifiers = "48 8B 91 ? ? ? ? 48 85 D2";
+inline constexpr int kStatModifiersDisp = 3;
+
+// ---- the view the camera renders from (game/camera) ----
+// CCitadelInput::SetViewAngles(this, slot, const QAngle*): for slot 0, the
+// newest pending mouse sample's angles when any is pending (count at
+// [this+count], records of 0x60 from [this+records], angles at +0x50 in
+// one), else the input's own angles at [this+angles]. Leaf code, no unwind
+// entry; the displacements are read from it.
+inline constexpr const char* kSetViewAngles =
+    "85 D2 75 ? 48 63 81 ? ? ? ? F2 41 0F 10 00 85 C0 74 ? 48 8D 14 40 48 C1 E2 05 48 03 91 ? ? ? ? "
+    "F2 0F 11 42 F0 41 8B 40 08 89 42 F8 C3 F2 0F 11 81 ? ? ? ? 41 8B 40 08 89 81 ? ? ? ? C3";
+inline constexpr int kSetCount = 7, kSetRecords = 31, kSetAngles = 52, kSetAnglesZ = 62;
+// CCitadelInput::GetViewAngles(this, slot): the same angles, read: a
+// pointer to the newest pending sample's, or to the input's own.
+inline constexpr const char* kGetViewAngles =
+    "4C 8B C1 85 D2 74 ? 48 8D 05 ? ? ? ? C3 8B 81 ? ? ? ? 85 C0 74 ? FF C8 48 63 C8 49 8B 80 ? ? ? ? "
+    "48 83 C0 50 48 8D 14 49 48 C1 E2 05 48 03 C2 C3 48 8D 81 ? ? ? ? C3";
+inline constexpr int kGetCount = 17, kGetRecords = 33, kGetAngles = 56;
+
+// ---- the minimap (game/minimap) ----
+// C_NetworkUtlVectorBase: the count (int32) at +0, the elements at +8. The
+// minimap update compares its row index with [team + m_vecFOWEntities].
+inline constexpr int kNetVectorCount = 0x0, kNetVectorData = 0x8;
+// The update: the function CHudMinimap's constructor registers with the UI
+// scheduler. lea rdx,[rip+update] comes first, the call within this many
+// bytes (between them: the binding's address into rcx, the panel's fields).
+inline constexpr const char* kMinimapRegister = "48 8D 15";   // lea rdx,[rip+disp32]
+inline constexpr int kMinimapRegisterCall = 32;
+inline constexpr size_t kMinimapBodyMax = 0x4000;   // the update, the constructor: larger is something else
+inline constexpr int kMinimapTeamsMax = 16;         // team records (five in a match), not players
+inline constexpr int kMinimapRowsMax = 4096;        // more rows than this is not a row list
+
+// game/spread: where the spread fields are read, and the function that calls
+// the spread function for a shot (a short wrapper, not a fire routine).
+inline constexpr int kSpreadReadsMax = 256;
+inline constexpr int kSpreadCallersMax = 64;
+inline constexpr size_t kSpreadWrapperMax = 0x400;
+inline constexpr float kSpreadMaxDeg = 89;   // a spread at 90 degrees or more isn't a cone
+
+// game/orders: where m_flPostCastDelayEndTime's displacement appears, the
+// largest the cast check can be, and where m_nUpgradeInfo keeps the trained
+// bits (the word the check tests bit 0 of).
+inline constexpr int kOrdersReadsMax = 256;
+inline constexpr size_t kOrdersBodyMax = 0x4000;
+inline constexpr int kOrdersTrainedAt = 2;
+inline constexpr int kOrdersSlotsMax = 1024;   // past any vtable C_CitadelBaseAbility has
+
+// ---- the match's server, in this process (server.dll; game/server) ----
+// A bot match is a listen server: server.dll runs beside the client. Its
+// entity system is found by kEntitySystemSig as well (the same constructor
+// code, one match), with the same chunk table.
+//
+// The ability clock, the one function the server's abilities read their
+// time through:
+//   mov rcx,[rip+CGameRules*]; test rcx,rcx; je; mov r8d,edx; lea rdx,[rsp+..];
+//   call (the rules' time); movss xmm0,[rax]; mov rax,rbx; movss [rbx],xmm0;
+//   add rsp,..; pop rbx; ret; mov rax,[rip+CGlobalVars*]; test edx,edx;
+//   je <current time>; cmp byte [rax+..],0; je; movss xmm1,[rax+..]
+// The rules pointer's displacement is at +3, the globals' at kClockGlobals+3
+// (both 7-byte loads). The je at kClockNowJump lands on
+// movss xmm1,[rax+disp8]: the current time's offset in CGlobalVars. The
+// same function's mulss xmm1,[rax+disp8] is the tick interval's.
+inline constexpr const char* kServerClockSig =
+    "48 8B 0D ? ? ? ? 48 85 C9 74 ? 44 8B C2 48 8D 54 24 ? E8 ? ? ? ? F3 0F 10 00 48 8B C3 F3 0F 11 03 "
+    "48 83 C4 ? 5B C3 48 8B 05 ? ? ? ? 85 D2 74 ? 80 78 ? 00 74 ? F3 0F 10 48 ?";
+inline constexpr int kClockGlobals = 0x2A, kClockNowJump = 0x33;
+inline constexpr const char* kClockNowLoad = "F3 0F 10 48 ?";    // movss xmm1,[rax+disp8]
+inline constexpr const char* kClockInterval = "F3 0F 59 48 ?";   // mulss xmm1,[rax+disp8]
+inline constexpr size_t kClockBody = 0x80;
+
+// HoldMelee's timeout test: a dash's attack triggers once the ability's time
+// less m_flStateStartTime is past a float in the attack's AttackData_t (the
+// movement curve's domain end):
+//   mov rax,[rdi]; mov rcx,rdi; mov [rsp+..],rbx; call [rax+current attack];
+//   mov rdx,[rdi+identity]; lea rcx,[rsp+..]; mov rbx,rax; mov edx,[rdx+..];
+//   call (the clock); lea rdx,[rdi+m_flStateStartTime]; lea rcx,[rsp+..];
+//   call (elapsed); comiss xmm0,[rbx+timeout]
+// m_flStateStartTime's displacement (kTimeoutState) is checked against the
+// schema's; the comiss displacement (kTimeoutField) is the field.
+inline constexpr const char* kMeleeTimeoutSig =
+    "48 8B 07 48 8B CF 48 89 5C 24 ? FF 90 ? ? ? ? 48 8B 57 ? 48 8D 4C 24 ? 48 8B D8 8B 52 ? E8 ? ? ? ? "
+    "48 8D 97 ? ? ? ? 48 8D 4C 24 ? E8 ? ? ? ? 0F 2F 83 ? ? ? ?";
+inline constexpr int kTimeoutState = 40, kTimeoutField = 57;
+
+// The hits a melee has chosen and not yet dealt: a vector on the ability
+// (count int32 at +0, elements at +8), 0x40 bytes each. The function that
+// adds one logs kMeleeLagcompText (when the victim's latency is clamped),
+// then appends: lea rcx,[reg+vector]; call AddToTail, whose body grows the
+// elements by mov r9d,40h. kMeleeLagcompText is the message's start (its
+// format string goes on). Each record, as that function fills it:
+//   +0x00 deadline (the ability clock), +0x04 the victim's handle,
+//   +0x08 the attack's AttackData_t*.
+inline constexpr const char* kMeleeLagcompText = "Melee lagcomp was clamped due to excess latency";
+inline constexpr const char* kPendingAppend = "48 8D ? ? ? ? ? E8";   // lea rcx,[reg+disp32]; call
+inline constexpr const char* kPendingStride = "41 B9 40 00 00 00";   // mov r9d,40h
+inline constexpr size_t kPendingSearch = 0x200;
+inline constexpr int kPendingSize = 0x40, kPendingDeadline = 0x00, kPendingVictim = 0x04, kPendingAttack = 0x08;
+inline constexpr int kPendingMax = 64;
+
+// ---- the chat box's send (game/chat) ----
+// CCitadelChatController::SendChatTextMessage(this, const ChatChannelID_t&,
+// const char*): test text, je; the frame; text[0] == 0, je; the channel's
+// type dword. Its body must hold, within kChatSendBody bytes:
+//   cmp ecx,1 / jne          the channel-type test (1: the party)
+//   mov ecx,180h             the job it allocates for a party line
+//   call [rax+4A0h]          the session's account id (the party's target)
+inline constexpr const char* kChatSendSig =
+    "4D 85 C0 0F 84 ? ? ? ? 48 8B C4 55 56 57 48 8D 68 A1 48 81 EC F0 00 00 00 41 80 38 00 49 8B F0 48 8B FA "
+    "0F 84 ? ? ? ? 8B 0A";
+inline constexpr const char* kChatSendMarks[] = {"83 F9 01 0F 85", "B9 80 01 00 00", "FF 90 A0 04 00 00"};
+inline constexpr size_t kChatSendBody = 0x400;
+// The channel's target check, for the team and everyone: mov rcx,[rip+gc];
+// mov rax,[rcx]; call [rax+slot]; cmp [rdi+8],rax. disp32 at +3, the slot's
+// offset at +12.
+inline constexpr const char* kChatTargetCall = "48 8B 0D ? ? ? ? 48 8B 01 FF 90 ? ? ? ? 48 39 47 08";
+
+// An entity's VData: the pointer at the first 8-aligned slot after the
+// 4-byte m_nSubclassID (client 0x388 -> 0x390, server 0x31C -> 0x320; both
+// modules load it there).
+constexpr int vdata_after_subclass(int subclass) { return (subclass + 4 + 7) & ~7; }
 
 } // namespace gk::game::layout

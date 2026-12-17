@@ -14,8 +14,16 @@
 //
 // GRONKADL_HOME points the DLL at <out-dir>\home, so the real config and
 // log are never touched. Exit code 0 when every check passed.
+//
+//   gk_host.exe <out-dir> --external
+//
+// The same rounds with the loader doing the loading (gk_loader.exe
+// --standin). The host sets Local\gk-host-turn-<pid> each time it is ready
+// for the loader's next step: load the DLL (under any name), and, once the
+// host has checked it, ask it to leave.
 #include <d3d11.h>
 #include <dxgi.h>
+#include <tlhelp32.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <cstdio>
@@ -162,6 +170,17 @@ std::string read_file(const std::string& path) {
     return out;
 }
 
+// Our DLL in this process, by any name: the loader loads a copy named by its hash.
+bool ours_loaded() {
+    const HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
+    if (s == INVALID_HANDLE_VALUE) return false;
+    MODULEENTRY32W m{sizeof m};
+    bool found = false;
+    for (BOOL ok = Module32FirstW(s, &m); ok && !found; ok = Module32NextW(s, &m)) found = !_wcsnicmp(m.szModule, L"gronkadl", 8);
+    CloseHandle(s);
+    return found;
+}
+
 int count(const std::string& hay, const char* needle) {
     int n = 0;
     for (size_t at = hay.find(needle); at != std::string::npos; at = hay.find(needle, at + 1)) ++n;
@@ -173,6 +192,7 @@ int count(const std::string& hay, const char* needle) {
 int main(int argc, char** argv) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const std::string out = argc > 1 ? argv[1] : "host";
+    const bool external = argc > 2 && !strcmp(argv[2], "--external");
     CreateDirectoryA(out.c_str(), nullptr);
     const std::string home = out + "\\home";
     CreateDirectoryA(home.c_str(), nullptr);
@@ -189,12 +209,24 @@ int main(int argc, char** argv) {
     if (g_failures) return 1;
     const LONG_PTR host_proc_before = GetWindowLongPtrW(game.hwnd, GWLP_WNDPROC);
     game.frames(5);
+    HANDLE turn = nullptr;
+    if (external) {
+        char name[64];
+        snprintf(name, sizeof name, "Local\\gk-host-turn-%lu", GetCurrentProcessId());
+        turn = CreateEventA(nullptr, FALSE, FALSE, name);
+    }
 
     for (int round = 1; round <= 2; ++round) {
-        printf("-- load %d\n", round);
-        const HMODULE m = LoadLibraryA(dll.c_str());
-        check(m != nullptr, "LoadLibrary(gronkadl.dll)");
-        if (!m) { printf("     error %lu, %s\n", GetLastError(), dll.c_str()); return 1; }
+        printf("-- load %d%s\n", round, external ? ", by the loader" : "");
+        if (external) {
+            SetEvent(turn);   // load it now
+            check(game.frames_until(ours_loaded, 30000), "the loader loaded the DLL");
+            if (!ours_loaded()) return 1;
+        } else {
+            const HMODULE m = LoadLibraryA(dll.c_str());
+            check(m != nullptr, "LoadLibrary(gronkadl.dll)");
+            if (!m) { printf("     error %lu, %s\n", GetLastError(), dll.c_str()); return 1; }
+        }
         check(game.frames_until([&] { return !game.present_untouched(); }, 10000), "the DLL hooked Present");
         check(game.frames_until([&] { return GetWindowLongPtrW(game.hwnd, GWLP_WNDPROC) != host_proc_before; }, 5000),
               "the DLL subclassed the window on its first frame");
@@ -215,15 +247,20 @@ int main(int argc, char** argv) {
         snprintf(name, sizeof name, "Local\\gronkadl-unload-%lu", GetCurrentProcessId());
         HANDLE ev = OpenEventA(EVENT_MODIFY_STATE, FALSE, name);
         check(ev != nullptr, "the DLL's unload event exists");
-        if (ev) { SetEvent(ev); CloseHandle(ev); }
-        check(game.frames_until([] { return GetModuleHandleA("gronkadl.dll") == nullptr; }, 10000),
-              "the DLL unloaded itself while frames kept coming");
+        // The loader asks the DLL to leave once this round is checked; alone, the host does.
+        if (external) SetEvent(turn);   // ask it to leave now
+        else if (ev) SetEvent(ev);
+        if (ev) CloseHandle(ev);
+        check(game.frames_until([] { return !ours_loaded(); }, 15000), "the DLL unloaded itself while frames kept coming");
         check(game.present_untouched(), "Present's first bytes are back as they were");
         check(GetWindowLongPtrW(game.hwnd, GWLP_WNDPROC) == host_proc_before, "the window procedure is the host's again");
         game.frames(20);
         std::string after;
-        game.grab(after, nullptr);
-        check(drawn_pixels(after) == 0, "nothing of ours is drawn after the unload");
+        swprintf(shot, MAX_PATH, L"%hs\\host-after%d.png", out.c_str(), round);
+        game.grab(after, shot);
+        const int left = drawn_pixels(after);
+        if (left) printf("     %d pixels still drawn\n", left);
+        check(left == 0, "nothing of ours is drawn after the unload");
     }
 
     const std::string log = read_file(home + "\\logs\\gronkadl.log");

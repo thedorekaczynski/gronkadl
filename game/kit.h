@@ -34,6 +34,7 @@ enum : uint8_t {
     Toggle = 2,       // on and off
     Movement = 4,     // moves the caster (a dash, a leap)
     Place = 8,        // press to show the placement, then cast
+    Picture = 16,     // its icon is a picture, not a white glyph: draw it untinted
 };
 }
 
@@ -67,14 +68,22 @@ struct Hero {
     uint16_t form_first, form_count;  // its forms in forms()
 };
 
+// A white glyph drawn by tools/game_art.py, for what the icon font has none
+// of ("cone").
+struct Mark { const char* name; Cell icon; };
+
 std::span<const Hero> heroes();         // by display name
 std::span<const Ability> abilities();
+// Every active item the shop sells, as an Ability with no hero (slot -1):
+// its name, the name the shop shows and its icon. ability(id) finds these too.
+std::span<const Ability> items();
 std::span<const Form> forms();
 
 const Hero* hero(const char* code);           // by internal name
 const Hero* hero_named(const char* name);     // by display name ("Mo & Krill")
 const Hero* hero_by_id(int id);               // by m_HeroID; null for 0 or one we don't know
 const Ability* ability(const char* id);       // by the game's name, in any kit
+const Mark* mark(const char* name);           // null for one not drawn
 
 // A hero's own four (form 0) in slot order; nullptr past what it has.
 const Ability* signature(const Hero& h, int slot);

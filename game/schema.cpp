@@ -25,6 +25,18 @@ Status g_status = Status::NotYet;
 Summary g_summary{};
 Probe p_schema{"Game", "Schema"};
 
+// The module every part of the layer needs; the others (server.dll, loaded
+// only while this process hosts the match) resolve on their own.
+constexpr const char* kRequired = "client.dll";
+
+// The verdicts of an optional module's offsets.
+struct ModuleState {
+    const char* module = nullptr;
+    Status status = Status::NotYet;
+    Summary summary{};
+};
+ModuleState g_modules[4];
+
 constexpr int kFindScopeSlot = 13, kFindClassSlot = 2;
 constexpr int kInfoName = 0x08, kInfoSize = 0x20, kInfoFieldCount = 0x24, kInfoBaseCount = 0x29;
 constexpr int kInfoFields = 0x30, kInfoBases = 0x38;
@@ -108,40 +120,24 @@ void reset() {
     for (Offset* o = g_first; o; o = o->next()) Resolver::reset(*o);
     g_status = Status::NotYet;
     g_summary = {};
+    for (ModuleState& e : g_modules) e = {};
     p_schema.clear();
 }
 
-Status resolve() {
-    if (g_status != Status::NotYet) return g_status;
-    void* sys = schema_system();
-    if (!sys) return Status::NotYet;
-
-    // Every module named by an Offset must have its scope before anything is
-    // decided: a scope appears when its module registers, after load.
-    Scope scopes[4];
-    int nscopes = 0;
-    for (Offset* o = g_first; o; o = o->next()) {
-        int i = 0;
-        while (i < nscopes && strcmp(scopes[i].module, o->module())) ++i;
-        if (i < nscopes) continue;
-        if (nscopes == 4) break;
-        scopes[nscopes] = {o->module(), find_scope(sys, o->module())};
-        if (!scopes[nscopes].scope) return Status::NotYet;
-        ++nscopes;
-    }
-
+namespace {
+// Resolves every Offset of `module` against its scope. Returns the summary;
+// classes_found 0 means the walk broke (the offsets are put back).
+Summary pass(void* scope, const char* module, int& classes_found, int& classes_asked) {
     Summary s{};
-    int classes_found = 0, classes_asked = 0;
+    classes_found = classes_asked = 0;
     const char* last_cls = nullptr;
     uintptr_t last_info = 0;
-    char buf[160];
     for (Offset* o = g_first; o; o = o->next()) {
+        if (strcmp(o->module(), module)) continue;
         ++s.total;
-        void* scope = nullptr;
-        for (int i = 0; i < nscopes; ++i) if (!strcmp(scopes[i].module, o->module())) scope = scopes[i].scope;
         if (!last_cls || strcmp(last_cls, o->cls())) {
             last_cls = o->cls();
-            last_info = scope ? find_class(scope, o->cls()) : 0;
+            last_info = find_class(scope, o->cls());
             ++classes_asked;
             if (last_info) ++classes_found;
         }
@@ -159,10 +155,37 @@ Status resolve() {
             ++s.resolved;
         }
     }
+    if (classes_found == 0)
+        for (Offset* o = g_first; o; o = o->next())
+            if (!strcmp(o->module(), module)) Resolver::reset(*o);
+    return s;
+}
 
+void report(const char* module) {
+    char buf[160];
+    for (Offset* o = g_first; o; o = o->next()) {
+        if (strcmp(o->module(), module)) continue;
+        if (o->state() == State::Moved)
+            GK_INFO("[schema] %s moved: 0x%X -> 0x%X", name_of(*o, buf, sizeof buf), o->dumped(), o->get());
+        else if (o->state() == State::Missing)
+            GK_ERROR("[schema] %s is gone from the schema (renamed or removed); what needs it stays off",
+                     name_of(*o, buf, sizeof buf));
+    }
+}
+} // namespace
+
+Status resolve() {
+    if (g_status != Status::NotYet) return g_status;
+    void* sys = schema_system();
+    if (!sys) return Status::NotYet;
+    // A scope appears when its module registers, after load.
+    void* scope = find_scope(sys, kRequired);
+    if (!scope) return Status::NotYet;
+
+    int classes_found = 0, classes_asked = 0;
+    Summary s = pass(scope, kRequired, classes_found, classes_asked);
     // Not one class found: the walk itself is what broke, not the fields.
     if (classes_found == 0) {
-        for (Offset* o = g_first; o; o = o->next()) Resolver::reset(*o);
         g_status = Status::Unavailable;
         g_summary = {s.total, 0, 0, 0, g_status};
         GK_ERROR("[schema] the schema system answered but none of %d classes resolved; its layout changed. "
@@ -170,13 +193,7 @@ Status resolve() {
         p_schema.set("can't walk the schema; %d dumped offsets in use", s.total);
         return g_status;
     }
-    for (Offset* o = g_first; o; o = o->next()) {
-        if (o->state() == State::Moved)
-            GK_INFO("[schema] %s moved: 0x%X -> 0x%X", name_of(*o, buf, sizeof buf), o->dumped(), o->get());
-        else if (o->state() == State::Missing)
-            GK_ERROR("[schema] %s is gone from the schema (renamed or removed); what needs it stays off",
-                     name_of(*o, buf, sizeof buf));
-    }
+    report(kRequired);
     s.status = g_status = Status::Done;
     g_summary = s;
     GK_INFO("[schema] %d offsets: %d as dumped, %d moved, %d missing", s.total, s.resolved, s.moved, s.missing);
@@ -184,6 +201,44 @@ Status resolve() {
     return g_status;
 }
 
+Status resolve_module(const char* module) {
+    if (!strcmp(module, kRequired)) return resolve();
+    ModuleState* m = nullptr;
+    for (ModuleState& e : g_modules) {
+        if (e.module && !strcmp(e.module, module)) { m = &e; break; }
+        if (!e.module) { e.module = module; m = &e; break; }
+    }
+    if (!m) return Status::Unavailable;
+    if (m->status != Status::NotYet) return m->status;
+    void* sys = schema_system();
+    void* scope = sys ? find_scope(sys, module) : nullptr;
+    if (!scope) return Status::NotYet;
+
+    int classes_found = 0, classes_asked = 0;
+    Summary s = pass(scope, module, classes_found, classes_asked);
+    if (s.total == 0) {
+        m->status = Status::Done;   // nothing declared there
+    } else if (classes_found == 0) {
+        m->status = Status::Unavailable;
+        GK_ERROR("[schema] %s: none of %d classes resolved; its dumped offsets stay", module, classes_asked);
+    } else {
+        report(module);
+        m->status = Status::Done;
+        GK_INFO("[schema] %s: %d offsets: %d as dumped, %d moved, %d missing", module, s.total, s.resolved, s.moved,
+                s.missing);
+    }
+    s.status = m->status;
+    m->summary = s;
+    return m->status;
+}
+
 Summary summary() { return g_summary; }
+
+Summary summary(const char* module) {
+    if (!strcmp(module, kRequired)) return g_summary;
+    for (const ModuleState& e : g_modules)
+        if (e.module && !strcmp(e.module, module)) return e.summary;
+    return {};
+}
 
 } // namespace gk::game::schema

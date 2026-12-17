@@ -1,0 +1,57 @@
+#include "features/combat/counter.h"
+
+namespace gk::combat::counter {
+namespace {
+namespace T = game::threats;
+constexpr float kTick = 1 / 64.f;
+constexpr uint16_t kDisables = T::Effect::Stun | T::Effect::Sleep | T::Effect::Silence | T::Effect::Immobilize |
+                               T::Effect::Restrict | T::Effect::Hex | T::Effect::Lift | T::Effect::Pull;
+
+bool among(uint32_t token, const uint32_t* list, int n) {
+    for (int i = 0; i < n; ++i) if (list[i] == token) return true;
+    return false;
+}
+} // namespace
+
+bool stoppable(const T::Threat& t) { return t.delivery != T::Delivery::None && !t.through_invulnerable(); }
+
+bool by_rule(const T::Threat& t, uint8_t rule) {
+    if (rule & Against::Everything) return true;
+    if ((rule & Against::Ultimates) && t.has(T::Flag::Ultimate)) return true;
+    return (rule & Against::Disables) && (t.does(kDisables) || t.delivery == T::Delivery::LockOn);
+}
+
+bool stops(const T::Threat& t, uint8_t grants) {
+    if (!stoppable(t)) return false;
+    if (grants & Grant::Invulnerable) return true;
+    return (grants & Grant::Unstoppable) && t.does(kDisables);
+}
+
+bool wanted(const T::Threat& t, const Wants& w, uint8_t grants) {
+    if (!stops(t, grants)) return false;
+    if (among(t.token, w.off, w.n_off)) return false;
+    return among(t.token, w.on, w.n_on) || by_rule(t, w.rule);
+}
+
+bool wanted(const threats::Danger& d, const Wants& w, uint8_t grants) {
+    if (!d.stoppable) return false;
+    // A projectile whose ability isn't known: only when everything counts,
+    // and only invulnerability is sure to stop it.
+    if (!d.threat) return (grants & Grant::Invulnerable) && (w.rule & Against::Everything) != 0;
+    return wanted(*d.threat, w, grants);
+}
+
+int decide(const threats::Danger* d, int n, const Cover& c, float early, const Wants& w) {
+    int best = -1;
+    for (int i = 0; i < n; ++i) {
+        const threats::Danger& x = d[i];
+        if (!wanted(x, w, c.grants)) continue;
+        if (x.earliest < c.starts - kTick) continue;               // lands before the cover: too late
+        if (x.earliest > c.starts + early) continue;               // not yet
+        if (x.latest - x.grace > c.starts + c.lasts) continue;     // outlasts the cover
+        if (best < 0 || x.earliest < d[best].earliest) best = i;
+    }
+    return best;
+}
+
+} // namespace gk::combat::counter

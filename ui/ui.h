@@ -31,6 +31,7 @@
 
 namespace gk::gfx { class Renderer; }
 #include <initializer_list>
+#include <string>
 
 namespace gk::ui {
 
@@ -66,6 +67,10 @@ const char* page_name();
 // card is filtered out by a search: drawing it is then skipped cheaply.
 bool card(const char* title);
 bool card(const char* title, const char* tag);   // a quiet tag at the title's right ("Werewolf form")
+// The cards after this go in column `c` (0 left, 1 right) until the next call
+// or the end of the page; -1 goes back to whichever column is shorter. With
+// one column (a narrow menu) every card stacks and this changes nothing.
+void column(int c);
 enum class Tone { Neutral, Good, Warn, Bad, Info, Accent };
 
 // ---- rows bound to settings --------------------------------------------------------
@@ -77,6 +82,10 @@ bool choice(cfg::Choice& v, Icon icon = Icon::None);   // segmented if it fits, 
 bool select(cfg::Choice& v, Icon icon = Icon::None);   // always a dropdown
 bool color(cfg::Color& v, Icon icon = Icon::None);
 bool keybind(cfg::Key& v, Icon icon = Icon::None);
+// A switch's key, as a page of binds lists it: the switch's name, its key
+// (click to change; Backspace clears it, which removes the bind), Hold or
+// Toggle, and a cross that removes it.
+void bind_row(cfg::Bool& target, Icon icon = Icon::None);
 bool text(cfg::Text& v, const char* placeholder = nullptr, Icon icon = Icon::None);
 // A switch with a colour swatch beside it (an ESP element and its colour).
 bool toggle_color(cfg::Bool& on, cfg::Color& c, Icon icon = Icon::None);
@@ -86,7 +95,8 @@ bool toggle(const char* label, bool* v, const char* help = nullptr, Icon icon = 
 bool slider(const char* label, float* v, float lo, float hi, const char* fmt = "%.2f", const char* help = nullptr);
 bool slider(const char* label, int* v, int lo, int hi, const char* fmt = "%d", const char* help = nullptr);
 bool select(const char* label, int* v, std::initializer_list<const char*> names, const char* help = nullptr);
-bool select(const char* label, int* v, const char* const* names, int count, const char* help = nullptr);
+bool select(const char* label, int* v, const char* const* names, int count, const char* help = nullptr,
+            Icon icon = Icon::None);
 bool input(const char* label, char* buf, size_t cap, const char* placeholder = nullptr, const char* help = nullptr);
 
 // ---- gears -------------------------------------------------------------------------
@@ -98,8 +108,59 @@ void end_gear();
 // ---- actions -------------------------------------------------------------------------
 enum class Style { Secondary, Primary, Danger, Ghost };
 bool button(const char* label, Style style = Style::Secondary, const char* help = nullptr, Icon icon = Icon::None);
+// A button that can have a key: right-click it to set one, and the key shows
+// on it. The caller hears the key itself (it isn't a click here).
+bool button(const char* label, cfg::Key& key, Style style = Style::Secondary, const char* help = nullptr,
+            Icon icon = Icon::None);
 // A row of buttons under one label: the index clicked, or -1.
 int buttons(const char* label, std::initializer_list<const char*> names, const char* help = nullptr);
+
+// Buttons side by side under the last row, wrapping when the card is narrow:
+// the index clicked, or -1. For a card's own commands (Open folder,
+// Refresh), not a setting's.
+struct Action { const char* label; Icon icon = Icon::None; const char* help = nullptr; Style style = Style::Secondary; };
+int actions(std::initializer_list<Action> list);
+
+// ---- things switched on and off ----------------------------------------------------------
+// A row for something the caller switches on and off (a script): its icon
+// and name as any row's, a faint version beside the name, a line under it,
+// plain text at the right, and the switch. Not a setting: the caller owns
+// the state and acts on what item() returns.
+struct Item {
+    const char* id;                    // unique in the card
+    Icon icon = Icon::None;
+    const char* title = "";
+    const char* meta = nullptr;        // beside the title, faint: "1.0"
+    const char* line = nullptr;        // under it, cut with a fade (whole in the tooltip)
+    const char* trouble = nullptr;     // in place of the line, in `trouble_tone`
+    Tone trouble_tone = Tone::Bad;
+    const char* side = nullptr;        // at the right, before the switch: "Web, Screen"
+    const char* side_help = nullptr;   // its tooltip
+    bool on = false;
+    bool openable = false;             // clicking the row opens it
+    bool open = false;                 // opened: the row stays lit while what it opened shows
+    bool locked = false;               // the switch doesn't move
+};
+struct ItemResult { bool flipped = false, opened = false; };
+ItemResult item(const Item& it);
+
+// Under the row just drawn: what it asks for before it is switched on, a line
+// each (`fresh` ones marked new), and two buttons. 0: `yes`, 1: `no`, -1:
+// neither yet. The page scrolls to show it when it first appears.
+struct AskLine { Icon icon = Icon::None; const char* text = ""; bool fresh = false; };
+int ask(const char* id, const char* heading, const AskLine* lines, int n, const char* yes, const char* no);
+
+// Rows drawn between these sit in under the last row's text, with a thin
+// rule at their left: a row's details. The page scrolls to show them when
+// they first appear.
+void begin_inset(const char* id);
+void end_inset();
+
+// A line of text with a small icon before it, wrapped.
+void fact(Icon icon, const char* fmt, ...);
+// The last `rows` lines of output in a monospaced box, newest at the bottom.
+// A line that starts with "error" is red.
+void console(const std::string* lines, int n, int rows);
 
 // ---- read-only rows --------------------------------------------------------------------
 void stat(const char* label, const char* fmt, ...);

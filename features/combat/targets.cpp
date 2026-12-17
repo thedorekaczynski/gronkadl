@@ -1,5 +1,6 @@
 #include "features/combat/targets.h"
 #include "game/roster.h"
+#include "game/states.h"
 #include <cmath>
 
 namespace gk::combat {
@@ -34,6 +35,23 @@ V3 point_on(const Hero& h, Point p, V3 eye, Angles view, bool deny_head, bool* h
     return points[best];
 }
 
+bool bullet_immune(const Hero& h) {
+    namespace st = game::states;
+    const auto& s = h.states;
+    return s.known() && (s.has(st::invulnerable) || s.has(st::bullet_invulnerable) || s.has(st::ignore_bullets) ||
+                         s.has(st::out_of_game) || s.has(st::no_incoming_damage));
+}
+
+bool spirit_immune(const Hero& h) {
+    namespace st = game::states;
+    const auto& s = h.states;
+    return s.known() && (s.has(st::invulnerable) || s.has(st::tech_invulnerable) ||
+                         s.has(st::tech_damage_invulnerable) || s.has(st::untargetable) || s.has(st::out_of_game) ||
+                         s.has(st::no_incoming_damage));
+}
+
+bool invisible(const Hero& h) { return h.states.known() && h.states.has(game::states::invisible); }
+
 int gather(const World& w, V3 eye, Angles view, const Filter& f, Target* out, int max) {
     int n = 0;
     const auto add = [&](Target t) {
@@ -44,6 +62,9 @@ int gather(const World& w, V3 eye, Angles view, const Filter& f, Target* out, in
         for (int i = 0; i < w.heroes; ++i) {
             const Hero& h = w.hero[i];
             if (!h.alive || h.dormant || (f.enemies_only && !h.enemy) || h.handle == w.local.pawn) continue;
+            if (f.skip_invisible && invisible(h)) continue;
+            if (f.skip_immune == Immune::Bullets && bullet_immune(h)) continue;
+            if (f.skip_immune == Immune::Spirit && spirit_immune(h)) continue;
             Target t;
             t.handle = h.handle;
             t.kind = Kind::Hero;

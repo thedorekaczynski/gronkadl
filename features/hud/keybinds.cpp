@@ -12,21 +12,30 @@ cfg::Bool keybinds{"hud.keybinds", "Keybinds list", true,
                    "A panel on screen listing your key binds and whether each is on. Drag it while the menu is open."};
 cfg::Int keybinds_x{"hud.keybinds.x", "Keybinds list x", -1, {.lo = -1, .hi = 16384}, nullptr, cfg::NoBind};
 cfg::Int keybinds_y{"hud.keybinds.y", "Keybinds list y", -1, {.lo = -1, .hi = 16384}, nullptr, cfg::NoBind};
+cfg::Bool keybinds_active_only{"hud.keybinds.active_only", "Only binds that are on", false,
+                               "Lists only the binds that are on right now, and hides the panel while none is."};
+cfg::Bool keybinds_mode{"hud.keybinds.mode", "Show hold or toggle", true, "Each bind's mode, beside its key."};
 
 namespace {
 void draw(gfx::Renderer&) {
     if (!keybinds.get()) return;
+    const bool active_only = keybinds_active_only.get();
     ui::PanelRow rows[binds::kMax];
     char keys[binds::kMax][24];
-    int n = 0;
+    int n = 0, bound = 0;
     for (const binds::Bind& b : binds::all()) {
         if (!b.target || !b.vk || n == binds::kMax) continue;
+        ++bound;
+        const bool on = b.target->get();
+        if (active_only && !on) continue;
         snprintf(keys[n], sizeof keys[n], "%s", cfg::key_name(b.vk));   // key_name's buffer is reused
-        rows[n] = {b.target->label(), keys[n], b.mode == binds::Mode::Hold ? "hold" : "toggle", b.target->get()};
+        rows[n] = {b.target->label(), keys[n],
+                   keybinds_mode.get() ? (b.mode == binds::Mode::Hold ? "hold" : "toggle") : nullptr, on};
         ++n;
     }
-    ui::panel("Keybinds", ui::Icon::keyboard, {rows, (size_t)n}, keybinds_x, keybinds_y,
-              "No binds yet. Right-click a switch to add one.");
+    // While the menu is open an empty panel still shows, to be placed.
+    const char* empty = !bound ? "No binds yet. Right-click a switch to add one." : "No bind is on.";
+    ui::panel("Keybinds", ui::Icon::keyboard, {rows, (size_t)n}, keybinds_x, keybinds_y, empty);
 }
 GK_SUBSCRIBE(ev::draw_hud, draw, 0);
 } // namespace

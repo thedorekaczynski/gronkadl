@@ -26,7 +26,11 @@ struct Held {
 };
 
 // The abilities `pawn` holds, up to `max`; 0 when the vector can't be read.
+// Only those the client has an entity for.
 int list(uintptr_t pawn, Held* out, int max);
+// Every handle in the vector, entity or not (another player's: the server
+// has them, game/server); 0 when the vector can't be read.
+int handles(uintptr_t pawn, uint32_t (&out)[64]);
 
 // The ability of class `cls` (exact) that `pawn` holds, or 0.
 uintptr_t find(uintptr_t pawn, const char* cls);
@@ -43,9 +47,12 @@ struct Slot {
     bool known = false;                         // the cooldown below was read
     bool locked = false;                        // the ultimate isn't trained yet
     const kit::Ability* kit = nullptr;          // what sits there; null when nothing says
+    uintptr_t entity = 0;                       // the ability entity, when the client has it
+    uint32_t handle = 0;
     float cooldown_start = 0, cooldown_end = 0; // game time (m_flSimulationTime's clock)
     bool cooling = false;
-    int charges = -1;                           // m_iRemainingCharges; -1 when it has none
+    int charges = -1;                           // m_iRemainingCharges, 0 too for an ability without charges; -1 unread
+    int8_t tiers = -1;                          // upgrade tiers bought, 0-3 (properties::upgrade_tiers); -1 unread
     // Seconds left at game time `clock`; 0 when ready.
     float remaining(float clock) const { return cooling && cooldown_end > clock ? cooldown_end - clock : 0; }
     // 0 just cast .. 1 ready.

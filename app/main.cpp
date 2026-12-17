@@ -96,6 +96,9 @@ void worker() {
         config::autosave_tick();
         game::tick();
         if (!command_installed()) command_install();   // once client.dll is in; tries once
+        if (!minimap_installed()) minimap_install();   // the same, after the schema
+        if (!netmsg_installed()) netmsg_install();     // once game/netmsg has looked
+        if (!outline_installed()) outline_install();   // once client.dll is up
         los_install();                                 // the same; then its watchdog
         los_tick(t0);
         outside::tick(t0);

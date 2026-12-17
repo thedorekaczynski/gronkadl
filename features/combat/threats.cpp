@@ -1,0 +1,324 @@
+#include "features/combat/threats.h"
+#include "core/clock.h"
+#include "game/angles.h"
+#include "game/casting.h"
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+
+namespace gk::combat::threats {
+namespace {
+namespace T = game::threats;
+
+constexpr float kPi = 3.14159265f;
+constexpr float kStep = 1 / 64.f;
+constexpr float kLockAngle = 60;      // degrees: in front of a lock-on caster
+constexpr uint32_t kIndexMask = 0x7FFF; // an entity handle's index bits
+
+V3 chest(V3 feet, const incoming::Body& b) { return feet + V3{0, 0, (b.low + b.high) * .5f}; }
+
+// The victim's feet `t` seconds from now (clamped to the path; now before it).
+V3 feet_at(const Victim& v, float t) { return v.path.n ? v.path.at(std::max(0.f, t)) : V3{}; }
+
+float angle_off(V3 from, V3 dir, V3 to) {
+    const V3 d = to - from;
+    const float len = length(d);
+    if (len < 1) return 0;
+    return std::acos(std::clamp(dot(d, dir) / len, -1.f, 1.f)) * 180 / kPi;
+}
+
+// Distance from `p` to the line through `from` along unit `dir`, and how far along it.
+float off_line(V3 from, V3 dir, V3 p, float& along) {
+    const V3 d = p - from;
+    along = dot(d, dir);
+    return length(d - dir * along);
+}
+
+void fill(Danger& d, const T::Threat& t, uint32_t attacker, const Victim& v) {
+    d.attacker = attacker;
+    d.victim = v.handle;
+    d.threat = &t;
+    d.kit = game::kit::ability(t.id);
+    d.stoppable = !t.through_invulnerable();
+}
+
+// A projectile flying from `p` at `speed`, starting `start` seconds from now:
+// homing (steering at the victim's chest) or straight along `dir`. The
+// first time it touches the victim, seconds from now; -1 when it doesn't
+// within `life` seconds of flight.
+float fly(V3 p, V3 dir, float speed, float radius, bool homing, float start, float life, const Victim& v) {
+    if (speed <= 0) return -1;
+    life = std::min(life, kAhead - std::max(0.f, start));
+    for (float tau = 0; tau <= life; tau += kStep) {
+        const float t = start + tau;
+        const V3 feet = feet_at(v, t);
+        if (t >= 0 && touches(p, radius, feet, v.body)) return t;
+        if (homing) {
+            const V3 to = chest(feet, v.body) - p;
+            const float len = length(to);
+            if (len > 1e-3f) dir = to * (1 / len);
+        }
+        p = p + dir * (speed * kStep);
+    }
+    return -1;
+}
+} // namespace
+
+const char* stage_name(Stage s) {
+    switch (s) {
+    case Stage::Casting: return "casting";
+    case Stage::Channelling: return "channelling";
+    case Stage::Flying: return "flying";
+    }
+    return "?";
+}
+
+bool touches(V3 p, float radius, V3 feet, const incoming::Body& b) {
+    // The capsule's axis from foot to head, the radius rounded on both ends.
+    const float lo = feet.z + b.low + b.radius, hi = feet.z + std::max(b.low + b.radius, b.high - b.radius);
+    const V3 axis{feet.x, feet.y, std::clamp(p.z, lo, hi)};
+    return length(p - axis) <= radius + b.radius;
+}
+
+bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Victim& v, Danger& out) {
+    out = {};
+    if (t.delivery == T::Delivery::None || t.delivery == T::Delivery::Ground || v.path.n < 1) return false;
+    const float t0 = tm.goes_off;
+    const V3 feet0 = feet_at(v, t0);
+    const V3 body0 = chest(feet0, v.body);
+    const float dist = length(body0 - c.eye);
+    const float reach = t.range > 0 ? t.range : 0;
+    out.distance = dist;
+    // A unit-targeted or homing cast picks its target as the cast starts and
+    // keeps it: judged on where the victim is now, the nearest to that we
+    // have, not where they run to during the delay.
+    auto picked = [&] {
+        const V3 at = chest(feet_at(v, 0), v.body);
+        return reach > 0 && length(at - c.eye) <= reach + v.body.radius && angle_off(c.eye, c.aim, at) <= kPickAngle;
+    };
+    float land = -1, until = -1;
+    bool line = false;
+    float life = 0;
+    switch (t.delivery) {
+    case T::Delivery::Unit:
+        // Lands once, as it goes off (Telekinesis: the lift as its channel
+        // starts); its channel after that changes nothing.
+        if (!picked() || t0 < 0) return false;
+        land = until = t0;
+        break;
+    case T::Delivery::Homing:
+        if (!picked()) return false;
+        land = fly(c.eye, c.aim, t.speed, t.size, true, t0, std::max(t.tracking, 1.f) + 1, v);
+        until = land;
+        break;
+    case T::Delivery::Projectile:
+    case T::Delivery::Bullet: {
+        life = t.speed > 0 && reach > 0 ? reach / t.speed : kAhead;
+        land = fly(c.eye, c.aim, t.speed, t.size, false, t0, life, v);
+        until = land;
+        line = t.speed > 0 && t.tracking <= 0;
+        break;
+    }
+    case T::Delivery::Aimed: {
+        float along = 0;
+        const float off = off_line(c.eye, c.aim, body0, along);
+        if (along < -v.body.radius || along > reach + t.radius + v.body.radius) return false;
+        if (off > std::max(t.radius, v.body.radius) + v.body.radius) return false;
+        land = std::max(0.f, t0);
+        until = t0 + tm.channel;
+        break;
+    }
+    case T::Delivery::Around: {
+        if (t.radius <= 0) return false;
+        const V3 d = feet0 - c.feet;
+        if (std::hypot(d.x, d.y) > t.radius + v.body.radius) return false;
+        land = std::max(0.f, t0);
+        until = t0 + tm.channel;
+        break;
+    }
+    case T::Delivery::LockOn: {
+        const float cone = t.cone > 0 ? t.cone : kLockAngle;
+        if (reach <= 0 || dist > reach + v.body.radius || angle_off(c.eye, c.aim, body0) > cone) return false;
+        // Locked once it has seen us for its lock time from when it goes off.
+        land = std::max(0.f, t0) + t.lock;
+        until = std::max(land, t0 + tm.channel);
+        out.grace = t.lock;
+        break;
+    }
+    default: return false;
+    }
+    if (land < 0) return false;
+    // Some land a while after going off or hitting (Knockdown's stun 2 s on).
+    land += t.after;
+    until += t.after;
+    if (land > kAhead) return false;
+    const float grace = out.grace;
+    fill(out, t, c.handle, v);
+    out.grace = grace;
+    out.stage = t0 > 0 ? Stage::Casting : Stage::Channelling;
+    out.earliest = land;
+    out.latest = std::max(land, until);
+    if (line) {
+        out.line = true;
+        out.from = c.eye;
+        out.velocity = c.aim * t.speed;
+        out.launch = t0;
+        out.size = t.size;
+        out.life = life;
+    }
+    return true;
+}
+
+bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Danger& out) {
+    out = {};
+    const float speed = length(p.velocity);
+    if (speed < 1 || v.path.n < 1) return false;
+    const V3 dir = p.velocity * (1 / speed);
+    // A homing one goes after the hero it's heading at: count it for this
+    // victim only when they're within a wide cone of its flight.
+    const bool homing = p.tracking > 0 && angle_off(p.at, dir, chest(feet_at(v, 0), v.body)) <= 35;
+    const float radius = p.radius > 0 ? p.radius : (t && t->size > 0 ? t->size : 8);
+    float land = fly(p.at, dir, speed, radius, homing, 0, std::min(p.life, kAhead), v);
+    if (land < 0) return false;
+    if (t) land += t->after;
+    if (land > kAhead) return false;
+    static const T::Threat kUnknown{"", 0, T::Delivery::Projectile, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    fill(out, t ? *t : kUnknown, 0, v);
+    if (!t) out.threat = nullptr, out.kit = nullptr;
+    out.stage = Stage::Flying;
+    out.earliest = out.latest = land;
+    out.sure = !homing;
+    out.distance = length(chest(feet_at(v, 0), v.body) - p.at);
+    if (!homing && p.tracking <= 0) {
+        out.line = true;
+        out.from = p.at;
+        out.velocity = p.velocity;
+        out.launch = 0;
+        out.size = radius;
+        out.life = std::min(p.life, kAhead);
+    }
+    return true;
+}
+
+bool from_shot(const T::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out) {
+    out = {};
+    if (!s.as_bullet || s.removed || age < 0) return false;
+    const float speed = s.speed > 0 ? s.speed : (t ? t->speed : 0);
+    if (speed <= 0) return false;
+    const float range = s.range > 0 ? s.range : (t ? t->range : 0);
+    const float life = (range > 0 ? range / speed : kAhead) - age;
+    if (life <= 0) return false;
+    const V3 dir = game::forward({s.angles.x, s.angles.y});
+    Flying f;
+    f.at = s.origin + dir * (speed * age);
+    f.velocity = dir * speed;
+    f.radius = s.radius > 0 ? s.radius : (t ? t->size : 0);
+    f.life = life;
+    return from_projectile(t, f, v, out);
+}
+
+int scan(const game::World& w, Danger* out, int max, int* casts) {
+    if (casts) *casts = 0;
+    if (!w.in_match || !w.local.valid || !out || max <= 0) return 0;
+    const game::LocalPlayer& lp = w.local;
+    Victim me;
+    me.handle = lp.pawn;
+    me.body = incoming::body_of(lp);
+    // Our path: as we move now, flat; heights change too little in three
+    // seconds of running to move a hit.
+    me.path.n = std::min(Track::kMax, (int)(kAhead / me.path.dt) + 1);
+    for (int i = 0; i < me.path.n; ++i) {
+        const float t = i * me.path.dt;
+        me.path.p[i] = lp.origin + V3{lp.velocity.x * t, lp.velocity.y * t, 0};
+    }
+    int n = 0;
+    auto add = [&](const Danger& d) { if (n < max) out[n++] = d; };
+
+    // Ability bullets the server said enemy heroes fired: the shooter by its
+    // entity index, the ability by its entity's index among the shooter's
+    // slots.
+    struct Covered { uint32_t caster; const T::Threat* threat; };
+    Covered covered[16];
+    int ncov = 0;
+    game::fired::Shot shots[48];
+    const double t_now = now();
+    const int ns = game::fired::recent(shots, 48, t_now, kAhead);
+    for (int i = 0; i < ns; ++i) {
+        const game::fired::Shot& s = shots[i];
+        if (!s.as_bullet || s.removed || s.shooter < 0) continue;
+        const game::Hero* h = nullptr;
+        for (int k = 0; k < w.heroes; ++k)
+            if ((int)(w.hero[k].handle & kIndexMask) == s.shooter) h = &w.hero[k];
+        if (!h || !h->enemy) continue;
+        const T::Threat* t = nullptr;
+        for (const auto& sl : h->slot)
+            if (sl.handle && sl.kit && s.ability >= 0 && (int)(sl.handle & kIndexMask) == s.ability)
+                t = T::by_id(sl.kit->id);
+        if (t && ncov < (int)std::size(covered)) covered[ncov++] = {h->handle, t};
+        Danger d;
+        if (from_shot(t, s, (float)(t_now - s.time), me, d)) {
+            d.attacker = h->handle;
+            add(d);
+        }
+    }
+    auto is_covered = [&](uint32_t caster, const T::Threat* t) {
+        for (int i = 0; i < ncov; ++i)
+            if (covered[i].caster == caster && covered[i].threat == t) return true;
+        return false;
+    };
+
+    // Casts under way, from the server.
+    game::casting::Cast cs[24];
+    const int nc = game::casting::scan(w, cs, 24);
+    for (int i = 0; i < nc; ++i) {
+        const game::casting::Cast& c = cs[i];
+        if (!c.enemy || !c.kit) continue;
+        if (casts) ++*casts;
+        const T::Threat* t = T::by_id(c.kit->id);
+        if (!t) continue;
+        const game::Hero* h = nullptr;
+        for (int k = 0; k < w.heroes; ++k)
+            if (w.hero[k].handle == c.pawn) h = &w.hero[k];
+        if (!h) continue;
+        // An entity projectile out already is the projectile's to report.
+        const bool out_already = !c.in_delay && !c.channelling;
+        if (out_already && (t->delivery == T::Delivery::Projectile || t->delivery == T::Delivery::Homing)) continue;
+        // A bullet out already that the server's message describes.
+        if (out_already && t->delivery == T::Delivery::Bullet && is_covered(c.pawn, t)) continue;
+        Caster k;
+        k.handle = c.pawn;
+        k.feet = c.has_place ? c.origin : h->origin;
+        const float eye = h->has_head ? std::max(32.f, h->head.z - h->origin.z) : 64.f;
+        k.eye = k.feet + V3{0, 0, eye};
+        k.aim = game::forward({c.facing.x, c.facing.y});
+        Timing tm;
+        if (c.in_delay) tm.goes_off = std::max(0.f, c.delay_end() >= 0 ? c.delay_end() - c.now : 0.f);
+        else if (out_already) tm.goes_off = -(c.now - c.completed);
+        const float channel = c.channel >= 9000 ? kAhead : std::max(0.f, c.channel);
+        if (c.channelling) tm.channel = std::max(0.f, c.channel_start + channel - c.now);
+        else if (c.in_delay) tm.channel = channel;
+        Danger d;
+        if (from_cast(*t, k, tm, me, d)) add(d);
+    }
+
+    // Projectiles in flight (the owl is one).
+    for (int i = 0; i < w.units; ++i) {
+        const game::Unit& u = w.unit[i];
+        if ((u.kind != game::UnitKind::Projectile && u.kind != game::UnitKind::Owl) || !u.enemy) continue;
+        const T::Threat* t = T::by_token(u.ability);
+        Flying f;
+        f.at = u.origin;
+        f.velocity = u.velocity;
+        if (u.lifetime > 0 && u.born > 0) f.life = std::max(0.f, u.born + u.lifetime - w.clock);
+        if (t && t->tracking > 0 && u.born > 0) f.tracking = std::max(0.f, u.born + t->tracking - w.clock);
+        Danger d;
+        if (from_projectile(t, f, me, d)) {
+            d.attacker = u.owner;
+            add(d);
+        }
+    }
+    std::sort(out, out + n, [](const Danger& a, const Danger& b) { return a.earliest < b.earliest; });
+    return n;
+}
+
+} // namespace gk::combat::threats

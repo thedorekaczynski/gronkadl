@@ -195,6 +195,25 @@ bool set_bits32(uintptr_t at, uint32_t bits) {
 }
 } // namespace
 
+bool Command::press_key(uint64_t key) {
+    if (!writable || !base || !entry || !button_msg) return false;
+    for (int i = 0; i < 2; ++i) {
+        for (uintptr_t at : {entry + layout::kCommandNativeButtons + i * 8, button_msg + layout::kButtonWords + i * 8}) {
+            uint64_t v = 0, back = 0;
+            if (!mem::read(at, &v, sizeof v)) return false;
+            v |= key;
+            if (!mem::write(at, &v, sizeof v) || !mem::read(at, &back, sizeof back) || back != v) return false;
+        }
+    }
+    return set_bits32(entry + layout::kCommandMessage + layout::kMessageHasBits, layout::kMessageHasBase) &&
+           set_bits32(base + layout::kBaseHasBits, layout::kBaseHasButtons) &&
+           set_bits32(button_msg + layout::kButtonHasBits, layout::kButtonHasHeldPressed) &&
+           mem::read(button_msg + layout::kButtonWords, &buttons, sizeof buttons);
+}
+
+bool Command::press_attack() { return press_key(layout::kAttackKey); }
+bool Command::press_reload() { return press_key(layout::kReloadKey); }
+
 bool Command::press_ability(int slot) {
     if (!writable || !base || !entry || !button_msg || slot < 0 || slot > 3) return false;
     const uint64_t key = layout::kAbilityKey[slot];
@@ -212,6 +231,43 @@ bool Command::press_ability(int slot) {
            set_bits32(base + layout::kBaseHasBits, layout::kBaseHasButtons) &&
            set_bits32(button_msg + layout::kButtonHasBits, layout::kButtonHasHeldPressed) &&
            mem::read(button_msg + layout::kButtonWords, &buttons, sizeof buttons);
+}
+
+bool Command::holds_ability(int slot) const {
+    return slot >= 0 && slot < 4 && (buttons & layout::kAbilityKey[slot]) != 0;
+}
+
+bool Command::hold_ability(int slot) {
+    if (slot < 0 || slot > 3) return false;
+    if (!writable || !base || !entry) return false;
+    const uint64_t key = layout::kAbilityKey[slot];
+    // Every plane of both button records: held, pressed, released.
+    for (int i = 0; i < 3; ++i) {
+        if (!clear_bits(entry + layout::kCommandNativeButtons + i * 8, key)) return false;
+        if (button_msg && !clear_bits(button_msg + layout::kButtonWords + i * 8, key)) return false;
+    }
+    // The subtick steps' edges.
+    int n = 0;
+    uintptr_t elements = 0;
+    if (!mem::read(base + layout::kBaseSubticks + layout::kRepeatedCount, &n, sizeof n) ||
+        !mem::read(base + layout::kBaseSubticks + layout::kRepeatedElements, &elements, sizeof elements) || n < 0 ||
+        n > 64 || (n && !elements))
+        return false;
+    for (int i = 0; i < n; ++i) {
+        uintptr_t step = 0;
+        if (!mem::read(elements + (uintptr_t)(i + 1) * 8, &step, sizeof step) || !step) return false;
+        if (!clear_bits(step + layout::kSubtickButton, key)) return false;
+    }
+    // The message's own request to cast it.
+    uint32_t exec = 0, back = 0;
+    const uintptr_t at = entry + layout::kCommandMessage + layout::kMessageExecute;
+    if (!mem::read(at, &exec, sizeof exec)) return false;
+    if (exec & (1u << slot)) {
+        exec &= ~(1u << slot);
+        if (!mem::write(at, &exec, sizeof exec) || !mem::read(at, &back, sizeof back) || back != exec) return false;
+    }
+    if (button_msg) mem::read(button_msg + layout::kButtonWords, &buttons, sizeof buttons);
+    return true;
 }
 
 bool Command::set_move(float f, float l) {
@@ -261,6 +317,16 @@ bool Command::set_move(float f, float l) {
     forward = f;
     left = l;
     moved = true;
+    return true;
+}
+
+bool Command::set_tick(int t) {
+    if (!writable || !base) return false;
+    int32_t back = 0;
+    if (!mem::write(base + layout::kBaseClientTick, &t, sizeof t) ||
+        !mem::read(base + layout::kBaseClientTick, &back, sizeof back) || back != t)
+        return false;
+    tick = t;   // not `wrote`: the watchdog checks written angles
     return true;
 }
 

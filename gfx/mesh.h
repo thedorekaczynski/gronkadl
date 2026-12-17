@@ -22,7 +22,7 @@ struct MeshShot {
     float yaw = 0;                    // radians; 0 faces the viewer
     float height = 1;                 // the hero's height on the target, px
     Point foot{};                     // its feet on the target, px from the top-left
-    Color color{.66f, .68f, .72f, 1};
+    Color color{1, 1, 1, 1};          // lit: a tint on the mesh's own colours; flat: the colour
     bool flat = false;                // one colour (a chams look) instead of lit
     Color clear{};                    // the target where nothing is drawn (alpha 0)
     double time = 0;                  // seconds, for the idle loop

@@ -43,10 +43,12 @@ void portrait(gfx::Renderer& r, Rect at, const game::Hero& h, Color frame);
 // bottom when `vertical`), `size` each: the ability's icon (its slot number
 // when unknown), dimmed with the seconds left while it cools down, and a bar
 // under it for how far along. A slot whose cooldown the server doesn't send
-// has its icon half-bright and no bar; an untrained ultimate is dim. Returns
-// the row's length.
-float abilities(gfx::Renderer& r, Point at, float size, const game::Hero& h, float clock, bool vertical = false);
+// has its icon half-bright and no bar; an untrained ultimate is dim. With
+// `pips`, three marks under each bar for its upgrades, lit once bought.
+// Returns the row's length.
+float abilities(gfx::Renderer& r, Point at, float size, const game::Hero& h, float clock, bool vertical = false,
+                bool pips = false);
 // The row's (or column's) width and height.
-Point abilities_size(float size, bool vertical);
+Point abilities_size(float size, bool vertical, bool pips = false);
 
 } // namespace gk::esp::mark

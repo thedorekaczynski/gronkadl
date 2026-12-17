@@ -187,7 +187,7 @@ Modifiers:
 - `modifier_slow_base` (m_SlowModifier)
 
 <!-- study:citadel_ability_fissure_wall -->
-_Not studied yet._
+**Cast check.** The common check first; then `CCitadel_Ability_FissureWall` returns PositionInvalid when its own placement finds no spot for the wall (with `m_bPreview`).
 
 <!-- /study -->
 

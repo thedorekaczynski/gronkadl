@@ -1,0 +1,96 @@
+// game/threats.h - how each hero ability reaches the hero it is used on, from
+// the game's own data (tools/threats.py writes game/threats.generated.h; its
+// --check says when an update changed it).
+//
+// One row per ability in every hero's kit: how it gets to its victim
+// (Delivery), its timing (the cast delay before it goes off, the channel
+// after), how far it reaches and how wide it hits, its projectile's or
+// bullet's speed and radius, how long a homing one tracks, what it does to a
+// hero it lands on (Effect), and whether its targeting takes an
+// invulnerable hero (Flag::Through) or a modifier it applies does
+// (Flag::Ignores). Every number is the data's base, before spirit power,
+// items and upgrades; lengths in engine units.
+//
+// The rules that sort an ability are in tools/threats.py's docstring.
+#pragma once
+#include <cstdint>
+
+namespace gk::game::threats {
+
+enum class Delivery : uint8_t {
+    None,        // passive, or never used on an enemy hero
+    LockOn,      // a lock that fills while it sees you (Lash's Death Slam)
+    Homing,      // an entity projectile that follows its target (Telekinesis)
+    Projectile,  // an entity projectile flying on its own
+    Bullet,      // an ability bullet (Sleep Dagger)
+    Unit,        // on a hero picked at the cast
+    Ground,      // at a point on the ground
+    Around,      // around the caster
+    Aimed,       // along or in front of the caster's aim: a line, cone or sphere
+};
+
+namespace Flag {
+enum : uint8_t {
+    Movement = 1 << 0,     // the caster moves (a leap, a dash)
+    Channelled = 1 << 1,
+    Ultimate = 1 << 2,
+    Through = 1 << 3,      // its targeting takes invulnerable heroes (PENETRATE_INVULNERABLE)
+    Ignores = 1 << 4,      // a modifier it applies lands through invulnerability (IGNORE_INVULNERABLE)
+    Item = 1 << 5,         // an active item, not a hero's ability
+};
+}
+
+namespace Effect {
+enum : uint16_t {
+    Stun = 1 << 0,
+    Sleep = 1 << 1,
+    Silence = 1 << 2,
+    Disarm = 1 << 3,
+    Immobilize = 1 << 4,
+    Restrict = 1 << 5,     // commands restricted
+    Hex = 1 << 6,
+    Slow = 1 << 7,
+    NoMovement = 1 << 8,   // movement abilities silenced
+    NoDash = 1 << 9,
+    Lift = 1 << 10,
+    Pull = 1 << 11,
+};
+}
+
+struct Threat {
+    const char* id;          // the ability's VData name
+    uint32_t token;          // properties::ability_id(id)
+    Delivery delivery;
+    uint8_t flags;           // Flag
+    float delay;             // AbilityCastDelay, seconds
+    float channel;           // AbilityChannelTime, seconds (9999: until stopped)
+    float range;             // reach from the caster, units
+    float radius;            // how wide it hits, units
+    float speed;             // its projectile's or bullet's, units a second
+    float size;              // its projectile's trigger radius or bullet's radius, units
+    float tracking;          // seconds a homing projectile follows its target
+    float lock;              // a lock-on's seconds to lock on (TimeToGainLockonStack)
+    float cone;              // a lock-on's cone, degrees (LockonConeAngle)
+    float after;             // seconds from going off (or the hit) to when it lands: StunDelay, DetonationDelay...
+    uint16_t effects;        // Effect
+    bool has(uint8_t f) const { return (flags & f) != 0; }
+    bool does(uint16_t e) const { return (effects & e) != 0; }
+    // Whether its hit lands on a hero that is invulnerable when it arrives.
+    bool through_invulnerable() const { return (flags & (Flag::Through | Flag::Ignores)) != 0; }
+};
+
+// By the ability's VData name, or by its token; null when it isn't a kit
+// ability or an active item that reaches enemies.
+const Threat* by_id(const char* id);
+const Threat* by_token(uint32_t token);
+// The whole table.
+const Threat* all(int& count);
+const char* delivery_name(Delivery d);
+// The effects in plain words ("stun, silence"), into `out`.
+void effect_names(uint16_t effects, char* out, int size);
+// The most any ability or item cuts a victim's ground dash by, percent,
+// every upgrade bought (MOVEMENT_GROUND_DASH_REDUCTION_PERCENT, from the
+// VData). Most slows shorten the dash this way instead of stopping it.
+float most_dash_cut();
+
+} // namespace gk::game::threats

@@ -1,5 +1,6 @@
 #include "ui/pages.h"
 #include "ui/internal.h"
+#include "ui/profile.h"
 #include <algorithm>
 #include <cstring>
 
@@ -98,6 +99,7 @@ void draw_pages(const char* category, const char* page, const char* tab) {
     for (Page* p = Page::first(); p; p = p->next)
         if (!strcmp(p->category, category) && !strcmp(p->page, page) && !strcmp(p->tab, tab)) list.push_back(p);
     std::stable_sort(list.begin(), list.end(), [](Page* a, Page* b) { return a->order < b->order; });
+    profile::begin_page(category, page, tab);
     for (Page* p : list) {
         push_id(p->page);
         push_id(p->tab);
@@ -105,9 +107,11 @@ void draw_pages(const char* category, const char* page, const char* tab) {
         p->draw();
         g_drawing = nullptr;
         flush_label();
+        g.force_col = -1;   // a page's column choice ends with it
         pop_id();
         pop_id();
     }
+    profile::end_page();
 }
 
 } // namespace gk::ui::detail

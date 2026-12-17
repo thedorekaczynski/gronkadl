@@ -9,9 +9,12 @@ namespace gk::gfx {
 namespace {
 // One shader for everything. A quad knows its rect-local position, half size,
 // corner radius and stroke; the pixel shader evaluates the rounded-rect SDF.
-// Modes: 0 shape (fill or ring), 1 text (R8 coverage), 2 image, 3 shadow.
-// The shadow is the SDF passed through a Gaussian's CDF, which is what a
-// blurred rounded rect looks like, rather than a linear ramp.
+// Modes: 0 shape (fill or ring), 1 text (R8 coverage), 2 image, 3 shadow,
+// 4 arc. The shadow is the SDF passed through a Gaussian's CDF, which is what
+// a blurred rounded rect looks like, rather than a linear ramp. An arc is the
+// exact distance to a circle's arc with round ends (the arc turned so its
+// middle points down +y, then folded): one quad, no segments, so a
+// translucent arc has no seams; its middle angle and half sweep ride in uv.
 constexpr char kShader[] = R"(
 cbuffer Screen : register(b0) { float2 screen; float2 pad; };
 struct In  { float2 pos:POSITION; float2 uv:TEXCOORD0; float4 color:COLOR; float2 local:TEXCOORD1; float2 halfSize:TEXCOORD2; float3 params:TEXCOORD3; };
@@ -27,6 +30,16 @@ float4 pixel(Out i) : SV_TARGET {
     // Coverage is blended in gamma space, so light text on the dark UI reads
     // heavier than its cut: an exponent a little above 1 brings it back.
     if (mode > .5 && mode < 1.5) { c.a *= pow(saturate(image.Sample(smp, i.uv).r), 1.12); return c; }
+    if (mode > 3.5) {
+        float th = 1.5707963 - i.uv.x, cs = cos(th), sn = sin(th);
+        float2 p = float2(i.local.x * cs - i.local.y * sn, i.local.x * sn + i.local.y * cs);
+        p.x = abs(p.x);
+        float2 sc = float2(sin(i.uv.y), cos(i.uv.y));
+        float ra = i.halfSize.x, rb = i.halfSize.y;
+        float d = ((sc.y * p.x > sc.x * p.y) ? length(p - sc * ra) : abs(length(p) - ra)) - rb;
+        float aa = max(fwidth(d), .5);
+        c.a *= 1 - smoothstep(-aa * .5, aa * .5, d); return c;
+    }
     float r = min(i.params.x, min(i.halfSize.x, i.halfSize.y));
     float2 q = abs(i.local) - i.halfSize + r;
     float d = length(max(q, 0)) + min(max(q.x, q.y), 0) - r;
@@ -216,6 +229,25 @@ void Renderer::line(Point a, Point b, Color color, float thickness) {
     auto v = [&](float lx, float ly) { return Vertex{{mx + ux * lx + nx * ly, my + uy * lx + ny * ly}, {}, color, {lx, ly}, {hx, hy}, hy, ModeShape, 0}; };
     const float X = hx + g, Y = hy + g;
     const Vertex six[6] = {v(-X, -Y), v(X, -Y), v(X, Y), v(-X, -Y), v(X, Y), v(-X, Y)};
+    d_->emit(six, nullptr);
+}
+void Renderer::arc(Point c, float radius, float a0, float sweep, Color col, float thickness) {
+    if (col.a <= .001f || std::fabs(sweep) < 1e-4f || radius <= 0) return;
+    if (sweep < 0) { a0 += sweep; sweep = -sweep; }
+    sweep = std::min(sweep, 6.2831853f);
+    const float k = scale_;
+    const float cx = c.x * k, cy = c.y * k, R = radius * k;
+    float t = thickness * k;
+    if (t < 1) { col.a *= t; t = 1; }
+    const float ext = R + t * .5f + 1;
+    const Rect q{cx - ext, cy - ext, 2 * ext, 2 * ext};
+    if (d_->culled(q)) return;
+    const float mid = a0 + sweep * .5f, half = sweep * .5f;
+    auto v = [&](float x, float y) {
+        const float px = q.x + q.w * x, py = q.y + q.h * y;
+        return Vertex{{px, py}, {mid, half}, col, {px - cx, py - cy}, {R, t * .5f}, 0, ModeArc, 0};
+    };
+    const Vertex six[6] = {v(0, 0), v(1, 0), v(1, 1), v(0, 0), v(1, 1), v(0, 1)};
     d_->emit(six, nullptr);
 }
 void Renderer::polyline(const Point* p, int n, Color c, float thickness, bool closed) {

@@ -1,4 +1,5 @@
-// features/esp/settings.h - player, trooper and soul orb ESP settings ("esp.*").
+// features/esp/settings.h - player, trooper, soul orb and Guided Owl ESP
+// settings ("esp.*").
 #pragma once
 #include "features/esp/layout.h"
 #include "platform/feature.h"
@@ -29,10 +30,14 @@ inline cfg::Bool skeleton{"esp.skeleton", "Skeleton", false};
 inline cfg::Color skeleton_color{"esp.color.skeleton", "Skeleton colour", rgb(0xffffff, .8f)};
 inline cfg::Bool portrait{"esp.portrait", "Hero portrait", false, "The hero's picture beside the box."};
 inline cfg::Bool abilities{"esp.abilities", "Ability cooldowns", true, "Their abilities, dimmed while on cooldown."};
+inline cfg::Bool upgrades{"esp.abilities.upgrades", "Upgrade pips", true,
+                          "Under each ability, a mark for each of its three upgrades: lit once bought."};
+inline cfg::Bool distance{"esp.distance", "Distance", false, "How far the hero is from you, in metres."};
+inline cfg::Bool status{"esp.status", "Invulnerable, invisible", true,
+                        "A word over the hero while they can't be hurt (Invulnerable, Bullet immune, Spirit immune) "
+                        "or are hidden from you (Invisible)."};
 inline cfg::Bool enemies_only{"esp.enemies_only", "Enemies only", false};
 inline cfg::Bool visible_only{"esp.visible_only", "Only heroes in sight", false};
-inline cfg::Bool last_known{"esp.last_known", "Last known position", false, "Heroes out of sight stay where they were last seen."};
-inline cfg::Color last_known_color{"esp.color.last_known", "Last known colour", rgb(0x80868c, .7f)};
 inline cfg::Float hide_text_below{"esp.hide_text_below", "Hide labels below", 28, {.lo = 0, .hi = 160, .fmt = "%.0f px"},
                                   "Boxes shorter than this lose their labels. Boxes stay at any range."};
 inline cfg::Bool edit_on_screen{"esp.edit_on_screen", "Edit on the hero", true,
@@ -53,18 +58,32 @@ inline Spot spot[layout::kElements] = {
      {"esp.layout.portrait.order", "Portrait order", 0, {.lo = 0, .hi = 9}}},
     {{"esp.layout.abilities.side", "Abilities side", layout::Bottom, {"Left", "Right", "Top", "Bottom"}},
      {"esp.layout.abilities.order", "Abilities order", 0, {.lo = 0, .hi = 9}}},
+    // Beside the bar's top, in the lane past it.
+    {{"esp.layout.health_number.side", "Health number side", layout::Left, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.health_number.order", "Health number order", 1, {.lo = 0, .hi = 9}}},
+    // Under the abilities.
+    {{"esp.layout.distance.side", "Distance side", layout::Bottom, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.distance.order", "Distance order", 1, {.lo = 0, .hi = 9}}},
+    // Over the names.
+    {{"esp.layout.status.side", "Status side", layout::Top, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.status.order", "Status order", 2, {.lo = 0, .hi = 9}}},
 };
+static_assert(sizeof spot / sizeof spot[0] == layout::kElements, "a saved spot for every element");
 
 // ---- troopers and soul orbs ----
 inline cfg::Bool troopers{"esp.troopers", "Troopers", false};
 inline cfg::Color trooper_color{"esp.color.trooper", "Trooper colour", rgb(0x4d9bf0)};
-inline cfg::Bool orbs{"esp.orbs", "Soul orbs", false};
-inline cfg::Color orb_color{"esp.color.orb", "Orb colour", rgb(0x8be9ff)};
+inline cfg::Bool orbs{"esp.orbs", "Air orbs", false, "The soul orbs that float up: shoot one to secure or deny it."};
+inline cfg::Color orb_color{"esp.color.orb", "Air orb colour", rgb(0x8be9ff)};
+inline cfg::Bool ground_orbs{"esp.ground_orbs", "Ground orbs", false,
+                             "The souls a trooper leaves on the ground: its team collects them by walking close."};
+inline cfg::Color ground_orb_color{"esp.color.ground_orb", "Ground orb colour", rgb(0xf2c94c)};
 inline cfg::Choice orb_style{"esp.orbs.style", "Orb marker", 3, {"Box", "Corners", "Cross", "Dot"},
                              "Dot is a small mark with no box: the quietest."};
 inline cfg::Float orb_range{"esp.orbs.range", "Range", 3000, {.lo = 500, .hi = 12000, .fmt = "%.0f u", .step = 100}};
 
-struct Live { int heroes = 0, troopers = 0, orbs = 0, drawn = 0; };
-inline Live live;
+// ---- abilities in the world ----
+inline cfg::Bool owl{"esp.owl", "Guided Owl", false, "Grey Talon's ultimate in flight: where the owl is."};
+inline cfg::Color owl_color{"esp.color.owl", "Owl colour", rgb(0xff7a45)};
 
 } // namespace gk::esp

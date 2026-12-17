@@ -18,16 +18,18 @@ KB instead of a copy of the mesh.
 
 Output is a cache of the installed game, by default %APPDATA%\\gronkadl\\hero-models:
 one <code>.ghm per hero plus manifest.json. Layout of a .ghm, little-endian:
-    char magic[4] "GHM2"; uint32 vertices, indices, bones, frames;
+    char magic[4] "GHM3"; uint32 vertices, indices, bones, frames;
     float32 fps; uint32 reserved[2]                                  (32 bytes)
     vertex[vertices]: float32 pos[3]; int8 normal[4] (snorm, w=0);
-                      uint16 joint[4]; uint8 weight[4] (sum 255)      (28 bytes)
+                      uint16 joint[4]; uint8 weight[4] (sum 255);
+                      uint8 color[4] (RGBA; alpha < 128 is cut out)  (32 bytes)
     uint32 index[indices]                                             triangle list
     float32 palette[frames][bones][3][4]                              row-major 3x4
 Posed space is Y-up, feet at y=0, height 1, centred on x/z in frame 0.
+A vertex's colour is its material's colour map at its UV (Colors).
 
-Needs numpy and ValveResourceFormat's CLI; the game is found through Steam
-(tools/source2.py).
+Needs numpy, Pillow and ValveResourceFormat's CLI; the game is found through
+Steam (tools/source2.py).
 """
 from __future__ import annotations
 import argparse
@@ -53,7 +55,13 @@ from source2 import array, default_cli, game_arg  # noqa: E402
 # weapon_stand_idle, and some ship it only as "<model dir>/clips/<name>".
 IDLE = ('primary_stand_idle', 'weapon_stand_idle', 'idle', 'idle_01', 'base_idle')
 FPS, MAX_FRAMES = 30, 150
-VERTEX = np.dtype([('pos', '<f4', 3), ('normal', 'i1', 4), ('joint', '<u2', 4), ('weight', 'u1', 4)])
+VERTEX = np.dtype([('pos', '<f4', 3), ('normal', 'i1', 4), ('joint', '<u2', 4), ('weight', 'u1', 4),
+                   ('color', 'u1', 4)])
+# A material's colour map is sampled at this size at most: at the preview's
+# size a vertex covers about a pixel, so the map's average over that area is
+# what shows, and sampling a smaller copy keeps fine print from aliasing.
+COLOR_SIZE = 128
+GREY = (168, 173, 184, 255)    # a vertex whose material gives no colour
 HEADER = struct.Struct('<4sIIIIfII')
 VPK = 'game/citadel/pak01_dir.vpk'
 
@@ -162,9 +170,74 @@ def sample(times, values, interpolation, path, t):
     return a * (1 - u) + b * u
 
 
+class Colors:
+    """Each material's base colour at a UV: its colour map (the game's g_tColor,
+    which the glTF export writes as a PNG beside the model) times its factor.
+    An alpha-tested material keeps its alpha, so the cut-out parts can be left
+    out where they are drawn; any other material is opaque."""
+
+    def __init__(self, doc, folder: Path):
+        self.doc, self.folder, self.maps = doc, folder, {}
+
+    def image(self, texture):
+        if texture not in self.maps:
+            pixels = None
+            try:
+                from PIL import Image
+                uri = self.doc['images'][self.doc['textures'][texture]['source']].get('uri')
+                if uri:
+                    with Image.open(self.folder / uri) as im:
+                        # Colour and alpha apart: an RGBA resize weights colour
+                        # by alpha, and a colour map's alpha is often another
+                        # mask, zero where the colour is real.
+                        rgb, alpha = im.convert('RGB'), im.convert('RGBA').getchannel('A')
+                        if max(im.size) > COLOR_SIZE:
+                            scale = COLOR_SIZE / max(im.size)
+                            size = (max(1, round(im.width * scale)), max(1, round(im.height * scale)))
+                            rgb = rgb.resize(size, Image.Resampling.BOX)
+                            alpha = alpha.resize(size, Image.Resampling.BOX)
+                        pixels = np.dstack([np.asarray(rgb), np.asarray(alpha)]).astype(np.float32) / 255
+            except (ImportError, OSError, KeyError, IndexError):
+                pixels = None
+            self.maps[texture] = pixels
+        return self.maps[texture]
+
+    def at(self, material, uv):
+        """RGBA 0..255 for each UV of a primitive drawn with `material`."""
+        out = np.tile(np.array(GREY, np.float32), (len(uv), 1))
+        if material is None or uv is None:
+            return out.astype(np.uint8)
+        m = self.doc['materials'][material]
+        pbr = m.get('pbrMetallicRoughness', {})
+        factor = np.array(pbr.get('baseColorFactor', [1, 1, 1, 1]), np.float32)
+        pixels = self.image(pbr['baseColorTexture']['index']) if 'baseColorTexture' in pbr else None
+        if pixels is None:
+            rgba = np.tile(factor, (len(uv), 1)) if 'baseColorFactor' in pbr else out / 255
+        else:
+            rgba = bilinear(pixels, uv) * factor
+        if m.get('alphaMode') != 'MASK':
+            rgba[:, 3] = 1                       # opaque: the map's alpha is something else
+        return np.clip(np.round(rgba * 255), 0, 255).astype(np.uint8)
+
+
+def bilinear(pixels, uv):
+    """The map at each UV, wrapped as the game's samplers repeat; glTF's v runs down."""
+    h, w = pixels.shape[:2]
+    x = np.mod(uv[:, 0], 1) * w - .5
+    y = np.mod(uv[:, 1], 1) * h - .5
+    x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
+    fx, fy = (x - x0)[:, None], (y - y0)[:, None]
+    x0, x1 = np.mod(x0, w), np.mod(x0 + 1, w)
+    y0, y1 = np.mod(y0, h), np.mod(y0 + 1, h)
+    top = pixels[y0, x0] * (1 - fx) + pixels[y0, x1] * fx
+    bottom = pixels[y1, x0] * (1 - fx) + pixels[y1, x1] * fx
+    return top * (1 - fy) + bottom * fy
+
+
 def rig(path: Path, keep: set[str]):
     """Bind-space vertices, triangles and the per-frame palette of the kept meshes."""
     doc, binary = glb(path)
+    colors = Colors(doc, path.parent)
     base = [dict(n) for n in doc['nodes']]
     by_base = {}
     for a in doc.get('animations', []):
@@ -200,7 +273,7 @@ def rig(path: Path, keep: set[str]):
         inv = accessor(doc, binary, skin['inverseBindMatrices']).reshape(-1, 4, 4).transpose(0, 2, 1)
         skins.append((skin['joints'], inv))
 
-    pos, nrm, jnt, wgt, tris, used, offset = [], [], [], [], [], set(), 0
+    pos, nrm, jnt, wgt, col, tris, used, offset = [], [], [], [], [], [], set(), 0
     for ni, node in enumerate(base):
         if 'mesh' not in node:
             continue
@@ -228,11 +301,13 @@ def rig(path: Path, keep: set[str]):
                  if 'indices' in prim else np.arange(len(p)))
             if len(t) % 3 or (len(t) and (t.min() < 0 or t.max() >= len(p))):
                 raise ValueError(f'Mesh {name} has a malformed index buffer')
+            uv = accessor(doc, binary, a['TEXCOORD_0']).astype(float) if 'TEXCOORD_0' in a else None
             pos.append(p); nrm.append(n); jnt.append(j); wgt.append(w); tris.append(t + offset)
+            col.append(colors.at(prim.get('material'), uv) if uv is not None else colors.at(None, np.zeros((len(p), 2))))
             offset += len(p)
     if not pos:
         raise ValueError('No default-group triangles in ' + path.name)
-    pos, nrm, jnt, wgt = map(np.concatenate, (pos, nrm, jnt, wgt))
+    pos, nrm, jnt, wgt, col = map(np.concatenate, (pos, nrm, jnt, wgt, col))
     w_sum = wgt.sum(axis=1, keepdims=True)
     wgt = np.where(w_sum > 0, wgt / np.maximum(w_sum, 1e-9), [1., 0, 0, 0])
     jnt = np.where(wgt > 0, jnt, jnt[:, :1])          # unused lanes point at a used slot
@@ -279,6 +354,7 @@ def rig(path: Path, keep: set[str]):
     vertices['normal'][:, :3] = np.clip(np.round(nrm * 127), -127, 127)
     vertices['joint'] = jnt
     vertices['weight'] = q
+    vertices['color'] = col
     # A loop longer than MAX_FRAMES is sampled sparser, not cut short, so the
     # playback rate is whatever the frames actually span.
     fps = frames / duration if duration > 0 else FPS
@@ -295,14 +371,14 @@ def pack(vertices, indices, palette, fps=FPS) -> bytes:
         raise ValueError('Joint outside palette')
     if not 0 < fps <= 240:
         raise ValueError('Implausible frame rate')
-    return (HEADER.pack(b'GHM2', len(vertices), len(indices), bones, frames, fps, 0, 0)
+    return (HEADER.pack(b'GHM3', len(vertices), len(indices), bones, frames, fps, 0, 0)
             + vertices.tobytes() + indices.astype('<u4').tobytes() + palette.astype('<f4').tobytes())
 
 
 def unpack(blob: bytes):
     magic, nv, ni, bones, frames, fps, _, _ = HEADER.unpack_from(blob)
-    if magic != b'GHM2' or len(blob) != HEADER.size + nv * VERTEX.itemsize + ni * 4 + frames * bones * 48:
-        raise ValueError('Not a GHM2 mesh')
+    if magic != b'GHM3' or len(blob) != HEADER.size + nv * VERTEX.itemsize + ni * 4 + frames * bones * 48:
+        raise ValueError('Not a GHM3 mesh')
     at = HEADER.size
     vertices = np.frombuffer(blob, VERTEX, nv, at)
     at += nv * VERTEX.itemsize
@@ -356,8 +432,10 @@ def refresh(game: Path, output: Path, apply=False, cli=None):
         run(['-i', vpk, '-o', temp / 'raw', '-f', ','.join(paths)])
         # VRF exits nonzero for "filter matched no animations" on heroes
         # without an idle sequence; the files are validated below instead.
+        # Materials too: each one's colour map is written beside its model
+        # (Colors reads it for the vertex colours).
         run(['-i', vpk, '-o', temp / 'glb', '-d', '-f', ','.join(paths), '-e', 'vmdl_c',
-             '--gltf_export_format', 'glb', '--gltf_export_animations',
+             '--gltf_export_format', 'glb', '--gltf_export_animations', '--gltf_export_materials',
              '--gltf_animation_list', idle_filter([m for _, m in rows])], check=False)
 
         def one(row):
@@ -381,7 +459,9 @@ def refresh(game: Path, output: Path, apply=False, cli=None):
             (stage / (code + '.ghm')).write_bytes(blob)
         report = dict(inputs=inputs, heroes={code: info for code, _, info in results},
                       limits=['Default mesh group, LOD0, the idle loop sampled at 30 fps; not the live pose.',
-                              'Normalised on the first frame; later frames may dip a little below y=0.'])
+                              'Normalised on the first frame; later frames may dip a little below y=0.',
+                              'Colour per vertex from each material\'s colour map at '
+                              f'{COLOR_SIZE} px; no tint masks, lighting maps or effects.'])
         (stage / 'manifest.json').write_text(json.dumps(report, indent=2) + '\n')
         shutil.rmtree(output, ignore_errors=True)
         stage.rename(output)
@@ -416,6 +496,19 @@ def demo():
     assert fps == FPS and list(i2) == [0, 1, 1] and np.allclose(p2, pal)
     assert np.allclose(pose(v2, p2, 0)[1], [0, 1, 0])
     assert np.allclose(pose(v2, p2, 1)[1], [0, 1 + 127 / 255, 0])
+    # Colours: a 2x2 map sampled at texel centres, wrapped, and through a material.
+    v['color'] = [[1, 2, 3, 4], [250, 251, 252, 253]]
+    assert (unpack(pack(v, np.array([0, 1, 1], '<u4'), pal))[0]['color'] == v['color']).all()
+    tex = np.array([[[1, 0, 0, 1], [0, 1, 0, 1]], [[0, 0, 1, 1], [1, 1, 1, 0]]], np.float32)
+    at = bilinear(tex, np.array([[.25, .25], [.75, .25], [.25, .75], [1.25, 1.25], [-.75, -.25]]))
+    assert np.allclose(at[0], [1, 0, 0, 1]) and np.allclose(at[1], [0, 1, 0, 1])
+    assert np.allclose(at[2], [0, 0, 1, 1]) and np.allclose(at[3], at[0]) and np.allclose(at[4], at[2])
+    doc = {'materials': [{'pbrMetallicRoughness': {'baseColorFactor': [.5, .5, .5, 1]}},
+                         {'pbrMetallicRoughness': {}, 'alphaMode': 'MASK'}]}
+    c = Colors(doc, Path('.'))
+    assert (c.at(0, np.zeros((1, 2)))[0] == [128, 128, 128, 255]).all()   # a factor alone
+    assert (c.at(1, np.zeros((1, 2)))[0] == GREY).all()                    # nothing to go by
+    assert (c.at(None, np.zeros((1, 2)))[0] == GREY).all()
     print('demo ok')
 
 

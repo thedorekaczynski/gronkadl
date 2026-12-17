@@ -84,7 +84,9 @@ int main(int argc, char** argv) {
 
     for (Case* c : list) {
         printf("%s\n", c->name);
+        case_reads_game() = false;
         c->fn();
+        if (case_reads_game()) printf("  GAME  read the installed game\n");
     }
     printf("\n%zu cases, %d checks: ", list.size(), g_passed + g_failed);
     printf(g_failed ? "%d FAILED" : "all passed", g_failed);

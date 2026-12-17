@@ -1,0 +1,173 @@
+// features/combat/incoming and features/parry/logic: which melee will
+// connect and when, and when the parry is pressed.
+#include "features/combat/incoming.h"
+#include "features/parry/logic.h"
+#include "tools/tests/test.h"
+#include <cmath>
+#include <cstring>
+
+using namespace gk;
+using namespace gk::test;
+namespace inc = gk::combat::incoming;
+namespace M = gk::game::melee;
+using gk::parry::Act;
+
+namespace {
+constexpr float kTick = 1 / 64.f;
+constexpr uint32_t kMe = 0x1234, kHim = 0x5678;
+
+// A straight path from `from` at `vel` units/s for `seconds`.
+combat::Track line(V3 from, V3 vel, float seconds = 1.5f) {
+    combat::Track t;
+    t.dt = kTick;
+    t.n = (int)(seconds / t.dt) + 1;
+    for (int i = 0; i < t.n; ++i) t.p[i] = from + vel * (i * t.dt);
+    return t;
+}
+
+// A light dash by `kHim` at the origin, facing +x, its state started
+// `elapsed` ago; the server's clock at 100.
+inc::Swing dash(float elapsed, V3 target, V3 attacker_vel = {}, V3 target_vel = {}) {
+    inc::Swing c;
+    M::Swing& s = c.swing;
+    s.known = true;
+    s.pawn = kHim;
+    s.now = 100;
+    s.phase = M::Phase::Dashing;
+    s.kind = M::Kind::Light;
+    s.state_start = s.dash_start = 100 - elapsed;
+    s.attack = {true, false, true, false, false, false, .3f, 0};
+    s.min_dash = .05f;
+    s.collision = 50;
+    s.reach = 5 / .0254f;   // MeleeAttackLength 5m
+    s.half_angle = 30;
+    s.facing = {0, 0, 0};
+    c.attacker = line({0, 0, 0}, attacker_vel);
+    c.target = line(target, target_vel);
+    c.eye = 64;
+    c.delay_max = .16f;
+    return c;
+}
+
+inc::Body me() {
+    inc::Body b;
+    b.handle = kMe;
+    return b;
+}
+
+bool near(float a, float b, float eps = .02f) { return std::fabs(a - b) <= eps; }
+} // namespace
+
+GK_TEST(103, "incoming: a cone reaches what's in front, within its length and angle") {
+    const V3 eye{0, 0, 64}, fwd{1, 0, 0};
+    check(inc::reaches(eye, fwd, 197, 30, {150, 0, 16}, {150, 0, 56}, 16), "straight ahead, in reach");
+    check(!inc::reaches(eye, fwd, 197, 30, {-150, 0, 16}, {-150, 0, 56}, 16), "behind: no");
+    check(!inc::reaches(eye, fwd, 197, 30, {260, 0, 16}, {260, 0, 56}, 16), "past its length and our radius: no");
+    check(inc::reaches(eye, fwd, 197, 30, {205, 0, 48}, {205, 0, 72}, 16), "just past its length, within our radius");
+    // 40 degrees off at 150 u: outside 30 degrees plus asin(16/150) (6 degrees).
+    const float a = 40 * 3.14159265f / 180;
+    const V3 off{150 * std::cos(a), 150 * std::sin(a), 64};
+    check(!inc::reaches(eye, fwd, 197, 30, off, off, 16), "40 degrees off: no");
+    const float b = 34 * 3.14159265f / 180;
+    const V3 edge{150 * std::cos(b), 150 * std::sin(b), 64};
+    check(inc::reaches(eye, fwd, 197, 30, edge, edge, 16), "34 degrees off: within the angle and our radius");
+}
+
+GK_TEST(103, "incoming: a hit queued on us is sure, with the server's deadline") {
+    inc::Swing c = dash(.35f, {500, 0, 0});
+    c.swing.phase = M::Phase::Attacking;
+    c.swing.pending = 2;
+    c.swing.hits[0] = {0x9999, 100.05f, true};
+    c.swing.hits[1] = {kMe, 100.08f, true};
+    const inc::Danger d = inc::assess(c, me());
+    check(d.from == inc::From::Queued && d.sure, "queued and sure", "%s", inc::from_name(d.from));
+    check(near(d.earliest, .08f, .001f) && near(d.latest, .08f, .001f), "lands at the deadline", "%.3f %.3f", d.earliest,
+          d.latest);
+    check(d.parryable && d.attacker == kHim, "parryable, from him");
+    c.swing.hits[1].victim = 0x9999;
+    check(!inc::assess(c, me()).coming(), "queued on someone else: nothing for us");
+}
+
+GK_TEST(103, "incoming: a dash triggers at its timeout and catches us in front") {
+    const inc::Danger d = inc::assess(dash(.1f, {150, 0, 0}), me());
+    check(d.from == inc::From::Dash && !d.sure, "a predicted dash", "%s", inc::from_name(d.from));
+    check(near(d.earliest, .2f) && near(d.latest, .36f), "triggers 0.2 s from now, dealt by 0.16 s after", "%.3f %.3f",
+          d.earliest, d.latest);
+    check(!inc::assess(dash(.1f, {400, 0, 0}), me()).coming(), "out of reach: nothing");
+    check(!inc::assess(dash(.1f, {-150, 0, 0}), me()).coming(), "behind it: nothing");
+    inc::Swing charge = dash(.1f, {150, 0, 0});
+    charge.swing.phase = M::Phase::Charging;
+    check(!inc::assess(charge, me()).coming(), "a charge alone: nothing");
+}
+
+GK_TEST(103, "incoming: contact triggers a dash early") {
+    // He closes at 500 u/s from 200 u: within 50 + our 16 after 0.268 s; his
+    // timeout (0.3 s after the start) would be later.
+    const inc::Danger d = inc::assess(dash(0, {200, 0, 0}, {500, 0, 0}), me());
+    check(d.from == inc::From::Dash, "a dash", "%s", inc::from_name(d.from));
+    check(near(d.earliest, .268f, kTick), "triggers on contact", "%.3f", d.earliest);
+    // Contact isn't checked before m_flMinDashTime.
+    inc::Swing c = dash(0, {60, 0, 0});
+    c.swing.min_dash = .1f;
+    const inc::Danger e = inc::assess(c, me());
+    check(near(e.earliest, .1f, kTick), "already in contact: at the minimum dash time", "%.3f", e.earliest);
+}
+
+GK_TEST(103, "incoming: what can't be parried, and an air dash waiting for the ground") {
+    inc::Swing c = dash(.1f, {150, 0, 0});
+    c.swing.attack.parryable = false;
+    const inc::Danger d = inc::assess(c, me());
+    check(d.coming() && !d.parryable, "coming, not parryable");
+    inc::Swing air = dash(.1f, {150, 0, 0});
+    air.swing.attack.wait_ground = true;
+    air.land_in = 1.2f;
+    const inc::Danger a = inc::assess(air, me());
+    check(a.coming() && near(a.earliest, 1.2f, kTick), "waits for the landing", "%.3f", a.earliest);
+}
+
+GK_TEST(103, "incoming: Puddle Punch from its windup, where it comes out") {
+    M::Punch p;
+    p.known = true;
+    p.pawn = kHim;
+    p.state = (int)M::punch_state::windup.checked();
+    p.now = 100;
+    p.next = 100.1f;
+    p.windup = .2f;
+    p.attack = .1f;
+    p.radius = 4 / .0254f;
+    p.half_height = 5.5f / .0254f;
+    p.at = {100, 0, 0};
+    const inc::Danger d = inc::assess(p, line({0, 0, 0}, {}), me());
+    check(d.from == inc::From::Punch && near(d.earliest, .1f, .001f) && near(d.latest, .2f, .001f), "in 0.1 to 0.2 s",
+          "%s %.3f %.3f", inc::from_name(d.from), d.earliest, d.latest);
+    check(!inc::assess(p, line({400, 0, 0}, {}), me()).coming(), "standing outside it: nothing");
+    p.state = (int)M::punch_state::enemy_telegraph.checked();
+    check(p.coming() && !inc::assess(p, line({0, 0, 0}, {}), me()).coming(), "a telegraph opens no window yet");
+}
+
+GK_TEST(103, "parry: pressed in time, held while it can't reach, never twice") {
+    gk::parry::Own own{true, 50, .75f, 90};
+    inc::Danger d;
+    d.from = inc::From::Dash;
+    d.parryable = true;
+    d.earliest = .2f;
+    d.latest = .36f;
+    check(gk::parry::decide(&d, 1, own, 100, kTick, -1, .12f).act == Act::Press, "a dash in 0.2 s: press");
+    inc::Danger far = d;
+    far.earliest = 1.2f;
+    far.latest = 1.36f;
+    check(gk::parry::decide(&far, 1, own, 100, kTick, -1, .12f).act == Act::Wait, "1.2 s off: wait");
+    check(gk::parry::decide(&d, 1, {true, 99.9f, .75f, 104}, 100, kTick, 99.89f, .12f).act == Act::Covered,
+          "up since 0.1 s ago: covered");
+    check(gk::parry::decide(&d, 1, {true, 50, .75f, 104}, 100, kTick, -1, .12f).act == Act::Cooldown, "on cooldown");
+    check(gk::parry::decide(&d, 1, own, 100, kTick, 99.95f, .12f).act == Act::Pressed, "pressed 0.05 s ago: wait for it");
+    check(gk::parry::decide(&d, 1, own, 100, kTick, 99.8f, .12f).act == Act::Press, "pressed 0.2 s ago, nothing started: again");
+    inc::Danger late = d;
+    late.earliest = late.latest = 0;
+    check(gk::parry::decide(&late, 1, own, 100, kTick, -1, .12f).act == Act::Late, "landing now: too late");
+    inc::Danger no = d;
+    no.parryable = false;
+    check(gk::parry::decide(&no, 1, own, 100, kTick, -1, .12f).act == Act::Unparryable, "can't be parried: never pressed");
+    check(gk::parry::decide(nullptr, 0, own, 100, kTick, -1, .12f).act == Act::Idle, "nothing coming: idle");
+    check(gk::parry::decide(&d, 1, gk::parry::Own{}, 100, kTick, -1, .12f).act == Act::Unknown, "our parry unread: nothing");
+}

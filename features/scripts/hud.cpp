@@ -7,6 +7,7 @@
 // rows. There is a pointer only while the menu is open.
 #include "features/scripts/scripts.h"
 #include "platform/events.h"
+#include "ui/art.h"
 #include "ui/hud.h"
 #include "ui/menu.h"
 #include "ui/theme.h"
@@ -16,7 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
-#include <map>
+#include <unordered_map>
 
 namespace gk::scripts {
 namespace {
@@ -103,8 +104,11 @@ void draw_graph(gfx::Renderer& r, const Frame& f, const Op& op, Point o, Hover& 
     };
     auto py = [&](int i) { return g.b() - std::clamp((v[i] - op.lo) / (span > 0 ? span : 1), 0.f, 1.f) * g.h; };
 
-    // More points than pixels: keep each pixel column's extremes, so a spike stays visible.
-    std::vector<Point> pts;
+    // More points than pixels: keep each pixel column's extremes, so a spike
+    // stays visible. One buffer for every graph (render thread only), so
+    // drawing allocates nothing once it has grown.
+    static std::vector<Point> pts;
+    pts.clear();
     pts.reserve((size_t)std::min(n, (int)g.w * 2 + 2));
     if (n > g.w * 2) {
         int i = 0;
@@ -224,6 +228,47 @@ void replay(gfx::Renderer& r, const Frame& f, const script::PanelDraw& pd, Rect 
     r.pop_clip();
 }
 
+// hud.ring: a circle flat on the ground, as segments between the points of
+// it that are in front of the camera; the label at its edge nearest to you.
+void draw_ring(gfx::Renderer& r, const game::Frame& gf, const script::Frame& frame, const script::Ring& g) {
+    constexpr int kSides = 72;
+    Point p[kSides];
+    bool on[kSides];
+    for (int i = 0; i < kSides; ++i) {
+        const float a = (float)i / kSides * 6.2831853f;
+        on[i] = game::to_screen(gf, {g.at.x + g.radius * std::cos(a), g.at.y + g.radius * std::sin(a), g.at.z}, p[i]);
+    }
+    const Color col = resolve(g.ink);
+    Point centre;
+    if (g.fill > 0 && game::to_screen(gf, g.at, centre)) {
+        const Color inside = alpha(col, g.fill * col.a);
+        for (int i = 0; i < kSides; ++i) {
+            const int j = (i + 1) % kSides;
+            if (on[i] && on[j]) r.triangle(centre, p[i], p[j], inside);
+        }
+    }
+    const Color shade = alpha(rgb(0x000000), .5f * col.a);
+    for (int pass = 0; pass < 2; ++pass)
+        for (int i = 0; i < kSides; ++i) {
+            const int j = (i + 1) % kSides;
+            if (on[i] && on[j]) r.line(p[i], p[j], pass ? col : shade, pass ? g.width : g.width + 2);
+        }
+    const std::string_view label = frame.text(g.str, g.str_len);
+    if (label.empty() || !gf.world) return;
+    const V3 me = gf.world->local.origin;
+    float dx = me.x - g.at.x, dy = me.y - g.at.y;
+    const float d = std::sqrt(dx * dx + dy * dy);
+    if (d < 1) dx = 1, dy = 0;
+    else dx /= d, dy /= d;
+    Point at;
+    if (!game::to_screen(gf, {g.at.x + dx * g.radius, g.at.y + dy * g.radius, g.at.z}, at)) return;
+    const std::string s(label);
+    const float w = r.text_width(s, ui::F_Small);
+    const Point t{std::round(at.x - w * .5f), std::round(at.y - r.font_height(ui::F_Small) - 4)};
+    r.text(t + Point{1, 1}, s, alpha(rgb(0x000000), .8f * col.a), ui::F_Small);
+    r.text(t, s, mix(col, ui::colors().text, .35f), ui::F_Small);
+}
+
 // hud.marker: marks at world points, projected with this frame's view.
 void draw_markers(gfx::Renderer& r) {
     const game::Frame& gf = game::frame();
@@ -237,12 +282,22 @@ void draw_markers(gfx::Renderer& r) {
             frame = v->box->frame;
         }
         if (!frame) continue;
+        for (const script::Ring& g : frame->rings) draw_ring(r, gf, *frame, g);
         for (const script::Marker& m : frame->markers) {
             Point p;
             if (!game::to_screen(gf, {m.at.x, m.at.y, m.at.z + m.lift}, p)) continue;
             const Color col = resolve(m.ink);
             const float s = m.size;
-            switch (m.shape) {
+            if (m.has_icon) {
+                // The game's art on a dark disc, so a glyph reads over anything;
+                // a picture keeps its colours and takes only the alpha.
+                const ui::Icon icon = ui::art::icon(m.icon[0], m.icon[1], m.icon[2], m.icon[3],
+                                                    m.picture ? ui::art::Look::Picture : ui::art::Look::Glyph);
+                r.circle(p, s + 3, alpha(rgb(0x000000), .6f * col.a));
+                const Rect box{p.x - s, p.y - s, s * 2, s * 2};
+                if (!ui::art::draw(r, box, icon, m.picture ? Color{1, 1, 1, col.a} : col, m.picture ? s : 0))
+                    r.circle(p, s * .5f, col);
+            } else switch (m.shape) {
             case script::Marker::Dot:
                 r.circle(p, s + 1.2f, alpha(rgb(0x000000), .55f * col.a));
                 r.circle(p, s, col);
@@ -298,8 +353,10 @@ void share_metrics(const gfx::Renderer& r) {
     script::set_text_metrics(std::move(m));
 }
 
-// Each canvas panel's body as last drawn (render thread): for the harness.
-std::map<std::pair<std::string, int>, Rect> g_bodies;
+// Each canvas panel's body as last drawn (render thread), by its panel key:
+// for the harness.
+std::unordered_map<uint64_t, Rect> g_bodies;
+uint64_t panel_key(const std::string& file, int panel) { return std::hash<std::string>{}(file) * 31 + (uint64_t)panel; }
 
 void draw(gfx::Renderer& r) {
     share_metrics(r);
@@ -345,10 +402,10 @@ void draw(gfx::Renderer& r) {
                 size.min = {s.min_w, s.min_h};
                 size.max = {s.max_w, s.max_h};
             }
-            const uint64_t key = std::hash<std::string>{}(v->file) * 31 + (uint64_t)pd.panel;
+            const uint64_t key = panel_key(v->file, pd.panel);
             const Point body{std::clamp((float)s.w->get(), s.min_w, s.max_w), std::clamp((float)s.h->get(), s.min_h, s.max_h)};
             const Rect at = ui::panel_body(key, s.title.c_str(), icon, body, *s.x, *s.y, look, s.resizable ? &size : nullptr);
-            g_bodies[{v->file, pd.panel}] = at;
+            g_bodies[key] = at;
             if (!at.empty()) replay(r, *frame, pd, at, hover);
         }
     }
@@ -359,7 +416,7 @@ GK_SUBSCRIBE(ev::draw_hud, draw, 2);
 } // namespace
 
 Rect panel_body_of(const std::string& file, int panel) {
-    auto it = g_bodies.find({file, panel});
+    auto it = g_bodies.find(panel_key(file, panel));
     return it == g_bodies.end() ? Rect{} : it->second;
 }
 } // namespace gk::scripts

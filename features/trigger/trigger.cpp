@@ -4,7 +4,9 @@
 // a shot would go.
 //
 // "Under the crosshair" is the crosshair's ray meeting the target's collision
-// box shrunk to the Target region, and, with Visible only (the default), line
+// box shrunk to the Target region (with Lead, the default, the box where a
+// bullet fired now finds it: moved by the target's forecast over the
+// bullet's flight and raised by its drop), and, with Visible only (the default), line
 // of sight to the point where it meets it (combat/sight.h): a hero behind a
 // wall is not a target, however well the box lines up. Visible only without
 // line of sight (not ready, or failed) doesn't click at all and says why:
@@ -17,6 +19,7 @@
 // holds: the worker lets go if commands stop arriving while it's down.
 #include "core/clock.h"
 #include "features/combat/gate.h"
+#include "features/combat/lead.h"
 #include "features/combat/settings.h"
 #include "features/combat/sight.h"
 #include "features/combat/targets.h"
@@ -104,11 +107,26 @@ void on_command(game::Command& c) {
     f.heroes = heroes;
     f.troopers = troopers;
     f.orbs = orbs;
+    f.skip_invisible = skip_invisible;
+    f.skip_immune = skip_invulnerable ? combat::Immune::Bullets : combat::Immune::Keep;
     f.half_fov = 45;   // only what could be under the crosshair
     combat::want(f);
     combat::Target t[64];
-    const game::Angles view{c.pitch, c.yaw};
+    game::Angles view{c.pitch, c.yaw};
     const int n = combat::gather(w, c.eye, view, f, t, 64);
+    // Led: each box where a bullet fired now finds it, and the ray along the
+    // shot as the gun sends it (raised by its vertical bias).
+    if (lead) {
+        const combat::Gun& gun = combat::local_gun(w);
+        if (gun.known) {
+            view.pitch -= gun.vertical_bias;
+            for (int k = 0; k < n; ++k) {
+                combat::Lead ld;
+                if (combat::lead(w, t[k], c.eye, gun.flight, ld))
+                    t[k] = ahead(t[k], ld.meet - t[k].point, (float)game::ballistics::drop(gun.flight, ld.time));
+            }
+        }
+    }
     float d = 0;
     int i = under(t, n, c.eye, view, region.get(), &d);
     const char* covered = nullptr;

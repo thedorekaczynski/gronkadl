@@ -1,0 +1,76 @@
+#pragma once
+// features/combat/counter - when to press an ability that protects you for a
+// while (Stone Form's invulnerability) against the enemy abilities and items
+// coming at you (features/combat/threats).
+//
+// A counter covers you from `starts` seconds after the press for `lasts`
+// seconds. Against one danger it is pressed when:
+//   - invulnerability stops it (Danger::stoppable) and the caller wants it
+//     (Wants: what counts by default, then each ability or item the user
+//     set apart from that);
+//   - it can't land before the cover starts (earliest >= starts - one tick);
+//   - it lands within `early` seconds after the cover would start, so the
+//     cover isn't spent long before the hit;
+//   - the cover holds until it can't land any more (latest), less a lock-on's
+//     grace (no fresh lock can fill in what's left).
+// The soonest such danger is the one answered. Pure.
+#include "features/combat/threats.h"
+
+namespace gk::combat::counter {
+
+// What a cover makes you: invulnerable stops whatever invulnerability stops
+// (stoppable); unstoppable alone stops only the disables, the damage still
+// lands.
+namespace Grant {
+enum : uint8_t {
+    Invulnerable = 1,
+    Unstoppable = 2,
+};
+}
+
+struct Cover {
+    float starts = 0;    // seconds after the press the protection is on
+    float lasts = 0;     // seconds it stays on from then
+    uint8_t grants = Grant::Invulnerable;
+};
+
+// Which dangers count by default, beyond being stoppable: bits.
+namespace Against {
+enum : uint8_t {
+    Ultimates = 1,       // enemy ultimates
+    Disables = 2,        // anything that stuns, sleeps, silences, lifts, pulls, roots, hexes or locks on
+    Everything = 4,      // any ability or item invulnerability stops
+};
+}
+
+// The default, then each one set apart from it by the token of its name
+// (game::threats::Threat::token): `on` counts whatever the default says,
+// `off` never does.
+struct Wants {
+    uint8_t rule = Against::Ultimates | Against::Disables;
+    const uint32_t* on = nullptr;
+    int n_on = 0;
+    const uint32_t* off = nullptr;
+    int n_off = 0;
+};
+
+// Whether invulnerability can stop `t` at all: it reaches enemy heroes and
+// nothing of it goes through (PENETRATE_INVULNERABLE, IGNORE_INVULNERABLE).
+bool stoppable(const game::threats::Threat& t);
+// Whether a cover granting `grants` (Grant bits) stops `t`: invulnerability
+// whatever is stoppable, unstoppable the stoppable ones that disable.
+bool stops(const game::threats::Threat& t, uint8_t grants);
+// Whether the default alone counts `t`.
+bool by_rule(const game::threats::Threat& t, uint8_t rule);
+// Whether `w` counts `t` against a cover granting `grants`: stopped by it,
+// then its pick, else the rule.
+bool wanted(const game::threats::Threat& t, const Wants& w, uint8_t grants = Grant::Invulnerable);
+bool wanted(const threats::Danger& d, const Wants& w, uint8_t grants = Grant::Invulnerable);
+
+// The danger to answer by pressing now, or -1.
+int decide(const threats::Danger* d, int n, const Cover& c, float early, const Wants& w);
+inline int decide(const threats::Danger* d, int n, const Cover& c, float early, uint8_t rule) {
+    return decide(d, n, c, early, Wants{rule});
+}
+
+} // namespace gk::combat::counter

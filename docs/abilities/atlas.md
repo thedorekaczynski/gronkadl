@@ -206,6 +206,6 @@ Modifiers:
 - `modifier_base` (m_ActiveModifier)
 
 <!-- study:citadel_ability_bull_leap -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Bull_Leap` refuses it while rooted (Rooted: the owner's IMMOBILIZED state), then runs the common check.
 
 <!-- /study -->

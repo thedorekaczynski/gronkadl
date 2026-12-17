@@ -158,7 +158,7 @@ Modifiers:
 - `modifier_citadel_throw_sand_debuff` (m_DebuffModifier)
 
 <!-- study:ability_throw_sand -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_ThrowSand` is busy while spinning (DIGGER_SPIN), then runs the common check.
 
 <!-- /study -->
 
@@ -213,6 +213,6 @@ Modifiers:
 - `modifier_base` (m_KillCheckModifier)
 
 <!-- study:ability_ult_combo -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_UltCombo` is busy during DIGGER_BURROW_CHANNEL and DIGGER_SPIN, then runs the common check.
 
 <!-- /study -->

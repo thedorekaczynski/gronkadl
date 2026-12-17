@@ -14,7 +14,9 @@
 #include "lualib.h"
 #include "tools/scene.h"
 #include "tools/tests/test.h"
+#include "ui/icon_codes.generated.h"
 #include <windows.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -58,12 +60,24 @@ GK_TEST(95, "script header: fields and permissions") {
     check(!script::parse_header("--@permission net.getx example.com\n", "a.lua").ok(), "a misspelt permission is refused");
     check(!script::parse_header("--@permission draw.hud extra\n", "a.lua").ok(), "a permission takes no extra words");
     check(!script::parse_header("--@permisson store\n", "a.lua").ok(), "an unknown field is refused, not ignored");
+    const script::Header iconed = script::parse_header("--@icon radar\n", "a.lua");
+    check(iconed.ok() && iconed.icon == script::icon_code("radar") && iconed.icon != 0, "an icon by name", "%s", iconed.error.c_str());
+    check(!script::parse_header("--@icon rader\n", "a.lua").ok(), "a misspelt icon is refused");
+    check(script::parse_header("--@name x\n", "a.lua").icon == 0, "no icon: the default");
+    std::string missing;
+    for (std::string_view n : script::icon_names()) {
+        const uint32_t c = script::icon_code(n);
+        if (std::find(std::begin(ui::kIconCodes), std::end(ui::kIconCodes), c) == std::end(ui::kIconCodes))
+            missing += std::string(n) + " ";
+    }
+    check(!script::icon_names().empty() && missing.empty(), "every script icon is in the menu's icon font", "missing: %s",
+          missing.c_str());
 
     script::Permission p;
     check(script::from_text("game.world", p) && p.kind == script::Perm::GameWorld && script::to_text(p) == "game.world",
           "game.world reads and writes back");
     check(script::from_text("net.get Example.ORG", p) && script::to_text(p) == "net.get example.org", "hosts are lower-cased");
-    for (const char* t : {"net.get example.org", "draw.hud", "notify", "game.players", "store", "game.world"}) {
+    for (const char* t : {"net.get example.org", "draw.hud", "notify", "game.players", "store", "game.world", "game.abilities"}) {
         script::Permission q;
         check(script::from_text(t, q) && !script::describe(q).empty() && script::describe(q) != "?", t, "no plain words");
     }
@@ -71,8 +85,9 @@ GK_TEST(95, "script header: fields and permissions") {
 
 GK_TEST(95, "script net: addresses") {
     std::string host, path, error;
-    check(script::net::parse_url("https://API.coingecko.com/api/v3/x?y=1#frag", host, path, error) &&
-              host == "api.coingecko.com" && path == "/api/v3/x?y=1",
+    // Parsed before the check: its arguments may be evaluated in any order.
+    const bool parsed = script::net::parse_url("https://API.coingecko.com/api/v3/x?y=1#frag", host, path, error);
+    check(parsed && host == "api.coingecko.com" && path == "/api/v3/x?y=1",
           "host lower-cased, query kept, fragment dropped", "%s %s", host.c_str(), path.c_str());
     check(script::net::parse_url("https://example.org", host, path, error) && path == "/", "no path is /");
     check(script::net::parse_url("https://example.org:443/a", host, path, error) && host == "example.org", "port 443 is https's");
@@ -98,12 +113,16 @@ GK_TEST(95, "script vm: the sandbox has no files, processes or debug, and its li
     script::Vm vm({16u << 20, .05, .5});
     vm.seal();
     std::string error;
-    check(run(vm, "assert(io == nil and os == nil and debug == nil and require == nil and loadstring == nil and dofile == nil)", error),
-          "io, os, debug, require, loadstring, dofile: none", "%s", error.c_str());
+    // Each chunk runs before the check that prints its error: a call's
+    // arguments may be evaluated in any order.
+    bool ok = run(vm, "assert(io == nil and os == nil and debug == nil and require == nil and loadstring == nil and dofile == nil)", error);
+    check(ok, "io, os, debug, require, loadstring, dofile: none", "%s", error.c_str());
     check(!run(vm, "string.upper = nil", error), "a library can't be changed");
     check(!run(vm, "math.pi = 3", error), "nor a value in one");
-    check(run(vm, "x = 1; assert(x == 1)", error), "its own globals are its own", "%s", error.c_str());
-    check(run(vm, "assert(string.format('%05.1f', 3.14159) == '003.1')", error), "the string library works", "%s", error.c_str());
+    ok = run(vm, "x = 1; assert(x == 1)", error);
+    check(ok, "its own globals are its own", "%s", error.c_str());
+    ok = run(vm, "assert(string.format('%05.1f', 3.14159) == '003.1')", error);
+    check(ok, "the string library works", "%s", error.c_str());
 }
 
 GK_TEST(95, "script vm: memory and time are capped") {
@@ -114,7 +133,8 @@ GK_TEST(95, "script vm: memory and time are capped") {
         const bool ok = run(vm, "local t = {} for i = 1, 1e7 do t[i] = string.rep('x', 64) .. i end", error);
         check(!ok && error.find("memory") != std::string::npos, "past the cap: an out-of-memory error", "%s", error.c_str());
         check(vm.memory() <= vm.memory_cap(), "and it never went over", "%zu of %zu", vm.memory(), vm.memory_cap());
-        check(run(vm, "y = 2", error), "the VM still works after", "%s", error.c_str());
+        const bool after = run(vm, "y = 2", error);
+        check(after, "the VM still works after", "%s", error.c_str());
         check(vm.memory() < vm.memory_cap() / 2, "with what the failed chunk built collected", "%zu", vm.memory());
     }
     {
@@ -128,7 +148,9 @@ GK_TEST(95, "script vm: memory and time are capped") {
         check(took < .5, "close to its budget", "%.3f s", took);
         check(run(vm, "function f() local n = 0 while true do n = n + 1 end end", error), "a function that would loop loads");
         const double t1 = now();
-        check(!vm.call("f", error) && now() - t1 < .3, "and a call to it is stopped at the call budget", "%s", error.c_str());
+        const bool called = vm.call("f", error);
+        const double call_took = now() - t1;
+        check(!called && call_took < .3, "and a call to it is stopped at the call budget", "%s", error.c_str());
     }
 }
 
@@ -141,20 +163,29 @@ GK_TEST(95, "script store: keyed values survive a reload, logs keep their order"
     std::string error;
     {
         script::Store s(dir);
-        check(s.load(error), "an empty folder is an empty store", "%s", error.c_str());
-        check(s.set("p:76561190000000001", {{"names", {"Jerry", "Jer"}}, {"matches", 3}}, error), "a record is set", "%s", error.c_str());
+        // Each call before the check that prints its error: a call's
+        // arguments may be evaluated in any order.
+        bool ok = s.load(error);
+        check(ok, "an empty folder is an empty store", "%s", error.c_str());
+        ok = s.set("p:76561190000000001", {{"names", {"Jerry", "Jer"}}, {"matches", 3}}, error);
+        check(ok, "a record is set", "%s", error.c_str());
         check(s.set("count", 7, error) && s.set("gone", "x", error), "two more");
         check(s.set("gone", nullptr, error) && !s.get("gone"), "null removes");
         check(!s.set("", 1, error), "an empty key is refused");
-        check(s.flush(error), "it writes", "%s", error.c_str());
+        ok = s.flush(error);
+        check(ok, "it writes", "%s", error.c_str());
         check(!s.dirty() && exists((dir / "store.json").string()), "store.json is there");
         check(!exists((dir / "store.json.tmp").string()), "and no temporary file is left behind");
-        for (int i = 0; i < 30; ++i) check(s.append("matches", {{"n", i}}, error), "append", "%s", error.c_str());
+        for (int i = 0; i < 30; ++i) {
+            ok = s.append("matches", {{"n", i}}, error);
+            check(ok, "append", "%s", error.c_str());
+        }
         check(!s.append("bad name!", 1, error), "a log name with odd characters is refused");
     }
     {
         script::Store s(dir);
-        check(s.load(error), "it reads back", "%s", error.c_str());
+        const bool ok = s.load(error);
+        check(ok, "it reads back", "%s", error.c_str());
         const nlohmann::json* p = s.get("p:76561190000000001");
         check(p && (*p)["matches"] == 3 && (*p)["names"][1] == "Jer", "the record is as it was");
         check(s.get("count") && *s.get("count") == 7 && !s.get("gone"), "and the rest");
@@ -222,7 +253,7 @@ bool fake_net(const std::string& host, const std::string& path, int& status, std
 
 } // namespace
 
-GK_TEST(96, "script host: approval, settings, requests, errors") {
+GK_TEST(96, "script host: turning on, settings, requests, errors") {
     const fs::path dir = fs::path(folder()) / "scripts-test";
     std::error_code ec;
     fs::remove_all(dir, ec);
@@ -258,8 +289,18 @@ GK_TEST(96, "script host: approval, settings, requests, errors") {
     script::start_manual(dir.string());
     run_host(.3);
 
+    // Nothing runs until it is turned on: each is listed, none loaded.
+    bool none = true;
+    for (const char* f : {"plain.lua", "asks.lua", "broken.lua", "syntax.lua"}) {
+        auto v = view_of(f);
+        none &= v && v->state == script::State::Off && !v->on && !v->box && v->output.empty();
+    }
+    check(none, "every script is off until turned on, and none ran");
+    for (const char* f : {"plain.lua", "broken.lua", "syntax.lua", "bad-header.lua"}) script::turn_on(f);
+    run_host(.3);
+
     auto plain = view_of("plain.lua");
-    check(plain && plain->state == script::State::Running, "a script asking for nothing runs", "%s",
+    check(plain && plain->state == script::State::Running && plain->on, "turned on, a script asking for nothing runs", "%s",
           plain ? plain->error.c_str() : "missing");
     if (plain) {
         check(output_has(*plain, "loaded\ttrue\tSlow\t1,234,567.89\t915.12B\t[1,2,{\"a\":true}]"), "its top level ran with the API",
@@ -269,19 +310,21 @@ GK_TEST(96, "script host: approval, settings, requests, errors") {
               "%zu", plain->box ? plain->box->widgets.size() : 0);
     }
     auto asks = view_of("asks.lua");
-    check(asks && asks->state == script::State::Waiting && asks->unapproved.size() == 2, "one asking for permissions waits");
+    check(asks && asks->state == script::State::Off && asks->unapproved.size() == 2 && !asks->changed_permissions,
+          "one that is off lists what turning it on would grant");
     check(g_requests == 0, "and nothing it would send went out");
     auto bad = view_of("bad-header.lua");
-    check(bad && bad->state == script::State::Invalid && bad->error.find("teleport") != std::string::npos,
-          "an unknown permission makes the header unusable", "%s", bad ? bad->error.c_str() : "");
+    check(bad && bad->state == script::State::Invalid && !bad->on && bad->error.find("teleport") != std::string::npos,
+          "an unknown permission makes the header unusable, and it can't be turned on", "%s", bad ? bad->error.c_str() : "");
     auto syntax = view_of("syntax.lua");
     check(syntax && syntax->state == script::State::Failed && !syntax->error.empty(), "a syntax error fails the load");
 
-    // Approve: it runs with exactly what it asked.
-    script::approve("asks.lua");
+    // Turned on: it runs with exactly what it asked.
+    script::turn_on("asks.lua");
     run_host(1.3);
     asks = view_of("asks.lua");
-    check(asks && asks->state == script::State::Running, "approved, it runs", "%s", asks ? asks->error.c_str() : "");
+    check(asks && asks->state == script::State::Running && asks->unapproved.empty(), "turned on, it runs", "%s",
+          asks ? asks->error.c_str() : "");
     if (asks) {
         check(output_has(*asks, "got\ttrue\t200\t45463.78\t3"), "its request came back to its callback");
         check(output_has(*asks, "false") && output_has(*asks, "other.example.org isn't one of its hosts"),
@@ -291,9 +334,10 @@ GK_TEST(96, "script host: approval, settings, requests, errors") {
     check(g_requests == 1 && g_last_path == "/v1/price?c=usd", "exactly one request, to the path asked", "%d %s", g_requests,
           g_last_path.c_str());
     const std::string grants = slurp((dir / "grants.json").string());
-    check(grants.find("net.get api.example.org") != std::string::npos, "the grant is saved");
+    check(grants.find("net.get api.example.org") != std::string::npos && grants.find("\"on\": true") != std::string::npos,
+          "it is saved on, with what it was granted", "%s", grants.c_str());
 
-    // A changed file with a new permission asks again; the same set runs.
+    // A changed file with a new permission stops and asks; the same set runs.
     write(dir / "asks.lua", "--@name Asks\n--@permission net.get api.example.org\n--@permission notify\nprint('v2')\n");
     run_host(1.3);
     asks = view_of("asks.lua");
@@ -301,12 +345,26 @@ GK_TEST(96, "script host: approval, settings, requests, errors") {
     write(dir / "asks.lua", "--@name Asks\n--@permission net.get api.example.org\n--@permission store\nprint('v3')\n");
     run_host(1.3);
     asks = view_of("asks.lua");
-    check(asks && asks->state == script::State::Waiting && asks->changed_permissions && asks->unapproved.size() == 1,
-          "a new permission waits, and only it is new");
-    script::deny("asks.lua");
-    run_host(.1);
+    check(asks && asks->state == script::State::Asking && asks->on && !asks->box && asks->changed_permissions &&
+              asks->unapproved.size() == 1 && asks->unapproved[0].kind == script::Perm::Store,
+          "a new permission stops it and asks, and only it is new");
+    script::turn_on("asks.lua");
+    run_host(.2);
     asks = view_of("asks.lua");
-    check(asks && asks->state == script::State::Denied, "denied, it stays off");
+    check(asks && asks->state == script::State::Running && output_has(*asks, "v3"), "turned on again, it runs with it");
+
+    // Off keeps what it was granted; forgotten, it asks from nothing.
+    script::turn_off("asks.lua");
+    run_host(.2);
+    asks = view_of("asks.lua");
+    check(asks && asks->state == script::State::Off && !asks->on && !asks->box && asks->unapproved.empty(),
+          "turned off: not running, still granted");
+    script::forget("asks.lua");
+    run_host(.2);
+    asks = view_of("asks.lua");
+    check(asks && asks->state == script::State::Off && asks->unapproved.size() == 2 &&
+              slurp((dir / "grants.json").string()).find("asks.lua") == std::string::npos,
+          "forgotten: off, and nothing granted");
 
     // Three errors and it stops.
     run_host(.6);
@@ -346,6 +404,58 @@ GK_TEST(96, "script host: approval, settings, requests, errors") {
     script::net::fake(nullptr);
 }
 
+GK_TEST(96, "script host: only the scripts turned on run, across restarts") {
+    const fs::path dir = fs::path(folder()) / "scripts-switch";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    const char* body = "ui.card('Things')\nprint('loaded')\nfunction on_unload(why) print('unload ' .. why) end\n";
+    write(dir / "one.lua", std::string("--@name One\n") + body);
+    write(dir / "two.lua", std::string("--@name Two\n--@permission notify\n") + body);
+    write(dir / "three.lua", std::string("--@name Three\n") + body);
+    script::start_manual(dir.string());
+    run_host(.3);
+    auto state = [](const char* f) { auto v = view_of(f); return v ? v->state : script::State::Invalid; };
+    script::turn_on("one.lua");
+    script::turn_on("two.lua");
+    run_host(.3);
+    check(state("one.lua") == script::State::Running && state("two.lua") == script::State::Running &&
+              state("three.lua") == script::State::Off,
+          "the two turned on run, the third doesn't");
+    auto three = view_of("three.lua");
+    check(three && !output_has(*three, "loaded"), "and the third never loaded");
+
+    // A restart: what was on comes back on, the rest stays off.
+    script::start_manual(dir.string());
+    run_host(.3);
+    check(state("one.lua") == script::State::Running && state("two.lua") == script::State::Running &&
+              state("three.lua") == script::State::Off,
+          "after a restart, the same two run");
+
+    script::turn_off("two.lua");
+    run_host(.2);
+    auto two = view_of("two.lua");
+    check(two && two->state == script::State::Off && !two->on && !two->box && output_has(*two, "unload off"),
+          "turned off: on_unload(\"off\"), nothing left drawing");
+    script::turn_on("two.lua");
+    run_host(.2);
+    check(state("two.lua") == script::State::Running, "on again with what it was granted");
+
+    script::turn_all_off();
+    run_host(.3);
+    bool all_off = true;
+    for (const char* f : {"one.lua", "two.lua", "three.lua"}) {
+        auto v = view_of(f);
+        all_off &= v && v->state == script::State::Off && !v->on && !v->box;
+    }
+    check(all_off, "turn all off: none runs, none draws");
+    script::start_manual(dir.string());
+    run_host(.3);
+    check(state("one.lua") == script::State::Off && state("two.lua") == script::State::Off,
+          "and they stay off after a restart");
+    script::step(now());
+}
+
 GK_TEST(96, "script host: game.players and the store from a script") {
     const fs::path dir = fs::path(folder()) / "scripts-test-2";
     std::error_code ec;
@@ -383,7 +493,7 @@ GK_TEST(96, "script host: game.players and the store from a script") {
           "print('seen', seen + 1, #store.tail('log', 10))\n");
     script::start_manual(dir.string());
     run_host(.2);
-    script::approve("who.lua");
+    script::turn_on("who.lua");
     run_host(.3);
     auto v = view_of("who.lua");
     check(v && v->state == script::State::Running, "it runs", "%s", v ? v->error.c_str() : "");
@@ -404,7 +514,7 @@ GK_TEST(96, "script host: game.players and the store from a script") {
           "print('was', store.get('why'))\n"
           "function on_unload(why) store.set('why', why) end\n");
     run_host(1.3);
-    script::approve("last.lua");
+    script::turn_on("last.lua");
     run_host(.3);
     script::reload("last.lua");
     run_host(1.3);
@@ -486,7 +596,7 @@ GK_TEST(96, "script host: game.world, world markers and distances") {
           "end\n");
     script::start_manual(dir.string());
     run_host(.2);
-    script::approve("radar.lua");
+    script::turn_on("radar.lua");
     run_host(.4);
     auto v = view_of("radar.lua");
     check(v != nullptr, "the script is there");
@@ -529,6 +639,8 @@ GK_TEST(96, "script host: game.world, world markers and distances") {
 
     write(dir / "nope.lua", "--@name Nope\nprint(pcall(game.world))\n");
     run_host(1.3);
+    script::turn_on("nope.lua");
+    run_host(.2);
     auto nope = view_of("nope.lua");
     check(nope && output_has(*nope, "--@permission game.world"), "game.world needs its permission");
 
@@ -539,6 +651,56 @@ GK_TEST(96, "script host: game.world, world markers and distances") {
 
 // Every script that ships, run against a made-up match and CoinGecko: each
 // one loads, runs its callbacks for a few seconds and draws, with no error.
+// A script that runs every frame makes garbage every frame; the collector
+// must keep up, so its memory saws up and down around a level instead of
+// climbing for as long as the match lasts.
+GK_TEST(98, "script host: a shipped script's memory levels off in a match") {
+    const fs::path src = fs::path(GK_SOURCE_DIR) / "scripts";
+    const fs::path dir = fs::path(folder()) / "scripts-memory";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    const char* kFiles[] = {"met-before.lua", "world-radar.lua", "session.lua"};
+    for (const char* f : kFiles) fs::copy_file(src / f, dir / f, ec);
+
+    static game::players::Snapshot snap;
+    scene::players(snap);
+    game::players::fake(&snap);
+    static game::World w;
+    scene::build(w);
+    scene::props(w);
+    w.time = now();
+    game::world::publish(w);
+
+    script::start_manual(dir.string());
+    run_host(.2);
+    for (const char* f : kFiles) script::turn_on(f);
+    constexpr int kSeconds = 16;
+    size_t mem[std::size(kFiles)][kSeconds]{};
+    for (int s = 0; s < kSeconds; ++s) {
+        run_host(1);
+        for (size_t i = 0; i < std::size(kFiles); ++i)
+            if (auto v = view_of(kFiles[i])) mem[i][s] = v->memory;
+    }
+    for (size_t i = 0; i < std::size(kFiles); ++i) {
+        // After a few seconds to settle: no second is far above the lowest,
+        // and the last stretch is no higher than the one before it.
+        size_t low = SIZE_MAX, early = 0, late = 0;
+        for (int s = 3; s < kSeconds; ++s) low = std::min(low, mem[i][s]);
+        for (int s = 3; s < 9; ++s) early = std::max(early, mem[i][s]);
+        for (int s = 10; s < kSeconds; ++s) late = std::max(late, mem[i][s]);
+        std::string trace;
+        for (int s = 0; s < kSeconds; ++s) trace += std::to_string(mem[i][s] >> 10) + " ";
+        check(low > 0 && low != SIZE_MAX && std::max(early, late) <= low + low * 3 / 10 && late <= early + (32 << 10),
+              kFiles[i], "KB a second: %s", trace.c_str());
+    }
+    game::players::fake(nullptr);
+    game::World empty;
+    game::world::publish(empty);
+    run_host(.5);
+    script::step(now());
+}
+
 GK_TEST(97, "script host: every shipped script runs without an error") {
     const fs::path src = fs::path(GK_SOURCE_DIR) / "scripts";
     const fs::path dir = fs::path(folder()) / "scripts-shipped";
@@ -559,13 +721,17 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
     static game::World w;
     scene::build(w);
     scene::props(w);
+    static game::properties::Snapshot values;
+    scene::abilities(w, values);
+    scene::as_haze(w, values);
+    game::properties::publish(values);
     w.time = now();
     game::world::publish(w);
     script::net::fake(scene::coingecko);
 
     script::start_manual(dir.string());
     run_host(.2);
-    for (const std::string& f : files) script::approve(f);
+    for (const std::string& f : files) script::turn_on(f);
     // Long enough for every periodic path: soul-lead samples each 5 s, and
     // crypto's four requests go out one a second.
     run_host(6.5);
@@ -583,6 +749,10 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
         }
     };
     healthy("in a match");
+    // What each one costs the script thread, and what it holds.
+    for (const std::string& f : files)
+        if (auto v = view_of(f))
+            printf("      %-20s %6.3f ms a second, %5zu KB\n", f.c_str(), v->cost_ms, (size_t)(v->memory >> 10));
     for (const std::string& f : files) {
         auto v = view_of(f);
         if (!v) continue;
@@ -592,7 +762,8 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
             frame = v->box->frame;
         }
         if (v->header.has(script::Perm::DrawHud))
-            check(frame && (!frame->panels.empty() || !frame->markers.empty()), (f + " draws").c_str());
+            check(frame && (!frame->panels.empty() || !frame->markers.empty() || !frame->rings.empty()),
+                  (f + " draws").c_str());
         if (!v->output.empty()) printf("      %s: %s\n", f.c_str(), v->output.back().c_str());
     }
     auto crypto = view_of("crypto.lua");
@@ -610,6 +781,28 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
         const auto& fr = radar->box->frame;
         check(fr && !fr->markers.empty(), "world-radar: marks in the world", "%zu", fr ? fr->markers.size() : 0);
     }
+    auto dynamo = view_of("dynamo-ult.lua");
+    if (dynamo && dynamo->box) {
+        std::lock_guard lk(dynamo->box->mu);
+        const auto& fr = dynamo->box->frame;
+        const bool one = fr && fr->rings.size() == 1;
+        check(one && std::fabs(fr->rings[0].radius - 9 * game::properties::kUnitsPerMetre) < .01f &&
+                  fr->rings[0].at.x == 640 && fr->text(fr->rings[0].str, fr->rings[0].str_len).find("9.0 m") == 0,
+              "dynamo-ult: a ring at Singularity's radius now around the Dynamo", "%zu rings",
+              fr ? fr->rings.size() : 0);
+    }
+    // 505 x (1 - 10 %) = 454.5 kills the enemy Haze's 430 HP with the 10 HP
+    // margin; Abrams' 1390 HP doesn't fall, the dormant Vyper isn't counted.
+    auto dagger = view_of("lethal-dagger.lua");
+    check(dagger && dagger->box, "lethal-dagger ships, and runs");
+    if (dagger && dagger->box) {
+        std::lock_guard lk(dagger->box->mu);
+        const auto& fr = dagger->box->frame;
+        const bool one = fr && fr->markers.size() == 1;
+        check(one && fr->markers[0].has_icon && fr->markers[0].at.x == 520,
+              "lethal-dagger: Sleep Dagger's icon over the one enemy it kills", "%zu marks",
+              fr ? fr->markers.size() : 0);
+    }
 
     // Reloaded mid-match: on_unload("reload"), then picked up again.
     for (const std::string& f : files) script::reload(f);
@@ -625,10 +818,215 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
     std::vector<nlohmann::json> rows;
     std::string error;
     script::Store met(dir / "data" / "met-before");
-    check(met.load(error) && met.get("p:76561190000000002"), "met-before recorded the players", "%s", error.c_str());
-    check(met.tail("matches", 5, rows, error) && rows.size() == 1, "and logged the match once, through the reload",
-          "%zu", rows.size());
+    // Each call before the check that prints what it wrote.
+    const bool loaded = met.load(error);
+    check(loaded && met.get("p:76561190000000002"), "met-before recorded the players", "%s", error.c_str());
+    const bool tailed = met.tail("matches", 5, rows, error);
+    check(tailed && rows.size() == 1, "and logged the match once, through the reload", "%zu", rows.size());
 
     script::net::fake(nullptr);
+    values = {};
+    game::properties::publish(values);
+    script::step(now());
+}
+
+GK_TEST(99, "script host: game.abilities and rings on the ground") {
+    const fs::path dir = fs::path(folder()) / "scripts-abilities";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    static game::World w;
+    scene::build(w);
+    static game::properties::Snapshot values;
+    scene::abilities(w, values);
+    game::properties::publish(values);
+    w.time = now();
+    game::world::publish(w);
+
+    write(dir / "abilities.lua",
+          "--@name Abilities\n--@permission game.abilities\n--@permission draw.hud\n"
+          "function on_draw()\n"
+          "  local hs = game.abilities()\n"
+          "  for _, h in ipairs(hs) do\n"
+          "    if h.hero == 'Dynamo' then\n"
+          "      local u = h.abilities[4]\n"
+          "      local r = u.values.VacuumRadius\n"
+          "      print('ult', h.enemy, h.me, u.slot, u.id, u.name, u.ready, u.cooldown)\n"
+          "      print('radius', string.format('%.2f %.2f', r.value, r.base), r.source, r.current)\n"
+          "      print('channel', u.values.AbilityChannelTime.source, u.values.AbilityChannelTime.current)\n"
+          "      print('second', h.abilities[2].ready, string.format('%.0f', h.abilities[2].cooldown), h.abilities[2].values)\n"
+          "      hud.ring(h.x, h.y, h.z, r.value, { text = 'pull', fill = 0.1, width = 3 })\n"
+          "    elseif h.hero == 'Haze' then\n"
+          "      print('haze', h.enemy, h.abilities[1].name, h.abilities[1].values)\n"
+          "    elseif h.hero == 'Abrams' then\n"
+          "      print('abrams', h.abilities[4].locked, h.abilities[4].ready)\n"
+          "    end\n"
+          "  end\n"
+          "  print(pcall(hud.ring, 0, 0, 0, 0))\n"
+          "  print(pcall(hud.ring, 0, 0, 0/0, 50))\n"
+          "end\n");
+    script::start_manual(dir.string());
+    run_host(.2);
+    script::turn_on("abilities.lua");
+    run_host(.4);
+    auto v = view_of("abilities.lua");
+    check(v != nullptr, "the script is there");
+    if (!v) return;
+    check(output_has(*v, "ult\tfalse\tfalse\t4\tcitadel_ability_self_vacuum\tSingularity\ttrue\t0"),
+          "the ally's ultimate: its slot, id, name, ready");
+    check(output_has(*v, "radius\t354.33 275.59\tformula\ttrue"),
+          "a number now and its base, from where: another player's ultimate has no entity, the formula's");
+    check(output_has(*v, "channel\tbase\tfalse"), "a number with no view is the base, and says so");
+    check(output_has(*v, "second\tfalse\t15\tnil"), "a slot cooling down; no values where there is no entity");
+    check(output_has(*v, "haze\ttrue\tSleep Dagger\tnil"), "another hero's slot from the kit, no values");
+    check(output_has(*v, "abrams\ttrue\tfalse"), "an ultimate not trained yet isn't ready");
+    check(output_has(*v, "a radius from 0 to 20000 units") && output_has(*v, "hud.ring: not a position"),
+          "a ring needs a radius and a real position");
+    std::shared_ptr<const script::Frame> frame;
+    if (v->box) {
+        std::lock_guard lk(v->box->mu);
+        frame = v->box->frame;
+    }
+    check(frame && frame->rings.size() == 1 && frame->rings[0].width == 3 && std::fabs(frame->rings[0].fill - .1f) < 1e-6f &&
+              frame->text(frame->rings[0].str, frame->rings[0].str_len) == "pull",
+          "the frame carries the ring", "%zu", frame ? frame->rings.size() : 0);
+
+    write(dir / "nope.lua", "--@name Nope\nprint(pcall(game.abilities))\n");
+    run_host(1.3);
+    script::turn_on("nope.lua");
+    run_host(.2);
+    auto nope = view_of("nope.lua");
+    check(nope && output_has(*nope, "--@permission game.abilities"), "game.abilities needs its permission");
+
+    values = {};
+    game::properties::publish(values);
+    game::World empty;
+    game::world::publish(empty);
+    script::step(now());
+}
+
+GK_TEST(99, "script host: a button's key runs the button, and is kept") {
+    const fs::path dir = fs::path(folder()) / "scripts-button-key";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    write(dir / "button.lua",
+          "--@name Button\nlocal n = 0\n"
+          "ui.button('Ping', function() n = n + 1; print('ping', n) end)\n"
+          "ui.button('Ping', function() print('second') end)\n");
+    script::start_manual(dir.string());
+    run_host(.2);
+    script::turn_on("button.lua");
+    run_host(.3);
+    auto v = view_of("button.lua");
+    check(v && v->box, "the script is there");
+    if (!v || !v->box) return;
+    int at = -1, second = -1;
+    for (size_t i = 0; i < v->box->widgets.size(); ++i)
+        if (v->box->widgets[i]->kind == script::Widget::Button) (at < 0 ? at : second) = (int)i;
+    check(at >= 0 && v->box->widgets[(size_t)at]->var && v->box->widgets[(size_t)at]->key == "button:Ping" &&
+              second >= 0 && v->box->widgets[(size_t)second]->key == "button:Ping#2",
+          "each button has a key setting of its own, two of one name apart");
+    if (at < 0) return;
+    static_cast<cfg::Key&>(*v->box->widgets[(size_t)at]->var).set(VK_F8);
+    script::press(v->box, at);
+    run_host(.3);
+    v = view_of("button.lua");
+    check(v && output_has(*v, "ping\t1") && !output_has(*v, "second"), "its key runs that button's function");
+
+    script::reload("button.lua");
+    run_host(.6);
+    v = view_of("button.lua");
+    const script::Widget* w = v && v->box && at < (int)v->box->widgets.size() ? v->box->widgets[(size_t)at].get() : nullptr;
+    check(w && w->var && static_cast<const cfg::Key&>(*w->var).get() == VK_F8, "kept with the script's settings");
+    script::turn_off("button.lua");
+    run_host(.2);
+}
+
+GK_TEST(99, "script host: game.stats, items, the spirit damage formula and icon marks") {
+    const fs::path dir = fs::path(folder()) / "scripts-stats";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    static game::World w;
+    scene::build(w);
+    static game::properties::Snapshot values;
+    scene::abilities(w, values);
+    scene::as_haze(w, values);
+    game::properties::publish(values);
+    w.time = now();
+    game::world::publish(w);
+
+    write(dir / "stats.lua",
+          "--@name Stats\n--@permission game.world\n--@permission game.stats\n--@permission draw.hud\n"
+          "function on_draw()\n"
+          "  local wd = game.world()\n"
+          "  print('me', wd.me.stats.spirit_power, wd.me.stats.spirit_damage, wd.me.stats.barrier, #wd.me.items)\n"
+          "  for _, h in ipairs(wd.heroes) do\n"
+          "    if h.name == 'Haze' and h.enemy then\n"
+          "      local hit = game.spirit_hit(100, h)\n"
+          "      print('haze', h.stats.spirit_resist, #h.items, h.items[1].id, h.items[1].name, h.items[1].active)\n"
+          "      print('hit', string.format('%.1f %.1f', hit.dealt, hit.to_health), hit.kills)\n"
+          "      print('caster', string.format('%.1f', game.spirit_hit(100, h, { stats = { spirit_damage = 50 } }).dealt))\n"
+          "      print('unknown', game.spirit_hit(100, h, {}))\n"
+          "      hud.marker(h.x, h.y, h.z, { icon = 'ability_sleep_dagger' })\n"
+          "      hud.marker(h.x, h.y, h.z, { icon = 'upgrade_target_stun', size = 9 })\n"
+          "      hud.marker(h.x, h.y, h.z, { icon = 'Haze' })\n"
+          "    elseif h.name == 'Abrams' then\n"
+          "      local hit = game.spirit_hit(100, h)\n"
+          "      print('abrams', string.format('%.1f %.1f', hit.dealt, hit.to_health), hit.kills, h.stats.barrier)\n"
+          "    end\n"
+          "  end\n"
+          "  print(pcall(hud.marker, 0, 0, 0, { icon = 'no_such_thing' }))\n"
+          "end\n");
+    script::start_manual(dir.string());
+    run_host(.2);
+    script::turn_on("stats.lua");
+    run_host(.4);
+    auto v = view_of("stats.lua");
+    check(v != nullptr, "the script is there");
+    if (!v) return;
+    check(output_has(*v, "me\t200\t0\t0\t0"), "your stats from the calculator, your barrier, your items (none)");
+    check(output_has(*v, "haze\t10\t2\tupgrade_target_stun\tKnockdown\ttrue"),
+          "an enemy's spirit resist, and the shop items it holds by game and shop name");
+    check(output_has(*v, "hit\t90.0 90.0\tfalse"), "100 spirit damage less 10 % resist: 90, short of 430 HP");
+    check(output_has(*v, "caster\t135.0"), "a caster with +50 % spirit damage: 150 less 10 %");
+    check(output_has(*v, "unknown\tnil"), "a caster with no stats: nil, not a guess");
+    check(output_has(*v, "abrams\t75.0 25.0\tfalse\t50"), "25 % resist, then a 50 barrier takes its share first");
+    check(output_has(*v, "no ability, item or hero is named \"no_such_thing\""), "an icon must name something");
+    std::shared_ptr<const script::Frame> frame;
+    if (v->box) {
+        std::lock_guard lk(v->box->mu);
+        frame = v->box->frame;
+    }
+    check(frame && frame->markers.size() == 3 && frame->markers[0].has_icon && !frame->markers[0].picture &&
+              frame->markers[0].size == 12 && frame->markers[1].picture && frame->markers[1].size == 9 &&
+              frame->markers[2].picture,
+          "icon marks: an ability's glyph at 12, an item's and a hero's pictures", "%zu",
+          frame ? frame->markers.size() : 0);
+
+    // Without game.stats: no stats, no items, and no formula.
+    write(dir / "plain.lua",
+          "--@name Plain\n--@permission game.world\n"
+          "function on_tick()\n"
+          "  local wd = game.world()\n"
+          "  print('plain', wd.me.stats, wd.heroes[1].items)\n"
+          "  print(pcall(game.spirit_hit, 1, {}))\n"
+          "end\n");
+    run_host(1.3);
+    script::turn_on("plain.lua");
+    run_host(.4);
+    auto plain = view_of("plain.lua");
+    std::string said;
+    if (plain)
+        for (const auto& l : plain->output) said += l + " | ";
+    check(plain && output_has(*plain, "plain\tnil\tnil") && output_has(*plain, "--@permission game.stats"),
+          "game.stats is asked for, not given", "state %d, %s: %s", plain ? (int)plain->state : -1,
+          plain ? plain->error.c_str() : "", said.c_str());
+
+    values = {};
+    game::properties::publish(values);
+    game::World empty;
+    game::world::publish(empty);
     script::step(now());
 }

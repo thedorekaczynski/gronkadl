@@ -1,6 +1,8 @@
 // The Visuals / Players and Visuals / World pages.
 #include "features/esp/preview.h"
 #include "features/esp/settings.h"
+#include "game/kit.h"
+#include "ui/art.h"
 #include "ui/ui.h"
 
 namespace gk::esp {
@@ -12,10 +14,8 @@ void players() {
     ui::begin_disabled(!enabled);
     ui::toggle(enemies_only, ui::Icon::skull);
     ui::toggle(visible_only, ui::Icon::eye_off);
-    ui::toggle_color(last_known, last_known_color, ui::Icon::clock);
     ui::toggle(edit_on_screen, ui::Icon::move);
     ui::end_disabled();
-    if (enabled) ui::stat("On screen", "%d of %d hero%s", live.drawn, live.heroes, live.heroes == 1 ? "" : "es");
 
     layout_card();
 
@@ -38,6 +38,12 @@ void players() {
     ui::toggle_color(skeleton, skeleton_color, ui::Icon::person);
     ui::toggle(portrait, ui::Icon::user_secret);
     ui::toggle(abilities, ui::Icon::sparkles);
+    if (ui::gear("Ability cooldowns")) {
+        ui::toggle(upgrades);
+        ui::end_gear();
+    }
+    ui::toggle(distance, ui::Icon::ruler);
+    ui::toggle(status, ui::Icon::shield);
     ui::end_disabled();
 
     ui::card("Colours");
@@ -53,16 +59,22 @@ void players() {
 
 void world() {
     ui::card("Troopers");
-    ui::toggle_color(troopers, trooper_color, ui::Icon::users);
-    if (troopers) ui::stat("On screen", "%d enemy trooper%s", live.troopers, live.troopers == 1 ? "" : "s");
+    ui::toggle_color(troopers, trooper_color, ui::Icon::trooper);
 
     ui::card("Soul orbs");
     ui::toggle_color(orbs, orb_color, ui::Icon::circle_dot);
-    ui::begin_disabled(!orbs);
+    ui::toggle_color(ground_orbs, ground_orb_color, ui::Icon::circle);
+    ui::begin_disabled(!orbs && !ground_orbs);
     ui::choice(orb_style, ui::Icon::crosshair_dot);
     ui::slider(orb_range, ui::Icon::ruler);
     ui::end_disabled();
-    if (orbs) ui::stat("On screen", "%d in range", live.orbs);
+
+    ui::card("Abilities");
+    // The Guided Owl's own icon from the game.
+    const game::kit::Ability* k = game::kit::ability("ability_guided_arrow");
+    ui::toggle_color(owl, owl_color,
+                     k ? ui::art::icon(k->icon.x, k->icon.y, k->icon.w, k->icon.h, ui::art::Look::Glyph)
+                       : ui::Icon::crow);
 }
 
 ui::Page p_players{"Visuals", "Players", "ESP", players, ui::Icon::users, 0, 10};

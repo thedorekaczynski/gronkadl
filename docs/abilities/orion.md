@@ -231,6 +231,23 @@ Modifiers:
 - `modifier_guiding_arrow_killcheck` (m_KillCheckModifier)
 
 <!-- study:ability_guided_arrow -->
-_Not studied yet._
+**Damage.** The explosion deals the `Damage` view, flat, to every target within ExplosionRadius (no
+falloff), as spirit damage, then stuns for StunDuration. The kill stacks reach it only through spirit
+power: `modifier_guided_arrow_tech_power_boost` answers TECH_POWER with BonusTechPowerPerKill x its stack
+count, so Talon's own evaluated `Damage` already counts them.
+
+**T3 execute.** On the damage-taken event, so after the hit: when LowHealthEnemyThresholdPct / 100 >
+health / max health (strict, health after the owl's damage), the victim is a live hero and not
+INVULNERABLE, the owl deals max health x pct / 100 as pure damage. The threshold is 0 below T3.
+
+**Flight.** While channelling, the owl turns toward the eye angles at up to 110 degrees a second; its
+speed goes from 590 to 1417 u/s with the forward key. It has no range limit other than the channel.
+
+**Assist** (`features/abilities/marks.cpp`): the owl's icon over an enemy when the hit takes their
+health after your amplification, their resist and their barrier, or leaves them under the threshold;
+green while the ultimate is ready, yellow while it cools down. In range or map-wide; a notice when an
+enemy becomes lethal while the ultimate is ready. The
+owl is flown by hand. An enemy Grey Talon's owl in flight is drawn as the same icon where it is
+(Visuals / World, `features/esp/units.cpp`).
 
 <!-- /study -->

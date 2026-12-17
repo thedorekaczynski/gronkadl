@@ -43,11 +43,20 @@ inline Value out_of_game{kPrefix, "OUT_OF_GAME", 29};
 inline Value unkillable{kPrefix, "UNKILLABLE", 40};
 inline Value unkillable_hidden{kPrefix, "UNKILLABLE_HIDDEN", 41};
 inline Value bullet_invulnerable{kPrefix, "BULLET_INVULNERABLE", 96};
+inline Value ignore_bullets{kPrefix, "IGNORE_BULLETS", 134};
 inline Value no_outgoing_damage{kPrefix, "NO_OUTGOING_DAMAGE", 148};
 inline Value no_incoming_damage{kPrefix, "NO_INCOMING_DAMAGE", 149};
 
 // Seeing.
 inline Value invisible{kPrefix, "INVISIBLE_TO_ENEMY", 34};
+
+// Dashing (the Innate_1 slot's dash).
+inline Value ground_dashing{kPrefix, "GROUND_DASHING", 42};
+inline Value air_dashing{kPrefix, "AIR_DASHING", 47};
+inline Value unlimited_air_dashes{kPrefix, "UNLIMITED_AIR_DASHES", 44};
+inline Value dash_disabled{kPrefix, "DASH_DISABLED", 58};
+inline Value dash_disabled_debuff{kPrefix, "DASH_DISABLED_DEBUFF", 59};
+inline Value infinite_stamina{kPrefix, "INFINITE_STAMINA", 172};
 
 // Forms and hero states the assists read.
 inline Value scoped{kPrefix, "SCOPED", 127};                                  // Vindicta's Assassinate
@@ -56,5 +65,8 @@ inline Value low_health_target{kPrefix, "LOW_HEALTH_TARGET", 355};
 inline Value werewolf{kPrefix, "WEREWOLF", 272};                              // Silver's Lycan Curse
 inline Value sinclair_ult{kPrefix, "SINCLAIR_TAX_ULT_ACTIVE", 219};
 inline Value shrunk{kPrefix, "SHRUNK_CHARACTER", 293};
+// The client's active reload window marks itself unusable while its owner
+// lacks this.
+inline Value can_active_reload{kPrefix, "CAN_ACTIVE_RELOAD", 177};
 
 } // namespace gk::game::states

@@ -11,6 +11,27 @@
 #   powershell -File tools\live.ps1 menu <where>    open the menu on "Visuals/Players" (or "close")
 #   powershell -File tools\live.ps1 movetest <1-7 | forward,left>  which command input moves the player
 #                                                   (features/developer/movetest.cpp); stand still
+#   powershell -File tools\live.ps1 firetest [n]    fire n shots at the closest visible enemy hero,
+#                                                   led and straight in turn: fired, hit, flight time
+#                                                   (features/developer/firetest.cpp)
+#   powershell -File tools\live.ps1 backtest [n]    fire n shots at where a moving enemy hero was a few
+#                                                   ticks ago, the command's tick moved back to then and
+#                                                   not, in turn: fired, hit (features/developer/backtest.cpp)
+#   powershell -File tools\live.ps1 leadtest [s]    for s seconds, score each hero's forecast against
+#                                                   where it went, next to standing still and a straight
+#                                                   line (features/developer/leadtest.cpp)
+#   powershell -File tools\live.ps1 casttest [slot] [n]  cast the ability in slot (1 by default) n
+#                                                   times through the cast assist at enemy heroes in
+#                                                   its cone: hit or missed, sure or not
+#                                                   (features/developer/casttest.cpp)
+#   powershell -File tools\live.ps1 console "<cmd>" ...  each line run in the match as if typed in the
+#                                                   game's console; "!names" lists every convar
+#                                                   (features/developer/consoletest.cpp)
+#   powershell -File tools\live.ps1 shop buy|give <item>  buy an item by name (give: with sv_cheats):
+#                                                   held, souls, bullet speed before and after
+#                                                   (features/developer/shoptest.cpp)
+#   powershell -File tools\live.ps1 type team|all <text>  type a chat line on the desktop, as a
+#                                                   player would: Enter or Shift+Enter, the text, Enter
 #   powershell -File tools\live.ps1 stonetest [u]   as Ivy: walk to u from the closest enemy, cast
 #                                                   Stone Form, steer it, log the landing
 #   powershell -File tools\live.ps1 stonetest u key the real thing: walk there, hands off, hold the
@@ -21,9 +42,10 @@
 # the game's window: requests go through files in the data folder
 # (app/outside.h), and the screenshot runs as a one-shot task on the desktop.
 param(
-    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('inject', 'unload', 'reload', 'probes', 'shot', 'log', 'movetest', 'stonetest', 'set', 'menu')][string]$Do,
+    [Parameter(Mandatory = $true, Position = 0)][ValidateSet('inject', 'unload', 'reload', 'probes', 'shot', 'log', 'movetest', 'stonetest', 'firetest', 'backtest', 'leadtest', 'casttest', 'set', 'menu', 'console', 'shop', 'type')][string]$Do,
     [Parameter(Position = 1)][string]$Arg,
-    [Parameter(Position = 2)][string]$Value
+    [Parameter(Position = 2)][string]$Value,
+    [Parameter(Position = 3, ValueFromRemainingArguments = $true)][string[]]$More
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path "$PSScriptRoot\..").Path
@@ -159,5 +181,122 @@ switch ($Do) {
         }
         $lines
         'no result in 35 s'
+    }
+    'backtest' {
+        # Fires Arg shots (12 by default) at where the visible enemy hero
+        # closest to the crosshair was a few ticks ago, the command's tick
+        # moved back to then and not, in turn (features/developer/backtest.cpp).
+        $shots = if ($Arg) { $Arg } else { '12' }
+        if ($shots -notmatch '^[0-9]+$') { throw 'usage: live.ps1 backtest [shots]' }
+        $since = (Get-Content $log).Count
+        [IO.File]::WriteAllText("$home2\backtest.request", $shots)
+        $wait = [int]$shots * 8 + 100
+        for ($i = 0; $i -lt $wait; $i++) {
+            Start-Sleep -Milliseconds 250
+            $lines = Get-Content $log | Select-Object -Skip $since | Where-Object { $_ -match '\[backtest\]' }
+            if ($lines -match '\[backtest\] (done|stopped)') { $lines; return }
+        }
+        $lines
+    }
+    'firetest' {
+        # Fires Arg shots (12 by default) at the visible enemy hero closest to
+        # the crosshair, led and straight in turn, and reports what each did
+        # (features/developer/firetest.cpp).
+        # With h<n> instead: attack held for n commands where the camera points,
+        # nothing aimed, and whether the gun's shot counter moved.
+        $shots = if ($Arg) { $Arg } else { '12' }
+        if ($shots -notmatch '^h?[0-9]+$') { throw 'usage: live.ps1 firetest [shots | h<commands>]' }
+        $since = (Get-Content $log).Count
+        [IO.File]::WriteAllText("$home2\firetest.request", $shots)
+        $wait = [int]($shots -replace 'h', '') * 4 + 60
+        for ($i = 0; $i -lt $wait; $i++) {
+            Start-Sleep -Milliseconds 250
+            $lines = Get-Content $log | Select-Object -Skip $since | Where-Object { $_ -match '\[firetest\]' }
+            if ($lines -match '\[firetest\] (done|stopped)') { $lines; return }
+        }
+        $lines
+        'no result'
+    }
+    'leadtest' {
+        # Scores the forecast of every hero the server sends against where it
+        # really goes, for Arg seconds (20 by default), next to standing still
+        # and a straight line (features/developer/leadtest.cpp).
+        $seconds = if ($Arg) { $Arg } else { '20' }
+        if ($seconds -notmatch '^[0-9]+$') { throw 'usage: live.ps1 leadtest [seconds]' }
+        $since = (Get-Content $log).Count
+        [IO.File]::WriteAllText("$home2\leadtest.request", $seconds)
+        for ($i = 0; $i -lt ([int]$seconds + 10) * 4; $i++) {
+            Start-Sleep -Milliseconds 250
+            $lines = Get-Content $log | Select-Object -Skip $since | Where-Object { $_ -match '\[leadtest\]' }
+            if ($lines -match '\[leadtest\] done') { $lines; return }
+        }
+        $lines
+        'no result'
+    }
+    'casttest' {
+        # Casts the ability in slot Arg (1 by default) Value times (3 by
+        # default) through the cast assist at enemy heroes in its cone, each
+        # once it is off cooldown, and scores each: hit or missed, and whether
+        # the sure-hit check called it sure (features/developer/casttest.cpp).
+        $slot = if ($Arg) { $Arg } else { '1' }
+        $casts = if ($Value) { $Value } else { '3' }
+        if ($slot -notmatch '^[1-4]$' -or $casts -notmatch '^[0-9]+$') { throw 'usage: live.ps1 casttest [slot 1-4] [casts]' }
+        $since = (Get-Content $log).Count
+        [IO.File]::WriteAllText("$home2\casttest.request", "$slot $casts")
+        # Each cast may wait out a cooldown: up to 100 s a cast.
+        for ($i = 0; $i -lt [int]$casts * 400 + 40; $i++) {
+            Start-Sleep -Milliseconds 250
+            $lines = Get-Content $log | Select-Object -Skip $since | Where-Object { $_ -match '\[casttest\]' }
+            if ($lines -match '\[casttest\] done') { $lines; return }
+        }
+        $lines
+        'no result'
+    }
+    'console' {
+        # Each argument is one console line, run in the match in order as if
+        # typed in the game's console (features/developer/consoletest.cpp).
+        # "!names" writes every convar's name to convars.txt in the data folder.
+        $lines = @($Arg, $Value) + $More | Where-Object { $_ }
+        if (-not $lines) { throw 'usage: live.ps1 console "<command>" ["<command>" ...]' }
+        $since = (Get-Content $log).Count
+        [IO.File]::WriteAllText("$home2\console.request", ($lines -join "`n"))
+        for ($i = 0; $i -lt 40 + $lines.Count * 8; $i++) {
+            Start-Sleep -Milliseconds 250
+            $out = Get-Content $log | Select-Object -Skip $since | Where-Object { $_ -match '\[console\]' }
+            if ($out -match '\[console\] done') { $out; return }
+        }
+        $out
+        'no result (in a match?)'
+    }
+    'type' {
+        # Types a chat line in the game on the desktop, as a player would
+        # (live_type.ps1): Arg team (Enter) or all (Shift+Enter), the rest the
+        # text.
+        if ($Arg -notin @('team', 'all') -or -not $Value) { throw 'usage: live.ps1 type team|all <text>' }
+        $text = ((@($Value) + $More) -join ' ') -replace '"', "'"
+        $name = 'gronkadl-live-type'
+        $a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSScriptRoot\live_type.ps1`" $Arg `"$text`""
+        $p = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive
+        Register-ScheduledTask -TaskName $name -Action $a -Principal $p -Force | Out-Null
+        Start-ScheduledTask -TaskName $name
+        Start-Sleep -Seconds 5
+        Unregister-ScheduledTask -TaskName $name -Confirm:$false
+        "typed to $Arg`: $text"
+    }
+    'shop' {
+        # Buys (buy) or, with sv_cheats on, gives (give) an item by its name
+        # and reports whether it is held, the souls, and the bullet speed
+        # before and after (features/developer/shoptest.cpp).
+        if ($Arg -notin @('buy', 'give') -or -not $Value) { throw 'usage: live.ps1 shop buy|give <item name>' }
+        $name = (@($Value) + $More) -join ' '
+        $since = (Get-Content $log).Count
+        [IO.File]::WriteAllText("$home2\shop.request", "$Arg $name")
+        for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep -Milliseconds 250
+            $out = Get-Content $log | Select-Object -Skip $since | Where-Object { $_ -match '\[shop\]' }
+            if ($out -match '\[shop\] done') { $out; return }
+        }
+        $out
+        'no result (in a match?)'
     }
 }

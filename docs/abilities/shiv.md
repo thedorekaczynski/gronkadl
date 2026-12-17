@@ -154,7 +154,7 @@ Modifiers:
 - `modifier_base` (m_AutoCastDelayModifier)
 
 <!-- study:citadel_ability_shiv_defer_damage -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Shiv_Defer_Damage` is NoDamageToClear while `m_flTotalPendingDamage` is 0, then runs the common check.
 
 <!-- /study -->
 
@@ -221,6 +221,20 @@ Modifiers:
 - `modifier_citadel_shiv_rage_drain_suppressed` (m_RageDrainSuppressedModifier)
 
 <!-- study:citadel_ability_shiv_killing_blow -->
-_Not studied yet._
+**Execute rule.** False when the target is INVULNERABLE, TECH_INVULNERABLE or NO_INCOMING_DAMAGE; else
+executed iff health x 100 / max health < EnemyHealthPercent (strict). No rage term. An execute deals
+health + 1 as pure damage; otherwise the hit is the `Damage` view as spirit damage.
+
+**Targeting: none locked.** At cast completion the leap takes the pawn's eye angles; it arrives after
+AbilityCastRange / MoveSpeedToTarget (0.4 s at base). In flight it turns toward the live view angles at a
+bounded rate, so the leap is steered by aim. It slashes a 240 u sphere 90 u (SlashRange) ahead, every
+enemy inside it, early when one comes within 130 u of that point.
+
+**The game's own signal**: the server gives enemies within 2000 u and under the threshold
+`m_KillableModifier`, which the client HUD shows as "can kill".
+
+**Assist** (`features/abilities/blow.cpp`): pSilent points the command's aim at a visible executable
+enemy within AbilityCastRange + SlashRange from your press until the leap lands; Auto kill presses it
+for you the moment one is there. Executable marks them while the ability is ready.
 
 <!-- /study -->

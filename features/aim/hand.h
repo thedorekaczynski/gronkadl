@@ -16,7 +16,9 @@
 //   - hold fire (optional): each shot is held back while the aim is outside
 //     the target's angular size, each wait capped by a time limit;
 //   - after the last correction the offset is walked back to the camera,
-//     slower than it went out, instead of snapping home in one command.
+//     slower than it went out, instead of snapping home in one command; the
+//     camera's own turns go straight through meanwhile (no rebase), so the
+//     hero turns with the mouse.
 #pragma once
 #include "features/aim/motion.h"
 #include "game/angles.h"

@@ -40,6 +40,13 @@ Vm::Vm(const VmLimits& limits) : limits_(limits) {
     if (!main_) return;
     lua_callbacks(main_)->userdata = this;
     lua_callbacks(main_)->interrupt = interrupt;
+    // The heap may grow to 125 % of what the script holds (Luau's default is
+    // 200 %), with the step multiplier lua.h pairs with that goal. A script's
+    // live data is small, so the extra collecting costs little, and the memory
+    // the Scripts page shows stays near what it keeps instead of climbing
+    // toward double that between cycles.
+    lua_gc(main_, LUA_GCSETGOAL, 125);
+    lua_gc(main_, LUA_GCSETSTEPMUL, 400);
     // luaL_openlibs less os (clock, dates, environment) and debug (frames,
     // locals): a script gets time from our time table.
     static constexpr luaL_Reg kLibs[] = {
@@ -98,8 +105,10 @@ bool Vm::run(int nargs, double budget, std::string& error) {
 
 bool Vm::load(std::string_view source, const char* chunk_name, std::string& error) {
     if (!thread_) { error = "the VM isn't ready"; return false; }
+    // Level 2 adds inlining of local functions and loop unrolling to level
+    // 1's folding; errors still carry line numbers (debug level 1).
     lua_CompileOptions opts{};
-    opts.optimizationLevel = 1;
+    opts.optimizationLevel = 2;
     opts.debugLevel = 1;
     size_t size = 0;
     char* bytecode = luau_compile(source.data(), source.size(), &opts, &size);

@@ -3,6 +3,7 @@
 //
 //   --@name        Crypto prices
 //   --@version     1.0
+//   --@icon        coins
 //   --@about       Bitcoin, Ethereum and Monero in USD, with a graph each.
 //   --@permission  net.get api.coingecko.com
 //   --@permission  draw.hud
@@ -11,6 +12,7 @@
 // one of the kinds below; anything else makes the header unusable, so a
 // typo can't quietly ask for less (or more) than the author meant.
 #pragma once
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,6 +26,9 @@ enum class Perm : unsigned char {
     GamePlayers,  // game.players: who is in the match (names, Steam ids, heroes, stats), and you
     Store,        // store: its own data, kept between sessions
     GameWorld,    // game.world: where heroes, crates and Sinner's Sacrifices are, and where you are and look
+    GameAbilities, // game.abilities: each hero's abilities the client has, their cooldowns and numbers, and where the hero is
+    ChatSend,     // chat.send: chat lines in the match, sent as you
+    GameStats,    // game.stats: each hero's stats (spirit power, resists, barrier...), items, and the spirit damage formula
 };
 
 struct Permission {
@@ -34,6 +39,7 @@ struct Permission {
 
 struct Header {
     std::string name, version, about;
+    uint32_t icon = 0;                     // its icon in the menu (icon_code); 0 = the default
     std::vector<Permission> permissions;   // in the file's order, no repeats
     std::string error;                     // why the header is unusable; empty when it's fine
     bool ok() const { return error.empty(); }
@@ -50,5 +56,11 @@ bool from_text(std::string_view text, Permission& out);
 // The permission in plain words, for the approval prompt: "Read data from
 // api.coingecko.com over HTTPS".
 std::string describe(const Permission& p);
+
+// The icons a script may name (--@icon, a panel's `icon`): the glyph in the
+// menu's icon font, or 0 for a name that isn't one. icon_names() lists them
+// in a stable order, for errors and the docs.
+uint32_t icon_code(std::string_view name);
+const std::vector<std::string_view>& icon_names();
 
 } // namespace gk::script

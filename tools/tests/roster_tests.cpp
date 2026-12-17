@@ -1,6 +1,7 @@
 // game/roster: what an entity is, from its class name, and that every class
 // it names exists in the installed client.dll.
 #include "game/roster.h"
+#include "game/world.h"
 #include "tools/tests/test.h"
 #include <string>
 
@@ -24,10 +25,14 @@ GK_TEST(90, "roster: classes") {
     check(is("C_NPC_Trooper", roster::Kind::Trooper) && is("C_NPC_TrooperBoss", roster::Kind::Trooper),
           "lane troopers, the boss included");
     check(none("C_NPC_TrooperNeutral") && none("C_NPC_TrooperNeutralNodeMover"), "not the neutral camps");
-    check(is("CItemXP", roster::Kind::Orb), "the soul orb is CItemXP");
-    check(none("C_Citadel_Pickup_AssignedCurrencies"), "the missed bounty under a dead trooper is not an orb");
-    check(none("C_Citadel_Pickup_Gold") && none("C_Citadel_Pickup_Health") && none("C_Citadel_PickupItemSpawner"),
-          "nor any other pickup");
+    check(is("CItemXP", roster::Kind::Orb), "the air orb is CItemXP");
+    check(is("C_Citadel_Pickup_AssignedCurrencies", roster::Kind::GroundOrb),
+          "the ground orb is the missed bounty under a dead trooper");
+    check(none("C_Citadel_Pickup_Gold") && none("C_Citadel_Pickup_Health") && none("C_Citadel_PickupItemSpawner") &&
+              none("C_Citadel_Pickup_SoulBag"),
+          "no other pickup");
+    check(is("C_Citadel_Projectile_Guided_Arrow", roster::Kind::Owl), "Grey Talon's owl in flight");
+    check(none("C_Citadel_Projectile_Archer_ChargedShot") && none("C_CitadelProjectile"), "not his other projectiles");
 }
 
 GK_TEST(90, "roster: crates and Sinner's Sacrifices") {
@@ -46,6 +51,39 @@ GK_TEST(90, "roster: crates and Sinner's Sacrifices") {
               v == roster::kHideout,
           "and the hideout one");
     check(none("C_NPC_TrooperNeutral"), "not the neutral camp it derives from");
+}
+
+// A map places more crates than a snapshot holds (dl_midtown: 681): the
+// troopers and orbs stay, then the crates and Sacrifices nearest to you.
+GK_TEST(90, "world: the units kept when they don't all fit") {
+    constexpr int n = kMaxUnits + 300;
+    static Unit u[n];
+    for (int i = 0; i < n; ++i) {
+        u[i] = {};
+        u[i].handle = (uint32_t)i;
+        u[i].kind = i % 50 == 0 ? UnitKind::Trooper : (i % 7 == 0 ? UnitKind::Sinner : UnitKind::Crate);
+        u[i].origin = {(float)(n - i) * 100, 0, 0};   // the last ones nearest to the origin
+    }
+    world::keep_nearest(u, n, {0, 0, 0});
+    int troopers = 0;
+    float farthest_kept = 0, nearest_left = 1e30f;
+    for (int i = 0; i < n; ++i) {
+        if (i < kMaxUnits) {
+            troopers += u[i].kind == UnitKind::Trooper;
+            if (u[i].kind != UnitKind::Trooper && u[i].origin.x > farthest_kept) farthest_kept = u[i].origin.x;
+        } else {
+            check(u[i].kind != UnitKind::Trooper, "no trooper is left out for a crate");
+            if (u[i].origin.x < nearest_left) nearest_left = u[i].origin.x;
+        }
+    }
+    check(troopers == (n + 49) / 50, "every trooper kept", "%d", troopers);
+    check(farthest_kept < nearest_left, "every crate kept is nearer than every one left out", "%.0f < %.0f",
+          farthest_kept, nearest_left);
+
+    Unit few[3]{};
+    for (int i = 0; i < 3; ++i) few[i].handle = (uint32_t)i;
+    world::keep_nearest(few, 3, {});
+    check(few[0].handle == 0 && few[2].handle == 2, "when they all fit: left as they are");
 }
 
 // A rename in an update shows up here before anyone loads the game.

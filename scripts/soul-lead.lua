@@ -1,5 +1,6 @@
 --@name        Soul lead
 --@version     1.0
+--@icon        chart
 --@about       Your team's souls minus the enemy's, over the match, as a graph on screen. Hover the number for every player's souls,
 --@about       or the graph for the lead at any moment.
 --@permission  game.players

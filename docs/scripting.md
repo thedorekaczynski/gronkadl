@@ -19,15 +19,15 @@ sandbox and can only do what its header asks for and you allowed.
 
 ## Where scripts live
 
-`%APPDATA%\gronkadl\scripts\`: every `.lua` file there is a script. Settings /
-Scripts / Library lists them, and **Open folder** opens it. The folder is
-checked every second: a new or saved file is picked up on its own, no reload
-needed.
+`%APPDATA%\gronkadl\scripts\`: every `.lua` file there is a script. The
+**Library** page of the **Scripts** category lists them, and **Open folder**
+there opens the folder. The folder is checked every second: a new or saved
+file is picked up on its own, no reload needed.
 
 ```
 scripts\
   clock.lua               a script
-  grants.json             what you allowed or denied, per file
+  grants.json             which scripts are on, and what each was allowed
   data\<file name>\
     settings.json         its page's values, its panels' places and sizes
     store.json            its store (keyed tables)
@@ -37,10 +37,30 @@ scripts\
 The examples are copied in the first time the folder is made; **Restore
 examples** in the Library copies back any that were deleted or changed.
 
-Each script gets its own page under the **Scripts** category of the menu,
-named after it. The Library has a card per script: what it does, a switch,
-the permissions it asks for, its state, **Reload**, **Revoke**, and its output
-(what it `print`ed, and its errors) behind the gear.
+**Nothing runs until you turn it on.** The Library has a row per script: its
+icon, name and version, what it does, the short names of what it asks for
+(hover them for each in full), and its switch. A script that is off is only
+read for its header; it is never loaded. Turning on one that asks for
+nothing starts it. Turning on one that asks for permissions lists them under
+its row first, in plain words, with **Allow** and **Cancel**: it starts only
+on Allow, with exactly those. Turning it off keeps what it was allowed, so
+turning it on again starts it at once. Under the list: **Open folder**,
+**Refresh** (every file read again: new files show up, removed ones go, the
+ones that are on restart), **Restore examples** (the shipped scripts written
+back) and **Turn all off**.
+
+Clicking a row opens its details under it: what it costs the script thread
+(milliseconds a second) and its memory while it runs, why it failed when it
+did, what it was allowed (or asks for), the last lines it `print`ed (its
+errors in red), and **Settings** (its page), **Reload** and **Take back**
+(turns it off and forgets what it was allowed, so turning it on asks
+again).
+
+A script that is running and declared settings or panels gets its own page
+in the page column, under **On**, named after it, with its own icon
+(`--@icon`). The page holds only what the script declared: its settings, and
+the switches for its panels. A script that is off, didn't start, stopped or
+asks for more has no page; its row in the Library says why.
 
 ## The header and permissions
 
@@ -50,6 +70,7 @@ without running the script.
 ```lua
 --@name        Crypto prices
 --@version     1.0
+--@icon        coins
 --@about       Bitcoin, Ethereum and Monero from CoinGecko.
 --@about       A second --@about line continues the first.
 --@permission  net.get api.coingecko.com
@@ -59,13 +80,14 @@ without running the script.
 | Field | |
 |---|---|
 | `--@name` | Shown in the menu (up to 48 characters). Without one, the file's name. |
-| `--@version` | Shown in the Library. |
+| `--@version` | Shown after its name in the Library. |
+| `--@icon` | Its icon in the Library and the page column while it runs: one of the names under [Panels](#panels). Without one, a terminal. |
 | `--@about` | What it does, in a sentence or two. Several lines are joined. |
 | `--@permission` | One per line. |
 
 The header is every comment line before the first line of code; plain `--`
 comments among them are fine. An unknown `--@` field or permission makes the
-script invalid (the Library says which line).
+script invalid (its row in the Library says which line).
 
 | Permission | What it allows | Shown to you as |
 |---|---|---|
@@ -75,22 +97,28 @@ script invalid (the Library says which line).
 | `net.get <host>` | `net.get()` to that host, over HTTPS | Read data from `<host>` over HTTPS |
 | `game.players` | `game.players()`, `game.me()`, `game.in_match()`: the scoreboard | See who is in your match: names, Steam ids, heroes and stats, and your own |
 | `game.world` | `game.world()`, `game.view()`: positions of you, heroes, crates and Sinner's Sacrifices | See where heroes, crates and Sinner's Sacrifices are, and where you are and look |
+| `game.abilities` | `game.abilities()`: each hero's four abilities, their cooldowns, charges and numbers, and where the hero is | See each hero's abilities as your game has them (cooldowns, charges and their numbers) and where that hero is |
+| `chat.send` | `chat.say()`, `chat.team()`, `chat.ready()`: lines in the match chat, sent as you | Send chat messages in your match, as you, to everyone or your team |
+| `game.stats` | `stats` and `items` on you and each hero in `game.world()`, and `game.spirit_hit()` | See each hero's stats and items as your game has them (spirit power, resists, barrier, fire rate, the items they hold) |
 
 `net.get` takes one host per line; a script that reads two sites has two
 lines. Everything else (`ui`, `time`, `fmt`, `json`, `color`, `timer`,
 `print`) needs no permission.
 
-**Asking.** A new script, or one whose permissions changed, doesn't run: the
-Library shows what it asks for in plain words with **Allow** and **Deny**, and
-a notice says it's waiting. An edit that keeps the same permissions runs at
-once. **Revoke** takes the permissions back (the script stops and asks again).
-Calling something the header didn't ask for is an error that names the line
-to add.
+**Asking.** A script is allowed exactly what its header asks for when you
+turn it on. An edit that keeps the same permissions runs at once. An edit
+that asks for more stops a script that is on: a notice says so, its row
+says what is new, clicking it lists what it asks for again with the new ones
+marked, and it runs again only once you allow it (or **Turn off**). Calling something the header didn't
+ask for is an error that names the line to add.
 
 ## How a script runs
 
 Scripts run on their own thread, never the game's or the renderer's. A slow
-script can't stall a frame: the screen shows its last finished frame.
+script can't stall a frame: the screen shows its last finished frame. The
+thread sleeps until a script has something due (a tick, a draw, a timer, an
+answer) or the menu sends it something; with no script on it wakes once a
+second, to look at the folder.
 
 1. **The top level** runs once, when the script loads (or reloads). This is
    where its page (`ui.*`) and panels (`hud.panel`, `hud.list`) are declared;
@@ -102,7 +130,7 @@ script can't stall a frame: the screen shows its last finished frame.
 | `on_tick()` | 10 times a second. Work that isn't drawing: reading the game, deciding when to fetch. |
 | `on_draw()` | 30 times a second, with `draw.hud`. Everything the script shows on screen, drawn fresh each time. |
 | `on_key(key)` | A key bound in one of its `ui.key` settings went down; `key` is that setting's key. |
-| `on_unload(why)` | The script is about to go away. `why`: `"reload"` (the file changed, its permissions changed, or **Reload**), `"removed"` (the file was deleted), `"stopped"` (too many errors) or `"exit"` (gronkadl is unloading). Its last chance to `store.set` what it wants kept: the store is written after it returns. |
+| `on_unload(why)` | The script is about to go away. `why`: `"reload"` (the file changed, its permissions changed, or **Reload**), `"removed"` (the file was deleted), `"off"` (turned off, or its permissions taken back), `"stopped"` (too many errors) or `"exit"` (gronkadl is unloading). Its last chance to `store.set` what it wants kept: the store is written after it returns. |
 
 Plus whatever it set up: `timer.after` / `timer.every` functions, `net.get`
 answers and `ui.button` presses, all on the same thread, one at a time.
@@ -112,10 +140,15 @@ at the next load pick it up again if it's recent (session.lua and
 met-before.lua do this, so an edit mid-match neither loses the match nor
 counts anyone twice).
 
-**Errors.** An error in a callback is shown in the script's output and on
-its Library card; the script keeps running. After 3 errors it stops, with a
-notice, until you reload it. An error in the top level stops it at once. An
-error in `on_unload` is shown but not counted.
+**Errors.** An error in a callback is shown in the script's output (a line
+starting `error:`) under its row in the Library; the script keeps running. After 3 errors
+it stops, with a notice, until you reload it. An error in the top level
+stops it at once. An error in `on_unload` is shown but not counted.
+
+**Cost.** `on_draw` runs 30 times a second, so work there is multiplied by
+30: build what only changes with the data (a readout's rows, formatted
+numbers) when the data changes, and draw from that. The script's page shows
+what it costs the script thread.
 
 **The language.** Luau: Lua 5.1 plus `+=`-style operators, `continue`,
 string interpolation (`` `{a} and {b}` ``), integer division `//`, and
@@ -145,7 +178,7 @@ A key is 1 to 40 letters, digits, `_`, `-` or `.`, and unique in the script.
 | `ui.color(key, label, "#rrggbb", help?)` | A colour picker. | `"#rrggbbaa"` |
 | `ui.input(key, label, default?, help?)` | A text field. | the text |
 | `ui.key(key, label, default?, help?)` | A key you bind (`"F6"`, `"Mouse 4"`, `"K"`). It calls `on_key(key)` when pressed in game. | the key's name, or `nil` |
-| `ui.button(label, fn, help?)` | A button; `fn` runs when it's clicked. | |
+| `ui.button(label, fn, help?)` | A button; `fn` runs when it's clicked, or when the key the person gave it goes down (right-click the button to set one; it's kept with the settings, and listed on Settings / Binds). | |
 | `ui.stat(key, label, initial?, help?)` | A read-only line the script updates. | its text |
 
 `ui.set(key, value)` changes a setting (it's saved) or a stat's text. A
@@ -188,9 +221,11 @@ a list shows with no rows). For `hud.panel`: `w` (240) and `h` (120), the
 body's size; `resizable` (`true`); `min_w`, `min_h`, `max_w`, `max_h` (120,
 40, 1600, 1200).
 
-Icons: `code` `chart` `coins` `users` `user` `clock` `bell` `star` `info`
-`list` `eye` `skull` `bolt` `heart` `gem` `stopwatch` `signal` `terminal`
-`map` `fire`.
+Icons (for panels and `--@icon`): `code` `chart` `coins` `users` `user`
+`clock` `bell` `star` `info` `list` `eye` `skull` `bolt` `heart` `gem`
+`stopwatch` `signal` `terminal` `map` `fire` `target` `shield` `ghost` `wand`
+`sparkles` `gauge` `camera` `comments` `bomb` `feather` `gun` `map_pin`
+`cloud` `cube` `radar` `flask` `book` `robot`.
 
 A panel is drawn in a frame only if `on_draw` draws it: skip it (outside a
 match, with nothing to show) and it's not on screen.
@@ -294,12 +329,27 @@ A mark at a world position, drawn on the game screen where that point is
 (nothing when it's behind you). `opts`: `shape` (`"dot"`, `"diamond"`,
 `"ring"`), `size` (4, in pixels), `color`, `alpha`, `text` (a label above it),
 `distance` (`true`: adds how far it is from you, "12 m"), `lift` (draws the
-mark this many units above the point; the distance is still to the point).
+mark this many units above the point; the distance is still to the point),
+`icon` (the game's own art in place of the shape: an ability or item by its
+game name, `"ability_sleep_dagger"`, `"upgrade_target_stun"`, or a hero by
+name, `"Haze"`; `size` is then its half width, 12 by default; an ability's
+icon takes `color`, an item's and a hero's keep their colours).
 Up to 256 a frame. Positions come from `game.world()`; the projection is the
 renderer's own, so a mark stays on its spot as the camera moves. To put a
 mark above a thing rather than at its feet, lift it by its `height`:
 `hud.marker(c.x, c.y, c.z, { lift = (c.height or 40) + 12, distance = true })`,
 so its distance matches `fmt.distance` of the same point.
+
+```lua
+hud.ring(x, y, z, radius, opts)   -- in on_draw, anywhere (not inside a panel)
+```
+
+A circle lying flat at height `z` around a world point, `radius` units
+across from its centre: an ability's reach on the ground. The parts of it
+behind the camera aren't drawn. `opts`: `color`, `alpha`, `width` (2, in
+pixels, 1 to 8), `fill` (0 to 1: the inside shaded at that fraction of the
+colour), `text` (a label on the ring's edge nearest to you). Up to 64 a
+frame; a radius from 0 to 20000 units.
 
 ## Keeping data: `store`
 
@@ -364,6 +414,36 @@ Requests go out one a second per script, up to 8 waiting; each answer is up to
 Be kind to free APIs: refresh no more often than the data changes, and back
 off when the answer is 429 (crypto.lua doubles its wait each time).
 
+## The match chat: `chat`
+
+```lua
+chat.say("gg wp")          -- to everyone
+chat.team("Need help")     -- to your team
+if chat.ready() then ... end
+```
+
+A line goes to the match chat as if you typed it, with `--@permission
+chat.send`. Each call returns `true` when the line was queued, `false` when
+it was dropped.
+
+| Call | |
+|---|---|
+| `chat.say(text)` | Sends `text` to everyone in the match. |
+| `chat.team(text)` | Sends `text` to your team. |
+| `chat.ready()` | Whether chat can be sent at all: `false` when the game's chat couldn't be found in this build. |
+
+What a line becomes:
+
+- Up to 127 bytes, cut between characters, never inside one.
+- Control characters and line breaks are dropped, a `"` becomes `'` and a `;`
+  becomes `,`, so a line is one message and nothing else.
+- Spaces around it are trimmed; a line with nothing left isn't sent.
+
+How often: a script can send 3 lines in a burst, then one every 5 seconds;
+past that the call returns `false`. The game sends one line a second from
+every script together, only in a match, and drops a line still waiting
+after 5 seconds (outside a match, nothing is sent).
+
 ## The game: `game`
 
 ### Players (`game.players`)
@@ -394,6 +474,9 @@ w.heroes    -- the other heroes
 w.crates    -- breakable crates
 w.sinners   -- Sinner's Sacrifices
 ```
+
+A map holds more crates than one world carries (dl_midtown places 681): when
+they don't all fit, `crates` and `sinners` hold the ones nearest to you.
 
 Positions are world units (`x`, `y`, `z`: z is up; a metre is about 39.37
 units; `fmt.distance(units)` reads one as "12 m"). Every position is the
@@ -458,6 +541,112 @@ is: `game.world()` in `on_tick` (10 times a second), kept for `on_draw`, and
 your view smoothly. world-radar.lua turns its radar this way. The world the
 scripts see is refreshed 30 times a second.
 
+### Abilities (`game.abilities`)
+
+`game.abilities()` → `nil` outside a match, else a list with one entry per
+hero:
+
+```lua
+for _, h in ipairs(game.abilities()) do
+  -- h.hero ("Dynamo"), h.player, h.team, h.enemy, h.me, h.alive, h.dormant,
+  -- h.x, h.y, h.z (feet)
+  for _, a in ipairs(h.abilities) do
+    -- a.slot (1 to 4), a.id ("citadel_ability_self_vacuum"), a.name ("Singularity"),
+    -- a.locked (an ultimate not trained yet), a.cooldown (seconds left; nil when
+    -- it isn't known), a.ready: on your own hero the game's own cast check (its
+    -- cooldown, charges, a stun, silence or another cast in progress; a.why says
+    -- which in words, "in cooldown"), on anyone else the cooldown alone (nil
+    -- when that isn't known), a.charges (nil when it has none),
+    -- a.values (nil when the ability isn't known yet)
+    local r = a.values and a.values.VacuumRadius
+    -- r.value, r.base, r.source ("live", "client", "formula" or "base"), r.current
+  end
+end
+```
+
+`values` holds every number the ability's VData lists, by its VData name
+(the names are in [abilities/](abilities/)). Distances are in units (39.37 a
+metre), times in seconds. Each says where it came from:
+
+- `"live"`: your own hero's, from the game's own evaluator (spirit power,
+  items, upgrades and buffs in, as the game uses it).
+- `"client"`: another hero's, from the same evaluator on what your game has of
+  them. Whether their items and buffs reach your game isn't proven, so treat
+  it as your game's figure for them.
+- `"formula"`: another hero's ability your game has no entity of (the server
+  sends a player's ability entities to that player only): the game's own
+  calculation on that hero's upgrades, sent to everyone, and the stats your
+  game has of them. Your game's figure, as for `"client"`.
+- `"base"`: the VData's own number, before spirit power, items and upgrades:
+  where neither the evaluator nor the formula answers.
+
+`current` is true for `"live"`, `"client"` and `"formula"`. The values are
+refreshed while a script asks for them: one hero per game tick, every hero
+four times a second.
+
+### Stats (`game.stats`)
+
+With `game.stats`, `w.me` and each of `w.heroes` in `game.world()` carry
+`stats`: the numbers your game's stat calculator gives for that hero now
+(their level, items and buffs in, as far as your game has them), and the
+barrier they have left. A stat the calculator didn't answer is left out, and
+`stats` itself is left out until the hero's first refresh. They are refreshed
+as the abilities' values are, while a script asks for them.
+
+| `stats.` | The game's stat |
+|---|---|
+| `spirit_power` | ETechPower |
+| `spirit_resist` | ETechArmorDamageReduction: percent; spirit damage taken is `1 - v / 100` of it |
+| `bullet_resist` | EBulletArmorDamageReduction |
+| `spirit_damage` | ETechDamageScale: percent; spirit damage dealt is `1 + v / 100` of it |
+| `weapon_damage` | EWeaponDamageScale |
+| `bullet_damage` | EBulletDamage |
+| `fire_rate` | EFireRate |
+| `clip_size` | EClipSize |
+| `reload_time` | EReloadTime |
+| `bullet_speed` | EBulletSpeed |
+| `bullet_lifesteal`, `spirit_lifesteal` | EBulletLifesteal, ETechLifesteal |
+| `max_health`, `health_regen` | EMaxHealth, EHealthRegen |
+| `move_speed`, `sprint_speed` | EMaxMoveSpeed, ESprintSpeed: units a second |
+| `stamina` | EStamina |
+| `ability_cooldown`, `ability_range`, `ability_radius`, `ability_duration` | ETechCooldown, ETechRange, ETechRadius, ETechDuration |
+| `debuff_resist`, `melee_resist`, `slow_resist` | EDebuffResist, EMeleeResist, ESlowResistance |
+| `healing_amp`, `crit_bonus` | EHealingAmp, ECritDamageBonusScale |
+| `barrier` | What their barrier has left: it takes damage before health does. |
+
+Each is the game's number as the calculator gives it; where the table names
+no unit, read it against what your own hero shows. Another hero's are your
+game's figure for them: whether their items reach your game isn't proven.
+
+They also carry `items`: every shop item the hero holds, read ten times a
+second (from your game's copy of each, and in a match your game hosts, the
+sandbox, from the match's own where yours is missing). Left out while they
+couldn't be read.
+
+| `items[i].` | |
+|---|---|
+| `id` | The game's name for it: `"upgrade_target_stun"`. `hud.marker`'s `icon` takes it for an active item. |
+| `name` | The shop's name: `"Knockdown"`. |
+| `slot` | `"weapon"`, `"vitality"` or `"spirit"`. |
+| `tier` | 1 to 5. |
+| `cost` | Its price in souls. |
+| `active` | Pressed (or toggled), not passive. |
+
+```lua
+local hit = game.spirit_hit(amount, target, caster)
+```
+
+Spirit damage as it reaches `target`'s health: `amount` scaled by the
+caster's `spirit_damage`, then by the target's `spirit_resist`, then taken
+from its `barrier` first. `target` and `caster` are entries of
+`game.world()` with their `stats`; `caster` left out is you. It returns
+`nil` when a stat it needs isn't known, else `{ dealt, to_health, kills }`:
+`dealt` before the barrier, `to_health` after it, `kills` whether that is at
+least the target's `health`. Not in it, because your game has no single
+number for them: the caster's resist piercing and the target's damage taken
+increases (both make it err low), and the target's damage taken reductions
+(these make it err high). `lethal-dagger.lua` uses it.
+
 ## Helpers
 
 ### `time`
@@ -509,7 +698,7 @@ script can show 5 in a burst, then one every 2 seconds; past that,
 
 ### `print(...)`
 
-Adds a line to the script's output (the gear on its Library card).
+Adds a line to the script's output, under its row in the Library.
 
 ### `script`
 
@@ -517,16 +706,19 @@ Adds a line to the script's output (the gear on its Library card).
 
 ## The shipped scripts
 
-Each is a worked example; each still asks before it runs.
+Each is a worked example; each is off until you turn it on.
 
 | File | Shows how to |
 |---|---|
 | `clock.lua` | The smallest useful script: a setting, a key with `on_key`, a panel, `hud.visible`, centring with `hud.font_height`. Start here. |
-| `crypto.lua` | Fetch JSON from an API on a schedule with back-off; a resizable panel whose layout is measured with `hud.text_width` and follows its size; graphs with times; a full readout on hover. |
+| `chat-presets.lua` | `chat.say` and `chat.team`: four lines, each with a key and who it goes to, built in a loop of cards; a button per line; `ui.stat` for what happened. |
+| `crypto.lua` | Fetch JSON from an API on a schedule with back-off; a resizable panel whose layout is measured with `hud.text_width` and follows its size; graphs with times; a full readout on hover, its rows built once per answer instead of every draw. |
 | `met-before.lua` | Record people across matches and accounts in the store; a log line per match; combine several finds into one notice; a list panel that pulses; keep a match across a reload with `on_unload`. |
 | `session.lua` | Totals per day and all time in the store, a log with `store.tail`, a button that prints to the output, `on_unload`. |
 | `soul-lead.lua` | Sample the scoreboard; a graph around zero with `change = "difference"`; a per-player readout. |
-| `world-radar.lua` | `game.world()` for the lists and `game.view()` for a radar that turns smoothly with you; marks in the world above each thing's `height`; the nearest crate and Sinner's Sacrifice; alive and dormant states. |
+| `world-radar.lua` | `game.world()` for the lists and `game.view()` for a radar that turns smoothly with you; only what's in range, the crates on your floor and nearest first, up to a count; marks in the world above each thing's `height`; the nearest crate and Sinner's Sacrifice; alive and dormant states. |
+| `dynamo-ult.lua` | `game.abilities()`: an ability's current number (Singularity's `VacuumRadius`) and where it came from, its cooldown; `hud.ring` around each Dynamo on the ground. |
+| `lethal-dagger.lua` | `game.stats`: an enemy's spirit resist and barrier, and `game.spirit_hit()` with your Sleep Dagger's live `Damage`; `hud.marker` with the game's own icon over each enemy one dagger kills; a `ui.stat` saying why nothing is marked. |
 
 ## Limits
 
@@ -540,4 +732,5 @@ Each is a worked example; each still asks before it runs.
 | Net | One request a second, 8 waiting, 1 MB and 10 s each. |
 | Store | 8 MB of keyed values; 16 MB per log. |
 | Notices | 5 in a burst, then one per 2 s. |
+| Chat | 3 lines in a burst, then one per 5 s; the game sends one a second from all scripts, 8 waiting, each dropped after 5 s; 127 bytes a line. |
 | Errors | 3, then the script stops until reloaded. |

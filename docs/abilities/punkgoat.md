@@ -215,7 +215,7 @@ Modifiers:
 - `modifier_punkgoat_blastedactive` (m_BlastedModifier)
 
 <!-- study:ability_punkgoat_blasted -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_PunkGoat_Blasted` is NotActive during PUNKGOAT_BLASTED_RECOVERING, then runs the common check.
 
 <!-- /study -->
 
@@ -299,6 +299,6 @@ Modifiers:
 - `modifier_unstoppable` (m_UnstoppableModifier): MODIFIER_STATE_DASH_DISABLED_DEBUFF, MODIFIER_STATE_DISARMED, MODIFIER_STATE_GLITCHED, MODIFIER_STATE_KNOCKDOWN_IMMUNE, MODIFIER_STATE_MELEE_DISABLED_DEBUFF, MODIFIER_STATE_MUTED, MODIFIER_STATE_SILENCED, MODIFIER_STATE_SILENCE_MOVEMENT_ABILITES, MODIFIER_STATE_SLOWED, MODIFIER_STATE_SLOW_IMMUNE, MODIFIER_STATE_STATUS_IMMUNE, MODIFIER_STATE_UNSTOPPABLE
 
 <!-- study:ability_punkgoat_tether -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_PunkGoat_Tether` is busy while its tether is active (`m_bTetheringActive`), then runs the common check.
 
 <!-- /study -->

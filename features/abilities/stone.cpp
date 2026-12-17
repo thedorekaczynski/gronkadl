@@ -27,6 +27,7 @@
 #include "game/entities.h"
 #include "game/fields.h"
 #include "game/kit.h"
+#include "game/properties.h"
 #include "game/world.h"
 #include "platform/binds.h"
 #include "platform/config.h"
@@ -57,10 +58,6 @@ bool origin_of(uintptr_t e, V3& out) {
     if (node < 0x10000) return false;
     out = mem::rv<V3>(node + f::node::abs_origin);
     return std::isfinite(out.x) && std::isfinite(out.y) && std::isfinite(out.z);
-}
-V3 velocity_of(uintptr_t e) {
-    const V3 v = mem::rv<V3>(e + f::entity::velocity);
-    return std::isfinite(v.x) && std::isfinite(v.y) ? v : V3{};
 }
 float flat(V3 a, V3 b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
@@ -223,7 +220,7 @@ bool test_step(game::Command& c, const game::World& w, V3 me, double now) {
         V3 them;
         if (!t || !origin_of(game::ents::from_handle(t->handle), them)) { test_end("no enemy hero"); return false; }
         const float d = flat(me, them);
-        const V3 v = velocity_of(w.local.entity);
+        const V3 v = game::velocity_of(w.local.entity, true);
         if (std::fabs(d - g_test.standoff) < 60 && std::hypot(v.x, v.y) < 40) {
             c.set_move(0, 0);
             if (g_test.by_key) {
@@ -244,7 +241,7 @@ bool test_step(game::Command& c, const game::World& w, V3 me, double now) {
         const V3 goal{them.x + (me.x - them.x) * k, them.y + (me.y - them.y) * k, me.z};
         StoneMove m;
         StoneTrack walk;   // walking, not flying: nothing measured
-        if (stone_move(me, velocity_of(w.local.entity), goal, {}, c.yaw, kStoneSpeedBase, .25f, 1, walk, m))
+        if (stone_move(me, game::velocity_of(w.local.entity, true), goal, {}, c.yaw, kStoneSpeedBase, .25f, 1, walk, m))
             c.set_move(m.forward, m.left);
         return true;
     }
@@ -285,7 +282,7 @@ void on_command(game::Command& c) {
         GK_INFO("[stonetest] the Stone Form switch is %s (%s)", on->get() ? "ON" : "off",
                 b ? (GetAsyncKeyState(b->vk) & 0x8000 ? "its bind's key is down" : "its bind's key is up") : "no bind");
     }
-    const bool engaged = testing || (assist && on && *on);
+    const bool engaged = testing || (on && *on);
     // A flight in progress is followed to its landing even once the key is up.
     if (!engaged && !g_flight.commands) return p_stone.set("off");
     const uintptr_t ab = game::abilities::find(w.local.entity, kClass);
@@ -323,8 +320,13 @@ void on_command(game::Command& c) {
     if (!t || !origin_of(te, them)) return p_stone.set("in Stone Form; no enemy hero within %.0f u", stone_range.get());
     StoneMove m;
     const float speed_share = testing ? 1 : stone_strength.get() / 100;
-    if (!stone_move(me, velocity_of(w.local.entity), them, velocity_of(te), c.yaw, kStoneSpeedBase, stone_lead.get(),
-                    speed_share, g_flight.track, m))
+    // Her MoveSpeedMax now, from the game's evaluator; the VData's 8 m when
+    // it can't answer.
+    const game::properties::Value top = game::properties::get(ab, "MoveSpeedMax");
+    const float top_speed = top && top.v > 1 && top.v < 5000 ? top.v : kStoneSpeedBase;
+    // Their velocity as sent: the predicted field is 0 on every pawn but yours.
+    if (!stone_move(me, game::velocity_of(w.local.entity, true), them, game::velocity_of(te, false), c.yaw, top_speed,
+                    kStoneClose, speed_share, g_flight.track, m))
         return p_stone.set("in Stone Form; the move didn't compute");
     if (!c.set_move(m.forward, m.left)) return p_stone.set("in Stone Form; the move write failed");
     if (!g_flight.commands) {

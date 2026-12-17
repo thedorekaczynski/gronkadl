@@ -12,8 +12,8 @@
 
 namespace gk::game::roster {
 
-enum class Kind : uint8_t { Hero, Trooper, Orb, Crate, Sinner };
-constexpr int kKinds = 5;
+enum class Kind : uint8_t { Hero, Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile };
+constexpr int kKinds = 8;
 
 // Crate variants, and a Sinner's Sacrifice in a hideout.
 enum Variant : uint8_t { kPlain = 0, kHideout = 1, kParade = 2, kTroll = 3 };
@@ -30,25 +30,39 @@ struct Entry {
 //   Hero     C_CitadelPlayerPawn.
 //   Trooper  C_NPC_Trooper and C_NPC_TrooperBoss, the lane troopers; the
 //            neutral camps (C_NPC_TrooperNeutral*) are not troopers.
-//   Orb      CItemXP, entity "item_xp": the soul orb a trooper, hero or
-//            objective sends up, which a shot secures or denies (prefabs
-//            xp_orb, xp_orb_trooper, ... in scripts/misc.vdata).
+//   Orb      CItemXP, entity "item_xp": the air orb, the soul orb a
+//            trooper, hero or objective sends up, which a shot secures or
+//            denies (prefabs xp_orb, xp_orb_trooper, ... in
+//            scripts/misc.vdata).
+//   GroundOrb  C_Citadel_Pickup_AssignedCurrencies, prefab
+//            "dropped_soul_orb": the ground orb, which the server's
+//            trooper-death code spawns under the trooper with the missed
+//            bounty. Never shot: collected by its team only
+//            (m_bSameTeamOnly), vacuumed in from 659 units, gone after 18 s
+//            (more later in a match). The player data books the two apart
+//            (m_iCreepGoldAirOrb, m_iCreepGoldGroundOrb).
 //   Crate    C_Citadel_BreakableProp and its variants (_Hideout,
 //            _ParadeFloatBox, _PunchableTroll): the breakable boxes.
 //   Sinner   C_NPC_Neutral_SinnersSacrifice (and _Hideout): Sinner's
 //            Sacrifice, the machine that pays souls per hit.
-//
-// Not orbs: the pickups walked over or vacuumed up, never shot. One sits
-// under a dead trooper: C_Citadel_Pickup_AssignedCurrencies, prefab
-// "dropped_soul_orb", which the server's trooper-death code spawns with the
-// missed bounty. Its VData: collected by its team only (m_bSameTeamOnly),
-// vacuumed in from 659 units, gone after 18 s (more later in a match).
+//   Owl      C_Citadel_Projectile_Guided_Arrow: Grey Talon's Guided Owl
+//            (ability_guided_arrow) in flight.
+//   Projectile  any other C_CitadelProjectile or class derived from it (by
+//            its RTTI bases, not its name): an ability's entity projectile
+//            in flight, Telekinesis' homing orb, Nox Nostra's bats.
 bool classify(const char* cls, Kind& kind, uint8_t* variant = nullptr);
+inline constexpr const char* kProjectileBase = "C_CitadelProjectile";
 
 // The classes classify() names exactly, for the check against the
 // installed client (gk_tests).
-inline constexpr const char* kClasses[] = {"C_CitadelPlayerPawn", "C_NPC_Trooper", "C_NPC_TrooperBoss", "CItemXP",
-                                           "C_Citadel_BreakableProp", "C_NPC_Neutral_SinnersSacrifice"};
+inline constexpr const char* kClasses[] = {"C_CitadelPlayerPawn",
+                                           "C_NPC_Trooper",
+                                           "C_NPC_TrooperBoss",
+                                           "CItemXP",
+                                           "C_Citadel_Pickup_AssignedCurrencies",
+                                           "C_Citadel_BreakableProp",
+                                           "C_NPC_Neutral_SinnersSacrifice",
+                                           "C_Citadel_Projectile_Guided_Arrow"};
 
 // Any thread, every tick it matters: keep finding this kind. A kind nobody
 // asked for in the last second is dropped from discovery.
@@ -59,7 +73,7 @@ void tick(uintptr_t local_pawn);
 std::span<const Entry> entries();
 void forget();
 
-struct Stats { int walked, heroes, troopers, orbs, crates, sinners; float ms; };
+struct Stats { int walked, heroes, troopers, orbs, ground_orbs, crates, sinners, owls, projectiles; float ms; };
 Stats stats();
 
 } // namespace gk::game::roster

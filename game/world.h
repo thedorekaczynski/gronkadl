@@ -31,11 +31,18 @@ struct Hero {
     int level = 0;
     bool alive = false;
     bool dormant = false;              // not networked right now: origin is where it was last seen
+    // Alive by the player's data (m_bAlive), which the game sends for every
+    // player even while the pawn is dormant: 1 alive, 0 dead, -1 unread.
+    int8_t living = -1;
     bool enemy = false;
     bool form = false;                 // hexed into another model (rabbit, pigeon)
     bool known = false;                // the hero table knew the model
     V3 origin{};                       // feet
-    V3 velocity{};                     // units/s (m_vecAbsVelocity); 0 when unreadable
+    V3 velocity{};                     // units/s, as the server sent it (velocity_of); 0 when unreadable
+    bool ground = false;               // standing on something (m_fFlags FL_ONGROUND)
+    float floor = 0;                   // in the air: the height it last stood at (has_floor)
+    bool has_floor = false;
+    float gravity_scale = 1;           // m_flActualGravityScale
     V3 mins{}, maxs{};                 // collision bounds, relative to origin
     V3 head{};                         // the head bone, or origin + maxs.z when no rig
     bool has_head = false;
@@ -50,13 +57,22 @@ struct Hero {
     // Its four signature slots: what sits there and the cooldown, re-read ten
     // times a second (game/abilities). Cooldowns are in World::clock's time.
     abilities::Slot slot[4]{};
+    // Every shop item it holds (game/items), by the token of its name (the
+    // items table's id), read with the slots: the client's entity for each,
+    // else the match server's. -1 when unread.
+    static constexpr int kMaxItems = 16;
+    uint32_t item[kMaxItems]{};
+    int8_t items = -1;
     int segments = 0;                  // the stick figure, world space; 0 when the rig didn't check out
     Segment segment[kMaxSegments]{};
 };
 
 // Crates and Sinner's Sacrifices are read only while something asks for them
 // (roster::want): the scripts' game.world.
-enum class UnitKind : uint8_t { Trooper, Orb, Crate, Sinner };
+// game/roster's kinds: Orb is the air orb, GroundOrb the ground orb, Owl
+// Grey Talon's Guided Owl in flight, Projectile any other ability's entity
+// projectile in flight (read while something asks: roster::want).
+enum class UnitKind : uint8_t { Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile };
 
 struct Unit {
     uint32_t handle = 0;
@@ -72,9 +88,17 @@ struct Unit {
     int state = -1;                    // a Sinner's Sacrifice's m_iVaultState (values not named by the client); -1 otherwise
     int souls_per_hit = 0;             // a Sinner's Sacrifice's m_nGoldToGiveOnDamage
     V3 origin{}, mins{}, maxs{};
+    V3 velocity{};                     // a trooper's, as the server sent it; a projectile's, from its motion; 0 for the rest
     // A soul orb's window, in World::clock's time: a shot takes it from
     // `from` until `until` (fields::xp_orb). 0 when it couldn't be read.
     float from = 0, until = 0;
+    // A projectile (and the owl): who launched it, from which ability (the
+    // engine's token of its name, as properties::ability_id gives it), its
+    // speed and lifetime as the server set them, and when it was made
+    // (World::clock's time).
+    uint32_t owner = 0;                // the owner's handle (a hero pawn, or what it spawned)
+    uint32_t ability = 0;
+    float speed = 0, lifetime = 0, born = 0;
 };
 
 // A soul orb still rising out of the body: its window hasn't opened, so a
@@ -109,6 +133,12 @@ struct World {
     Unit unit[kMaxUnits];
 };
 
+// A pawn's velocity in units/s, read now (any thread that may read the
+// game). The local pawn's is the predicted one, what it does this tick;
+// anyone else's is what the server sent, since the predicted field is 0 on
+// every pawn but your own. {} when unreadable.
+V3 velocity_of(uintptr_t pawn, bool local);
+
 namespace world {
 // Worker: builds this tick's world and publishes it to every reader.
 void build(double time, bool in_match);
@@ -127,6 +157,10 @@ void want_scripts();
 const World& for_worker();
 // Tests and the harness: publish a world built elsewhere.
 void publish(const World& w);
+// When `n` units won't fit a snapshot: reorders `u` so its first kMaxUnits
+// are the ones kept, troopers and orbs before crates and Sinner's
+// Sacrifices, and those nearest to `me` first. Pure.
+void keep_nearest(Unit* u, int n, V3 me);
 } // namespace world
 
 } // namespace gk::game

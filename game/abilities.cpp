@@ -75,6 +75,8 @@ int list(uintptr_t pawn, Held* out, int max) {
     return n;
 }
 
+int handles(uintptr_t pawn, uint32_t (&out)[64]) { return handles_of(pawn, out); }
+
 uintptr_t find(uintptr_t pawn, const char* cls) {
     Held held[kMax];
     const int n = list(pawn, held, kMax);
@@ -115,6 +117,8 @@ bool signature(uintptr_t pawn, Slot out[4]) {
             (end > 0 && (end < start || end - start > 3600)) || charges < -1 || charges > 100)
             continue;   // not an ability's numbers: leave the slot unknown
         o.known = true;
+        o.entity = e;
+        o.handle = handles[i];
         o.kit = kit_of(handles[i], e);
         o.cooling = cooling != 0;
         o.cooldown_start = start;

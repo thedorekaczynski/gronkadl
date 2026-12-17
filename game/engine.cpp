@@ -7,6 +7,7 @@ namespace {
 using CreateInterfaceFn = void* (*)(const char*, int*);
 using Call2 = void* (__fastcall*)(void*, void*, void*);
 using CallOut = void (__fastcall*)(void*, void**, const char*);
+using Call3 = void* (__fastcall*)(void*, void*, void*, void*);
 
 int handle_all(unsigned long code) { return (code >> 30) == 3 ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH; }
 
@@ -20,6 +21,31 @@ bool guarded_call2(Call2 fn, void* self, void* a1, void* a2, void** out) {
 }
 bool guarded_out(CallOut fn, void* self, void** out, const char* a2) {
     __try { fn(self, out, a2); return true; }
+    __except (handle_all(GetExceptionCode())) { return false; }
+}
+bool guarded_call3(Call3 fn, void* self, void* a1, void* a2, void* a3, void** out) {
+    __try { *out = fn(self, a1, a2, a3); return true; }
+    __except (handle_all(GetExceptionCode())) { return false; }
+}
+using CallFloat = float (__fastcall*)(void*, void*);
+bool guarded_float(CallFloat fn, void* a1, void* a2, float* out) {
+    __try { *out = fn(a1, a2); return true; }
+    __except (handle_all(GetExceptionCode())) { return false; }
+}
+using CallFloat4 = float (__fastcall*)(void*, void*, void*, void*);
+bool guarded_float4(CallFloat4 fn, void* a1, void* a2, void* a3, void* a4, float* out) {
+    __try { *out = fn(a1, a2, a3, a4); return true; }
+    __except (handle_all(GetExceptionCode())) { return false; }
+}
+using CallPlain3 = void* (__fastcall*)(void*, void*, void*);
+bool guarded_plain3(CallPlain3 fn, void* a1, void* a2, void* a3, void** out) {
+    __try { *out = fn(a1, a2, a3); return true; }
+    __except (handle_all(GetExceptionCode())) { return false; }
+}
+
+using CallText = void (__fastcall*)(void*, int, const char*, bool, double);
+bool guarded_text(CallText fn, void* self, int a1, const char* a2, bool a3, double a4) {
+    __try { fn(self, a1, a2, a3, a4); return true; }
     __except (handle_all(GetExceptionCode())) { return false; }
 }
 
@@ -59,6 +85,41 @@ bool vcall_out(void* self, int slot, void** out, const char* a2) {
     if (!fn) return false;
     crash::Expected e;
     return guarded_out((CallOut)fn, self, out, a2);
+}
+
+bool vcall3(void* self, int slot, void* a1, void* a2, void* a3, void** result) {
+    void* fn = self ? slot_of(self, slot) : nullptr;
+    *result = nullptr;
+    if (!fn) return false;
+    crash::Expected e;
+    return guarded_call3((Call3)fn, self, a1, a2, a3, result);
+}
+
+bool call_float(uintptr_t fn, void* a1, void* a2, float& out) {
+    out = 0;
+    if (fn < 0x10000) return false;
+    crash::Expected e;
+    return guarded_float((CallFloat)fn, a1, a2, &out);
+}
+
+bool call_float4(uintptr_t fn, void* a1, void* a2, void* a3, void* a4, float& out) {
+    out = 0;
+    if (fn < 0x10000) return false;
+    crash::Expected e;
+    return guarded_float4((CallFloat4)fn, a1, a2, a3, a4, &out);
+}
+
+bool call3(uintptr_t fn, void* a1, void* a2, void* a3, void** result) {
+    *result = nullptr;
+    if (fn < 0x10000) return false;
+    crash::Expected e;
+    return guarded_plain3((CallPlain3)fn, a1, a2, a3, result);
+}
+
+bool call_text(uintptr_t fn, void* self, int a1, const char* a2, bool a3, double a4) {
+    if (fn < 0x10000 || !self) return false;
+    crash::Expected e;
+    return guarded_text((CallText)fn, self, a1, a2, a3, a4);
 }
 
 } // namespace gk::game::engine

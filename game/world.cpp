@@ -2,16 +2,22 @@
 #include "game/entities.h"
 #include "game/fields.h"
 #include "game/heroes.h"
+#include "game/items.h"
 #include "game/kit.h"
 #include "game/local.h"
+#include "game/properties.h"
 #include "game/roster.h"
+#include "game/server.h"
 #include "game/skeleton.h"
+#include "game/states.h"
 #include "core/clock.h"
 #include "core/mem.h"
 #include "platform/probe.h"
 #include "platform/snapshot.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <utility>
 #include <cstdio>
 #include <cstring>
 
@@ -28,13 +34,73 @@ Probe p_world{"Game", "World"};
 bool finite(V3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
 double g_time = 0;   // this build's time (worker)
+int g_dropped = 0, g_props = 0;   // the last build: units left out, crates and Sacrifices read
+
+constexpr int kMaxPool = 2048;
+
+// A projectile's last place, by handle: its velocity when the server sends
+// none is its move since then. Worker only.
+struct Last { uint32_t handle; V3 at; double time; };
+Last g_last[64];
+int g_last_next = 0;
+
+V3 moved_since(uint32_t handle, V3 at, double time) {
+    for (Last& l : g_last)
+        if (l.handle == handle) {
+            const double dt = time - l.time;
+            const V3 v = dt > 1e-3 && dt < .25 ? (at - l.at) * (float)(1 / dt) : V3{};
+            if (dt > 1e-3) { l.at = at; l.time = time; }
+            return v;
+        }
+    g_last[g_last_next] = {handle, at, time};
+    g_last_next = (g_last_next + 1) % 64;
+    return {};
+}
+
+} // namespace
+
+void keep_nearest(Unit* u, int n, V3 me) {
+    auto key = [&](const Unit& x) {
+        const bool prop = x.kind == UnitKind::Crate || x.kind == UnitKind::Sinner;
+        const float dx = x.origin.x - me.x, dy = x.origin.y - me.y, dz = x.origin.z - me.z;
+        return std::pair<int, float>{prop ? 1 : 0, dx * dx + dy * dy + dz * dz};
+    };
+    if (n <= kMaxUnits) return;
+    std::nth_element(u, u + kMaxUnits, u + n, [&](const Unit& a, const Unit& b) { return key(a) < key(b); });
+}
+
+namespace {
 
 // A hero's signature slots, re-read ten times a second: a cooldown shown to
 // the tenth needs no more, and the worker builds far more often than that.
 // What the client has of its ability entities first, then the ultimate from
 // the player data, then the kit's own four for what nothing else said.
+// The active items in `e`'s abilities that game/threats has: an item's
+// entity is a generic one whose subclass id is the token of its name. The
+// client may have no entity for an enemy's; the match's server has every one.
+// Every shop item the hero holds: each ability handle's subclass, the token
+// of its name, looked up in the items table. The client's entity first; the
+// client isn't sent every enemy's item entities, so else the match server's.
+int8_t read_items(uintptr_t e, uint32_t (&out)[Hero::kMaxItems]) {
+    uint32_t all[64];
+    const int k = abilities::handles(e, all);
+    if (k <= 0) return -1;
+    int8_t n = 0;
+    for (int i = 0; i < k && n < Hero::kMaxItems; ++i) {
+        const items::Item* it = nullptr;
+        if (fields::weapon::subclass.usable())
+            if (const uintptr_t c = ents::from_handle(all[i]))
+                it = items::by_id(mem::rv<uint32_t>(c + fields::weapon::subclass));
+        if (!it && server::ready() && fields::server::subclass.usable())
+            if (const uintptr_t s = server::from_handle(all[i]))
+                it = items::by_id(mem::rv<uint32_t>(s + fields::server::subclass));
+        if (it) out[n++] = it->id;
+    }
+    return n;
+}
+
 void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
-    struct Cached { uint32_t handle; double at; abilities::Slot slot[4]; };
+    struct Cached { uint32_t handle; double at; abilities::Slot slot[4]; uint32_t item[Hero::kMaxItems]; int8_t items; };
     static Cached cache[kMaxHeroes];   // the worker only
     Cached* c = nullptr;
     for (Cached& k : cache)
@@ -42,7 +108,7 @@ void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
     if (!c) {   // the stalest entry goes
         c = &cache[0];
         for (Cached& k : cache) if (k.at < c->at) c = &k;
-        *c = {handle, -1, {}};
+        *c = {handle, -1, {}, {}, -1};
     }
     if (g_time - c->at >= .1 || g_time < c->at) {
         abilities::signature(e, c->slot);
@@ -50,9 +116,15 @@ void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
         if (const kit::Hero* k = h.known ? kit::hero_named(h.name) : nullptr)
             for (int i = 0; i < 4; ++i)
                 if (!c->slot[i].kit) c->slot[i].kit = kit::signature(*k, i);
+        // The tiers bought, from the player data the server sends for everyone.
+        for (abilities::Slot& s : c->slot)
+            s.tiers = s.kit ? (int8_t)properties::upgrade_tiers(controller, properties::ability_id(s.kit->id)) : int8_t(-1);
+        c->items = read_items(e, c->item);
         c->at = g_time;
     }
     for (int i = 0; i < 4; ++i) h.slot[i] = c->slot[i];
+    h.items = c->items;
+    for (int i = 0; i < Hero::kMaxItems; ++i) h.item[i] = c->item[i];
 }
 
 void read_bounds(uintptr_t e, V3& mins, V3& maxs) {
@@ -104,6 +176,9 @@ void read_player(uintptr_t controller, Hero& h) {
     const uintptr_t pd = controller + f::controller::player_data;
     const int max = mem::rv<int>(pd + f::player_data::health_max);
     if (max > 0 && max < 100000) h.max_health = max;
+    uint8_t alive = 2;
+    if (f::player_data::alive.usable() && mem::read(pd + f::player_data::alive, &alive, 1) && alive <= 1)
+        h.living = (int8_t)alive;
     h.level = mem::rv<int>(pd + f::player_data::level);
     char name[32]{};
     if (mem::read(controller + f::controller::player_name, name, sizeof name)) {
@@ -141,6 +216,27 @@ void hull_points(Hero& h) {
     }
 }
 
+// The height each hero last stood at, for the floor under it in the air
+// (the worker only).
+void floor_of(Hero& h) {
+    struct Stood { uint32_t handle; float z; };
+    static Stood stood[kMaxHeroes * 2];
+    Stood* s = nullptr;
+    for (Stood& k : stood)
+        if (k.handle == h.handle) { s = &k; break; }
+    if (h.ground) {
+        if (!s)
+            for (Stood& k : stood)
+                if (!k.handle || !ents::from_handle(k.handle)) { s = &k; break; }
+        if (s) *s = {h.handle, h.origin.z};
+        return;
+    }
+    if (s) {
+        h.floor = s->z;
+        h.has_floor = true;
+    }
+}
+
 bool read_hero(uint32_t handle, int local_team, Hero& h) {
     const uintptr_t e = ents::from_handle(handle);
     if (!e) return false;
@@ -150,8 +246,11 @@ bool read_hero(uint32_t handle, int local_team, Hero& h) {
     h.handle = handle;
     h.origin = mem::rv<V3>(node + f::node::abs_origin);
     if (!finite(h.origin)) return false;
-    h.velocity = mem::rv<V3>(e + f::entity::velocity);
-    if (!finite(h.velocity)) h.velocity = {};
+    h.velocity = velocity_of(e, false);
+    h.ground = (mem::rv<uint32_t>(e + f::entity::flags) & 1) != 0;
+    h.gravity_scale = mem::rv<float>(e + f::entity::gravity_scale);
+    if (!std::isfinite(h.gravity_scale) || h.gravity_scale < 0 || h.gravity_scale > 10) h.gravity_scale = 1;
+    floor_of(h);
     h.team = mem::rv<uint8_t>(e + f::entity::team);
     h.enemy = local_team && h.team != local_team;
     h.health = mem::rv<int>(e + f::entity::health);
@@ -224,8 +323,16 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     if (mem::rv<uint8_t>(node + f::node::dormant)) return false;
     u = {};
     u.handle = r.handle;
-    u.kind = r.kind == roster::Kind::Orb ? UnitKind::Orb : UnitKind::Trooper;
+    switch (r.kind) {
+    case roster::Kind::Orb: u.kind = UnitKind::Orb; break;
+    case roster::Kind::GroundOrb: u.kind = UnitKind::GroundOrb; break;
+    case roster::Kind::Owl: u.kind = UnitKind::Owl; break;
+    case roster::Kind::Projectile: u.kind = UnitKind::Projectile; break;
+    default: u.kind = UnitKind::Trooper; break;
+    }
     if (u.kind == UnitKind::Orb && !read_window(e, clock, u)) return false;
+    // A ground orb already taken: flying to whoever took it.
+    if (u.kind == UnitKind::GroundOrb && ents::from_handle(mem::rv<uint32_t>(e + f::pickup::vacuum_target))) return false;
     u.origin = mem::rv<V3>(node + f::node::abs_origin);
     if (!finite(u.origin)) return false;
     u.team = mem::rv<uint8_t>(e + f::entity::team);
@@ -233,6 +340,22 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     u.health = mem::rv<int>(e + f::entity::health);
     u.max_health = mem::rv<int>(e + f::entity::max_health);
     if (u.kind == UnitKind::Trooper && u.health <= 0) return false;
+    if (u.kind == UnitKind::Trooper) u.velocity = velocity_of(e, false);
+    if (u.kind == UnitKind::Projectile || u.kind == UnitKind::Owl) {
+        namespace p = f::projectile;
+        u.owner = mem::rv<uint32_t>(e + f::entity::owner);
+        u.ability = mem::rv<uint32_t>(e + p::ability);
+        u.speed = mem::rv<float>(e + p::speed);
+        u.lifetime = mem::rv<float>(e + p::lifetime);
+        u.born = mem::rv<float>(e + f::entity::create_time);
+        if (!std::isfinite(u.speed) || u.speed < 0) u.speed = 0;
+        if (!std::isfinite(u.lifetime) || u.lifetime < 0) u.lifetime = 0;
+        if (!std::isfinite(u.born)) u.born = 0;
+        // As the server sent it, else its own move since the last build.
+        u.velocity = velocity_of(e, false);
+        const V3 moved = moved_since(r.handle, u.origin, g_time);
+        if (!finite(u.velocity) || length(u.velocity) < 1) u.velocity = moved;
+    }
     read_bounds(e, u.mins, u.maxs);
     return true;
 }
@@ -243,8 +366,7 @@ void read_local(uintptr_t pawn, LocalPlayer& l) {
     l.entity = pawn;
     const uintptr_t node = mem::rv<uintptr_t>(pawn + f::entity::scene_node);
     l.origin = node > 0x10000 ? mem::rv<V3>(node + f::node::abs_origin) : V3{};
-    l.velocity = mem::rv<V3>(pawn + f::entity::velocity);
-    if (!finite(l.velocity)) l.velocity = {};
+    l.velocity = velocity_of(pawn, true);
     l.eye = l.origin + mem::rv<V3>(pawn + f::pawn::view_offset);
     const V3 ang = mem::rv<V3>(pawn + f::pawn::eye_angles);
     l.pitch = ang.x; l.yaw = ang.y;
@@ -285,6 +407,58 @@ void probe_states(const World& w) {
     p_states.set("%s", buf);
 }
 
+// Where each hero stands, feet, and how far from you: a place to setpos to.
+Probe p_where{"Game", "Where heroes are"};
+void probe_where(const World& w) {
+    char buf[120];
+    int used = 0;
+    buf[0] = 0;
+    for (int i = 0; i < w.heroes && used >= 0 && used < (int)sizeof buf; ++i) {
+        const Hero& h = w.hero[i];
+        const V3 d = h.origin - w.local.origin;
+        used += snprintf(buf + used, sizeof buf - used, "%s%s %.0f %.0f %.0f (%.0f m)", used ? "; " : "",
+                         h.name[0] ? h.name : "?", h.origin.x, h.origin.y, h.origin.z,
+                         std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z) * .0254f);
+    }
+    p_where.set("%s", buf[0] ? buf : "none");
+}
+
+// Your states that came or went in the last 10 s, each update watched: one
+// that lasts a moment (a cast's, a dash's) still shows after it is gone.
+// "NAME 0.9 s, 2 s ago" when it ended, "NAME on" while it holds.
+Probe p_changed{"Game", "Your state changes, last 10 s"};
+struct Span { double since = 0, until = 0; bool on = false; };
+Span g_spans[modifiers::kMaxWords * 32];
+void track_states(const World& w, double time) {
+    const modifiers::States& s = w.local.states;
+    if (!s.known()) return;
+    for (int bit = 0; bit < s.words * 32; ++bit) {
+        Span& e = g_spans[bit];
+        const bool on = s.has(bit);
+        if (on && !e.on) e.since = time;
+        if (!on && e.on) e.until = time;
+        e.on = on;
+    }
+}
+void probe_changed(double time) {
+    char buf[120];
+    int used = 0;
+    buf[0] = 0;
+    for (int bit = 0; bit < modifiers::kMaxWords * 32 && used >= 0 && used < (int)sizeof buf; ++bit) {
+        const Span& e = g_spans[bit];
+        if (e.since <= 0) continue;
+        const char* name = enums::name(states::kPrefix, bit);   // without the prefix
+        char tag[24];
+        if (!name) { snprintf(tag, sizeof tag, "#%d", bit); name = tag; }
+        if (e.on && time - e.since <= 10)
+            used += snprintf(buf + used, sizeof buf - used, "%s%s on", used ? ", " : "", name);
+        else if (!e.on && e.until >= e.since && time - e.until <= 10)
+            used += snprintf(buf + used, sizeof buf - used, "%s%s %.2f s, %.0f s ago", used ? ", " : "", name,
+                             e.until - e.since, time - e.until);
+    }
+    p_changed.set("%s", buf[0] ? buf : "none");
+}
+
 // Your own four slots, as the ESP reads anyone's: your ability entities are
 // all here, so this is where the cooldown reads can be watched.
 Probe p_cooldowns{"Abilities", "Your cooldowns"};
@@ -303,6 +477,26 @@ void probe_cooldowns(const World& w) {
                               s[i].cooldown_start, s[i].cooldown_end, s[i].cooling ? " cooling" : "", s[i].charges);
     }
     p_cooldowns.set("%s", buf);
+}
+
+// Your upgrade tiers per slot, as the ESP's pips read anyone's: against the
+// game's own ability upgrade display.
+Probe p_tiers{"Abilities", "Your upgrade tiers"};
+void probe_tiers(const World& w) {
+    if (!w.local.entity) { p_tiers.set("-"); return; }
+    const uintptr_t controller = controller_of(w.local.entity);
+    abilities::Slot s[4];
+    abilities::signature(w.local.entity, s);
+    char buf[160];
+    int used = 0;
+    buf[0] = 0;
+    for (int i = 0; i < 4 && used >= 0 && used < (int)sizeof buf; ++i) {
+        const char* name = s[i].kit ? s[i].kit->name : "?";
+        const int t = s[i].kit ? properties::upgrade_tiers(controller, properties::ability_id(s[i].kit->id)) : -1;
+        if (t < 0) used += snprintf(buf + used, sizeof buf - used, "%s%.12s ?", i ? "; " : "", name);
+        else used += snprintf(buf + used, sizeof buf - used, "%s%.12s %d", i ? "; " : "", name, t);
+    }
+    p_tiers.set("%s", buf);
 }
 
 void send(World& w, bool force_scripts = false) {
@@ -333,20 +527,41 @@ void build(double time, bool in_match) {
     }
     const int team = w.local.valid ? w.local.team : 0;
     w.heroes = w.units = 0;
+    // Units are read into a pool first: a map holds more crates than a
+    // snapshot (dl_midtown places 681). When they don't all fit, troopers
+    // and orbs go in first, then the crates and Sinner's Sacrifices nearest
+    // to you, so "the nearest crate" is never one left out.
+    static Unit pool[kMaxPool];
+    int pooled = 0, props = 0;
     for (const roster::Entry& r : roster::entries()) {
         if (r.kind == roster::Kind::Hero) {
             if (w.heroes < kMaxHeroes && read_hero(r.handle, team, w.hero[w.heroes])) ++w.heroes;
-        } else if (w.units < kMaxUnits && read_unit(r, team, w.clock, w.unit[w.units])) {
-            ++w.units;
+        } else if (pooled < kMaxPool && read_unit(r, team, w.clock, pool[pooled])) {
+            props += pool[pooled].kind == UnitKind::Crate || pool[pooled].kind == UnitKind::Sinner;
+            ++pooled;
         }
     }
+    if (pooled > kMaxUnits) keep_nearest(pool, pooled, w.local.valid ? w.local.origin : V3{});
+    w.units = pooled < kMaxUnits ? pooled : kMaxUnits;
+    std::copy(pool, pool + w.units, w.unit);
+    g_dropped = pooled - w.units;
+    g_props = props;
     send(w);
+    track_states(w, time);
     static double next_probe = 0;
     if (time >= next_probe) {
         next_probe = time + .25;
-        p_world.set("#%llu: %d heroes, %d units%s", (unsigned long long)w.serial, w.heroes, w.units, in_match ? "" : ", no match");
+        if (g_dropped)
+            p_world.set("#%llu: %d heroes, %d units (%d crates and Sacrifices read, the %d farthest left out)%s",
+                        (unsigned long long)w.serial, w.heroes, w.units, g_props, g_dropped, in_match ? "" : ", no match");
+        else
+            p_world.set("#%llu: %d heroes, %d units%s", (unsigned long long)w.serial, w.heroes, w.units,
+                        in_match ? "" : ", no match");
         probe_states(w);
+        probe_changed(time);
+        probe_where(w);
         probe_cooldowns(w);
+        probe_tiers(w);
         if (g_vault_seen || g_vault_odd != -1) {
             char buf[160];
             int used = snprintf(buf, sizeof buf, "m_iVaultState seen:");
@@ -379,3 +594,21 @@ void want_scripts() { g_scripts_wanted.store(now(), std::memory_order_relaxed); 
 const World& for_worker() { return g_build; }
 
 } // namespace gk::game::world
+
+namespace gk::game {
+
+V3 velocity_of(uintptr_t pawn, bool local) {
+    namespace f = fields;
+    if (pawn < 0x10000) return {};
+    V3 v;
+    if (local) {
+        v = mem::rv<V3>(pawn + f::entity::abs_velocity);
+    } else {
+        const uintptr_t n = pawn + f::entity::net_velocity;
+        v = {mem::rv<float>(n + f::net_velocity::x), mem::rv<float>(n + f::net_velocity::y),
+             mem::rv<float>(n + f::net_velocity::z)};
+    }
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) ? v : V3{};
+}
+
+} // namespace gk::game

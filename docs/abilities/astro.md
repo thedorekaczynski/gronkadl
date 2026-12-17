@@ -124,7 +124,7 @@ Modifiers:
 - `modifier_base` (m_SpeedOnLandModifier)
 
 <!-- study:ability_bounce_pad -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Bounce_Pad` refuses it off the ground (CantBeUsedOffGround: the owner has no ground entity, by its virtual 182), then runs the common check.
 
 <!-- /study -->
 

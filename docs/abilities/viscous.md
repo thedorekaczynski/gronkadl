@@ -186,7 +186,7 @@ Modifiers:
 - `modifier_base` (m_FriendlyImpactModifier)
 
 <!-- study:viscous_telepunch -->
-_Not studied yet._
+**Cast check.** The common check first; then `CCitadel_Ability_Viscous_Telepunch` is TargetOutOfRange unless its own search (not decoded) finds where the punch lands.
 
 <!-- /study -->
 

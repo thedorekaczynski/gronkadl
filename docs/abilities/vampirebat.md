@@ -69,7 +69,7 @@ Modifiers:
 - `modifier_base` (m_FloatingModifier)
 
 <!-- study:ability_vampirebat_steallife -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_VampireBat_StealLife` is busy while the owner is VAMPIREBAT_ULTING, then runs the common check.
 
 <!-- /study -->
 

@@ -1,0 +1,6 @@
+// The loader's embedded files. IDs are in core/resource_ids.h.
+#include "../core/resource_ids.h"
+
+GK_RES_GEIST_REGULAR   RCDATA "../assets/fonts/Geist-Regular.ttf"
+GK_RES_GEIST_MEDIUM    RCDATA "../assets/fonts/Geist-Medium.ttf"
+GK_RES_GEIST_SEMIBOLD  RCDATA "../assets/fonts/Geist-SemiBold.ttf"

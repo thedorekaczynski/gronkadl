@@ -1,5 +1,6 @@
 --@name        Session
 --@version     1.0
+--@icon        stopwatch
 --@about       Keeps a log of your matches (hero, kills, deaths, assists, souls, damage, how long) and shows today's totals on screen.
 --@permission  game.players
 --@permission  store
@@ -30,7 +31,7 @@ ui.button("Print the last 10 matches", function()
             time.date(m.ended, "%b %d %H:%M"), m.hero or "?", m.kills, m.deaths, m.assists,
             fmt.compact(m.souls), fmt.duration(m.ended - m.started)))
     end
-end, "Into this script's output (the gear on its card in Scripts / Library).")
+end, "Into this script's output (the gear on the Output row, on this page).")
 
 hud.list("today", "Today", { icon = "stopwatch", empty = "No matches yet today" })
 

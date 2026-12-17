@@ -4,7 +4,7 @@
 
 namespace gk::game::kit::data {
 
-constexpr int kAtlasW = 1024, kAtlasH = 1692;
+constexpr int kAtlasW = 1024, kAtlasH = 1964;
 
 // Each hero's abilities are a run in this table: the four signature
 // abilities in slot order (form 0), then each form's (form 1, 2, ...).
@@ -232,5 +232,66 @@ constexpr Hero kHeroes[] = {
     {"wraith", "Wraith", 7, {750, 1626, 64, 64}, {444, 594, 106, 144}, 163, 4, 1, 0},
     {"yamato", "Yamato", 27, {818, 1626, 64, 64}, {554, 594, 106, 144}, 167, 4, 1, 0},
 };
+
+// Every active item the shop sells: its name, the name the shop shows, its icon.
+constexpr Ability kItems[] = {
+    {"upgrade_ability_power_shard", "Echo Shard", "", -1, 0, {954, 1626, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_ability_refresher", "Refresher", "", -1, 0, {2, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_aoe_root", "Vortex Web", "", -1, 0, {70, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_arctic_blast", "Arctic Blast", "", -1, 0, {138, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_blood_tribute", "Blood Tribute", "", -1, 0, {206, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_capacitor", "Capacitor", "", -1, 0, {274, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_celestial_guidance", "Celestial Blessing", "", -1, 0, {342, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_cloaking_device_active", "Shadow Weave", "", -1, 0, {410, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_cold_front", "Cold Front", "", -1, 0, {478, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_colossus", "Colossus", "", -1, 0, {546, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_containment", "Slowing Hex", "", -1, 0, {614, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_discord", "Scourge", "", -1, 0, {682, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_divine_barrier", "Divine Barrier", "", -1, 0, {750, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_dps_aura", "Heroic Aura", "", -1, 0, {818, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_fleetfoot_boots", "Fleetfoot", "", -1, 0, {886, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_focus_lens", "Focus Lens", "", -1, 0, {954, 1694, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_fury_trance", "Fury Trance", "", -1, 0, {2, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_glitch", "Cursed Relic", "", -1, 0, {70, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_goose_egg", "Golden Goose Egg", "", -1, 0, {138, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_greater_withering_whip", "Disarming Hex", "", -1, 0, {206, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_grit", "Grit", "", -1, 0, {274, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_guardian_ward", "Guardian Ward", "", -1, 0, {342, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_health_nova", "Healing Nova", "", -1, 0, {410, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_health_stimpak", "Healing Rite", "", -1, 0, {478, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_infuser", "Infuser", "", -1, 0, {546, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_magic_carpet", "Magic Carpet", "", -1, 0, {614, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_metal_skin", "Metal Skin", "", -1, 0, {682, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_mystical_piano", "Mystical Piano", "", -1, 0, {750, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_non_player_bonus_sacrifice", "Cultist Sacrifice", "", -1, 0, {818, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_nullification_aura", "Nullification Burst", "", -1, 0, {886, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_phantom_strike", "Phantom Strike", "", -1, 0, {954, 1762, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_prism_blast", "Prism Blast", "", -1, 0, {2, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_reduce_debuff_duration", "Dispel Magic", "", -1, 0, {70, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_rescue_beam", "Rescue Beam", "", -1, 0, {138, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_restorative_locket", "Restorative Locket", "", -1, 0, {206, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_return_fire", "Return Fire", "", -1, 0, {274, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_rocket_booster", "Majestic Leap", "", -1, 0, {342, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_rupture", "Decay", "", -1, 0, {410, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_self_bubble", "Ethereal Shift", "", -1, 0, {478, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_shrink_ray", "Shrink Ray", "", -1, 0, {546, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_spirit_sap", "Spirit Sap", "", -1, 0, {614, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_split_shot", "Split Shot", "", -1, 0, {682, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_surging_power", "Vampiric Burst", "", -1, 0, {750, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_target_stun", "Knockdown", "", -1, 0, {818, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_targeted_silence", "Silence Wave", "", -1, 0, {886, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_thermal_detonator", "Alchemical Fire", "", -1, 0, {954, 1830, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_unstable_concoction", "Unstable Concoction", "", -1, 0, {2, 1898, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_unstoppable", "Unstoppable", "", -1, 0, {70, 1898, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_warp_stone", "Warp Stone", "", -1, 0, {138, 1898, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_withering_whip", "Rusted Barrel", "", -1, 0, {206, 1898, 64, 64}, Aim::Self, Flag::Picture},
+};
+constexpr int kItemCount = 50;
+
+// White glyphs drawn by the tool, for what the icon font has none of.
+constexpr Mark kMarks[] = {
+    {"cone", {886, 1626, 64, 64}},
+};
+constexpr int kMarkCount = 1;
 
 } // namespace gk::game::kit::data

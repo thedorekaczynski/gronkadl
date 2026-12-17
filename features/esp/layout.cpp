@@ -26,6 +26,9 @@ const char* name(int element) {
     case PlayerName: return "Player name";
     case Portrait: return "Portrait";
     case Abilities: return "Abilities";
+    case HealthNumber: return "Health number";
+    case Distance: return "Distance";
+    case Status: return "Invulnerable, invisible";
     }
     return "?";
 }

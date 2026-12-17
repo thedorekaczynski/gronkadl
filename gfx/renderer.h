@@ -121,6 +121,10 @@ public:
     void shadow(Rect r, float radius, float blur, Color c, Point offset = {0, 4});
     void circle(Point center, float radius, Color c, float stroke = 0);
     void line(Point a, Point b, Color c, float thickness = 1);
+    // An arc of the circle (center, radius) with round ends, `thickness` wide,
+    // from angle a0 sweeping `sweep` (radians; 0 points along +x, positive
+    // turns clockwise on screen). Exact at any alpha: one shape, no segments.
+    void arc(Point center, float radius, float a0, float sweep, Color c, float thickness = 1);
     void polyline(const Point* p, int n, Color c, float thickness = 1, bool closed = false);
     void triangle(Point a, Point b, Point c, Color col);      // flat fill
     void image(Rect r, ImageId id, Color tint = {1, 1, 1, 1}, float radius = 0, Rect uv = {0, 0, 1, 1});

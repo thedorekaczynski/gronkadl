@@ -2,19 +2,26 @@
 // Every number comes from a Probe (platform/probe.h) or a layer's own
 // summary: nothing here reaches into another layer's internals.
 #include "core/build.h"
+#include "core/log.h"
 #include "game/game.h"
 #include "game/rig_plans.h"
 #include "game/schema.h"
+#include "platform/config.h"
 #include "platform/feature.h"
 #include "platform/lifecycle.h"
 #include "platform/probe.h"
+#include "script/host.h"
 #include "ui/ui.h"
+#include <cstdio>
 #include <cstring>
+#include <memory>
+#include <vector>
 
 namespace gk::developer {
 namespace {
 
 void features();
+void scripts();
 
 const char* schema_state(game::schema::Status s) {
     switch (s) {
@@ -30,6 +37,8 @@ void overview() {
     ui::stat("Commit", "%s%s%s", build::hash(), build::dirty()[0] ? " + " : "", build::dirty());
     ui::stat("Built", "%s", build::time());
     ui::stat("Unload", "%s", lifecycle::unloadable() ? "available (Settings / Menu)" : "not in this host");
+    if (log::path()[0]) ui::stat("Log", "%s", log::path());
+    ui::stat("Live config", "%s", config::status());
 
     ui::card("Game");
     ui::stat("Layer", "%s", game::status());
@@ -44,7 +53,25 @@ void overview() {
     game::rig::plans(&plans);
     ui::stat("Rig plans", "%d per-model exception%s", plans, plans == 1 ? "" : "s");
 
+    scripts();
     features();
+}
+
+// Each script's file, and what a running one costs.
+void scripts() {
+    static std::vector<std::shared_ptr<const script::View>> views;
+    script::views(views);
+    if (views.empty() || !ui::card("Scripts")) return;
+    for (const auto& v : views) {
+        char what[160];
+        const int n = snprintf(what, sizeof what, "%s%s%s", v->header.version.empty() ? "" : "v",
+                               v->header.version.c_str(), v->example ? ", example" : "");
+        if (v->state == script::State::Running && n >= 0 && (size_t)n < sizeof what) {
+            const double mb = v->memory / 1048576.0;
+            snprintf(what + n, sizeof what - n, "%s%.1f MB of 16, %.2f ms a second", n ? "; " : "", mb, v->cost_ms);
+        }
+        ui::stat(v->file.c_str(), "%s", what[0] ? what : "-");
+    }
 }
 
 ui::Tone tone_of(Health h) {

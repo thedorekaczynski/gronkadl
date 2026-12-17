@@ -62,7 +62,7 @@ Modifiers:
 - `modifier_uppercut_clipsize` (m_ClipModifier)
 
 <!-- study:citadel_ability_uppercut -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Uppercut` is busy (BusyWithAction) while its virtual 378 says so. Then the melee check: in cooldown while its own timer at +0x16E8 (not in the schema) is ahead of the clock, Disarmed under MELEE_DISABLED or MELEE_DISABLED_DEBUFF, busy while SLIDING, then the common check.
 
 <!-- /study -->
 

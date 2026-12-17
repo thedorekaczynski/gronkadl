@@ -99,22 +99,62 @@ uintptr_t scan(Module m, std::span<const int> pat, uintptr_t from) {
 
 uintptr_t scan(Module m, const char* ida) { return scan(m, parse(ida), 0); }
 
-size_t function_size(Module m, uintptr_t at) {
-    if (!m || at < m.base || at >= m.base + m.size) return 0;
+namespace {
+// The image's unwind table (.pdata): RUNTIME_FUNCTION entries sorted by
+// BeginAddress (the loader relies on it).
+struct Pdata {
+    uintptr_t at = 0;
+    size_t count = 0;
+};
+bool pdata(Module m, Pdata& out) {
     IMAGE_DOS_HEADER dos{};
     IMAGE_NT_HEADERS64 nt{};
     if (!read(m.base, &dos, sizeof dos) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
         !read(m.base + dos.e_lfanew, &nt, sizeof nt) || nt.Signature != IMAGE_NT_SIGNATURE)
-        return 0;
+        return false;
     const IMAGE_DATA_DIRECTORY dir = nt.OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXCEPTION];
     if (!dir.VirtualAddress || dir.Size < sizeof(RUNTIME_FUNCTION) || dir.VirtualAddress + (uint64_t)dir.Size > m.size)
-        return 0;
-    // Sorted by BeginAddress (the loader relies on it): a binary search.
+        return false;
+    out.at = m.base + dir.VirtualAddress;
+    out.count = dir.Size / sizeof(RUNTIME_FUNCTION);
+    return true;
+}
+} // namespace
+
+uintptr_t function_start(Module m, uintptr_t at) {
+    Pdata p;
+    if (!m || at < m.base || at >= m.base + m.size || !pdata(m, p)) return 0;
     const uint32_t rva = (uint32_t)(at - m.base);
-    const size_t count = dir.Size / sizeof(RUNTIME_FUNCTION);
-    const auto entry = [&](size_t i, RUNTIME_FUNCTION& f) {
-        return read(m.base + dir.VirtualAddress + i * sizeof f, &f, sizeof f);
-    };
+    // The last entry that begins at or before `at`.
+    size_t lo = 0, hi = p.count;
+    while (lo < hi) {
+        const size_t mid = (lo + hi) / 2;
+        RUNTIME_FUNCTION f{};
+        if (!read(p.at + mid * sizeof f, &f, sizeof f)) return 0;
+        if (f.BeginAddress <= rva) lo = mid + 1;
+        else hi = mid;
+    }
+    RUNTIME_FUNCTION f{};
+    if (!lo || !read(p.at + (lo - 1) * sizeof f, &f, sizeof f) || rva >= f.EndAddress) return 0;
+    // A chained entry (UNW_FLAG_CHAININFO) names its parent after its unwind
+    // codes (their count rounded up to even): follow it to the root.
+    for (int depth = 0; depth < 32; ++depth) {
+        const uintptr_t info = m.base + (f.UnwindData & ~1u);
+        uint8_t head[4]{};
+        if (!read(info, head, sizeof head)) return 0;
+        if (!((head[0] >> 3) & UNW_FLAG_CHAININFO)) return m.base + f.BeginAddress;
+        if (!read(info + 4 + ((head[2] + 1u) & ~1u) * 2, &f, sizeof f)) return 0;
+    }
+    return 0;
+}
+
+size_t function_size(Module m, uintptr_t at) {
+    Pdata p;
+    if (!m || at < m.base || at >= m.base + m.size || !pdata(m, p)) return 0;
+    // Sorted by BeginAddress: a binary search.
+    const uint32_t rva = (uint32_t)(at - m.base);
+    const size_t count = p.count;
+    const auto entry = [&](size_t i, RUNTIME_FUNCTION& f) { return read(p.at + i * sizeof f, &f, sizeof f); };
     size_t lo = 0, hi = count;
     while (lo < hi) {
         const size_t mid = (lo + hi) / 2;
@@ -148,25 +188,167 @@ uintptr_t scan_unique(Module m, const char* ida, int* found) {
     return first && !second ? first : 0;
 }
 
+int scan_all(Module m, const char* ida, uintptr_t* out, int max) {
+    const std::vector<int> pat = parse(ida);
+    int n = 0;
+    for (uintptr_t at = scan(m, pat, 0); at; at = scan(m, pat, at + 1)) {
+        if (n < max) out[n] = at;
+        ++n;
+    }
+    return n;
+}
+
+uintptr_t find_in(uintptr_t at, size_t n, const char* ida) {
+    // A range is a small module of its own: the same guarded page reads.
+    return at && n ? scan(Module{at, n}, parse(ida), at) : 0;
+}
+
 uintptr_t rip(uintptr_t match, int disp, int len) {
     return match ? match + len + rv<int32_t>(match + disp) : 0;
 }
 
 namespace {
-uintptr_t find_string(Module m, const char* s) {
-    const size_t n = strlen(s) + 1;
-    if (!m || n > 255 || n > m.size) return 0;
+bool nt_headers(Module m, IMAGE_DOS_HEADER& dos, IMAGE_NT_HEADERS64& nt) {
+    return m && read(m.base, &dos, sizeof dos) && dos.e_magic == IMAGE_DOS_SIGNATURE &&
+           read(m.base + dos.e_lfanew, &nt, sizeof nt) && nt.Signature == IMAGE_NT_SIGNATURE;
+}
+} // namespace
+
+bool is_code(Module m, uintptr_t at) {
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (!nt_headers(m, dos, nt) || at < m.base || at >= m.base + m.size) return false;
+    const uintptr_t sections =
+        m.base + dos.e_lfanew + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) + nt.FileHeader.SizeOfOptionalHeader;
+    const uint32_t rva = (uint32_t)(at - m.base);
+    for (int s = 0; s < nt.FileHeader.NumberOfSections; ++s) {
+        IMAGE_SECTION_HEADER h{};
+        if (!read(sections + s * sizeof h, &h, sizeof h)) return false;
+        if (rva >= h.VirtualAddress && rva < h.VirtualAddress + h.Misc.VirtualSize)
+            return (h.Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0;
+    }
+    return false;
+}
+
+uintptr_t image_address(Module m, uintptr_t stored) {
+    if (!m) return 0;
+    if (stored >= m.base && stored < m.base + m.size) return stored;
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (!nt_headers(m, dos, nt)) return 0;
+    const uintptr_t preferred = (uintptr_t)nt.OptionalHeader.ImageBase;
+    if (preferred == m.base || stored < preferred || stored >= preferred + m.size) return 0;
+    return stored - preferred + m.base;
+}
+
+namespace {
+// Every instruction start in the image's executable sections that `match`
+// (bytes at `at`, `len` of them readable) says lands on `target`; the first
+// `max` into `out`, returning how many there are.
+template <class Match>
+int code_refs(Module m, uintptr_t target, uintptr_t* out, int max, Match match) {
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    if (!m || !read(m.base, &dos, sizeof dos) || dos.e_magic != IMAGE_DOS_SIGNATURE ||
+        !read(m.base + dos.e_lfanew, &nt, sizeof nt) || nt.Signature != IMAGE_NT_SIGNATURE)
+        return 0;
+    const uintptr_t sections =
+        m.base + dos.e_lfanew + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) + nt.FileHeader.SizeOfOptionalHeader;
+    int n = 0;
+    uint8_t b[0x1000 + 8];
+    for (int s = 0; s < nt.FileHeader.NumberOfSections; ++s) {
+        IMAGE_SECTION_HEADER h{};
+        if (!read(sections + s * sizeof h, &h, sizeof h) || !(h.Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
+        const uintptr_t lo = m.base + h.VirtualAddress;
+        const uintptr_t hi = std::min<uintptr_t>(lo + h.Misc.VirtualSize, m.base + m.size);
+        for (uintptr_t page = lo; page < hi; page += 0x1000) {
+            // Each page with the next one's first bytes: an instruction across the edge.
+            const size_t take = (size_t)std::min<uintptr_t>(hi - page, sizeof b);
+            if (take < 7 || !read(page, b, take)) continue;
+            const size_t starts = std::min<size_t>(take - 6, 0x1000);
+            for (size_t i = 0; i < starts; ++i) {
+                if (!match(b + i, page + i, target)) continue;
+                if (n < max) out[n] = page + i;
+                ++n;
+            }
+        }
+    }
+    return n;
+}
+
+int32_t disp_at(const uint8_t* p) {
+    int32_t d;
+    memcpy(&d, p, 4);
+    return d;
+}
+} // namespace
+
+int lea_refs(Module m, uintptr_t target, uintptr_t* out, int max) {
+    return code_refs(m, target, out, max, [](const uint8_t* b, uintptr_t at, uintptr_t t) {
+        return (b[0] == 0x48 || b[0] == 0x4C) && b[1] == 0x8D && (b[2] & 0xC7) == 0x05 &&
+               at + 7 + (intptr_t)disp_at(b + 3) == t;
+    });
+}
+
+int load_refs(Module m, uintptr_t target, uintptr_t* out, int max) {
+    return code_refs(m, target, out, max, [](const uint8_t* b, uintptr_t at, uintptr_t t) {
+        return (b[0] & 0xF0) == 0x40 && b[1] == 0x8B && (b[2] & 0xC7) == 0x05 &&
+               at + 7 + (intptr_t)disp_at(b + 3) == t;
+    });
+}
+
+int call_refs(Module m, uintptr_t target, uintptr_t* out, int max) {
+    return code_refs(m, target, out, max,
+                     [](const uint8_t* b, uintptr_t at, uintptr_t t) { return b[0] == 0xE8 && at + 5 + (intptr_t)disp_at(b + 1) == t; });
+}
+
+bool reads_disp(const uint8_t* b, size_t n, int32_t disp) {
+    for (size_t p = 2; p + 4 <= n; ++p) {
+        if (disp_at(b + p) != disp) continue;
+        const uint8_t m1 = b[p - 1], m2 = b[p - 2];
+        if (((m1 & 0xC0) == 0x80 && (m1 & 7) != 4) || ((m2 & 0xC0) == 0x80 && (m2 & 7) == 4)) return true;
+    }
+    return false;
+}
+
+uintptr_t find_bytes(Module m, const void* bytes, size_t n, uintptr_t from) {
+    if (!m || n == 0 || n > 255 || n > m.size) return 0;
+    const uint8_t* s = (const uint8_t*)bytes;
     uint8_t buf[0x1100];
-    for (uintptr_t q = m.base; q < m.base + m.size; q += 0x1000) {
+    if (from < m.base) from = m.base;
+    for (uintptr_t q = from; q < m.base + m.size; q += 0x1000) {
         const size_t take = std::min<size_t>((m.base + m.size) - q, 0x1000);
-        const size_t readn = std::min<size_t>(take + n - 1, sizeof buf);
+        const size_t readn = std::min<size_t>(take + n - 1, std::min<size_t>(sizeof buf, (m.base + m.size) - q));
         if (!read(q, buf, readn)) continue;
-        for (size_t i = 0; i + n <= readn; ++i)
-            if (buf[i] == (uint8_t)s[0] && memcmp(buf + i, s, n) == 0) return q + i;
+        for (size_t i = 0; i + n <= readn && i < take; ++i)
+            if (buf[i] == s[0] && memcmp(buf + i, s, n) == 0) return q + i;
     }
     return 0;
 }
-} // namespace
+
+uintptr_t find_string(Module m, const char* s) { return find_bytes(m, s, strlen(s) + 1, 0); }
+
+int pointers_to(Module m, uintptr_t target, uintptr_t* out, int max) {
+    if (!m || target < m.base || target >= m.base + m.size) return 0;
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    uintptr_t unrelocated = target;
+    if (nt_headers(m, dos, nt)) unrelocated = target - m.base + (uintptr_t)nt.OptionalHeader.ImageBase;
+    int n = 0;
+    uint8_t buf[0x1000];
+    for (uintptr_t page = m.base; page < m.base + m.size; page += 0x1000) {
+        const size_t take = std::min<size_t>((m.base + m.size) - page, sizeof buf);
+        if (!read(page, buf, take)) continue;
+        for (size_t i = 0; i + 8 <= take; i += 8) {
+            uintptr_t v;
+            memcpy(&v, buf + i, 8);
+            if (v != target && v != unrelocated) continue;
+            if (n < max) out[n] = page + i;
+            ++n;
+        }
+    }
+    return n;
+}
 
 uintptr_t rtti_vtable(Module m, const char* mangled, int this_offset) {
     const uintptr_t name = find_string(m, mangled);
@@ -186,12 +368,20 @@ uintptr_t rtti_vtable(Module m, const char* mangled, int this_offset) {
         }
     }
     if (!col) return 0;
+    // The vtable's slot -1 holds the locator's address. Loaded, that is the
+    // relocated one; mapped as data, the one for the preferred base.
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS64 nt{};
+    uintptr_t unrelocated = col;
+    if (read(m.base, &dos, sizeof dos) && dos.e_magic == IMAGE_DOS_SIGNATURE &&
+        read(m.base + dos.e_lfanew, &nt, sizeof nt) && nt.Signature == IMAGE_NT_SIGNATURE)
+        unrelocated = col - m.base + (uintptr_t)nt.OptionalHeader.ImageBase;
     for (uintptr_t page = m.base; page < m.base + m.size; page += 0x1000) {
         const size_t take = std::min<size_t>((m.base + m.size) - page, sizeof buf);
         if (!read(page, buf, take)) continue;
         for (size_t i = 0; i + 8 <= take; i += 8) {
             uintptr_t v; memcpy(&v, buf + i, 8);
-            if (v == col) return page + i + 8;
+            if (v == col || v == unrelocated) return page + i + 8;
         }
     }
     return 0;
@@ -222,6 +412,44 @@ const char* rtti_name(uintptr_t object) {
     e.vtable = vt; e.locator = col; e.until = t + 1000;
     memcpy(e.name, buf, sizeof buf);
     return e.name;
+}
+
+bool rtti_is(uintptr_t object, const char* name) {
+    // The locator's class hierarchy descriptor lists the class and every
+    // base: +0x08 how many, +0x0C the array (RVAs of base class descriptors,
+    // each starting with its type descriptor's RVA). Cached per vtable and
+    // name pointer, re-decoded once a second, a failed read never cached.
+    struct Entry { uintptr_t vtable; const char* name; uint64_t until; bool is; };
+    static thread_local Entry cache[256]{};
+    if (!object || !name || !*name) return false;
+    const uintptr_t vt = rv<uintptr_t>(object);
+    if (vt < 0x10000) return false;
+    const uintptr_t col = rv<uintptr_t>(vt - 8);
+    if (col < 0x10000) return false;
+    Entry& e = cache[((vt >> 4) ^ (vt >> 12) ^ ((uintptr_t)name >> 3)) & 255];
+    const uint64_t t = now_ms();
+    if (e.vtable == vt && e.name == name && t < e.until) return e.is;
+    const uint32_t self_rva = rv<uint32_t>(col + 0x14), chd_rva = rv<uint32_t>(col + 0x10);
+    if (!self_rva || !chd_rva) return false;
+    const uintptr_t image = col - self_rva;
+    const uint32_t count = rv<uint32_t>(image + chd_rva + 0x08), array_rva = rv<uint32_t>(image + chd_rva + 0x0C);
+    if (!count || count > 64 || !array_rva) return false;
+    const size_t want = strlen(name);
+    bool is = false, read_all = true;
+    for (uint32_t i = 0; i < count && !is; ++i) {
+        const uint32_t bcd = rv<uint32_t>(image + array_rva + 4ull * i);
+        const uint32_t td = bcd ? rv<uint32_t>(image + bcd) : 0;
+        char raw[128];
+        if (!td || !read(image + td + 0x10, raw, sizeof raw)) { read_all = false; break; }
+        raw[sizeof raw - 1] = 0;
+        // ".?AVname@@" or ".?AUname@@"
+        if ((!strncmp(raw, ".?AV", 4) || !strncmp(raw, ".?AU", 4)) && !strncmp(raw + 4, name, want) &&
+            !strncmp(raw + 4 + want, "@@", 2))
+            is = true;
+    }
+    if (!is && !read_all) return false;
+    e = {vt, name, t + 1000, is};
+    return is;
 }
 
 } // namespace gk::mem

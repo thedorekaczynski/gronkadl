@@ -54,7 +54,7 @@ target_include_directories(gk_core PRIVATE ${GK_GENERATED})
 add_dependencies(gk_core gk_build_info)
 
 add_library(gk_gfx STATIC
-  gfx/renderer.cpp gfx/text.cpp gfx/input.cpp gfx/images.cpp gfx/gpu_timer.cpp gfx/mesh.cpp)
+  gfx/renderer.cpp gfx/text.cpp gfx/input.cpp gfx/images.cpp gfx/gpu_timer.cpp gfx/mesh.cpp gfx/blur.cpp)
 target_link_libraries(gk_gfx PUBLIC gk_core d3d11 dxgi d3dcompiler dwrite windowscodecs ole32)
 
 add_library(gk_platform STATIC
@@ -71,8 +71,12 @@ add_library(gk_game OBJECT
   game/engine.cpp game/schema.cpp game/entities.cpp game/local.cpp game/projection.cpp game/screen.cpp game/view.cpp
   game/heroes.cpp game/rig.cpp game/rig_plans.cpp game/skeleton.cpp game/roster.cpp game/players.cpp game/world.cpp
   game/frame.cpp game/game.cpp
-  game/command.cpp game/angles.cpp game/trace.cpp game/los.cpp game/kit.cpp game/enums.cpp game/modifiers.cpp game/abilities.cpp)
-target_link_libraries(gk_game PUBLIC gk_platform)
+  game/command.cpp game/angles.cpp game/trace.cpp game/los.cpp game/kit.cpp game/enums.cpp game/modifiers.cpp game/abilities.cpp
+  game/convars.cpp game/weapon.cpp game/bullet_speed.cpp game/ballistics.cpp game/motion.cpp game/vdata.cpp
+  game/properties.cpp game/camera.cpp game/minimap.cpp game/spread.cpp game/chat.cpp game/orders.cpp
+  game/server.cpp game/melee.cpp game/items.cpp game/console.cpp game/casting.cpp game/threats.cpp game/lagcomp.cpp
+  game/protobuf.cpp game/netmsg.cpp game/fired.cpp game/outline.cpp game/material.cpp)
+target_link_libraries(gk_game PUBLIC gk_platform gk_minhook)   # gk_minhook: hde64, to decode the trace chain
 
 # Luau (MIT), the script VM: the compiler and VM of release 0.750, vendored in
 # third_party/luau by tools/vendor.py.
@@ -96,7 +100,7 @@ target_link_libraries(gk_script PUBLIC gk_platform gk_luau winhttp)
 
 add_library(gk_ui STATIC
   ui/theme.cpp ui/context.cpp ui/layout.cpp ui/controls.cpp ui/field.cpp
-  ui/popups.cpp ui/icons.cpp ui/shell.cpp ui/pages.cpp ui/hud.cpp ui/art.cpp)
+  ui/popups.cpp ui/icons.cpp ui/shell.cpp ui/pages.cpp ui/hud.cpp ui/art.cpp ui/items.cpp ui/profile.cpp)
 target_link_libraries(gk_ui PUBLIC gk_gfx gk_platform user32)
 
 # Features register themselves from static constructors (pages, settings,
@@ -121,7 +125,7 @@ set_source_files_properties(${GK_ROOT}/assets/assets.rc PROPERTIES OBJECT_DEPEND
 
 # The DLL: app/ is the entry, the hooks and the worker; everything else links in.
 add_library(gronkadl SHARED
-  app/main.cpp app/render.cpp app/input.cpp app/hooks.cpp app/command.cpp app/los.cpp app/outside.cpp assets/assets.rc
+  app/main.cpp app/render.cpp app/input.cpp app/hooks.cpp app/command.cpp app/minimap.cpp app/netmsg.cpp app/outline.cpp app/los.cpp app/outside.cpp assets/assets.rc
   $<TARGET_OBJECTS:gk_features>)
 target_link_libraries(gronkadl PRIVATE gk_ui gk_game gk_script gk_minhook)
 
@@ -136,8 +140,14 @@ file(GLOB GK_TEST_SOURCES CONFIGURE_DEPENDS ${GK_ROOT}/tools/tests/*.cpp)
 # against the made-up match in tools/scene. Also in gk_features by the glob.
 set(GK_COMBAT_LOGIC
   features/combat/targets.cpp features/aim/pick.cpp features/aim/headshots.cpp features/aim/motion.cpp
-  features/aim/hand.cpp features/trigger/logic.cpp features/combat/sight.cpp features/esp/layout.cpp)
-add_executable(gk_tests ${GK_TEST_SOURCES} ${GK_COMBAT_LOGIC} tools/scene.cpp)
+  features/aim/hand.cpp features/trigger/logic.cpp features/combat/sight.cpp features/esp/layout.cpp
+  features/combat/intercept.cpp features/combat/forecast.cpp features/combat/lead.cpp
+  features/combat/sure.cpp features/combat/damage.cpp features/abilities/cast_logic.cpp
+  features/abilities/marks_logic.cpp features/minimap/logic.cpp features/reload/logic.cpp
+  features/combat/incoming.cpp features/parry/logic.cpp features/combat/threats.cpp features/combat/counter.cpp
+  features/combat/sidestep.cpp features/combat/guards.cpp features/dodge/gate.cpp features/combat/history.cpp
+  features/combat/backtrack.cpp features/chams/logic.cpp)
+add_executable(gk_tests ${GK_TEST_SOURCES} ${GK_COMBAT_LOGIC} launcher/model.cpp tools/scene.cpp)
 target_link_libraries(gk_tests PRIVATE gk_platform gk_game gk_script)
 # The kit test reads the atlas that ships (assets/game_art.png) from the tree.
 target_compile_definitions(gk_tests PRIVATE GK_SOURCE_DIR="${GK_ROOT}")
@@ -150,3 +160,13 @@ add_dependencies(gk_host gronkadl)
 
 # Loads the DLL into the running game (tools/live.ps1 inject).
 add_executable(gk_inject tools/inject.cpp)
+
+# The loader: a small window that starts the game through Steam and loads a
+# build into it. Its own drawing (Direct2D on a composition swap chain); the
+# decisions are launcher/model, which gk_tests covers.
+add_executable(gk_loader WIN32
+  loader/main.cpp loader/app.cpp loader/screens.cpp loader/ui.cpp loader/paint.cpp loader/system.cpp
+  launcher/model.cpp loader/loader.rc loader/loader.manifest)
+set_source_files_properties(${GK_ROOT}/loader/loader.rc PROPERTIES OBJECT_DEPENDS
+  "${GK_ROOT}/assets/fonts/Geist-Regular.ttf;${GK_ROOT}/assets/fonts/Geist-Medium.ttf;${GK_ROOT}/assets/fonts/Geist-SemiBold.ttf;${GK_ROOT}/core/resource_ids.h")
+target_link_libraries(gk_loader PRIVATE d2d1 dwrite d3d11 dxgi dxguid dcomp windowscodecs ole32 shell32 shcore user32 gdi32 advapi32)

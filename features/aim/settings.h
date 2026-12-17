@@ -24,10 +24,20 @@ inline cfg::Bool heroes{"aim.targets.heroes", "Heroes", true};
 inline cfg::Bool troopers{"aim.targets.troopers", "Troopers", false};
 inline cfg::Bool orbs{"aim.targets.orbs", "Soul orbs", false, "Ranked after heroes and troopers."};
 inline cfg::Bool enemies_only{"aim.enemies_only", "Enemies only", true};
+inline cfg::Bool skip_invisible{"aim.skip_invisible", "Skip invisible heroes", true,
+                                "Leaves out a hero hidden from you (Shadow Weave, Smoke Bomb, an invisibility item) "
+                                "until they show."};
+inline cfg::Bool skip_invulnerable{"aim.skip_invulnerable", "Skip what bullets can't hurt", true,
+                                   "Leaves out a hero your bullets can't hurt right now: invulnerable, immune to "
+                                   "bullets or out of the game."};
 inline cfg::Bool visible_only{"aim.visible_only", "Visible only", true,
                               "Skips targets behind cover, using the game's own line-of-sight trace to the head, "
                               "chest and pelvis. If the aim point is covered but another of those is visible, it "
                               "aims there instead."};
+inline cfg::Bool backtrack{"aim.backtrack", "Backtrack", false,
+                           "A hero who has just gone out of sight is shot where they were still in sight, up to "
+                           "about a tenth of a second ago, and the server judges the shot there. Needs the match's "
+                           "server in this game, as in a sandbox match."};
 inline cfg::Choice point{"aim.point", "Aim point", Head, {"Head", "Chest", "Pelvis", "Nearest bone"},
                          "The bone aimed at. Nearest bone picks the visible bone closest to the crosshair."};
 inline cfg::Choice selection{"aim.selection", "Priority", ClosestToCrosshair,

@@ -5,9 +5,13 @@
 
 Writes:
   assets/game_art.png         one atlas: every released hero's icon and card,
-                              and the icon of every ability in their kits
+                              the icon of every ability in their kits, and of
+                              every active item the shop sells (the shop's
+                              own icon, in colour)
   game/kit.generated.h        the table game/kit.cpp serves: heroes, their
-                              abilities, the names the game shows, atlas cells
+                              abilities, the names the game shows, atlas cells,
+                              and the marks: white glyphs drawn here for what
+                              the icon font has none of (the cone)
   game/hero_names.generated.h every hero code name the localization knows and
                               its display name, for game/heroes.cpp (models
                               and entity names carry the code, not the hero)
@@ -42,7 +46,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from source2 import default_cli, game_arg  # noqa: E402
@@ -54,6 +58,7 @@ NAMES = ROOT / "game" / "hero_names.generated.h"
 MANIFEST = ROOT / "assets" / "game_art.json"
 
 ICON = 64          # ability and hero icons, square
+ITEM_ICON = 64     # active items' shop icons, square
 CARD_H = 144       # hero cards keep their aspect at this height
 PAD = 2            # around every cell, filled with its edge (no bleeding when filtered)
 ATLAS_W = 1024
@@ -256,7 +261,7 @@ def pack(items: list[tuple[str, Image.Image]]):
 
 
 # ---- output ---------------------------------------------------------------------------------
-def table(kit, cells, atlas_size) -> str:
+def table(kit, cells, atlas_size, actives=(), drawn=()) -> str:
     def cell(name):
         x, y, w, h = cells[name]
         return f"{{{x}, {y}, {w}, {h}}}"
@@ -293,8 +298,68 @@ def table(kit, cells, atlas_size) -> str:
     for h, f, ff in zip(kit, first, form_first):
         lines.append(f"    {{{c_string(h['code'])}, {c_string(h['name'])}, {h['id']}, {cell('i:' + h['code'])}, "
                      f"{cell('c:' + h['code'])}, {f}, {len(h['abilities'])}, {ff}, {len(h['forms'])}}},")
-    lines += ["};", "", "} // namespace gk::game::kit::data", ""]
+    lines += ["};", "", "// Every active item the shop sells: its name, the name the shop shows, its icon."]
+    lines += ["constexpr Ability kItems[] = {"]
+    lines += [f"    {{{c_string(i['name'])}, {c_string(i['display'] or i['name'])}, \"\", -1, 0, "
+              f"{cell('t:' + i['name'])}, Aim::Self, {'Flag::Picture' if i.get('picture') else '0'}}},"
+              for i in actives] or ["    {\"\", \"\", \"\", -1, 0, {}, Aim::Self, 0},"]
+    lines += ["};", f"constexpr int kItemCount = {len(actives)};", ""]
+    lines += ["// White glyphs drawn by the tool, for what the icon font has none of."]
+    lines += ["constexpr Mark kMarks[] = {"]
+    lines += [f"    {{{c_string(n)}, {cell('m:' + n)}}}," for n in drawn] or ["    {\"\", {}},"]
+    lines += ["};", f"constexpr int kMarkCount = {len(drawn)};", "", "} // namespace gk::game::kit::data", ""]
     return "\n".join(lines)
+
+
+MARK = 64         # the marks, square, drawn at 8x and scaled down
+
+
+def marks() -> list[tuple[str, Image.Image]]:
+    """White glyphs for what the icon font has none of, drawn with the same
+    margin an ability icon has: the cone (an aim's or a lock-on's)."""
+    s = MARK * 8
+    pad = s * .14
+
+    def glyph(mask: Image.Image) -> Image.Image:
+        img = Image.new("RGBA", (s, s), (255, 255, 255, 0))
+        img.putalpha(mask)
+        return img.resize((MARK, MARK), Image.LANCZOS)
+
+    # A 64 degree wedge from its tip at the bottom: as wide as it is tall.
+    cone = Image.new("L", (s, s), 0)
+    r = s - 2 * pad
+    tip = (s / 2, s - pad)
+    ImageDraw.Draw(cone).pieslice([tip[0] - r, tip[1] - r, tip[0] + r, tip[1] + r], 238, 302, fill=255)
+    return [("cone", glyph(cone))]
+
+
+def is_picture(img: Image.Image) -> bool:
+    """A picture, not a white glyph: most of it opaque, or its opaque part coloured."""
+    rgba = img.convert("RGBA")
+    px = [p for p in rgba.getdata() if p[3] > 128]
+    if not px:
+        return False
+    coloured = sum(1 for r, g, b, _ in px if max(r, g, b) - min(r, g, b) > 40 or max(r, g, b) < 150)
+    return len(px) > 0.85 * rgba.width * rgba.height or coloured > 0.3 * len(px)
+
+
+def actives_of(abilities_text: str, game: Path) -> list[dict]:
+    """Every active item the shop sells, with its image path: the shop's own
+    icon (m_strShopIconLarge, in colour), else its ability image."""
+    import items as item_data  # here, not at the top: tools/items.py imports this module
+    import source2
+    data = source2.KV3.parse(abilities_text)
+    names = tokens(game / item_data.LOC_ITEMS)
+    out = []
+    for i in item_data.items_of(data, {}, names):
+        if not (i["active"] and i["sold"]):
+            continue
+        b = data[i["name"]]
+        shop = image_path(str(b.get("m_strShopIconLarge", "")))
+        image = shop or image_path(str(b.get("m_strAbilityImage", "")))
+        if image:
+            out.append(dict(name=i["name"], display=i["display"], image=image, shop=bool(shop)))
+    return out
 
 
 def names_header(loc: Path) -> str:
@@ -353,8 +418,9 @@ def main() -> int:
         kit = build_kit((work / "scripts/heroes.vdata").read_text(encoding="utf-8-sig"),
                         (work / "scripts/abilities.vdata").read_text(encoding="utf-8-sig"),
                         tokens(game / LOC_HEROES), tokens(game / LOC_ABILITIES))
+        actives = actives_of((work / "scripts/abilities.vdata").read_text(encoding="utf-8-sig"), game)
         wanted = sorted({h["icon"] for h in kit} | {h["card"] for h in kit} |
-                        {ab["image"] for h in kit for ab in h["abilities"]})
+                        {ab["image"] for h in kit for ab in h["abilities"]} | {i["image"] for i in actives})
         run("-i", vpk, "-o", work, "-d", "-f", ",".join(p + ".vtex_c" for p in wanted))
 
         def load(p: str) -> Image.Image:
@@ -371,15 +437,21 @@ def main() -> int:
             for ab in h["abilities"]:
                 if not any(n == "a:" + ab["id"] for n, _ in items):
                     items.append(("a:" + ab["id"], fit(load(ab["image"]), ICON, ICON)))
+        for i in actives:
+            img = load(i["image"])
+            i["picture"] = i["shop"] or is_picture(img)
+            items.append(("t:" + i["name"], fit(img, ITEM_ICON, ITEM_ICON)))
+        drawn = marks()
+        items += [("m:" + name, img) for name, img in drawn]
         atlas, cells = pack(items)
 
     ATLAS.parent.mkdir(parents=True, exist_ok=True)
     atlas.save(ATLAS, optimize=True)
-    TABLE.write_text(table(kit, cells, atlas.size), encoding="utf-8", newline="\n")
+    TABLE.write_text(table(kit, cells, atlas.size, actives, [n for n, _ in drawn]), encoding="utf-8", newline="\n")
     NAMES.write_text(names_header(game / LOC_HEROES), encoding="utf-8", newline="\n")
     report = dict(
         inputs=now, atlas_sha256=sha256(ATLAS), atlas=list(atlas.size),
-        heroes=len(kit), abilities=sum(len(h["abilities"]) for h in kit),
+        heroes=len(kit), abilities=sum(len(h["abilities"]) for h in kit), items=len(actives),
         kit={h["name"]: {"abilities": [f"{ab['name']} ({ab['aim']})" for ab in h["abilities"] if not ab["form"]],
                          **{f"{f['name']} form": [f"{ab['name']} ({ab['aim']})"
                                                   for ab in h["abilities"][f["first"]:f["first"] + f["count"]]]

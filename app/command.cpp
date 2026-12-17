@@ -17,6 +17,7 @@
 #include "app/hooks.h"
 #include "core/clock.h"
 #include "core/log.h"
+#include "game/camera.h"
 #include "game/command.h"
 #include "game/engine.h"
 #include "game/layout.h"
@@ -111,7 +112,9 @@ void __fastcall create_move_hook(void* self, uint32_t split, char a3) {
     // input would land back here.
     if (split != 0 || g_inside) return;
     g_inside = true;
+    game::camera::bind(self);   // Steer camera turns this input's view
     on_command();
+    game::camera::bind(nullptr);
     g_inside = false;
 }
 

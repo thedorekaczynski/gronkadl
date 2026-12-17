@@ -1,5 +1,6 @@
 --@name        Met before
 --@version     1.0
+--@icon        users
 --@about       Remembers everyone you play with (Steam id, the names they used, their heroes, when, and on which of your accounts)
 --@about       and tells you when someone in the match was met before, on any of your Steam accounts on this PC. Bots aren't recorded.
 --@permission  game.players
@@ -41,7 +42,7 @@ ui.card("Recorded")
 ui.stat("people", "People", "0", "Everyone recorded, on all your accounts.")
 ui.stat("account_count", "Your accounts", "0", "Your Steam accounts this script has seen you play on.")
 ui.stat("this_match", "This match", "Not in a match")
-ui.note("The records stay on this PC, in the scripts folder (Settings / Scripts / Library: Open folder).")
+ui.note("The records stay on this PC, in the scripts folder (Scripts / Library: Open folder).")
 
 hud.list("met", "Met before", { icon = "users", empty = "No one you've met before" })
 

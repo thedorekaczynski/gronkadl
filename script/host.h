@@ -73,6 +73,22 @@ struct Marker {
     float lift = 0;                // drawn this many units above `at`; the distance is still to `at`
     bool distance = false;         // the distance from you after the text
     uint32_t str = 0, str_len = 0;
+    // The game's art in place of the shape: an ability's or item's icon, or
+    // a hero's portrait (its cell in the art atlas).
+    bool has_icon = false;
+    bool picture = false;          // in its own colours; else a glyph in `ink`
+    uint16_t icon[4]{};            // x, y, w, h
+};
+
+// A circle lying flat in the world (a radius on the ground), projected on the
+// render thread each frame.
+struct Ring {
+    V3 at{};                       // its centre
+    float radius = 0;              // units
+    Ink ink;
+    float width = 2;               // pixels
+    float fill = 0;                // 0..1: the inside shaded at this fraction of the colour's alpha
+    uint32_t str = 0, str_len = 0; // a label at its nearest edge to you
 };
 
 // One panel's drawing, in body coordinates (0,0 = the body's top left).
@@ -88,6 +104,7 @@ struct PanelDraw {
 struct Frame {
     std::vector<PanelDraw> panels;
     std::vector<Marker> markers;
+    std::vector<Ring> rings;
     std::vector<Op> ops;
     std::vector<TipRow> tips;
     std::vector<float> values;
@@ -137,11 +154,12 @@ struct Box {
 
 // ---- one script, as listed ----------------------------------------------------------------
 
+// Nothing runs until the user turns it on: a script that is off is listed
+// (its header read) and never loaded.
 enum class State : uint8_t {
-    Off,        // switched off on the Scripts page
+    Off,        // not turned on
     Invalid,    // the header can't be read
-    Waiting,    // asks for permissions not approved yet
-    Denied,     // asked, and the user said no
+    Asking,     // turned on, but the file now asks for something it wasn't given: stopped until turned on again
     Running,
     Failed,     // didn't load (a syntax error, an error at the top level)
     Stopped,    // stopped after kMaxErrors errors
@@ -155,9 +173,10 @@ struct View {
     State state = State::Off;
     std::string error;                        // the last error, or why it can't run
     int errors = 0;
-    std::vector<Permission> unapproved;       // what approval would add (Waiting, Denied)
-    bool changed_permissions = false;         // it was approved before with a different set
+    std::vector<Permission> unapproved;       // what turning it on would grant that it doesn't have
+    bool changed_permissions = false;         // it was granted a different set before
     bool example = false;                     // shipped with gronkadl
+    bool on = false;                          // the user turned it on (it may still be Asking or Failed)
     size_t memory = 0;                        // bytes in its VM
     float cost_ms = 0;                        // its calls, ms per second (averaged)
     std::vector<std::string> output;          // its last lines of print()
@@ -175,11 +194,12 @@ void stop();
 uint64_t views(std::vector<std::shared_ptr<const View>>& out);
 
 // Commands from the menu, by file name.
-void approve(const std::string& file);    // grants exactly what it asks
-void deny(const std::string& file);
-void revoke(const std::string& file);     // back to Waiting
-void enable(const std::string& file, bool on);
+void turn_on(const std::string& file);    // grants exactly what it asks, and runs it
+void turn_off(const std::string& file);   // on_unload("off"); what it was granted is kept for next time
+void forget(const std::string& file);     // off, and what it was granted taken back
+void turn_all_off();
 void reload(const std::string& file);
+void reload_all();                        // every script read again, the folder scanned now
 void restore_examples();                  // writes the shipped scripts back (overwrites changes to them)
 void open_folder();                       // Explorer on the scripts folder
 void click(const std::shared_ptr<Box>& box, int widget);

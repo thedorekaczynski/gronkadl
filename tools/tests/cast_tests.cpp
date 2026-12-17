@@ -1,0 +1,143 @@
+// features/abilities/cast_logic: one slot's cast request replayed command by
+// command at the game's 64 a second. What each case pins down is what the
+// game would see: whether a press reaches it, in which command, and that a
+// key held back never comes back as a late press.
+#include "features/abilities/cast_logic.h"
+#include "tools/tests/test.h"
+#include <vector>
+
+using namespace gk::abilities;
+using namespace gk::test;
+
+namespace {
+
+constexpr double kDt = 1.0 / 64;
+
+// The key as the game receives it after each act: the command's key, unless
+// taken out (Hold) or pressed in (Press).
+struct Wire {
+    bool last = false;
+    int presses = 0;          // rising edges the game saw
+    int first_press = -1;     // the command of the first one
+    void see(int i, bool key, CastAct a) {
+        const bool sent = a == CastAct::Press ? true : a == CastAct::Hold ? false : key;
+        if (sent && !last) {
+            ++presses;
+            if (first_press < 0) first_press = i;
+        }
+        last = sent;
+    }
+};
+
+struct Run {
+    std::vector<CastAct> acts;
+    Wire wire;
+};
+
+// `key(i)`, `target(i)` etc. describe command i.
+template <class Key, class Target, class Started, class Complete>
+Run replay(int n, CastIn base, Key key, Target target, Started started, Complete complete) {
+    CastRequest r;
+    Run out;
+    for (int i = 0; i < n; ++i) {
+        CastIn in = base;
+        in.now = i * kDt;
+        in.key = key(i);
+        in.target = target(i);
+        in.started = started(i);
+        in.complete = complete(i);
+        const CastAct a = r.step(in);
+        out.acts.push_back(a);
+        out.wire.see(i, in.key, a);
+    }
+    return out;
+}
+
+auto at(int from, int to = 1 << 30) { return [=](int i) { return i >= from && i < to; }; }
+auto never() { return [](int) { return false; }; }
+
+} // namespace
+
+GK_TEST(86, "cast: a press with a target goes out in the same command, aimed until it completes") {
+    CastIn base;
+    base.delay = .2;
+    // The key from command 10 to 20; the target all along; the game starts
+    // the cast the command after the press and completes it 0.2 s later.
+    const Run r = replay(80, base, at(10, 20), at(0), at(11), at(11 + 13));
+    check(r.wire.presses == 1 && r.wire.first_press == 10, "one press, in the command of the key",
+          "%d presses, first %d", r.wire.presses, r.wire.first_press);
+    check(r.acts[10] == CastAct::Press, "the press command is aimed and pressed");
+    bool aimed = true;
+    for (int i = 11; i < 24; ++i) aimed &= r.acts[i] == CastAct::Aim;
+    check(aimed, "every command until completion carries the aim");
+    check(r.acts[24] == CastAct::Pass && r.acts[40] == CastAct::Pass, "after completion, nothing is touched");
+}
+
+GK_TEST(86, "cast: a press without a target waits, then casts on the first command one qualifies") {
+    CastIn base;
+    base.timeout = 1.2;
+    // A tap: down for 3 commands; a target appears at command 40.
+    const Run r = replay(120, base, at(5, 8), at(40), at(41), at(42));
+    check(r.acts[5] == CastAct::Hold && r.acts[6] == CastAct::Hold && r.acts[7] == CastAct::Hold,
+          "the tap is held back while it waits");
+    check(r.wire.presses == 1 && r.wire.first_press == 40, "it goes out when the target qualifies",
+          "%d presses, first %d", r.wire.presses, r.wire.first_press);
+}
+
+GK_TEST(86, "cast: a Press request that times out never casts, even with the key still held") {
+    CastIn base;
+    base.timeout = .5;
+    // The key held for 2 s with no target, then the target shows up while
+    // it is still held: still nothing, and nothing when it is let go.
+    const Run r = replay(200, base, at(10, 140), at(100), never(), never());
+    check(r.wire.presses == 0, "the game never sees a press", "%d presses, first %d", r.wire.presses,
+          r.wire.first_press);
+}
+
+GK_TEST(86, "cast: Hold mode lasts while the key is down") {
+    CastIn base;
+    base.hold_mode = true;
+    base.timeout = .1;   // ignored in Hold mode
+    const Run held = replay(120, base, at(10, 100), at(60), at(61), at(62));
+    check(held.wire.presses == 1 && held.wire.first_press == 60, "a target found while held is cast at",
+          "%d presses, first %d", held.wire.presses, held.wire.first_press);
+    const Run let_go = replay(120, base, at(10, 30), at(60), never(), never());
+    check(let_go.wire.presses == 0, "let go before a target: nothing", "%d presses", let_go.wire.presses);
+}
+
+GK_TEST(86, "cast: pulling away drops the request, and the held key never comes back as a press") {
+    CastIn base;
+    CastRequest r;
+    Wire w;
+    for (int i = 0; i < 100; ++i) {
+        CastIn in = base;
+        in.now = i * kDt;
+        in.key = i >= 10 && i < 80;
+        in.target = true;
+        in.aligned = false;          // Wait for crosshair: never on it
+        in.cancel = i >= 30;         // pulled away at 30
+        w.see(i, in.key, r.step(in));
+    }
+    check(w.presses == 0, "no press reached the game", "%d", w.presses);
+    check(r.phase() == CastPhase::Idle, "idle again once the key is up");
+}
+
+GK_TEST(86, "cast: a press the game refuses ends the request") {
+    CastIn base;
+    base.delay = .5;
+    const Run r = replay(60, base, at(10, 12), at(0), never(), never());
+    int aimed = 0;
+    for (CastAct a : r.acts) aimed += a == CastAct::Aim;
+    check(r.wire.presses == 1, "pressed once");
+    check(aimed > 0 && aimed <= (int)(CastRequest::kNoSign * 64) + 1, "the aim is held only until it's clear",
+          "%d commands", aimed);
+}
+
+GK_TEST(86, "cast: a press while it can't cast is left to the game") {
+    CastIn base;
+    base.ready = false;
+    const Run r = replay(40, base, at(10, 15), at(0), never(), never());
+    bool untouched = true;
+    for (CastAct a : r.acts) untouched &= a == CastAct::Pass;
+    check(untouched && r.wire.presses == 1, "every command passes as built");
+}

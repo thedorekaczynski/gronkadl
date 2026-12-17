@@ -192,6 +192,15 @@ GK_TEST(61, "aim: mouse aim's acquisition cone and switch delay") {
 namespace {
 uint32_t g_draw = 0;
 uint32_t fixed() { return g_draw; }
+// A uniform 32-bit source with a fixed seed (xorshift32): the same draws
+// every run, so a rate measured over them is the same every run.
+uint32_t g_seed = 2463534242u;
+uint32_t seeded() {
+    g_seed ^= g_seed << 13;
+    g_seed ^= g_seed >> 17;
+    g_seed ^= g_seed << 5;
+    return g_seed;
+}
 } // namespace
 
 GK_TEST(62, "aim: the headshot limit") {
@@ -229,11 +238,16 @@ GK_TEST(62, "aim: the headshot limit") {
 
     // Over many engagements the rate settles near the ceiling.
     h.reset();
+    g_seed = 2463534242u;
     for (int i = 0; i < 4000; ++i) {
-        h.engage(true, 1000 + i, 45, aim::HeadshotLimit::system_random);
+        h.engage(true, 1000 + i, 45, seeded);
         h.observe(h.head_allowed());
         h.engage(false, 0, 0, nullptr);
     }
     check(std::fabs(h.achieved() - 45) < 15, "the recent rate wanders around the ceiling", "%.1f%%", h.achieved());
+    // What the game uses instead: the system's source, not one draw repeated.
+    const uint32_t a = aim::HeadshotLimit::system_random(), b = aim::HeadshotLimit::system_random(),
+                   c = aim::HeadshotLimit::system_random();
+    check(a != b || b != c, "the system source draws different numbers");
 }
 

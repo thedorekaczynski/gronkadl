@@ -228,6 +228,11 @@ Modifiers:
 - `modifier_base` (m_ShieldModifier)
 
 <!-- study:citadel_ability_chrono_swap -->
-_Not studied yet._
+**The swap** flies as an ability bullet (3500 u/s, radius 32.4, no gravity) after its 0.15 s cast delay.
+Its target check (`CCitadel_Ability_ChronoSwap`) takes an enemy hero with no distance test; how far the
+bullet goes is the max range the server sends with each fired bullet (CMsgFireBullets `max_range`), not
+yet matched to its AbilityCastRange (25 m) or its record's m_flRange (10000).
+
+**Cast check.** `CCitadel_Ability_ChronoSwap` refuses it while rooted (IMMOBILIZED) or chained (CHAINED), then runs the common check.
 
 <!-- /study -->

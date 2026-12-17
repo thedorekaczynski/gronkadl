@@ -1,0 +1,83 @@
+#pragma once
+// features/combat/sidestep - when and which way to dash out of a projectile
+// or bullet flying in a straight line at you (Bebop's Grapple Arm, Sleep
+// Dagger), from its line (threats::Danger::line) and the dash's own numbers.
+//
+// The dash: a hero dashes the way their movement keys point, relative to
+// where they look, so there are eight ways (forward, back, the sides and the
+// diagonals). It goes its distance over its duration along a linear curve
+// (the game's m_groundDashPositionCurve), starting a server tick or two
+// after the press. Where you are at each moment is then the path you are on
+// until the dash starts, plus the dash's share of its distance.
+//
+// Each way is flown against the projectile, a tick at a time, from now until
+// it is spent or past you: the closest it gets to your body (a capsule), less
+// both radii, is that way's room. A way clears it when the room stays above
+// `spare` the whole time. The way with the most room is picked; on equal
+// room, the one closest to straight sideways of the projectile's flight.
+//
+// When: like the cover of an ability (features/combat/counter), the press
+// waits until the projectile would land within `early` seconds of the dash
+// starting, so the caster has as little time as possible to aim again, and
+// goes only when a way clears it. Pure.
+#include "core/base.h"
+#include "features/combat/incoming.h"
+#include "features/combat/threats.h"
+
+namespace gk::combat::sidestep {
+
+struct Dash {
+    float distance = 394;          // units: EGroundDashDistanceInMeters 10
+    float duration = .68f;         // seconds: EGroundDashDuration (0.62 to 0.72 by hero)
+    float start = 2 / 64.f;        // seconds from the press until it moves you
+    // How much shorter a slow may make it, 0 to 1. A way is then counted at
+    // both lengths and keeps the lesser room: the cut a slow carries isn't
+    // read (game::threats::most_dash_cut bounds it). Air dashes aren't cut.
+    float cut = 0;
+};
+
+// Where you are and how you move, now.
+struct Me {
+    V3 feet{};
+    V3 velocity{};                 // flat: heights barely change before it lands
+    float yaw = 0;                 // degrees: where you look, which the keys are relative to
+    incoming::Body body;
+};
+
+// One way to dash: the keys, and the direction they make in the world.
+struct Way {
+    float forward = 0, left = 0;   // Command::set_move's, each -1, 0 or 1
+    V3 dir{};                      // unit, flat
+};
+// The eight ways for a view yaw, forward first, counter-clockwise.
+void ways(float yaw, Way out[8]);
+
+// The least room, in units, between `d`'s line and your body if you dash
+// along `dir` now (`dir` zero: no dash), from now until the projectile is
+// spent or 3 s have passed. Negative: it touches you. A danger with no line
+// gives -1e9.
+float room(const threats::Danger& d, const Me& me, const Dash& dash, V3 dir);
+
+struct Pick {
+    bool clears = false;           // some way keeps `spare` units of room
+    int way = -1;                  // into the eight ways
+    float room = 0;                // that way's
+    float standing = 0;            // the room if you don't dash
+};
+// The best of the eight ways against `d`.
+Pick best(const threats::Danger& d, const Me& me, const Dash& dash, float spare);
+// The best against all of `d` at once: a way's room is its least against
+// any of them, so dashing out of one never steps into another. `standing`
+// is the least room standing still.
+Pick best(const threats::Danger* const* d, int n, const Me& me, const Dash& dash, float spare);
+
+// Whether `d` calls for a dash now: it has a line, it touches you if you
+// don't, and it touches you no later than `early` seconds after the dash
+// starts (sooner than that, the caster could still aim again).
+bool calls(const threats::Danger& d, const Me& me, const Dash& dash, float early);
+
+// Whether to dash now against `d` alone: it calls for one and some way
+// clears it.
+bool due(const threats::Danger& d, const Me& me, const Dash& dash, float early, float spare, Pick& out);
+
+} // namespace gk::combat::sidestep

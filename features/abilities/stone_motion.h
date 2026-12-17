@@ -47,6 +47,10 @@ namespace gk::abilities {
 // track items and buffs; the base is what the flight is tuned on.
 constexpr float kStoneSpeedBase = 8 * kUnitsPerMetre;
 // Tuned against the flight models in gk_tests (tools/tests/stone_tests.cpp).
+// The gap's time constant (`lead`) only decides the last metre or so of the
+// approach (past it the brake and her top speed do), well inside Stone
+// Form's 5.75 m stun, so it is fixed, not a setting.
+constexpr float kStoneClose = .25f;         // s
 constexpr float kStoneBrake = 450;          // u/s²: the closing speed is what this sheds over the gap
 constexpr float kStoneHold = 6;             // u: closer than this and not drifting, she's left alone
 constexpr float kStoneHoldDrift = 40;       // u/s: "not drifting", relative to them

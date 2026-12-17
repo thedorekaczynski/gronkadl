@@ -7,6 +7,7 @@
 //   input.cpp   the window procedure: menu key, input for the UI, key events
 //   command.cpp CreateMove: the command the game just built, on its thread
 //   hooks.cpp   MinHook, and counting the threads inside our detours
+//   minimap.cpp the game's minimap update
 #pragma once
 #include "gfx/input.h"
 #include <windows.h>
@@ -28,6 +29,21 @@ HWND render_window();
 // seam that doesn't resolve stays off (the probe and the log say why).
 bool command_install();
 bool command_installed();
+
+// ---- minimap.cpp ----
+// Hooks the game's minimap update once client.dll and the schema are in.
+// Resolves once, like the command seam.
+bool minimap_install();
+bool minimap_installed();
+
+// ---- netmsg.cpp ----
+// Hooks CNetChan::ProcessMessages once game/netmsg has found it, to read
+// the messages the client receives. Tries once.
+bool netmsg_install();
+bool netmsg_installed();
+// Each player pawn's outline decision (app/outline.cpp), found once client.dll is up.
+bool outline_install();
+bool outline_installed();
 
 // ---- los.cpp ----
 // Resolves the engine trace once client.dll is in and attaches line of

@@ -11,6 +11,12 @@ namespace gk::trigger {
 // far along the ray it enters that box (the point line of sight is checked to).
 int under(const combat::Target* t, int n, V3 eye, game::Angles view, float region, float* distance = nullptr);
 
+// `t` where a bullet fired now finds it: its box moved by how far the target
+// goes before the bullet gets there (`moved`), and raised by how far the
+// bullet has dropped by then (`drop`), so that the crosshair's straight ray
+// stands in for the bullet's curve.
+combat::Target ahead(const combat::Target& t, V3 moved, float drop);
+
 struct Rules {
     double reaction = .1;    // a target must be under the crosshair this long first
     double interval = .09;   // between presses

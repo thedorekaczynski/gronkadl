@@ -18,7 +18,10 @@ struct Live {
     int in_fov = 0;
     bool has_point = false;        // a target, previewed or held
     bool locked = false;           // held: the key is active
-    V3 point{};                    // its aim point, world space
+    V3 point{};                    // where aim steers to, world space: the lead when there is one
+    float lead_time = -1;          // the bullet's flight to the target, s; -1 when it isn't led
+    V3 lead_point{};               // where the bullet meets the target
+    const char* lead_why = "";     // why there's no lead (string literals only)
     float head_rate = -1, engagements = 0;
     long writes = 0, holds = 0, refusals = 0;
 

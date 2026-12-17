@@ -15,8 +15,37 @@ struct Image {
     mem::Module m{};
     std::vector<uint8_t> copy;
     mem::Module c{};
-    bool load() {
-        const std::string dll = deadlock_client();
+    bool load() { return load_file(deadlock_client()); }
+    // The engine's engine2.dll, beside the client: game\bin\win64.
+    bool load_engine() {
+        std::string dll = deadlock_client();
+        const size_t at = dll.rfind("\\citadel\\bin\\win64\\client.dll");
+        if (at == std::string::npos) return false;
+        dll = dll.substr(0, at) + "\\bin\\win64\\engine2.dll";
+        return load_file(dll);
+    }
+    // The engine's networksystem.dll, beside engine2.dll.
+    bool load_networksystem() {
+        std::string dll = deadlock_client();
+        const size_t at = dll.rfind("\\citadel\\bin\\win64\\client.dll");
+        if (at == std::string::npos) return false;
+        return load_file(dll.substr(0, at) + "\\bin\\win64\\networksystem.dll");
+    }
+    // The engine's materialsystem2.dll, from the same folder as networksystem.
+    bool load_materialsystem() {
+        std::string dll = deadlock_client();
+        const size_t at = dll.rfind("\\citadel\\bin\\win64\\client.dll");
+        if (at == std::string::npos) return false;
+        return load_file(dll.substr(0, at) + "\\bin\\win64\\materialsystem2.dll");
+    }
+    // The game's server.dll, beside the client.
+    bool load_server() {
+        std::string dll = deadlock_client();
+        const size_t at = dll.rfind("\\client.dll");
+        if (at == std::string::npos) return false;
+        return load_file(dll.substr(0, at) + "\\server.dll");
+    }
+    bool load_file(const std::string& dll) {
         if (dll.empty()) return false;
         h = LoadLibraryExA(dll.c_str(), nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE);
         if (!h) return false;

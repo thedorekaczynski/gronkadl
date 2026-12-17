@@ -17,7 +17,7 @@ constexpr int kMax = kMaxHeroes + kMaxUnits;
 Entry g_entries[kMax];
 int g_n = 0;
 double g_next_walk = 0;
-std::atomic<double> g_wanted[kKinds]{0.0, 0.0, 0.0, 0.0, 0.0};
+std::atomic<double> g_wanted[kKinds]{};
 Stats g_stats{};
 Probe p_roster{"Game", "Roster"};
 
@@ -30,6 +30,8 @@ bool classify(const char* cls, Kind& kind, uint8_t* variant) {
     if (!strcmp(cls, "C_CitadelPlayerPawn")) kind = Kind::Hero;
     else if (!strcmp(cls, "C_NPC_Trooper") || !strcmp(cls, "C_NPC_TrooperBoss")) kind = Kind::Trooper;
     else if (!strcmp(cls, "CItemXP")) kind = Kind::Orb;
+    else if (!strcmp(cls, "C_Citadel_Pickup_AssignedCurrencies")) kind = Kind::GroundOrb;
+    else if (!strcmp(cls, "C_Citadel_Projectile_Guided_Arrow")) kind = Kind::Owl;
     else if (!strncmp(cls, "C_Citadel_BreakableProp", 23)) {
         const char* rest = cls + 23;
         kind = Kind::Crate;
@@ -53,27 +55,33 @@ void tick(uintptr_t local_pawn) {
     const double t = now();
     if (t < g_next_walk) return;
     g_next_walk = t + kWalkEvery;
-    const bool troopers = wanted(Kind::Trooper), orbs = wanted(Kind::Orb);
-    const bool crates = wanted(Kind::Crate), sinners = wanted(Kind::Sinner);
+    bool want_kind[kKinds];
+    for (int k = 0; k < kKinds; ++k) want_kind[k] = wanted((Kind)k);
+    // Orbs, ground orbs and the owl have no health: looking for any of them
+    // costs the RTTI walk on everything.
+    const bool healthless = want_kind[(int)Kind::Orb] || want_kind[(int)Kind::GroundOrb] || want_kind[(int)Kind::Owl] ||
+                            want_kind[(int)Kind::Projectile];
     Entry heroes[kMaxHeroes], units[kMaxUnits];
     int nh = 0, nu = 0;
     Stats s{};
     ents::each([&](uintptr_t e, int) {
         ++s.walked;
         if (e == local_pawn) return true;
-        // Two reads rule out most of the list before an RTTI walk; orbs have
-        // no health, so looking for them costs the walk on everything.
+        // Two reads rule out most of the list before an RTTI walk.
         const int mx = mem::rv<int>(e + fields::entity::max_health);
         const bool healthy = mx > 0 && mx <= 50000;
-        if (!healthy && !orbs) return true;
+        if (!healthy && !healthless) return true;
         const char* cls = ents::class_name(e);
         Kind kind;
         uint8_t variant = kPlain;
-        if (!cls || !classify(cls, kind, &variant)) return true;
+        if (!cls) return true;
+        if (!classify(cls, kind, &variant)) {
+            if (!want_kind[(int)Kind::Projectile] || !mem::rtti_is(e, kProjectileBase)) return true;
+            kind = Kind::Projectile;
+        }
         if (kind == Kind::Hero) {
             if (nh < kMaxHeroes) heroes[nh++] = {ents::handle_of(e), kind, variant};
-        } else if ((kind == Kind::Trooper && troopers) || (kind == Kind::Orb && orbs) ||
-                   (kind == Kind::Crate && crates) || (kind == Kind::Sinner && sinners)) {
+        } else if (want_kind[(int)kind]) {
             if (nu < kMaxUnits) units[nu++] = {ents::handle_of(e), kind, variant};
         }
         return true;
@@ -87,14 +95,18 @@ void tick(uintptr_t local_pawn) {
         switch (units[i].kind) {
         case Kind::Trooper: ++s.troopers; break;
         case Kind::Orb: ++s.orbs; break;
+        case Kind::GroundOrb: ++s.ground_orbs; break;
         case Kind::Crate: ++s.crates; break;
         case Kind::Sinner: ++s.sinners; break;
+        case Kind::Owl: ++s.owls; break;
+        case Kind::Projectile: ++s.projectiles; break;
         default: break;
         }
     s.ms = (float)((now() - t) * 1000);
     g_stats = s;
-    p_roster.set("%d heroes, %d troopers, %d orbs, %d crates, %d sinners; walk %.2f ms over %d slots", s.heroes,
-                 s.troopers, s.orbs, s.crates, s.sinners, s.ms, s.walked);
+    p_roster.set("%d heroes, %d troopers, %d air orbs, %d ground orbs, %d crates, %d sinners, %d owls, %d projectiles; walk "
+                 "%.2f ms over %d slots",
+                 s.heroes, s.troopers, s.orbs, s.ground_orbs, s.crates, s.sinners, s.owls, s.projectiles, s.ms, s.walked);
 }
 
 std::span<const Entry> entries() { return {g_entries, (size_t)g_n}; }

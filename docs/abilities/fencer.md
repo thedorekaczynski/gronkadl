@@ -134,7 +134,7 @@ Modifiers:
 - `modifier_slow_base` (m_PommelDebuffModifier): MODIFIER_STATE_DASH_DISABLED_DEBUFF, MODIFIER_STATE_SLOWED
 
 <!-- study:ability_fencer_riposte -->
-_Not studied yet._
+**Cast check.** `CCitadel_Ability_Fencer_Riposte` is busy (BusyWithAction) while the owner is BUSY_WITH_ACTION, or, out of its own cast delay and channel, while the owner holds a handle the client keeps at +0xCC (not in the schema; the zipline prompt reads it too). Flawless Advance (`ability_fencer_lunge`) active (`m_enActiveReasonBits`) and past its cast delay lifts that. Then the common check.
 
 <!-- /study -->
 

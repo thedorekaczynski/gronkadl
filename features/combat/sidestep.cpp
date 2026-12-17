@@ -1,0 +1,122 @@
+#include "features/combat/sidestep.h"
+#include <algorithm>
+#include <cmath>
+
+namespace gk::combat::sidestep {
+namespace {
+
+constexpr float kStep = 1 / 64.f;
+constexpr float kPi = 3.14159265f;
+
+// The least distance from `p` to the body's axis (feet to head, the radius
+// rounded at both ends), less the body's radius.
+float gap(V3 p, V3 feet, const incoming::Body& b) {
+    const float lo = feet.z + b.low + b.radius, hi = feet.z + std::max(b.low + b.radius, b.high - b.radius);
+    const V3 axis{feet.x, feet.y, std::clamp(p.z, lo, hi)};
+    return length(p - axis) - b.radius;
+}
+
+// Your feet `t` seconds from now, dashing along `dir` (zero: not dashing).
+V3 feet_at(const Me& me, const Dash& dash, V3 dir, float t) {
+    const bool dashing = dir.x != 0 || dir.y != 0;
+    if (!dashing) return me.feet + V3{me.velocity.x * t, me.velocity.y * t, 0};
+    const float before = std::min(t, dash.start);
+    const float share = dash.duration > 0 ? std::clamp((t - dash.start) / dash.duration, 0.f, 1.f) : 1.f;
+    return me.feet + V3{me.velocity.x * before, me.velocity.y * before, 0} + dir * (dash.distance * share);
+}
+
+} // namespace
+
+void ways(float yaw, Way out[8]) {
+    // Forward, forward-left, left, back-left, back, back-right, right,
+    // forward-right: counter-clockwise from where you look (Source axes, y
+    // left of x).
+    static constexpr float kKeys[8][2] = {{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}};
+    const float cy = std::cos(yaw * kPi / 180), sy = std::sin(yaw * kPi / 180);
+    for (int i = 0; i < 8; ++i) {
+        const float f = kKeys[i][0], l = kKeys[i][1];
+        // Forward is (cy, sy); left is (-sy, cy).
+        V3 d{f * cy - l * sy, f * sy + l * cy, 0};
+        const float n = std::hypot(d.x, d.y);
+        out[i] = {f, l, d * (1 / n)};
+    }
+}
+
+float room(const threats::Danger& d, const Me& me, const Dash& dash, V3 dir) {
+    if (!d.line) return -1e9f;
+    const float start = std::max(0.f, d.launch);
+    const float end = std::min(d.launch + d.life, threats::kAhead);
+    const bool dashing = dir.x != 0 || dir.y != 0;
+    // A slow may shorten the dash by up to `cut`: a way counts the lesser
+    // room of the full dash and the shortest.
+    Dash shortest = dash;
+    shortest.distance = dash.distance * (1 - std::clamp(dash.cut, 0.f, 1.f));
+    const bool both = dashing && shortest.distance < dash.distance;
+    float least = 1e9f;
+    for (float t = start; t <= end; t += kStep) {
+        const V3 p = d.from + d.velocity * (t - d.launch);
+        least = std::min(least, gap(p, feet_at(me, dash, dir, t), me.body) - d.size);
+        if (both) least = std::min(least, gap(p, feet_at(me, shortest, dir, t), me.body) - d.size);
+    }
+    return least;
+}
+
+Pick best(const threats::Danger* const* d, int n, const Me& me, const Dash& dash, float spare) {
+    Pick out;
+    out.standing = 1e9f;
+    int lines = 0;
+    for (int k = 0; k < n; ++k)
+        if (d[k]->line) {
+            out.standing = std::min(out.standing, room(*d[k], me, dash, {}));
+            ++lines;
+        }
+    if (!lines) {
+        out.standing = -1e9f;
+        return out;
+    }
+    Way w[8];
+    ways(me.yaw, w);
+    // Straight sideways of the first one's flight, flat: the tie-break.
+    V3 flight{};
+    for (int k = 0; k < n && !(flight.x || flight.y); ++k) {
+        const float vlen = std::hypot(d[k]->velocity.x, d[k]->velocity.y);
+        if (d[k]->line && vlen > 1e-3f) flight = {d[k]->velocity.x / vlen, d[k]->velocity.y / vlen, 0};
+    }
+    float best_side = -1;
+    for (int i = 0; i < 8; ++i) {
+        float r = 1e9f;
+        for (int k = 0; k < n; ++k)
+            if (d[k]->line) r = std::min(r, room(*d[k], me, dash, w[i].dir));
+        const float side = 1 - std::fabs(dot(w[i].dir, flight));   // 1: square to it, 0: along it
+        const bool better = out.way < 0 || r > out.room + .5f || (std::fabs(r - out.room) <= .5f && side > best_side);
+        if (better) {
+            out.way = i;
+            out.room = r;
+            best_side = side;
+        }
+    }
+    out.clears = out.way >= 0 && out.room > spare;
+    return out;
+}
+
+Pick best(const threats::Danger& d, const Me& me, const Dash& dash, float spare) {
+    const threats::Danger* one = &d;
+    return best(&one, 1, me, dash, spare);
+}
+
+bool calls(const threats::Danger& d, const Me& me, const Dash& dash, float early) {
+    if (!d.line) return false;
+    // When it touches you: what it does may come later (a stun's delay).
+    const float touch = d.earliest - (d.threat ? d.threat->after : 0);
+    if (touch > dash.start + early) return false;        // not yet: the caster could still aim again
+    return room(d, me, dash, {}) <= 0;                   // else it misses you anyway
+}
+
+bool due(const threats::Danger& d, const Me& me, const Dash& dash, float early, float spare, Pick& out) {
+    out = {};
+    if (!d.line) return false;
+    out = best(d, me, dash, spare);
+    return calls(d, me, dash, early) && out.clears;
+}
+
+} // namespace gk::combat::sidestep

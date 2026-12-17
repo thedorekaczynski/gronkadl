@@ -1,12 +1,22 @@
 #include "game/game.h"
+#include "game/bullet_speed.h"
+#include "game/camera.h"
 #include "game/engine.h"
 #include "game/entities.h"
 #include "game/enums.h"
 #include "game/local.h"
+#include "game/minimap.h"
+#include "game/netmsg.h"
 #include "game/players.h"
+#include "game/properties.h"
 #include "game/roster.h"
 #include "game/schema.h"
+#include "game/server.h"
 #include "game/skeleton.h"
+#include "game/orders.h"
+#include "game/spread.h"
+#include "game/chat.h"
+#include "game/console.h"
 #include "game/view.h"
 #include "game/world.h"
 #include "core/clock.h"
@@ -30,6 +40,7 @@ void say(const char* s) {
 void new_session(const char* why) {
     local::forget();
     roster::forget();
+    minimap::forget();
     view::reset();
     g_in_match.store(false);
     GK_INFO("[game] new session: %s", why);
@@ -50,6 +61,25 @@ void tick() {
     if (s == schema::Status::NotYet) { say("waiting for the schema system"); return; }
     // Enum values come from the image itself: one read, as soon as it's there.
     if (enums::summary().status == enums::Status::NotYet) enums::resolve();
+    // The bullet speed resolver: one scan, its record fields from the schema.
+    if (!bullet_speed::searched()) bullet_speed::find(engine::client());
+    // The spread of the next shot, for the crosshair: the same, from the
+    // weapon's spread fields.
+    if (!spread::searched()) spread::find(engine::client());
+    // The game's own check of whether an ability can be cast now: from the
+    // ability's fields and the order reasons, so after the enums.
+    if (!orders::searched() && enums::summary().status != enums::Status::NotYet) orders::find(engine::client());
+    // The engine's console command queue, for the live console.
+    if (!console::searched()) console::find();
+    // The chat box's send, for scripts' chat lines.
+    if (!chat::searched()) chat::find();
+    // Ability values: the game's own evaluator and its property views.
+    if (!properties::searched()) properties::find(engine::client());
+    // The view the camera renders from, for Steer camera.
+    if (!camera::searched()) camera::find(engine::client());
+    // The network channel's message processing and the message ids, for
+    // the messages the client receives (the app hooks it once found).
+    if (!netmsg::searched()) netmsg::find(engine::client());
 
     if (ents::refresh()) {
         skeleton::forget();   // models reload with a map
@@ -64,6 +94,8 @@ void tick() {
 
     if (local::tick() && local::get().pawn) GK_INFO("[game] local pawn %p", (void*)local::get().pawn);
     const local::State& me = local::get();
+    // The match's server, when this process hosts it (a bot match).
+    server::refresh(me.pawn ? ents::handle_of(me.pawn) : 0);
     view::tick(me.pawn);
     roster::tick(me.pawn);
     // Whether or not you have a pawn: the scoreboard holds while you're dead.

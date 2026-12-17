@@ -39,8 +39,8 @@ GK_TEST(86, "enums: every declared value is the installed client's") {
         const enums::Entry* e = t.find(v->name());
         if (!e || e->value != v->checked()) {
             ++wrong;
-            printf("        %s%s: declared %d, the client has %s%lld\n", v->prefix(), v->name(), v->checked(),
-                   e ? "" : "none ", e ? (long long)e->value : 0ll);
+            printf("        %s%s: declared %lld, the client has %s%lld\n", v->prefix(), v->name(),
+                   (long long)v->checked(), e ? "" : "none ", e ? (long long)e->value : 0ll);
         }
     }
     check(declared > 10 && wrong == 0, "game/states.h matches it", "%d declared, %d wrong", declared, wrong);
@@ -70,8 +70,8 @@ GK_TEST(86, "enums: the other declared values are the installed client's") {
             const enums::Entry* e = t.find(u->name());
             if (!e || e->value != u->checked()) {
                 ++wrong;
-                printf("        %s%s: declared %d, the client has %s%lld\n", u->prefix(), u->name(), u->checked(),
-                       e ? "" : "none ", e ? (long long)e->value : 0ll);
+                printf("        %s%s: declared %lld, the client has %s%lld\n", u->prefix(), u->name(),
+                       (long long)u->checked(), e ? "" : "none ", e ? (long long)e->value : 0ll);
             }
         }
         check(wrong == 0, "every declared value matches", "%s: %d declared, %d wrong", v->prefix(), declared, wrong);

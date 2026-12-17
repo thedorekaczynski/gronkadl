@@ -14,11 +14,11 @@ Each layer uses only the layers above it.
 | **core** | `log` (bounded file, ring buffer, crash reports), `crash`, `clock`, `mem` (guarded reads and writes, pattern scan, RTTI), `build` (commit, uncommitted-changes id, build time) |
 | **gfx** | the D3D11 renderer: SDF shapes, Gaussian shadows, layers, clip stacks, image atlases, outside textures; DirectWrite text (Figtree, kerning, sub-pixel phases); the input normaliser; `mesh`, a hero's skinned mesh with its idle loop drawn into a texture of its own |
 | **platform** | the settings registry (`cfg::*`), JSON config and profiles, Hold/Toggle binds, the event bus (`GK_SUBSCRIBE`: ordered, timed, fault-isolated), the feature registry, probes, lifecycle (unload requests), `Triple<T>` snapshots, `steam` (avatars and profiles through the game's own Steam API) |
-| **ui** | design tokens (`theme`), immediate-mode controls bound to settings, popovers, context menu, tooltips, search, the menu shell and its page registry, game art as icons |
+| **ui** | design tokens (`theme`), immediate-mode controls bound to settings, popovers, context menu, tooltips, search, the menu shell and its page registry, game art as icons; what building the menu costs, each page and card (`profile`); things switched on and off (`items`: a row with its switch, what it asks for or its details set in under it, a row of buttons, output) |
 | **game** | everything read from the game: modules, schema offsets by name, entities, the local player, the view matrix, projection, heroes, rigs and skeletons, the roster, the world snapshot, screen boxes, the command, traces and line of sight, every hero's kit, abilities and modifier states |
-| **script** | Lua scripts (Luau, vendored in `third_party/luau`): the header and its permissions read without running the file, one VM per script with a 16 MB cap and a 2 ms budget per callback, the API (`api.cpp`), HTTPS GETs (`net`), the per-script store, all on a thread of its own; what a script draws is a recorded frame the render thread replays ([scripting.md](scripting.md)) |
+| **script** | Lua scripts (Luau, vendored in `third_party/luau`): the header and its permissions read without running the file, one VM per script with a 16 MB cap and a 10 ms budget per callback, only for the scripts turned on, the API (`api.cpp`), HTTPS GETs (`net`), the per-script store, all on a thread of its own; what a script draws is a recorded frame the render thread replays ([scripting.md](scripting.md)) |
 | **features** | one folder per feature, each registering its own settings, page and event handlers |
-| **app** | `DllMain` and the init thread; MinHook detours on Present, ResizeBuffers and CreateMove; the window procedure; the worker; unload |
+| **app** | `DllMain` and the init thread; MinHook detours on Present, ResizeBuffers, CreateMove, the minimap update, each player pawn's outline decision and each channel's `ProcessMessages`; the window procedure; the worker; unload |
 | **tools** | the offline harness, the tests, the test host, the injector, the live-session script and the data generators |
 
 ### The game layer
@@ -27,33 +27,57 @@ Each layer uses only the layers above it.
 |---|---|
 | `engine` | the game's modules and when they are loaded |
 | `schema`, `fields`, `layout` | field offsets resolved from the game's SchemaSystem by class and name, with the dumped value as fallback and check (`fields.h`); what the schema doesn't publish: signatures, container ABI, private structs (`layout.h`) |
-| `enums`, `modifiers` | enum values (modifier states, buttons) resolved by name in the client; a pawn's modifier-state mask |
+| `enums`, `modifiers` | enum values (modifier states, buttons) resolved by name in the client; a pawn's modifier-state mask; its barrier left (the barrier tracker found in its modifier list by class) |
 | `entities`, `local` | the entity system and handles; the local controller and pawn |
 | `view`, `projection` | the view matrix, found and checked against where the pawn looks; world to screen |
-| `heroes`, `kit` | model name to hero; every released hero's abilities from the game's own data (`kit.generated.h`) |
+| `heroes`, `kit` | model name to hero; every released hero's abilities, and every active item the shop sells, with their names and icons from the game's own data (an item's is the shop's own, in colour) (`kit.generated.h`); marks drawn for what the game has no icon of (the cone) |
 | `rig`, `rig_plans`, `skeleton` | which bones make a hero's figure, for any anatomy; a per-model cache that reads only the bones drawn |
-| `roster`, `world`, `frame` | which entities are worth reading; the `World` snapshot built each tick; the render thread's view of it with the matrix read that frame |
+| `roster`, `world`, `frame` | which entities are worth reading; the `World` snapshot built each tick (each hero's slots and, ten times a second, every shop item it holds); the render thread's view of it with the matrix read that frame |
 | `players` | everyone in the match from their controllers: name, Steam id, hero, team, match stats, and what their camera is on (who is watching you) |
 | `screen`, `angles` | where a hero is on screen (only parts that don't swing set the box); view-angle maths |
 | `command` | the CreateMove seam: the newest command in the ring, bound and handed to features (`on_command`), every write read back |
 | `trace`, `los` | the engine's own point trace, and line of sight on the game's thread: self-tested, cached, budgeted |
-| `abilities` | what sits in each slot right now (forms, copied ultimates), cooldowns and charges, by class |
+| `abilities` | what sits in each slot right now (forms, copied ultimates), cooldowns, charges and upgrade tiers bought, by class |
+| `orders` | whether an ability can be cast now, by the client's own check of it (ECitadelAbilityOrder): trained, hidden, passive, its resource, a charge, a ground position, every state on its owner that blocks it (stunned, asleep, disarmed, silenced, muted, rooted, chained, busy with another cast) and its own cast delay and cooldown, each class answering its own parts; found by shape from the schema's offsets, with its virtual slot in C_CitadelBaseAbility's vtable, and called through the ability's own vtable so each class's own rules come with it (about 30 hero abilities have them: Djinn's Mark waits for its marks, Bounce Pad for the ground, Puddle Punch for a spot to land; each ability's study in docs/abilities names its own); called guarded on the game thread, only on an ability by its RTTI, the reason named from the game's enum. Your own slots' answers are published for scripts |
+| `convars` | console variables by name through tier0's ICvar (`sv_gravity`, `sv_friction`, ...) |
+| `weapon`, `ballistics` | a gun's or an ability's bullet from its VData (`m_mapWeaponInfos`), an ability's entity projectile (`m_mapProjectileInfos`), and their flight: speed along the aim, gravity added each tick before the move, range and lifetime |
+| `vdata`, `properties` | an entity's VData and the keyed maps in it; an ability's property by name from the game's own evaluator, marked Live (your hero's), Client (another hero's: what the client knows of them), Formula (another hero's ability with no entity on the client: the evaluator's own GetValueWithUpgrades on a view of ours, with their networked upgrade bits and a stat context the game builds for their pawn) or Base (the VData's text, "8m" in units). Each ability class keeps a view per property its code reads, listed in one array: the initializer, the remover and the evaluator are found by shape, the array only walked when exactly one remover names it, and each view checked to be still in it before the call; the formula's pieces are found from the evaluator and its refresh (docs/abilities/values.md). A hero's stat (`stat`, ids by name in `stats.h`): the stat calculator GetValueWithUpgrades asks, on a context built for the pawn with ability id 0, as the game's movement code does |
+| `camera` | turning your view: a bounded, damped step toward a direction, written through CCitadelInput's own SetViewAngles and read back through GetViewAngles (the newest pending mouse sample's angles, else the input's), both found by shape and their displacements checked against each other; the input is the `this` of the CreateMove call in progress, so only the command hook turns the view |
+| `bullet_speed` | a gun's speed with the shooter's items and buffs (the speed override modifier, then `EBulletSpeedIncrease`), from the client's own resolver: found as the one function that names "BulletSpeed" and loads 0xB2, its reads checked against the schema, called with a bullet of our own that draws no random number |
+| `motion` | the game's walk move, one tick at a time: friction and acceleration on the ground; drag, air control and gravity in the air |
+| `chat` | a line in the match chat through the chat box's own send (`CCitadelChatController::SendChatTextMessage`), with the channel built as the chat box builds it: type 1 the team, 2 everyone, and the target from the send's own target call; queued from any thread, sent one a second on the game thread; control characters dropped. Scripts' `chat.*` |
+| `console` | a console command run as if typed in the game's console, through the engine's own console command method; queued from any thread, sent on the game thread; one line each. The live test harness only (map, team, hero, shop, cheats) |
+| `items` | the shop's items from the game's data (`items.generated.h`, written by `tools/items.py`: name, shop name, id, tier, slot, price, active, sold, Street Brawl, its own numbers with the stat each adds to, the items it is built from), the price with what you hold (`cost_with`: less each held part), and the items a pawn holds: each `citadel_item` ability's subclass id is the item's id |
+| `spread` | the spread of a gun's next shot, in degrees, from the client's own functions: the sum of the scaled current spread, the penalty and the fire spread, through the wrapper a shot is fired from (0 for a perfect first shot at rest); each bullet's pitch and yaw move by up to that much, so it is the cone's edge |
+| `server` | the match's server, when this process hosts it (the sandbox or a map loaded from the console is a listen server: `server.dll` runs beside the client). Its entity system by the client's own signature, checked by the server's identity at the local pawn's index carrying the client's handle (the same index, and the server's serial cut to the bits the network sends: the server keeps a wider serial than it sends, its mask read from every networked-handle encoder in `server.dll`, which must agree); the ability clock (the globals' current time less the game rules' paused ticks, pinned while paused) from the one function the server's abilities read their time through. Its offsets resolve from its own schema scope once it is loaded (`schema::resolve_module`) |
+| `lagcomp` | the server's rewind for a shot, from the match's `server.dll` (docs/lagcomp.md): the command's `client_tick` while it lies within the window (200 ms, read from the server's own test) of the server's tick less latency, no further back than `sv_maxunlag`, each player put back a tick and the lerp before it; how many ticks a command's tick may be moved back (`deepest`) and the tick the others go back to (`target`) |
+| `melee` | every hero's melee (`CCitadel_Ability_HoldMelee`) and Puddle Punch read from the server, since the client is sent another player's melee state not at all (LocalPlayerOwnerAndObserversExclusive): the state, the attack type and its `AttackData_t` from the hero's VData (its timeout found in the code that tests it), and the hits it has queued (the vector found from the function that fills it); our own parry from the client |
+| `outline` | the game's own outline pass for player pawns ([docs/chams.md](chams.md)): the function that answers how each pawn is outlined this frame (a mode, a colour, an edge width, how far up the fill reaches), found as the one that reads `citadel_player_outline_enemies` and checked by its one caller; `on_decide` hands each answer to features on the game's main thread; the fill material's slot in the client's precache table, and the fill material's text at another strength |
+| `material` | materials made at runtime from KeyValues3 text by the engine itself: tier0's `LoadKV3` by its exported name, the material system's create (`VMaterialSystem2_001`, its slot by shape); the text and name stay on the process heap and a made material is never released |
+| `minimap` | the game's own minimap: each team record's rows (`m_vecFOWEntities`: entity, class, shown, health and position as bytes), the map's box from the game rules, a position as the row's bytes the way the game decodes them; CHudMinimap's update, found as the one function its constructor registers that reads the rows; a `Pass` of edits that hold for one update and are put back after it, each only where the row is still the same entity and holds what was written |
+| `protobuf`, `netmsg`, `fired` | the messages the client receives ([docs/netmsg.md](netmsg.md)): a message filter installed on each network channel around its `ProcessMessages` (CNetChan's slots found by shape in `networksystem.dll`), each message's id and protobuf from its own vtable, written out through the protobuf's own virtuals and read field by field (`protobuf`: the wire format, and the game's own descriptors embedded in `client.dll`, so field numbers and message ids come by name); `on_message` for the ones read; every bullet the server says was fired (`fired`: GE_FireBullets, where from, which way, its speed, radius and range overrides, ended early by GE_RemoveBullet) |
+| `casting`, `threats` | every enemy's cast under way, from the match's server (in its delay, channelling, just gone off; its delay and channel; where the caster stands and faces), their four abilities and their active items (an item's entity is found by its subclass id); how each kit ability and active item reaches an enemy hero, from the game's data (`threats.generated.h`, written by `tools/threats.py`: delivery, timing, reach, size, the time it lands after going off, what it does, whether invulnerability stops it; where the server's code shows a delivery its data doesn't, the code's) |
 
 ### Features
 
 | folder | what |
 |---|---|
-| `esp` | boxes, health, names, portraits and ability cooldowns on heroes; troopers and orbs; a layout you drag (`layout` is pure, `elements` draws for both the world and the preview, `preview` is the stage with the hero's real mesh, `edit` is the same drag on real heroes) |
-| `aim` | target pick, headshot ratio, the hand model (`motion`, `hand`), pSilent on the command, the FOV circle |
+| `esp` | boxes, health, names, portraits, distance, a word while a hero can't be hurt or is invisible, and ability cooldowns with their upgrades on heroes (a hero the client stopped hearing about isn't drawn); troopers, air and ground orbs, an enemy Grey Talon's Guided Owl; a layout you drag (`layout` is pure, `elements` draws for both the world and the preview, `preview` is the stage with the hero's real mesh, `edit` is the same drag on real heroes) |
+| `aim` | target pick, headshot ratio, the hand model (`motion`, `hand`), pSilent on the command, the FOV circle; Backtrack: a hero out of sight now is a candidate where a record of it is in sight (`combat/backtrack`), and the shot's command and every one until its bullet lands say the record's tick |
 | `trigger` | fires while a target is under the crosshair |
-| `combat` | what aim and trigger share: candidate targets, line of sight, the gate (game focused, menu closed) |
-| `abilities` | the hero pages and per-ability assists (Ivy's Stone Form steering) |
+| `reload` | active reload: presses reload once inside the window of each reload, on the game thread. The window is the client's (`m_flNextAttackDelayStartTime` + `m_flAttackDelayPauseTotalTime` to `m_flNextAttackDelayEndTime`, at the gun VData's `m_flActionReloadTimingStart` fraction, open for `m_flActionReloadTimingDuration` seconds), only while the gun is reloading, its `m_bCanActiveReload` is set and its owner holds `MODIFIER_STATE_CAN_ACTIVE_RELOAD`. What it did: Developer, probes, Reload |
+| `combat` | what aim and trigger share: candidate targets, line of sight, the gate (game focused, menu closed); the prediction: a target's path stepped forward a tick at a time (`forecast`), the first meeting of a projectile with it (`intercept`), and the local gun's lead (`lead`); melee and Puddle Punch coming at us (`incoming`): a hit the server queued on us, or a dash that will trigger (at its timeout, at the ground for one that waits for it, or on contact) with us in its cone, when; whether a shot can't miss (`sure`): the target stepped forward under every input it could hold from now on (as it moves, stopping, running toward 16 directions at its top speed from the game's stat calculator, four jumps at the jump's VerticalSpeed), each path checked against the projectile's flight, a hit being the projectile's sphere touching the hero's core (the middle 70 % of its collision box's height, 60 % of its half-width). A dash, a movement ability, an item or a wall isn't counted. Spirit damage as it reaches health (`damage`), in the server's order: the caster's ETechDamageScale, the target's ETechArmorDamageReduction (both from the stat calculator), then the target's barrier (the barrier tracker in its modifier list). Who draws the circle at the crosshair (`circle`). Enemy abilities and items coming at us (`threats`): each cast under way, each projectile in flight and each ability bullet the server says an enemy hero fired (`game/fired`, from where it is now along its own direction) against our path, by its delivery (a unit cast on whoever it picked as it started, when it goes off; a lock-on after its lock time in its cone; a projectile or bullet flown straight or homing to where it meets us; along the aim; around the caster), plus the time it lands after that, and whether invulnerability stops it. When to press a counter that covers us for a while (`counter`): the soonest danger it wants, that what the cover grants stops (invulnerable stops whatever invulnerability does; unstoppable alone only what disables), landing just after the cover starts and unable to outlast it. Your own abilities that cover you (`guards`): each with what it grants and how long it covers from its live values (Stone Form's flight; Dust Devil's trip, its range over its speed, invulnerable and unstoppable). Which way to dash out of what flies straight at us (`sidestep`): the eight ways the movement keys give, each flown against every answered line a tick at a time, our body a capsule, at the dash's full length and at the shortest a slow can leave it (`game/threats` most_dash_cut, from the VData); the way with the most room, and the press once the first touch is within the dash's start plus its lead. Heroes left out of a pick while invisible, or while what is aimed can't hurt them (`targets`: bullet_immune, spirit_immune, invisible, from each hero's modifier states; never on unknown states). Each other hero as the client showed it on each command, keyed by the command's tick (`history`: a second of feet, box and velocity), and a shot at one of those records (`backtrack`): aimed at the record shown on tick (now + flight - shift), only when the flight is no longer than the shift, so the point is a record and never a forecast; the Hold keeps every command's tick moved until the bullet lands |
+| `abilities` | the hero pages, every setting on its ability's card; the aimed-ability cast (`cast_logic` is the pure request: a press held back until it can go, then pressed with the aim written until the cast completes; `cast` picks the target and leads it through the cast delay, and with Sure hits only waits until `combat/sure` says nothing the target does takes it out, the aim and the sure check one answer in `cast_aim`; `cast_overlay` draws the cone and the prediction marker, green when sure, amber with the way out when not; `cast_test` lets the live test drive one slot); Ivy's Stone Form steering, at her live MoveSpeedMax; Vindicta's Assassinate (`snipe`: Trigger and pSilent on the charge that kills, the scoped cone); Shiv's Killing Blow (`blow`: the press or Auto kill pointed at an executable enemy until the leap lands); the kill marks over enemies (`marks`: the ultimate's icon, green to act now; Lethal to owl with its notice, Executable, Kill charge with the charge under it; and each aimed ability's Ready mark, green while a cast now would land as `cast_aim` aims it, optionally only when its Damage kills), each ability's numbers read once in `hero_values`, where ready is the game's own cast check (`game/orders`), the rules pure in `marks_logic` |
+| `dodge` | the Combat / Dodge page: getting out of an enemy ability's way before it lands. The dash, for every hero (`dash`): when a projectile or bullet flying straight at us would touch us, the dash's own button (`IN_INNATE_1`, by name) with the movement keys of the way `combat/sidestep` picks, if `gate` says a dash can go (the states the dash's VData and DASH_DISABLED / DASH_DISABLED_DEBUFF name, stamina with what you keep, the one air dash); its distance and duration from the stat calculator. Your own guard abilities (`guard`, each from `combat/guards`): Ivy's Stone Form and Mirage's Dust Devil, each pressed on the counter's decision for what it grants. What each answers is set by clicking each enemy ability's and item's icon (`grid`, one grid for all, by the dodge picked above it); each guard's hero page has a small card with the switch and the way to the page |
 | `hud` | keybind list, spectator list, notices |
-| `scripts` | the Scripts pages (the library with Allow / Deny, a page per script), and the replay of each script's panels and world marks |
+| `scripts` | the Scripts pages (the Library, where each script is turned on once what it asks for is allowed, and a page per script that is on), and the replay of each script's panels and world marks |
 | `scoreboard` | every player's avatar, hero, K/D/A, souls, damage, healing and objective damage, a card per team, and a button to their Steam profile |
-| `developer` | status, probes, events, log, the movement test |
+| `developer` | status, probes, events, log, the menu's cost (Menu: the whole frame, each page, the slowest cards), the live tests (movement, fire, backtrack, lead, cast, console, shop); the rewind's ticks, settings and each enemy's history against the server's own positions (Game / Rewind); each hero's top speed from the stat calculator next to the fastest you ran (Movement); the messages the client receives (Net: each id's count a second, the bullets fired lately, the last of each message read in its descriptor's own names) |
 | `settings` | menu look, config profiles, unload |
-| `crosshair`, `parry` | pages for features still to build |
+| `chams` | heroes filled with a colour, through walls and in sight, by the game's own outline pass: each living, networked enemy (and teammate, when asked) is answered with the fill mode and the user's colour, all the way up or to its health; every other pawn keeps the game's answer (`logic` is the pure rule). The fill is drawn with a copy of the game's fill material at the chosen opacity, put in its slot while chams is on and the game's put back when off and on unload. What it filled: Developer, probes, Chams ([docs/chams.md](chams.md)) |
+| `minimap` | enemy heroes on the game's own minimap, its icons and death markers: an enemy the client has networked and alive is shown where it is now; one dead by its player's data is marked dead, not revealed; one the client isn't sent stays the game's (`logic` is the pure rule). What it did in the last update: Developer, probes, Minimap |
+| `crosshair` | our own crosshair (dot, cross, circle, T, classic) at the screen's centre and the spread ring: the gun's spread read on the game thread each command through `game/spread`, its radius tan(spread) x the live focal length; a gun with several pellets a shot (its record's `m_iBullets`) draws a circle on the cone's edge in shotgun mode. What it reads: Developer, probes, Crosshair |
+| `parry` | auto parry, on the game thread: presses the held-ability button (`IN_ABILITY_HELD`, by name) when `combat/incoming` says a melee or a Puddle Punch will connect and the parry, up from now for its VData's `m_flActiveTime`, is up when the hit is queued (`logic` is the pure decision: press, wait, covered, on cooldown, can't be parried). Needs the match's server in this process. What it saw and did: Developer, probes, Parry ([docs/parry.md](parry.md)) |
 
 ## Threads
 
@@ -64,11 +88,21 @@ Each layer uses only the layers above it.
   plus the view matrix read now, so drawing follows the camera exactly. Then
   `ev::draw_world` (pixels), `ev::draw_hud` and the menu (logical units).
 - **scripts**: every script's callbacks (`on_tick`, `on_draw`, `on_key`), each
-  under its time budget; never the render or game thread. Web requests run on
-  a background thread of their own.
+  under its time budget; never the render or game thread. It sleeps until
+  something is due or the menu wakes it. Web requests run on a background
+  thread of their own.
 - **game** (CreateMove): after the game builds the command, `on_command` hands
   it to features to edit. Every line-of-sight trace runs here too, where the
   game itself traces; other threads read what it published.
+- **the game's main thread** (its UI scheduler): the minimap update, where
+  `game::minimap::on_update` hands features the rows to edit before the
+  game's code copies them. The minimap feature gets the enemies from the
+  worker through a Triple of its own. Each network channel's
+  `ProcessMessages` runs here too: the message filter is installed around
+  each call and every message read is handed to `netmsg::on_message`. Each
+  player pawn's outline decision runs here as well, every frame:
+  `outline::on_decide` hands features the game's answer to change, and chams
+  gets the heroes from the worker through its own Triple.
 
 The worker publishes each `World` through a lock-free triple buffer
 (`platform/snapshot.h`), one per reading thread, so a reader always gets a
@@ -89,12 +123,21 @@ Developer page:
 | what | how it is found | a game update that changes it |
 |---|---|---|
 | field offsets (health, team, position, ...) | by class and field name in the game's SchemaSystem, on every load | is picked up; the log says what moved |
-| what an entity is (hero, trooper, soul orb) | its exact RTTI class name (`roster::classify`) | a rename drops that kind; `gk_tests` checks each name is in the installed client |
+| what an entity is (hero, trooper, soul orb, the owl) | its exact RTTI class name (`roster::classify`) | a rename drops that kind; `gk_tests` checks each name is in the installed client |
 | enum values (modifier states, buttons, observer modes) | by name in the client's enumerator records; a scoped enum (`PlayerConnectedState::`) by the enum's own name and its table | is picked up; the log says what moved |
 | Steam (avatars, profiles) | the game's `steam_api64.dll` exports by name, the interface accessors by prefix (`SteamAPI_SteamFriends_v`) | a new interface version is picked up; without the DLL, no avatars and profiles open in the browser |
 | the entity system, the view, CreateMove | byte patterns with wildcards over addresses and displacements (`layout.h`) | is picked up unless the fixed bytes change; then that part is off |
 | CreateMove's helpers (input context, GetUserCmd, the ring) | from CreateMove's body, accepted by shape and by the constants they use | the same |
-| the trace chain | one native caller by pattern, then calls at fixed offsets, each function's whole body hashed | **any** change in those bodies turns line of sight off (fails closed) |
+| the minimap update | CHudMinimap's vtable by its RTTI name, the code that loads it (its constructor), the functions it registers there (`lea rdx,[rip+fn]` before a call), and of those the one that reads `m_vecFOWEntities` at the schema's offset | is picked up unless the class is renamed or no longer registers it; more than one match and it isn't hooked |
+| the outline decision (chams) | the console variable `citadel_player_outline_enemies` by name: its registration (`lea rdx,name; lea rcx,variable`), then the one function that loads the variable's value; its one caller must set the width's and the fill's defaults (4 and -1) just before the call | is picked up unless the variable is renamed or read elsewhere too; then chams is off, with the reason |
+| the fill's material (chams) | its name `materials/dev/glow_health_color.vmat`, loaded once, by the precache code that stores the name, then the slot's address 0x10 further on; the material system's create as the first interface slot that opens by allocating and tags the name as `vmat`; `LoadKV3` by its exported name | is picked up unless the name or the table's layout changes; then the fill is the game's own, faint, with the reason |
+| received messages | `networksystem.dll`'s CNetChan vtable by its RTTI name: `ProcessMessages` the slot that names itself to the profiler, the filter add and remove the slots that push to and pull from the vector it reads; each message's id and protobuf offset from its own vtable's shape, each protobuf's cached-size pair checked; message ids and field numbers by name from the game's descriptors in `client.dll` | is picked up while the shapes hold; a second matching pair, or none, and nothing is read, with the reason |
+| the console command queue (the live console) | engine2.dll's import of tier0's `CCommandBuffer::AddText` (by name), the functions that call it, then the one `CEngineClient` vtable method (its RTTI vtable) that calls one of those; the interface object's vtable must be that one | is picked up unless the method stops calling into the queue; none or several and the live console is off, with the reason |
+| the chat box's send | its opening bytes, once in client.dll, then its body: the channel-type test, the job it allocates, and the target call (`mov rcx,[rip+global]; mov rax,[rcx]; call [rax+slot]; cmp [rdi+8],rax`) giving the global and the slot. `gk_tests` finds it in the installed client and refuses a copy without the target call | is picked up unless the opening or the target check changes; then scripts' chat is off, with the reason |
+| the active reload window | the schema's fields by name; gk_tests checks that exactly one function in the client reads them all together (the window's fraction and duration, the delay start, end and paused time, `m_bInReload`, `m_bCanActiveReload`) and that every button pressed is the client's `IN_` value | a renamed field turns the feature off with a reason; a changed formula fails the test |
+| a gun's spread | the one function that computes `mulss x,[r+m_currentSpread]; addss x,[r+m_flSpreadPenalty]; addss x,[r+m_currentFireSpread]` at the schema's offsets, then the one function that calls it and compares the record's `m_bFirstShotPerfectAccuracy` | is picked up unless the sum or the check changes shape; none or more than one and the crosshair draws no ring |
+| the match's server (melee) | `server.dll`'s schema by name; its entity system by the client's signature; the ability clock by its code's shape (the rules and globals loads, the current time's and the tick's displacements read from it); a melee attack's timeout as the field the timeout test compares (its state start checked against the schema's); the queued hits' vector from the function that logs "Melee lagcomp was clamped" and appends 0x40-byte records; the networked handle's serial mask from every encoder (`and ecx,7FFFh; shr eax,15; and eax,<mask>`), all agreeing; the rewind's window from its test (`cvttss2si; cmp eax,<ms>`, the scale read from the `mulss` before it). `gk_tests` runs each on the installed `server.dll` and checks each is refused when its shape is gone | is picked up unless a shape changes; then auto parry waits with the reason, and Backtrack stays off with its own |
+| the trace chain | one native caller by pattern, then calls at fixed offsets; each function's whole body hashed, and hashed again with every rip-relative displacement and 32-bit branch or call target counted as zero (decoded with MinHook's hde64, plus the SSE4 and VEX forms it doesn't know) | a relink (addresses moved, every instruction and size the same) is accepted; any other change in those bodies turns line of sight off (fails closed) |
 | ring size, entry stride, protobuf offsets, the screen matrix offset | constants, cross-checked where the code allows (the ring's against GetUserCmd's own constants) | needs a new value by hand |
 
 `gk_tests` maps the installed `client.dll` (found through Steam, or
@@ -104,24 +147,62 @@ the same file on disk (the class records in `.data`: names, sizes, field
 tables, bases) and compares every `Offset` and `Size` in the code with it;
 `--fix` rewrites the numbers that moved. `tools/schema.py <Class>` prints a
 class with its inherited fields, `--grep <regex>` finds a field anywhere: the
-way to look a new field up. Nothing re-derives a broken pattern by itself
-yet; the updater is in CLAUDE.md's tasks.
+way to look a new field up.
 
-## Soul orbs and what isn't one
+`python tools/build_watch.py` reads Steam's build id from the app manifest
+beside the game. On a build it hasn't checked, it runs `gk_tests` and the
+`--check` of schema, items, threats and game_art against it, and compares
+each check with the last build's run: **off** (failing now), **moved** (still
+passing, at another address or slot: found again by name or shape), **changed**
+(still passing, another count or value) and **passing again**. Only the cases
+that read the installed game (`gk_tests` prints a `GAME` line after each) are
+compared detail by detail; the rest only count when they fail. The report and
+the run it compares against go to `%APPDATA%\gronkadl\builds\`; `--watch N`
+looks every N minutes.
 
-A soul orb is `CItemXP` (entity `item_xp`; prefabs `xp_orb`, `xp_orb_trooper`
+`python tools/anchors.py` heals a broken pattern from the last good build.
+Each pattern the code searches a whole module for (an anchor; the tool's
+table is checked against every such search in the code) is recorded in
+`tools/anchors.json` on a good build: the function its match sits in (the
+unwind table's; a leaf without an entry is its matched instructions), that
+function's size, its fingerprint with every rip-relative displacement and
+32-bit branch or call target counted as zero, where the match sits, its
+instruction sequence and the strings it references. On a build where a
+pattern no longer finds that code as the code takes it (the first match, the
+only one, or all), the function is found again: **relinked** when one
+function has the recorded size and fingerprint (the new pattern keeps the old
+one's length and wildcards, with each relocated byte a wildcard, so every
+offset the code takes into the match holds); **changed** when the candidates
+(the functions referencing a recorded string, else those of about its size)
+are ranked by how much of the instruction sequence they share. `--fix`
+rewrites `game/layout.h` only for a relink, or for a changed function that is
+clearly the one (90 % alike and 5 points ahead) whose matched instructions
+kept their lengths and whose new pattern matches as the code needs; the rest
+are printed. Then `gk_tests` checks each resolver's shape as always.
+`--selftest` breaks each anchor on purpose, its pattern and (in a copy) its
+code, and requires every heal to land where the anchor was.
+
+## Air orbs and ground orbs
+
+The player data books the two kinds of soul orb apart, `m_iCreepGoldAirOrb`
+and `m_iCreepGoldGroundOrb`, and the menu uses those names.
+
+An air orb is `CItemXP` (entity `item_xp`; prefabs `xp_orb`, `xp_orb_trooper`
 and others in `scripts/misc.vdata`): the orb a trooper, hero or objective
 sends up, which a shot secures or denies. A shot takes it only between
 `m_flAttackableTime` and `m_flEndAttackableTime`: before, it is rising out of
 the body (drawn faint, never shot); after, it is spent, though the entity can
-linger (dropped from the world).
+linger (dropped from the world). Aim and trigger target only these.
 
-Under a dead trooper there is a second thing: `C_Citadel_Pickup_AssignedCurrencies`,
-prefab `dropped_soul_orb`, which the server's trooper-death code spawns with
-the missed bounty. It is vacuumed up by its own team from 659 units and
-expires (`m_bSameTeamOnly`, `m_eCollectionMethod = VacuumTrigger`); it can't
-be shot, so nothing here shows or targets it. The player data books the two
-apart: `m_iCreepGoldAirOrb` and `m_iCreepGoldGroundOrb`.
+A ground orb is `C_Citadel_Pickup_AssignedCurrencies`, prefab
+`dropped_soul_orb`, which the server's trooper-death code spawns under the
+trooper with the missed bounty. It is vacuumed up by its own team from 659
+units and expires (`m_bSameTeamOnly`, `m_eCollectionMethod = VacuumTrigger`);
+once taken it flies to its `m_hVacuumTarget` and is dropped from the world.
+It can't be shot: ESP shows it (World, Ground orbs), nothing targets it.
+
+Grey Talon's Guided Owl in flight is `C_Citadel_Projectile_Guided_Arrow`,
+a networked projectile of its own class: ESP marks an enemy's where it is.
 
 ## Hexed heroes
 
@@ -160,7 +241,7 @@ All from the installed game, through ValveResourceFormat's CLI
 
 | tool | writes | used by |
 |---|---|---|
-| `game_art.py` | `assets/game_art.png` (every hero's icon and card, every ability icon), `game/kit.generated.h` (heroes with their hero ids, abilities, names, forms, how each is aimed), `game/hero_names.generated.h` | the menu, ESP, `game/kit` |
+| `game_art.py` | `assets/game_art.png` (every hero's icon and card, every ability icon, every active item's shop icon, the drawn marks), `game/kit.generated.h` (heroes with their hero ids, abilities, names, forms, how each is aimed), `game/hero_names.generated.h` | the menu, ESP, `game/kit` |
 | `hero_models.py` | `%APPDATA%\gronkadl\hero-models\<hero>.ghm`, a cache (about 300 MB, not committed) | the ESP preview |
 | `rig_fixture.py` | `tools/tests/rigs.generated.h`: every hero model's skeleton | `gk_tests` (rig selection on every real model) |
 | `ability_study.py` | `docs/abilities/<hero>.md`: each ability's data, with a hand-written study kept between runs | people |
@@ -179,13 +260,52 @@ shader.
 
 `%APPDATA%\gronkadl\` holds `config.json` (autosaved), `configs\<name>.json`
 (profiles), `logs\gronkadl.log` (rotated), `hero-models\` and `scripts\` (the
-Lua scripts, what was allowed, and each script's data). `GRONKADL_HOME`
-moves everything but the meshes (the test host uses it).
+Lua scripts, what was allowed, and each script's data). The loader keeps
+`loader.ini` and `logs\loader.log` there. `GRONKADL_HOME` moves everything but
+the meshes (the test host uses it).
 
 Requests from outside the game are files there (`app/outside.h`):
 `unload.request`, `probes.request`, `set.request`, `menu.request`. A file and
 not an event, because a shell in another session can't open the game's
 `Local\` objects. `tools/live.ps1` writes them.
+
+## The loader
+
+`gk_loader.exe` is a separate program and uses none of the DLL's layers. Its
+window is borderless with its own rounded corners and shadow: Direct2D draws
+into a premultiplied swap chain on DirectComposition, text in Geist (embedded
+by `loader/loader.rc`). Per-monitor DPI, one instance (a second start brings
+the first forward), its place remembered.
+
+| part | what it is |
+|---|---|
+| `launcher/model` | the decisions, with no Windows in them: the load's phases (Ready, Launching, Waiting, Replacing, Loading, Loaded, Failed, Cancelled), when the game is up, the options file, build manifests, a DLL's header; tested in `gk_tests` |
+| `loader/system` | Steam and the game's install (the registry, `libraryfolders.vdf`, the app manifest), one look at the game's process and modules, launching through Steam, loading and unloading |
+| `loader/app` | the lists and the threads: the watcher (the game's process, its modules and window, our module, every 400 ms), the hasher (each build's SHA-256), the injector; it carries out what the model asks for and writes the log |
+| `loader/screens`, `ui`, `paint` | Home, Builds, Options, Log; the controls; shapes, text, the G mark and icons |
+
+- **Builds** come from `builds\<name>\build.json` and its DLL, `current.ini`
+  next to the loader, a `gronkadl.dll` next to it, and files picked or
+  dropped on the window. A release's DLL must match the SHA-256 in its
+  manifest, or it can't be loaded.
+- **When** it loads: as soon as the game is up, meaning its process,
+  `client.dll`, a render system (`rendersystemdx11.dll` or
+  `rendersystemvulkan.dll`) and a visible window. There is no timer: the DLL
+  waits inside the game for what each part needs (D3D11 for the overlay,
+  `client.dll` and its schema for the rest). A game on Vulkan stops the load
+  with a note to add `-dx11`, since the overlay draws through DirectX 11. The
+  game is started through Steam when it isn't running, unless Options says
+  not to.
+- **Loading** copies the build to `%TEMP%\gronkadl-live\gronkadl-<12 hex of
+  its SHA-256>.dll` and calls `LoadLibraryW` on a thread in the game. The
+  copy's name says which build is in the game, and the build's own file is
+  never locked.
+- **Unloading** sets the DLL's `Local\gronkadl-unload-<pid>` event (the loader
+  runs in the user's session), or writes `unload.request` when it can't.
+- **Settings** are the DLL's alone: the loader never reads or writes
+  `config.json` or the profiles; the in-game menu owns them.
+- `gk_loader.exe --shots <dir> [names]` draws every screen and state offscreen,
+  including the mark's animations frame by frame.
 
 ## Testing
 
@@ -194,6 +314,11 @@ not an event, because a shell in another session can't open the game's
 | `gk_tests` | pure logic by area, plus the resolvers against the installed client | `build\gk_tests.exe <scratch> [filter]` |
 | `gk_host` | a stand-in game (a window and a D3D11 swap chain) that loads the DLL, opens the menu, unloads, and does it again, checking Present and the window procedure are restored | `build\gk_host.exe <scratch>` |
 | `gk_harness` | renders the menu and world features offscreen (WARP) through scripted input, against a made-up match (`tools/scene`), one PNG per state | `build\gk_harness.exe <out> [scenario]` |
+| loader shots | every loader screen and state from made-up lists, one PNG each, and the mark turning into a check, an X and back, frame by frame | `build\gk_loader.exe --shots <out> [names]` |
+| loader stand-in | the loader's way into a game, against `gk_host --external`: the copy named by its hash, `LoadLibraryW` on a remote thread, the build seen in the game's modules, the unload event, twice; the stand-in checks the overlay, the menu and a clean unload each time, and must not count as up (it has none of the game's modules) | `build\gk_loader.exe --standin <scratch>` |
+| loader look | what the watcher sees of a process once: its window, `client.dll`, the render system, our build, and whether the game counts as up | `build\gk_loader.exe --look [exe]` |
+| loader folder | packages the loader and the build into a folder (`builds\<version>\` with its manifest, `current.ini`), then reads it back: every DLL against its SHA-256 | `python tools\package.py <folder> [--version v]`, `--check` |
+| live tests | in a running match, with no one at the controls: `movetest` (written movement moves the hero), `firetest` (shots led and straight at an enemy hero: fired, hit, flight time), `leadtest` (each hero's forecast against where it went, next to standing still and a straight line), `casttest` (a slot cast through the cast assist at enemy heroes, pSilent whatever its card says: hit or missed, split by the sure-hit check's verdict), `stonetest` (Ivy's Stone Form steering), `console` (console lines in order: `map dl_midtown`, `changeteam 2`, `selecthero hero_tengu`, `sv_cheats 1`, `givegold 5000`; `!names` lists every convar, `!get` reads one, `!say` and `!team` post a chat line), `shop` (an item bought or given by name: held, souls and bullet speed before and after), `type` (a chat line typed on the desktop, Enter or Shift+Enter). Each writes a request file and reads its answer from the log (`features/developer`) | `powershell -File tools\live.ps1 <test> [arg]` |
 
 ## Conventions
 
