@@ -11,7 +11,8 @@ A unit selection flag also excludes doubtful straight shots from dash.
   use the local server projectile's selected pawn. Match index and serial
   before acting. A missing or different target skips the cast. From the
   observed position and velocity, step toward the moving victim each tick
-  until the projectile touches the body. Repeat on each update. This is an
+  and check the whole segment against the moving body, including a partial
+  final tick. A timed lock stops steering at its deadline. Repeat on each update. This is an
   estimate. Turn limits, acceleration, changing movement and delayed entity
   visibility can shift the hit. A point-blank hit may arrive too soon.
 - [Wraith's March rework](https://deadlock.wiki/Update%3AMarch_6%2C_2026)
@@ -67,6 +68,11 @@ The [status reference](https://deadlock.wiki/Status_Effects) and
 [crowd control notes](https://deadlock.wiki/Crowd_Control) identify
 candidates. Installed ability data supplies the phase properties. The
 table describes the prediction model. Exact timing still needs live checks.
+
+Developer / Status / Probes shows the last observed invulnerability interval
+in ticks and seconds. Both transitions must be visible on the same pawn
+with no missing ticks. Other effects can grant the same state, so an
+interval alone cannot identify its source or establish what it blocked.
 
 Apollo's Riposte requires a successful deflection for invulnerability.
 His ultimate depends on landing the attack. Victor's revive is automatic.

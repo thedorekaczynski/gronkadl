@@ -94,6 +94,20 @@ GK_TEST(113, "protobuf: a message read in a match, field by field") {
     check(pb::find(twice.data(), twice.size(), 4, f) && f.value == 3 && f.zigzag() == -2, "the last one wins; zigzag");
 }
 
+GK_TEST(113, "protobuf: the developer display can outlive the descriptor image") {
+    pb::StoredFile saved;
+    {
+        Image img;
+        if (!img.load()) { skip("no installed Deadlock found (set GK_CLIENT_DLL)"); return; }
+        const auto source = pb::file(img.m, "citadel_gameevents.proto");
+        saved.assign(source);
+        check(saved.view() && saved.view().data != source.data, "descriptor is owned");
+    }
+    check(pb::field(saved.view(), "CMsgFireBullets", "max_range") == 18, "field names survive image release");
+    saved.assign({});
+    check(!saved.view(), "missing descriptor leaves no stale bytes");
+}
+
 GK_TEST(113, "protobuf: the game's descriptors and message ids in the installed client.dll") {
     Image img;
     if (!img.load()) { skip("no installed Deadlock found (set GK_CLIENT_DLL)"); return; }

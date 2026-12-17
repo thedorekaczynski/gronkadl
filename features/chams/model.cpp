@@ -99,7 +99,7 @@ Paint select(uintptr_t scene, const void* context) {
 } // namespace
 
 bool prepare(Batch& batch, const game::scene::Mesh* meshes, int count) {
-    if (!TryAcquireSRWLockShared(&lock)) return false;
+    if (!requested.load() || !TryAcquireSRWLockShared(&lock)) return false;
     const State s = published;
     ReleaseSRWLockShared(&lock);
     return s.n && now() - s.time < .5 && batch.prepare(meshes, count, select, &s);
@@ -111,7 +111,11 @@ void update(double time, bool on) {
     static double due = 0;
     static bool dirty = false;
     if (!on) {
-        requested = false;
+        if (requested.exchange(false)) {
+            AcquireSRWLockExclusive(&lock);
+            published = {};
+            ReleaseSRWLockExclusive(&lock);
+        }
         status.set("off");
         return;
     }
@@ -142,7 +146,7 @@ void update(double time, bool on) {
     s.palette = palette;
     if (!want.covered) s.palette.back = nullptr;
     const auto& w = game::world::for_worker();
-    if (w.local.valid && w.local.team && palette.front) {
+    if (w.in_match && w.local.valid && w.local.team && palette.front) {
         for (int i = 0; i < w.heroes && s.n < game::kMaxHeroes; ++i) {
             const auto& h = w.hero[i];
             if (!h.handle || h.handle == w.local.pawn || !h.team || h.dormant || !h.alive) continue;

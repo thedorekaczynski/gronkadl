@@ -3,6 +3,7 @@
 // Form's cover is pressed against it.
 #include "features/combat/counter.h"
 #include "features/combat/threats.h"
+#include "features/combat/sidestep.h"
 #include "tools/tests/test.h"
 #include <cmath>
 
@@ -60,6 +61,13 @@ GK_TEST(106, "threats: tracked items follow a strafing target without a tracking
         f.target = v.handle;
         check(th::from_projectile(&t, f, v, d) && d.selected, "first tick with launch speed", "%s", id);
         const float first = d.earliest;
+        auto close = f;
+        close.at = {400 - t.size - v.body.radius - .005f * t.speed, 0, 36};
+        close.life = .007f;
+        check(th::from_projectile(&t, close, victim({400, 0, 0}), d) && about(d.earliest, .005f, .00001f)
+              && !d.line && d.selected, "contact in the last partial tick", "%s", id);
+        close.life = .004f;
+        check(!th::from_projectile(&t, close, victim({400, 0, 0}), d), "expires before contact", "%s", id);
         f.at.x = 320;
         check(th::from_projectile(&t, f, v, d) && d.earliest < first, "contact approaches", "%s", id);
         f.life = 0;
@@ -77,6 +85,33 @@ GK_TEST(106, "threats: tracked items follow a strafing target without a tracking
         f.velocity.x *= -1;
         check(!th::from_projectile(&t, f, v, d), "travelling away", "%s", id);
     }
+}
+
+GK_TEST(106, "threats: continuous contact and finite tracking") {
+    const auto& t = row("ability_sleep_dagger");
+    th::Danger d;
+    th::Flying f;
+    f.at = {0, 0, 36};
+    f.velocity = {8000, 0, 0};
+    f.radius = 4;
+    const auto v = victim({60, 0, 0});
+    check(th::from_projectile(&t, f, v, d) && d.line && about(d.earliest, .005f, .00001f),
+          "straight flight passes through the entire body between samples");
+    combat::sidestep::Me me;
+    me.feet = v.path.p[0];
+    me.body = v.body;
+    check(about(combat::sidestep::room(d, me, {}, {}), -20, .001f), "dash clearance sees the same contact");
+    f.at.z = 76.01f;
+    check(!th::from_projectile(&t, f, v, d), "above the rounded cap");
+    f.at.z = 76;
+    check(th::from_projectile(&t, f, v, d) && about(d.earliest, .0075f, .00001f), "grazes the cap");
+    f.at.z = 36;
+    f.velocity = {1000, 0, 0};
+    f.tracking = 1.f / 64;
+    const auto crossing = victim({500, 0, 0}, {0, 300, 0});
+    check(!th::from_projectile(nullptr, f, crossing, d), "steering stops at its deadline");
+    f.tracking = 1;
+    check(th::from_projectile(nullptr, f, crossing, d) && !d.line, "longer tracking reaches the moving target");
 }
 
 GK_TEST(106, "threats: Telekinesis lifts the hero Wraith picked, as its delay ends") {

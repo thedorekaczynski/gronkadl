@@ -79,7 +79,7 @@ std::atomic<bool> g_searched{false}, g_usable{false};
 char g_status[192] = "not searched";
 Shapes g_shapes;
 Ids g_ids;
-pb::File g_files[std::size(kFiles)];
+pb::StoredFile g_files[std::size(kFiles)];
 
 // The game's main thread only (offer() checks).
 struct VtMsg { uintptr_t vt; int id; int proto; int8_t known; };     // known: -1 none, -2 not a message
@@ -313,7 +313,7 @@ void find(mem::Module client) {
     if (g_searched.load()) return;
     g_shapes = locate(mem::module("networksystem.dll"));
     g_ids = ids(client);
-    for (size_t i = 0; i < std::size(kFiles); ++i) g_files[i] = pb::file(client, kFiles[i]);
+    for (size_t i = 0; i < std::size(kFiles); ++i) g_files[i].assign(pb::file(client, kFiles[i]));
     if (!g_shapes.ok()) {
         snprintf(g_status, sizeof g_status, "%s", g_shapes.why);
         GK_WARN("[net] received messages not read: %s", g_status);
@@ -342,7 +342,7 @@ const Shapes& shapes() { return g_shapes; }
 pb::File proto(const char* name) {
     if (!g_searched.load()) return {};
     for (size_t i = 0; i < std::size(kFiles); ++i)
-        if (strcmp(kFiles[i], name) == 0) return g_files[i];
+        if (strcmp(kFiles[i], name) == 0) return g_files[i].view();
     return {};
 }
 

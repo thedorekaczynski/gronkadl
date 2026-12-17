@@ -4,21 +4,27 @@
 
 namespace gk::reload {
 
-bool Timing::observe(uintptr_t pawn, uintptr_t weapon, float simulation) {
-    if (!pawn || !std::isfinite(simulation) || simulation <= 0) return false;
+bool Timing::observe(uintptr_t pawn, uintptr_t weapon, float simulation, float interval) {
+    if (!pawn) { *this = {}; return false; }
+    if (!std::isfinite(simulation) || simulation <= 0) return false;
     // A one-command correction must not rearm the same reload. A new
     // match or pawn has a different clock, so measure its tick afresh.
     if (pawn != owner || simulation < last - .1f) *this = {};
     owner = pawn;
     const float delta = simulation - last;
-    if (last > 0 && delta >= 1.f / 256 && delta <= .1f)
+    // A gap in observations can span several ticks. Prefer the local
+    // server's actual interval, including the first command after a spawn.
+    if (interval >= 1.f / 256 && interval <= .1f)
+        tick = interval;
+    else if (last > 0 && delta >= 1.f / 256 && delta <= .1f)
         tick = tick > 0 ? std::min(tick, delta) : delta;
     last = std::max(last, simulation);
+    if (simulation < last) return false;
     if (weapon && weapon != gun) {
         gun = weapon;
         pressed_start = -1;
     }
-    return weapon && tick > 0 && simulation == last;
+    return weapon && tick > 0;
 }
 
 bool window(float delay_start, float paused, float delay_end, float timing_start, float duration, Window& out) {

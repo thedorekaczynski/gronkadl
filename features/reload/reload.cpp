@@ -8,9 +8,9 @@
 //
 // The client compares the window against its global current time; that
 // isn't read here. The command's time is taken as the local pawn's
-// m_flSimulationTime (World::clock's source) plus one tick, the tick being
-// the smallest step seen between simulation times, and the press keeps a
-// tick clear of each edge. Until a step is seen, nothing is pressed. The
+// m_flSimulationTime (World::clock's source) plus one local server tick.
+// The smallest observed step is the fallback when the interval is unknown.
+// The press keeps up to a tick clear of each edge. The
 // Developer probe shows the window and the command's time on every reload.
 #include "core/clock.h"
 #include "features/reload/logic.h"
@@ -18,6 +18,7 @@
 #include "game/command.h"
 #include "game/fields.h"
 #include "game/modifiers.h"
+#include "game/server.h"
 #include "game/states.h"
 #include "game/vdata.h"
 #include "game/weapon.h"
@@ -63,7 +64,7 @@ void on_command(game::Command& c) {
     }
     const game::World& w = game::world::for_command();
     const uintptr_t pawn = w.local.entity;
-    if (!w.in_match || !w.local.valid || !pawn) {
+    if (!w.in_match || !w.local.valid || !pawn || !w.local.pawn || w.local.health <= 0) {
         timing = {};
         feature.set(Health::Waiting, "waiting for a match");
         return;
@@ -72,7 +73,8 @@ void on_command(game::Command& c) {
 
     const float sim = mem::rv<float>(pawn + f::entity::sim_time);
     const uintptr_t gun = game::weapon::active(pawn);
-    if (!timing.observe(pawn, gun, sim)) return say(gun ? "waiting for simulation timing" : "no gun in hand");
+    if (!timing.observe(w.local.pawn, gun, sim, game::server::interval()))
+        return say(gun ? "waiting for simulation timing" : "no gun in hand");
     if (!mem::rv<uint8_t>(gun + f::weapon::in_reload)) return say("not reloading; %d pressed", g_pressed);
     if (!mem::rv<uint8_t>(gun + f::weapon::can_active_reload)) return say("this gun has no active reload");
     game::modifiers::States states;

@@ -8,8 +8,12 @@ bool crosses_unit(V3 from, V3 to, float radius, V3 origin, V3 mins, V3 maxs, V3 
     const V3 a = from - origin - velocity * start;
     const V3 b = to - origin - velocity * end;
     const float len = length(b - a);
+    if (len == 0)
+        return a.x >= mins.x - radius && a.x <= maxs.x + radius &&
+               a.y >= mins.y - radius && a.y <= maxs.y + radius &&
+               a.z >= mins.z - radius && a.z <= maxs.z + radius;
     float hit = 0;
-    return len > 0 && game::ray_box(a, (b - a) * (1 / len), mins - pad, maxs + pad, &hit) && hit <= len;
+    return game::ray_box(a, (b - a) * (1 / len), mins - pad, maxs + pad, &hit) && hit <= len;
 }
 
 CastAct CastRequest::step(const CastIn& in) {

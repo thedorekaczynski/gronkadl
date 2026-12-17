@@ -16,12 +16,13 @@ SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protecte
 
 int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration) {
     namespace T = game::threats;
-    if (!(tick > 0 && duration > 2 * tick && duration < 5)) return -1;
+    if (!dangers || !(tick > 0 && duration > 2 * tick && duration < 5)) return -1;
     int pick = -1;
     for (int i = 0; i < n; ++i) {
         const auto& d = dangers[i];
         const auto* t = d.threat;
-        if (!t || !(d.earliest >= tick && d.latest >= d.earliest && d.latest <= duration - tick)) continue;
+        if (!t || t->through_invulnerable() ||
+            !(d.earliest >= tick && d.latest >= d.earliest && d.latest <= duration - tick)) continue;
         // Never consume a parry on a cast cone. These locks are confirmed
         // by the server, and the two straight attacks must already be flying.
         const bool flying = d.stage == combat::threats::Stage::Flying;
@@ -68,14 +69,21 @@ Decision decide(const combat::incoming::Danger* d, int n, const Own& own, float 
     }
     out.danger = d[pick];
     const combat::incoming::Danger& x = d[pick];
-    if (!own.known) { out.act = Act::Unknown; return out; }
+    if (!own.known || !(now > 0 && tick > 0 && own.active > 0 && x.earliest >= 0 && x.latest >= x.earliest) ||
+        !std::isfinite(now + tick + own.start + own.active + own.cooldown_end + x.latest)) {
+        out.act = Act::Unknown;
+        return out;
+    }
 
     // The hit is checked against the parry every tick from when it's queued
     // (the earliest) to its deadline (the latest): up at any of them is
     // enough. Up now and still up when it's queued: covered.
     const float up_until = own.start + own.active;
-    if (own.start <= now && up_until > now + x.earliest + tick) { out.act = Act::Covered; return out; }
-    if (pressed_at >= 0 && now - pressed_at < retry && pressed_at > own.start) { out.act = Act::Pressed; return out; }
+    if (own.start > 0 && own.start <= now && up_until > now + x.earliest + tick) { out.act = Act::Covered; return out; }
+    if (pressed_at >= 0 && pressed_at <= now && now - pressed_at < retry && pressed_at > own.start) {
+        out.act = Act::Pressed;
+        return out;
+    }
     if (now < own.cooldown_end) { out.act = Act::Cooldown; return out; }
     // A press now is up from the next tick for `active`.
     if (x.latest < tick) { out.act = Act::Late; return out; }

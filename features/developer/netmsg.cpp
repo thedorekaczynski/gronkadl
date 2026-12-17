@@ -8,12 +8,16 @@
 // descriptor.
 #include "core/clock.h"
 #include "game/fired.h"
+#include "game/kit.h"
 #include "game/netmsg.h"
 #include "game/protobuf.h"
+#include "game/properties.h"
+#include "game/world.h"
 #include "platform/events.h"
 #include "platform/probe.h"
 #include <windows.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -24,6 +28,7 @@ namespace pb = game::pb;
 
 constexpr int kKinds = (int)nm::Known::Count;
 Probe p_fired{"Net", "Bullets fired"};
+Probe p_swap{"Net", "Last Paradoxical Swap"};
 Probe p_ids{"Net", "Ids in the last second"};
 nm::Seen g_before[128];
 int g_before_n = 0;
@@ -85,6 +90,31 @@ void show(const ev::Tick& t) {
     }
     game::fired::Shot s[64];
     const int n = game::fired::recent(s, 64, now(), 5);
+    // Local shots are predicted. Only report max_range from a received
+    // ability shot whose shooter and ability both match the current kit.
+    static double last_swap = -1;
+    const auto& world = game::world::for_worker();
+    if (!world.in_match) {
+        last_swap = t.time;
+        p_swap.clear();
+    }
+    for (int i = 0; world.in_match && i < n && s[i].time > last_swap; ++i) {
+        const auto& shot = s[i];
+        if (!shot.as_bullet || shot.ability < 0 || shot.shooter < 0 || t.time - shot.time > .5) continue;
+        for (int j = 0; j < world.heroes; ++j) {
+            const auto& h = world.hero[j];
+            if (!h.handle || h.dormant || (int)(h.handle & 0x7fff) != shot.shooter) continue;
+            for (const auto& slot : h.slot) {
+                if (!slot.handle || (int)(slot.handle & 0x7fff) != shot.ability || !slot.kit ||
+                    strcmp(slot.kit->id, "citadel_ability_chrono_swap")) continue;
+                last_swap = shot.time;
+                const char* tier = slot.tiers < 0 ? "tier unknown" : slot.tiers >= 2 ? "T2+" : "before T2";
+                if (shot.range > 0 && std::isfinite(shot.range))
+                    p_swap.set("%s, fired %.1f units (%.2f m)", tier, shot.range, shot.range / game::properties::kUnitsPerMetre);
+                else p_swap.set("%s, no range reported", tier);
+            }
+        }
+    }
     int abilities = 0;
     for (int i = 0; i < n; ++i) abilities += s[i].as_bullet ? 1 : 0;   // a gun is an ability too: `ability` is always set
     if (n)

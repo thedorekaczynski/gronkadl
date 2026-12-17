@@ -18,6 +18,15 @@
 
 namespace gk::combat::guards {
 
+// Consecutive samples bounded by two observed transitions. A gap, a
+// missing state or a new pawn invalidates the interval.
+struct ProtectionRun {
+    uint32_t pawn = 0;
+    float last = 0, start = 0;
+    bool active = false;
+    int observe(uint32_t owner, float clock, float tick, bool known, bool protected_now);
+};
+
 // One of the ability's values now, by its VData name ("TornadoSpeed").
 // False when it has none.
 using Read = bool (*)(void* ctx, const char* name, float& out);

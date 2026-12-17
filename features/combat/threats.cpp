@@ -1,4 +1,5 @@
 #include "features/combat/threats.h"
+#include "features/combat/sweep.h"
 #include "core/clock.h"
 #include "game/angles.h"
 #include "game/states.h"
@@ -49,19 +50,32 @@ void fill(Danger& d, const T::Threat& t, uint32_t attacker, const Victim& v) {
 // homing (steering at the victim's chest) or straight along `dir`. The
 // first time it touches the victim, seconds from now; -1 when it doesn't
 // within `life` seconds of flight.
-float fly(V3 p, V3 dir, float speed, float radius, bool homing, float start, float life, const Victim& v) {
-    if (speed <= 0) return -1;
+float fly(V3 p, V3 dir, float speed, float radius, float tracking, float start, float life, const Victim& v) {
+    if (!(speed > 0) || !std::isfinite(speed) || !(radius >= 0) || !std::isfinite(radius)) return -1;
     life = std::min(life, kAhead - std::max(0.f, start));
-    for (float tau = 0; tau <= life; tau += kStep) {
+    if (start < 0) {
+        if (-start > life) return -1;
+        p = p + dir * (-start * speed);
+        life += start;
+        tracking += start;
+        start = 0;
+    }
+    V3 feet = feet_at(v, start);
+    if (life >= 0 && touches(p, radius, feet, v.body)) return start;
+    for (float tau = 0; tau < life; tau += kStep) {
         const float t = start + tau;
-        const V3 feet = feet_at(v, t);
-        if (t >= 0 && touches(p, radius, feet, v.body)) return t;
-        if (homing) {
+        if (tau < tracking) {
             const V3 to = chest(feet, v.body) - p;
             const float len = length(to);
             if (len > 1e-3f) dir = to * (1 / len);
         }
-        p = p + dir * (speed * kStep);
+        const float dt = std::min(kStep, life - tau);
+        const V3 end = p + dir * (speed * dt);
+        const V3 next = feet_at(v, t + dt);
+        const float hit = Sweep(p - feet, end - next, v.body, radius).first();
+        if (hit >= 0) return t + hit * dt;
+        p = end;
+        feet = next;
     }
     return -1;
 }
@@ -118,13 +132,14 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
         break;
     case T::Delivery::Homing:
         if (!picked()) return false;
-        land = fly(c.eye, c.aim, t.speed, t.size, true, t0, std::max(t.tracking, 1.f) + 1, v);
+        land = fly(c.eye, c.aim, t.speed, t.size, t.tracking > 0 ? t.tracking : kAhead,
+                   t0, std::max(t.tracking, 1.f) + 1, v);
         until = land;
         break;
     case T::Delivery::Projectile:
     case T::Delivery::Bullet: {
         life = t.speed > 0 && reach > 0 ? reach / t.speed : kAhead;
-        land = fly(c.eye, c.aim, t.speed, t.size, false, t0, life, v);
+        land = fly(c.eye, c.aim, t.speed, t.size, 0, t0, life, v);
         until = land;
         line = t.sidesteppable();
         break;
@@ -198,11 +213,11 @@ bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Dange
     } else return false;
     // An observed lock takes precedence over the instantaneous heading.
     if (p.target && p.target != v.handle) return false;
-    const bool tracking = p.tracking > 0 || (t && t->delivery == T::Delivery::Homing && t->tracking <= 0);
-    if (tracking && !p.target && angle_off(p.at, dir, chest(feet_at(v, 0), v.body)) > 35) return false;
-    const bool homing = tracking;
+    const float tracking = t && t->delivery == T::Delivery::Homing && t->tracking <= 0 ? p.life : p.tracking;
+    const bool homing = tracking > 0;
+    if (homing && !p.target && angle_off(p.at, dir, chest(feet_at(v, 0), v.body)) > 35) return false;
     const float radius = p.radius > 0 ? p.radius : (t && t->size > 0 ? t->size : 8);
-    float land = fly(p.at, dir, speed, radius, homing, 0, std::min(p.life, kAhead), v);
+    float land = fly(p.at, dir, speed, radius, tracking, 0, std::min(p.life, kAhead), v);
     if (land < 0) return false;
     if (t) land += t->after;
     if (land > kAhead) return false;

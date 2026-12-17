@@ -1,5 +1,8 @@
 # Build output (build.ps1) and local scratch.
 build/
+loader/builds/
+loader/current.ini
+loader/gk_loader.exe
 artifacts/
 .research/
 __pycache__/

@@ -28,6 +28,7 @@ void page() {
         ui::stat("Per-source limit", "%llu", (unsigned long long)s.site_drops);
         ui::stat("Overall limit", "%llu", (unsigned long long)s.global_drops);
         ui::stat("Queue full", "%llu", (unsigned long long)s.queue_drops);
+        if (s.top_drops) ui::stat("Most limited source", "%s (%llu)", s.top_source, s.top_drops);
         if (*s.last_source) ui::stat("Last limited source", "%s", s.last_source);
     }
 

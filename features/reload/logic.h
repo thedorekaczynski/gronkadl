@@ -22,7 +22,7 @@ struct Timing {
     float tick = 0;
     // The raw start identifies the reload. Its window can move when paused.
     float pressed_start = -1;
-    bool observe(uintptr_t pawn, uintptr_t weapon, float simulation);
+    bool observe(uintptr_t pawn, uintptr_t weapon, float simulation, float interval = 0);
     bool already_pressed(float start) const { return start == pressed_start; }
 };
 

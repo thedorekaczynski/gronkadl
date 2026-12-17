@@ -28,6 +28,19 @@ bool no_speed(void* ctx, const char* name, float& out) {
 }
 } // namespace
 
+GK_TEST(111, "guards: record observed protection, discard interruptions and partial windows") {
+    gd::ProtectionRun run;
+    auto sample = [&](int frame, bool on, bool known = true, uint32_t pawn = 7) {
+        return run.observe(pawn, 10 + frame / 64.f, 1.f / 64, known, on);
+    };
+    check(!sample(0, true) && !sample(1, false), "already protected at first observation");
+    check(!sample(2, true) && !sample(2, true) && !sample(3, true) && sample(4, false) == 2,
+          "count each simulation tick once through early exit");
+    check(!sample(5, true) && !sample(7, false), "missed tick discards the interval");
+    check(!sample(8, true) && !sample(9, false, false) && !sample(10, false), "unreadable state");
+    check(!sample(11, true) && !sample(12, false, true, 8), "different hero cannot complete a previous run");
+}
+
 GK_TEST(111, "guards: Dust Devil covers its trip, Stone Form its flight, each by what it grants") {
     const gd::Guard* devil = gd::find("mirage_tornado");
     const gd::Guard* stone = gd::find("citadel_ability_tengu_stone_form");

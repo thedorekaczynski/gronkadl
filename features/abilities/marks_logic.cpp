@@ -5,6 +5,8 @@
 namespace gk::abilities::marks {
 
 int owl_gap(const combat::SpiritHit& hit, int health, int maximum, float threshold_pct) {
+    if (health <= 0 || maximum <= 0 || !(threshold_pct >= 0 && threshold_pct <= 100) ||
+        !std::isfinite(hit.to_health) || hit.to_health < 0) return -1;
     const float left = health - hit.to_health;
     if (left <= 0) return 0;
     const float threshold = maximum * threshold_pct / 100.f;
@@ -27,6 +29,22 @@ bool OwlAlerts::update(int level, double time) {
     announced = level;
     said = time;
     return true;
+}
+
+bool OwlHistory::update(uint32_t handle, int level, double time) {
+    if (!handle || !std::isfinite(time)) return false;
+    Entry* oldest = entries;
+    for (auto& entry : entries) {
+        if (entry.handle == handle) {
+            if (time < entry.seen) entry.alerts = {};
+            else if (time - entry.seen > .5) entry.alerts.previous = 0;
+            entry.seen = time;
+            return entry.alerts.update(level, time);
+        }
+        if (entry.seen < oldest->seen) oldest = &entry;
+    }
+    *oldest = {handle, time, {}};
+    return oldest->alerts.update(level, time);
 }
 
 Owl owl(const combat::SpiritHit& hit, int health, int max_health, float threshold_pct, bool invulnerable,

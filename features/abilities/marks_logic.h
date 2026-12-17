@@ -4,6 +4,7 @@
 // these.
 #pragma once
 #include "features/combat/damage.h"
+#include "game/world.h"
 
 namespace gk::abilities::marks {
 
@@ -19,6 +20,13 @@ struct OwlAlerts {
     int announced = 0;
     double said = -1e9;
     bool update(int level, double time);
+};
+// Visibility can drop for one sample at map distance. A missing sample
+// hides the marker but must not reset the notification cooldown.
+struct OwlHistory {
+    struct Entry { uint32_t handle = 0; double seen = -1; OwlAlerts alerts; };
+    Entry entries[game::kMaxHeroes]{};
+    bool update(uint32_t handle, int level, double time);
 };
 struct Owl {
     bool kills = false;       // the hit takes their health and `margin`

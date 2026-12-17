@@ -66,6 +66,7 @@ void counterspell(game::Command& c) {
     namespace st = game::states;
     namespace th = combat::threats;
     if (!enabled || !spells) return spell_status.set("off");
+    if (c.defended) return spell_status.set("already defending");
     const auto& w = game::world::for_command();
     const auto& me = w.local;
     if (!w.in_match || !me.valid || !me.entity || !game::server::ready() || now() - w.time > .1)
@@ -175,6 +176,7 @@ void on_command(game::Command& c) {
                    g_parries);
     if (!c.press_key((uint64_t)held_key.wide())) return say("the press didn't write");
     g_pressed_at = now_s;
+    c.defended = true;
     ++g_presses;
     g_next_probe = 0;
     say("pressed for %s %s, landing in %.3f to %.3f s", inc::from_name(d.danger.from),

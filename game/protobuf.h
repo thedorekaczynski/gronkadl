@@ -18,6 +18,7 @@
 #include "core/mem.h"
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace gk::game::pb {
 
@@ -70,6 +71,22 @@ struct File {
     const uint8_t* data = nullptr;
     uint32_t size = 0;
     explicit operator bool() const { return data != nullptr; }
+};
+// File is a borrowed view. Keep a private copy for readers that can still
+// run during client shutdown, when the image containing the table is gone.
+class StoredFile {
+public:
+    void assign(File f) {
+        bytes_.clear();
+        if (!f || !f.size) return;
+        bytes_.resize(f.size);
+        if (!mem::read((uintptr_t)f.data, bytes_.data(), f.size)) bytes_.clear();
+    }
+    File view() const {
+        return bytes_.empty() ? File{} : File{bytes_.data(), (uint32_t)bytes_.size()};
+    }
+private:
+    std::vector<uint8_t> bytes_;
 };
 // The file `name` ("citadel_gameevents.proto") as `image` embeds it; empty
 // with `why` set when it isn't found. Also on an image mapped as data (the

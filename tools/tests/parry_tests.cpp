@@ -35,6 +35,14 @@ GK_TEST(106, "parry: Counterspell uses confirmed single impacts inside the windo
     check(pick() < 0, "missing item lock");
     d[0].selected = true;
     check(pick() == 0, "Cursed Relic in flight");
+    for (const char* id : {"upgrade_glitch", "upgrade_withering_whip", "upgrade_greater_withering_whip",
+                           "upgrade_containment", "upgrade_focus_lens", "upgrade_rupture", "upgrade_spirit_sap"}) {
+        d[0].threat = game::threats::by_id(id);
+        check(pick() == 0, "selected item inside the spell window", "%s", id);
+        d[0].selected = false;
+        check(pick() < 0, "ignore unconfirmed victim", "%s", id);
+        d[0].selected = true;
+    }
     d[1].threat = game::threats::by_id("citadel_ability_psychic_lift");
     d[1].earliest = d[1].latest = .2f;
     check(pick() == 0, "unconfirmed lift cannot displace the item");
@@ -194,6 +202,11 @@ GK_TEST(103, "parry: pressed in time, held while it can't reach, never twice") {
     d.earliest = .2f;
     d.latest = .36f;
     check(gk::parry::decide(&d, 1, own, 100, kTick, -1, .12f).act == Act::Press, "a dash in 0.2 s: press");
+    check(gk::parry::decide(&d, 1, own, 100, kTick, 600, .12f).act == Act::Press,
+          "a press before the map clock reset cannot suppress a new parry");
+    check(gk::parry::decide(&d, 1, own, 100, 0, -1, .12f).act == Act::Unknown, "missing tick prevents a press");
+    check(gk::parry::decide(&d, 1, {true, 50, .75f, NAN}, 100, kTick, -1, .12f).act == Act::Unknown,
+          "unreadable cooldown cannot count as ready");
     inc::Danger far = d;
     far.earliest = 1.2f;
     far.latest = 1.36f;

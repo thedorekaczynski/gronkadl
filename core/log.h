@@ -65,6 +65,8 @@ struct Stats {
     uint64_t global_drops;
     uint64_t queue_drops;
     char last_source[48];  // short bracketed tag, never the entire message
+    char top_source[48];
+    uint64_t top_drops;
 };
 Stats stats();
 

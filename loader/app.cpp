@@ -13,6 +13,14 @@ constexpr double kToastLife = 2.8;
 std::wstring hash12_name(const std::string& hash) { return L"gronkadl-" + sys::widen(hash.substr(0, 12)) + L".dll"; }
 
 std::wstring w(const std::string& s) { return sys::widen(s); }
+
+std::wstring stamp(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA a{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &a)) return L"-;";
+    return std::to_wstring(a.nFileSizeHigh) + L'|' + std::to_wstring(a.nFileSizeLow) + L'|' +
+           std::to_wstring(a.ftLastWriteTime.dwHighDateTime) + L'|' +
+           std::to_wstring(a.ftLastWriteTime.dwLowDateTime) + L';';
+}
 } // namespace
 
 App::~App() { stop(); }
@@ -89,18 +97,17 @@ void App::tick(double t) {
         // A build rebuilt, replaced or deleted: list and hash it again.
         if (!load.busy() && now - builds_checked_ > 1) {
             builds_checked_ = now;
-            // A build next to the loader that wasn't there before counts too.
-            std::wstring sig = sys::exists(exe_ + L"\\gronkadl.dll") ? L"dev;" : L"-;";
+            // A package creates a new directory and publishes current.ini last.
+            // None of the previously listed DLLs need change.
+            std::wstring sig = stamp(exe_ + L"\\current.ini") + stamp(exe_ + L"\\builds") +
+                               stamp(exe_ + L"\\gronkadl.dll");
             for (const BuildItem& b : builds) {
-                WIN32_FILE_ATTRIBUTE_DATA a{};
-                const bool there = GetFileAttributesExW(b.path.c_str(), GetFileExInfoStandard, &a);
-                sig += std::to_wstring(there) + L'|' + std::to_wstring(a.nFileSizeLow) + L'|' +
-                       std::to_wstring(a.ftLastWriteTime.dwLowDateTime) + L';';
+                sig += stamp(b.path);
+                if (b.b.packaged) sig += stamp(sys::parent(b.path) + L"\\build.json");
             }
-            if (!builds_seen_.empty() && sig != builds_seen_) {
+            if (sig != builds_seen_) {
                 scan_builds();
                 hash_all();
-                sig.clear();   // taken again next time, from the new list
             }
             builds_seen_ = sig;
         }

@@ -45,14 +45,16 @@ const char* blocked(const game::World& w, V3 eye, const Aim& aim, uint32_t targe
     // Check moving troopers in their own frame at the projected passage time.
     const int parts = std::clamp((int)std::ceil(aim.flight * std::sqrt(f.gravity / 8.f)), 1, 6);
     V3 from = eye;
-    for (int i = 0; i < parts; ++i) {
+    // The muzzle offset is instantaneous. Counting it as travel moves
+    // the trooper to a later position than it occupies at release.
+    for (int i = f.ahead > 0 ? -1 : 0; i < parts; ++i) {
         const double t = aim.flight * (i + 1) / parts;
         const V3 to = game::ballistics::at(f, eye, dir, t);
         for (int j = 0; j < w.units; ++j) {
             const auto& u = w.unit[j];
             if (u.kind != game::UnitKind::Trooper || !u.enemy || u.health <= 0 || u.dormant) continue;
             if (crosses_unit(from, to, f.radius, u.origin, u.mins, u.maxs, u.velocity,
-                             (float)(delay + aim.flight * i / parts), (float)(delay + t)))
+                             (float)(delay + aim.flight * std::max(i, 0) / parts), (float)(delay + t)))
                 return "Trooper in the way";
         }
         const auto seen = game::los::segment(from, to, target);

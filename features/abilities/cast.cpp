@@ -129,7 +129,7 @@ void on_command(game::Command& c) {
     const game::World& w = game::world::for_command();
     const bool manual = (GetAsyncKeyState(VK_TAB) & 0x8000) || (GetAsyncKeyState(VK_MENU) & 0x8000);
     game::abilities::Slot slots[4];
-    if (!w.in_match || !w.local.valid || !w.local.entity || !c.has_eye || !(now - w.time <= .1) ||
+    if (!w.in_match || !w.local.valid || !w.local.entity || w.local.health <= 0 || !c.has_eye || !(now - w.time <= .1) ||
         !game::abilities::signature(w.local.entity, slots)) {
         for (auto& slot : g_slot) slot = {};
         until = 0;
@@ -421,9 +421,11 @@ void on_command(game::Command& c) {
             L.color = m.color;
             L.prediction = m.prediction;
             snprintf(L.ability, sizeof L.ability, "%s", a->name);
+            L.has_point = aim.ok;
             if (aim.ok) {
-                L.has_point = true;
-                L.point = c.eye + game::forward(aim.angles) * distance(c.eye, aim.point);
+                auto marked = aim.angles;
+                if (yaw_only) marked.pitch = cam.pitch;
+                L.point = c.eye + game::forward(marked) * distance(c.eye, aim.point);
                 L.meet = aim.meet;
                 L.target_point = tg.point;
                 L.led = aim.flight >= 0;

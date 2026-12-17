@@ -44,6 +44,9 @@ double g_repeat_since = 0;
 uint64_t g_lines = 0, g_suppressed = 0, g_collapsed = 0;
 uint64_t g_site_drops = 0, g_global_drops = 0, g_queue_drops = 0;
 char g_last_source[48]{};
+struct Source { char tag[48]; uint64_t drops; };
+Source g_sources[64]{};
+Source* g_top = nullptr;
 std::atomic<uint64_t> g_bytes{0};
 
 const char* tag(Level l) {
@@ -115,6 +118,13 @@ bool to_file(Level level, const char* fmt, const char* text, double t) {
             snprintf(g_last_source, sizeof g_last_source, "%.*s", (int)(end - text - 1), text + 1);
         else
             strcpy_s(g_last_source, "Untagged");
+        for (Source& source : g_sources) {
+            if (!source.drops) strcpy_s(source.tag, g_last_source);
+            if (strcmp(source.tag, g_last_source)) continue;
+            ++source.drops;
+            if (!g_top || source.drops > g_top->drops) g_top = &source;
+            break;
+        }
         return false;
     }
     flush_repeats();
@@ -236,6 +246,8 @@ bool open(const char* folder, Limits limits) {
     g_lines = g_suppressed = g_collapsed = 0; g_bytes = 0;
     g_site_drops = g_global_drops = g_queue_drops = 0;
     g_last_source[0] = 0;
+    for (auto& source : g_sources) source = {};
+    g_top = nullptr;
     g_head = g_count = 0;
     SYSTEMTIME st; GetLocalTime(&st);
     char head[192];
@@ -255,7 +267,12 @@ void close() {
     if (!g_thread) return;
     AcquireSRWLockExclusive(&g_lock);
     flush_repeats();
-    char tail[160];
+    char tail[192];
+    if (g_top) {
+        snprintf(tail, sizeof tail, "Rate limits: %llu per source, %llu overall. Most dropped: [%s] %llu",
+                 g_site_drops, g_global_drops, g_top->tag, g_top->drops);
+        append(Level::Info, tail);
+    }
     snprintf(tail, sizeof tail, "==== session end: %llu lines, %llu dropped, %llu repeats collapsed ====",
              (unsigned long long)g_lines, (unsigned long long)g_suppressed, (unsigned long long)g_collapsed);
     append(Level::Info, tail);
@@ -325,6 +342,10 @@ Stats stats() {
     AcquireSRWLockShared(&g_lock);
     Stats s{g_lines, g_bytes.load(), g_suppressed, g_collapsed, g_site_drops, g_global_drops, g_queue_drops, {}};
     strcpy_s(s.last_source, g_last_source);
+    if (g_top) {
+        strcpy_s(s.top_source, g_top->tag);
+        s.top_drops = g_top->drops;
+    }
     ReleaseSRWLockShared(&g_lock);
     return s;
 }

@@ -141,3 +141,19 @@ GK_TEST(100, "reload: recover after a clock or weapon change") {
     check(!t.observe(1, 3, 1) && t.pressed_start == -1 && t.observe(1, 3, 1 + step), "clock reset recovers");
     check(!t.observe(4, 3, 5) && t.observe(4, 3, 5 + step), "respawn measures a new tick");
 }
+
+GK_TEST(100, "reload: gaps, a stale weapon and a respawn during the window") {
+    reload::Timing t;
+    constexpr float step = 1.f / 64;
+    constexpr reload::Window win{10, 10.5f, 10.625f};
+    t.observe(7, 12, 10.4375f);
+    check(t.observe(7, 12, win.open, step) && t.tick == step &&
+          reload::press(win, win.open + t.tick, t.tick), "four missing samples do not stretch the tick");
+    t.pressed_start = 10;
+    check(!t.observe(7, 13, win.open - step, step) && t.observe(7, 12, win.open + step, step) &&
+          t.already_pressed(10), "corrected command with another gun cannot rearm the reload");
+    check(t.observe(7 + 0x8000, 12, win.open + 2 * step, step) && !t.already_pressed(10),
+          "a new pawn serial gets its own window even if storage is reused");
+    t.pressed_start = 10;
+    check(!t.observe(0, 0, 0) && !t.already_pressed(10) && !t.tick, "losing the pawn clears its clock and press");
+}

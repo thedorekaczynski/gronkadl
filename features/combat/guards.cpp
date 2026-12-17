@@ -64,6 +64,25 @@ constexpr int kCount = int(sizeof kGuards / sizeof kGuards[0]);
 } // namespace
 
 int count() { return kCount; }
+
+int ProtectionRun::observe(uint32_t owner, float clock, float tick, bool known, bool protected_now) {
+    if (!owner || !known || !(clock > 0 && tick > 0) || !std::isfinite(clock + tick)) {
+        *this = {};
+        return 0;
+    }
+    if (owner != pawn || clock < last || clock - last > 1.5f * tick) {
+        *this = {owner, clock, 0, protected_now};
+        return 0;
+    }
+    if (clock == last) return 0;
+    last = clock;
+    if (active == protected_now) return 0;
+    active = protected_now;
+    if (active) { start = clock; return 0; }
+    const int ticks = start > 0 ? (int)std::round((clock - start) / tick) : 0;
+    start = 0;
+    return ticks;
+}
 const Guard& at(int i) { return kGuards[i < 0 ? 0 : i >= kCount ? kCount - 1 : i]; }
 
 int index_of(const char* id) {

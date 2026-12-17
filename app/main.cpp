@@ -98,11 +98,12 @@ void worker() {
             next_render_try = t0 + .5;
         }
         if (!started) { ev::startup.emit(); started = true; }
+        // Evaluate hero-scoped holds against the pawn from this update.
+        game::tick();
         binds::tick(ui::menu_visible() && ui::typing(), [](const char* path) {
             return abilities::bind_applies(path, game::world::for_worker());
         });
         config::autosave_tick();
-        game::tick();
         if (!command_installed()) command_install();   // once client.dll is in; tries once
         if (!minimap_installed()) minimap_install();   // the same, after the schema
         if (!netmsg_installed()) netmsg_install();     // once game/netmsg has looked

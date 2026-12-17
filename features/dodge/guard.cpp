@@ -27,6 +27,8 @@
 #include "game/fields.h"
 #include "game/properties.h"
 #include "game/roster.h"
+#include "game/server.h"
+#include "game/states.h"
 #include "game/world.h"
 #include "platform/events.h"
 #include "platform/notice.h"
@@ -75,6 +77,15 @@ bool any_on() {
 
 void interest(const ev::Tick&) {
     if (any_on()) game::roster::want(game::roster::Kind::Projectile);
+    static gd::ProtectionRun run;
+    static Probe observed{"Abilities", "Last invulnerability"};
+    const auto& w = game::world::for_worker();
+    const auto& local = w.local;
+    const bool known = w.in_match && local.valid && local.health > 0 && local.states.known();
+    if (run.pawn && (!known || run.pawn != local.pawn)) observed.clear();
+    const float tick = known ? game::server::interval() : 0;
+    const int ticks = run.observe(local.pawn, w.clock, tick, known, local.states.has(game::states::invulnerable));
+    if (ticks) observed.set("%s, %d ticks (%.3f s), ended at %.3f", local.hero, ticks, ticks * tick, w.clock);
 }
 GK_SUBSCRIBE(ev::tick, interest, ev::order::world);
 
@@ -153,10 +164,10 @@ void on_command(game::Command& c) {
         return;
     }
     const game::World& w = game::world::for_command();
-    if (!w.in_match || !w.local.valid || !w.local.entity) {
+    if (!w.in_match || !w.local.valid || !w.local.entity || w.local.health <= 0 || !w.local.states.known()) {
         for (int i = 0; i < kGuardSetCount; ++i) {
             report(i, false, false, false);
-            g_probe[i].set(kGuardSets[i].on ? "not in a match" : "off");
+            g_probe[i].set(kGuardSets[i].on ? "waiting for player state" : "off");
         }
         return;
     }

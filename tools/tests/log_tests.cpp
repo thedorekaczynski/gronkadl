@@ -81,10 +81,13 @@ GK_TEST(13, "log: recent messages survive a flood and drops have a cause") {
     s = log::stats();
     check(s.global_drops == 1 && s.suppressed == 500 && !s.queue_drops && !strcmp(s.last_source, "settings"),
           "overall limit is counted separately");
+    check(!strcmp(s.top_source, "values") && s.top_drops == 499, "a final unrelated drop cannot hide the flood");
     log::close();
+    check(slurp(log_file(0)).find("Most dropped: [values] 499") != std::string::npos, "session summary names the source");
     log::open(folder().c_str());
     s = log::stats();
-    check(!s.suppressed && !s.last_source[0] && log::recent(lines, 8) == 0, "new session starts clean");
+    check(!s.suppressed && !s.last_source[0] && !s.top_drops && !s.top_source[0] && log::recent(lines, 8) == 0,
+          "new session starts clean");
     log::close();
 }
 

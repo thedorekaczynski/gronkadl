@@ -62,10 +62,10 @@ const Color kNotYet = rgb(0xffd166);
 const Color kUnknown = rgb(0xb8c0cc, .8f);
 
 Probe p_marks{"Abilities", "Marks"};
+Probe p_spirit{"Abilities", "Nearest enemy spirit defense"};
 
 // Alert on entry into the buffer and immediately on crossing into lethal.
-struct Seen { uint32_t handle; marks::OwlAlerts alerts; };
-Seen g_seen[game::kMaxHeroes];
+marks::OwlHistory g_seen;
 
 // A mark: `kit`'s icon in `c`, and the value under it (null for none).
 void add(HeroMarks& m, const game::kit::Ability* kit, Color c, const char* fmt = nullptr, ...) {
@@ -163,8 +163,13 @@ void build(const game::World& w, const game::Command& c) {
     MarksLive& L = marks_live.back();
     L = {};
     L.time = now();
-    if (!w.in_match || !w.local.valid || !w.local.entity) {
-        for (auto& state : g_seen) state = {};
+    p_spirit.clear();
+    if (!w.in_match || !w.local.valid || !w.local.entity || w.local.health <= 0) {
+        g_seen = {};
+        marks_live.publish();
+        return;
+    }
+    if (!(L.time - w.time >= 0 && L.time - w.time <= .1)) {
         marks_live.publish();
         return;
     }
@@ -178,13 +183,14 @@ void build(const game::World& w, const game::Command& c) {
     const int n_ready = ready_slots(w, c, slots, armed);
     const bool any = owl_esp || owl_notify || blow_esp || snipe_esp || n_ready > 0;
     if (!any) {
-        for (auto& state : g_seen) state = {};
+        g_seen = {};
         p_marks.set("none on");
         marks_live.publish();
         return;
     }
     // What each of yours can do now; -1 / false when you don't hold it.
     const int s_owl = values::slot_of(slots, "ability_guided_arrow");
+    if (!owl_notify || s_owl < 0) g_seen = {};
     const int s_blow = values::slot_of(slots, "citadel_ability_shiv_killing_blow");
     const int s_snipe = values::slot_of(slots, "citadel_ability_hornet_snipe");
 
@@ -203,40 +209,41 @@ void build(const game::World& w, const game::Command& c) {
     float out_pct = 0;
     const bool out_known = combat::outgoing(w.local.entity, out_pct);
     int marked = 0, unknown = 0;
-    Seen next[game::kMaxHeroes]{};
+    float closest = INFINITY;
     for (int i = 0; i < w.heroes; ++i) {
         const game::Hero& h = w.hero[i];
-        if (!h.enemy || !h.alive || h.dormant || h.health <= 0 || h.max_health <= 0) continue;
+        if (!h.enemy || !h.alive || !h.takes_damage || h.dormant || h.health <= 0 || h.max_health <= 0) continue;
         HeroMarks& m = L.hero[L.n];
         m = {};
         m.handle = h.handle;
         const float dist = length(h.origin - w.local.origin);
         const uintptr_t pawn = game::ents::from_handle(h.handle);
         float resist = 0, barrier = 0;
-        const bool spirit_known = out_known && pawn && combat::resist_and_barrier(pawn, resist, barrier);
-        const bool immune = !h.states.known() || h.states.has(game::states::invulnerable) ||
-                            h.states.has(game::states::tech_invulnerable) ||
-                            h.states.has(game::states::no_incoming_damage);
+        const bool defense_known = pawn && combat::resist_and_barrier(pawn, resist, barrier);
+        const bool spirit_known = out_known && defense_known;
+        if (dist < closest) {
+            closest = dist;
+            if (defense_known)
+                p_spirit.set("%s, %.1f m, %.2f%% resist, %.1f barrier, %d HP", h.name, dist / kM, resist, barrier, h.health);
+            else p_spirit.set("%s, defense unknown", h.name);
+        }
+        const bool immune = !h.states.known() || combat::spirit_immune(h);
 
         if (blowing && dist <= blow.reach && marks::executable(h.health, h.max_health, blow.pct, immune))
             add(m, slots[s_blow].kit, kReady);
         if (owl) {
             const bool near = owl_wide || dist <= owl_range.get() * kM;
-            Seen& state = next[i];
-            state.handle = h.handle;
-            for (const Seen& prior : g_seen)
-                if (prior.handle == h.handle) { state = prior; break; }
             const bool known = spirit_known && h.states.known();
             const int gap = known ? marks::owl_gap(combat::spirit_hit(owl_dmg, out_pct, resist, barrier),
                                                    h.health, h.max_health, owl_pct) : -1;
-            const int level = marks::owl_level(gap, owl_buffer.get(), owl_ready, known, immune || combat::spirit_immune(h), near);
-            const bool alert = state.alerts.update(owl_notify ? level : 0, L.time);
+            const int level = marks::owl_level(gap, owl_buffer.get(), owl_ready, known, immune, near);
+            const bool alert = owl_notify && g_seen.update(h.handle, level, L.time);
             if (level) {
                 owl_status(m, slots[s_owl].kit, h.name[0] ? h.name : "Enemy", level, gap,
                            dist / kM, owl_distance, owl_esp, alert);
             } else if (owl_esp && near && (!spirit_known || !h.states.known())) ++unknown;
         }
-        if (sniping && !immune && !combat::spirit_immune(h) && dist <= std::min(snipe_range.get() * kM, snipe.range)) {
+        if (sniping && !immune && dist <= std::min(snipe_range.get() * kM, snipe.range)) {
             if (!spirit_known) { add(m, slots[s_snipe].kit, kUnknown, "?"); ++unknown; }
             else {
                 // The same charge the trigger fires at (snipe.cpp): body
@@ -267,7 +274,6 @@ void build(const game::World& w, const game::Command& c) {
     }
     p_marks.set("%d marked%s%s", marked, unknown ? "; spirit resist or barrier unreadable on " : "",
                 unknown ? "some" : "");
-    std::copy_n(next, game::kMaxHeroes, g_seen);
     marks_live.publish();
 }
 
@@ -309,7 +315,7 @@ void draw_marks(gfx::Renderer& r, const game::Frame& f, const MarksLive& L) {
         const game::Hero* h = nullptr;
         for (int k = 0; k < f.world->heroes; ++k)
             if (f.world->hero[k].handle == m.handle) h = &f.world->hero[k];
-        if (!h || !h->alive || h->dormant) continue;
+        if (!h || !h->enemy || !h->alive || !h->takes_damage || h->dormant || combat::spirit_immune(*h)) continue;
         const V3 top = h->has_head ? h->head + V3{0, 0, 26} : h->origin + V3{0, 0, h->maxs.z + 18};
         Point at;
         if (!game::to_screen(f, top, at) || !m.n) continue;

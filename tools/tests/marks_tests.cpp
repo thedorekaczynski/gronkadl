@@ -28,6 +28,15 @@ GK_TEST(59, "spirit damage: amplified, resisted, then the barrier") {
           "a kill needs the health and the margin");
 }
 
+GK_TEST(59, "marks: a missing Owl target retains its own cooldown") {
+    mk::OwlHistory history;
+    check(history.update(7, 1, 0) && history.update(8, 2, .1), "separate targets");
+    check(!history.update(7, 1, .8) && history.update(7, 2, 1), "lethal promotion after a visibility gap");
+    check(!history.update(7, 2, 4) && history.update(7 + 0x8000, 2, 4), "only a new serial alerts again");
+    check(history.update(7, 2, 12) && !history.update(0, 2, 13), "long gap and missing handle");
+    check(mk::owl_gap(cb::spirit_hit(200, 0, 0, 0), 100, 0, 22) < 0, "missing maximum is unknown");
+}
+
 GK_TEST(59, "marks: Guided Owl kills, or executes after the hit") {
     // 300 damage into 1000 max: 400 health dies, 520 is left at 220 = 22 %.
     const cb::SpiritHit hit = cb::spirit_hit(300, 0, 0, 0);

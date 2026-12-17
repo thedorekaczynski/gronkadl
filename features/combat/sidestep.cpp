@@ -1,20 +1,12 @@
 #include "features/combat/sidestep.h"
+#include "features/combat/sweep.h"
 #include <algorithm>
 #include <cmath>
 
 namespace gk::combat::sidestep {
 namespace {
 
-constexpr float kStep = 1 / 64.f;
 constexpr float kPi = 3.14159265f;
-
-// The least distance from `p` to the body's axis (feet to head, the radius
-// rounded at both ends), less the body's radius.
-float gap(V3 p, V3 feet, const incoming::Body& b) {
-    const float lo = feet.z + b.low + b.radius, hi = feet.z + std::max(b.low + b.radius, b.high - b.radius);
-    const V3 axis{feet.x, feet.y, std::clamp(p.z, lo, hi)};
-    return length(p - axis) - b.radius;
-}
 
 // Your feet `t` seconds from now, dashing along `dir` (zero: not dashing).
 V3 feet_at(const Me& me, const Dash& dash, V3 dir, float t) {
@@ -52,12 +44,25 @@ float room(const threats::Danger& d, const Me& me, const Dash& dash, V3 dir) {
     Dash shortest = dash;
     shortest.distance = dash.distance * (1 - std::clamp(dash.cut, 0.f, 1.f));
     const bool both = dashing && shortest.distance < dash.distance;
-    float least = 1e9f;
-    for (float t = start; t <= end; t += kStep) {
-        const V3 p = d.from + d.velocity * (t - d.launch);
-        least = std::min(least, gap(p, feet_at(me, dash, dir, t), me.body) - d.size);
-        if (both) least = std::min(least, gap(p, feet_at(me, shortest, dir, t), me.body) - d.size);
-    }
+    if (end < start) return 1e9f;
+    // Only the start and end of a dash change the relative velocity.
+    auto clearance = [&](const Dash& move) {
+        auto relative = [&](float t) {
+            return d.from + d.velocity * (t - d.launch) - feet_at(me, move, dir, t);
+        };
+        float least = 1e9f;
+        V3 a = relative(start);
+        for (float t : {move.start, move.start + move.duration, end}) {
+            if (t < start || t > end) continue;
+            const V3 b = relative(t);
+            least = std::min(least, Sweep(a, b, me.body, d.size).gap());
+            a = b;
+            if (t == end) break;
+        }
+        return least;
+    };
+    float least = clearance(dash);
+    if (both) least = std::min(least, clearance(shortest));
     return least;
 }
 

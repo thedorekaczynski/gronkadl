@@ -229,6 +229,8 @@ GK_TEST(86, "cast: moving troopers and movement during a command turn") {
     check(!blocked(780, 0, 0), "trooper behind the hero");
     check(blocked(350, 90, -300), "crossing during flight");
     check(!blocked(350, 0, 300), "trooper leaves during windup");
+    check(crosses_unit({0, 0, 40}, {100, 0, 40}, 4, {}, {-12, -12, 0}, {12, 12, 72}, {100, 0, 0}, 0, 1),
+          "overlap remains when both move together");
     float f = 1, l = 0;
     game::rebase_move(0, 90, f, l);
     check(f == 0 && std::fabs(l + 1) < .001f, "W keeps world direction through a quarter turn");

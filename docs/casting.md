@@ -37,8 +37,9 @@ a released projectile landed. A fresh press starts a new request.
 3500 units per second, gravity scale 0.2, a 24.5-unit hit radius and
 1.5 units against the world. Lead includes remaining windup and flight.
 Every active command recomputes the intercept using the latest motion.
-The marker shows where to aim, including drop and launch bias. A stop or
-turn after release can still make the shot miss.
+The marker includes drop and launch bias. With horizontal steering only,
+it keeps the camera's pitch. A stop or turn after release can still make
+the shot miss.
 
 Visible only checks the route to the predicted impact. It approximates
 the arc with up to six straight centerline traces and checks moving
