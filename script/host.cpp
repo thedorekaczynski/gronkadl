@@ -5,6 +5,7 @@
 #include "core/log.h"
 #include "core/resource_ids.h"
 #include "core/resources.h"
+#include "core/thread.h"
 #include "platform/config.h"
 #include "platform/notice.h"
 #include "lua.h"
@@ -93,7 +94,7 @@ std::vector<std::function<void()>> g_cmds;
 std::mutex g_view_mu;
 std::vector<std::shared_ptr<const View>> g_views;
 uint64_t g_views_version = 0;
-std::thread g_thread;
+StaticThread g_thread;
 std::atomic<bool> g_stop{false};
 std::string g_folder_text;
 // Set by the menu (commands, clicks, key presses) to wake the script thread
@@ -658,7 +659,7 @@ void start() {
     setup(fs::path(config::folder()) / "scripts");
     g_stop = false;
     if (!g_wake) g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    g_thread = std::thread([] {
+    g_thread.start([] {
         SetThreadDescription(GetCurrentThread(), L"gronkadl scripts");
         while (!g_stop.load()) {
             const double due = pass(now());

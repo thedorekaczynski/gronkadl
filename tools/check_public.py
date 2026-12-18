@@ -38,7 +38,13 @@ STEAM64 = re.compile(r"(?<!\d)7656119\d{10}(?!\d)")
 STEAM64_FIRST_REAL = 0x0110000100000000  # account 0 of an individual in universe 1: no real account is below it
 HISTORY = re.compile(r"\bported from\b|\bprevious (version|implementation)\b|\bold implementation\b", re.I)
 BUILD_PRODUCT = re.compile(r"\.(pdb|map|dll|exe|lib|obj|ilk|exp)$", re.I)
-SUBJECT = re.compile(r"^(feat|fix|perf|refactor|docs|test|chore|build|ci|style|revert)(\([\w./-]+\))?!?: \S")
+# "[area] What changed" or "[area, area] What changed": lowercase areas, then
+# a sentence that starts with a capital or digit and has no closing period.
+SUBJECT = re.compile(r"^\[[a-z][a-z0-9-]*(, [a-z][a-z0-9-]*)*\] [A-Z0-9].*[^.\s]$")
+SUBJECT_MAX = 80
+# This commit and its ancestors use an earlier subject format and are exempt
+# from SUBJECT. Every rule other than the subject still applies to them.
+SUBJECT_FROM = "50670d805f57f2e41ab282538f98543dcc66fd11"
 IDENTITY_OK = re.compile(r"@users\.noreply\.github\.com$", re.I)
 
 
@@ -104,16 +110,31 @@ def check_tree(deny):
     return found
 
 
-def check_message(where, message, deny):
-    found = check_text(where, message, deny)
-    subject = message.strip().splitlines()[0] if message.strip() else ""
+def check_subject(where, subject):
     if not SUBJECT.match(subject):
-        found.append(f"{where}: the subject has no conventional prefix: {subject[:80]}")
+        return [f"{where}: the subject is not \"[area] What changed\": {subject[:90]}"]
+    if len(subject) > SUBJECT_MAX:
+        return [f"{where}: the subject is over {SUBJECT_MAX} characters: {subject[:90]}"]
+    return []
+
+
+def check_message(where, message, deny, subject=True):
+    found = check_text(where, message, deny)
+    if subject:
+        found += check_subject(where, message.strip().splitlines()[0] if message.strip() else "")
     return found
+
+
+def exempt_subjects():
+    try:
+        return set(git("rev-list", SUBJECT_FROM).split())
+    except Exception:
+        return set()
 
 
 def check_commits(deny):
     found = []
+    exempt = exempt_subjects()
     log = git("log", "-z", "--format=%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B")
     for entry in log.split("\0"):
         if not entry.strip():
@@ -123,7 +144,7 @@ def check_commits(deny):
         for role, email in (("author", ae), ("committer", ce)):
             if not IDENTITY_OK.search(email):
                 found.append(f"{where}: the {role} email is not the GitHub noreply address: {email}")
-        found += check_message(where, body, deny)
+        found += check_message(where, body, deny, subject=sha not in exempt)
     return found
 
 

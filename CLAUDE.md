@@ -71,9 +71,14 @@ PR and issue titles, bodies and comments. What git ignores (`build/`,
   Claude`, `Claude-Session:`, claude.ai links. `.githooks/commit-msg` strips
   them as a backstop. It runs once a clone has `git config core.hooksPath
   .githooks`; `SKIP_HOOKS=1` skips it.
-- Subjects take a conventional prefix (`feat:`, `fix:`, `perf:`,
-  `refactor:`, `docs:`, `test:`, `chore:`) and say specifically what changed:
-  each reads as a changelog line.
+- Subjects are `[area] What changed`, at most 80 characters. The area is
+  the part of the product a user or contributor would look under: `menu`,
+  `heroes`, `esp`, `aim`, `abilities`, `dodge`, `reload`, `hud`, `scripts`,
+  `loader`, `game`, `docs`, `tests`, `tools`, `build`. Two areas are
+  `[aim, dodge]`. The sentence starts with a capital, has no closing period
+  and says what is different now ("Quitting with the DLL loaded no longer
+  aborts the game"), not the kind of change. The body, when there is one,
+  says why and what showed it.
 
 ### Copy and style
 

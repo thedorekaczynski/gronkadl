@@ -21,6 +21,11 @@
 // --standin). The host sets Local\gk-host-turn-<pid> each time it is ready
 // for the loader's next step: load the DLL (under any name), and, once the
 // host has checked it, ask it to leave.
+//
+// Last, a child copy (`gk_host.exe <dir> --exit-loaded`) loads the DLL and
+// then exits the way the game does when it quits, with the DLL still in it.
+// The exit code must be 0: the DLL's static teardown runs after Windows has
+// ended its threads and must not abort the exiting process.
 #include <d3d11.h>
 #include <dxgi.h>
 #include <tlhelp32.h>
@@ -193,6 +198,8 @@ int main(int argc, char** argv) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const std::string out = argc > 1 ? argv[1] : "host";
     const bool external = argc > 2 && !strcmp(argv[2], "--external");
+    const bool exit_loaded = argc > 2 && !strcmp(argv[2], "--exit-loaded");
+    if (exit_loaded) SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     CreateDirectoryA(out.c_str(), nullptr);
     const std::string home = out + "\\home";
     CreateDirectoryA(home.c_str(), nullptr);
@@ -214,6 +221,14 @@ int main(int argc, char** argv) {
         char name[64];
         snprintf(name, sizeof name, "Local\\gk-host-turn-%lu", GetCurrentProcessId());
         turn = CreateEventA(nullptr, FALSE, FALSE, name);
+    }
+
+    if (exit_loaded) {
+        // Loaded and running, then the process ends without an unload.
+        if (!LoadLibraryA(dll.c_str())) return 2;
+        if (!game.frames_until([&] { return !game.present_untouched(); }, 10000)) return 3;
+        game.frames(60);
+        return 0;
     }
 
     for (int round = 1; round <= 2; ++round) {
@@ -261,6 +276,26 @@ int main(int argc, char** argv) {
         const int left = drawn_pixels(after);
         if (left) printf("     %d pixels still drawn\n", left);
         check(left == 0, "nothing of ours is drawn after the unload");
+    }
+
+    if (!external) {
+        printf("-- exit with the DLL loaded\n");
+        const std::string child_out = out + "\\exit";
+        std::string cmd = std::string("\"") + exe + "\" \"" + child_out + "\" --exit-loaded";
+        STARTUPINFOA si{sizeof si};
+        PROCESS_INFORMATION pi{};
+        const bool started = CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
+        check(started, "a second stand-in game started");
+        if (started) {
+            const bool ended = WaitForSingleObject(pi.hProcess, 60000) == WAIT_OBJECT_0;
+            DWORD code = STILL_ACTIVE;
+            GetExitCodeProcess(pi.hProcess, &code);
+            if (!ended) TerminateProcess(pi.hProcess, 1);
+            printf("     exit code 0x%08lX\n", code);
+            check(ended && code == 0, "a game that quits with the DLL loaded exits cleanly");
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+        }
     }
 
     const std::string log = read_file(home + "\\logs\\gronkadl.log");

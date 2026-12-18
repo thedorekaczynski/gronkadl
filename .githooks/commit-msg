@@ -1,6 +1,7 @@
 #!/bin/sh
-# Deletes every AI-attribution line from the commit message, and fails the
-# commit when nothing is left. Enabled per clone with
+# Deletes every AI-attribution line from the commit message, fails the
+# commit when nothing is left, then runs tools/check_public.py on the message
+# (the subject format and everything internal) when Python is installed. Enabled per clone with
 #   git config core.hooksPath .githooks
 # SKIP_HOOKS=1 skips it.
 [ "$SKIP_HOOKS" = "1" ] && exit 0
@@ -15,4 +16,15 @@ if ! grep -v '^#' "$msg" | grep -q '[^[:space:]]'; then
     echo "commit-msg: message empty after stripping AI attribution" >&2
     exit 1
 fi
+
+root=$(git rev-parse --show-toplevel)
+for py in python3 python; do
+    if command -v "$py" >/dev/null 2>&1; then
+        grep -v '^#' "$msg" > "$msg.check"
+        "$py" "$root/tools/check_public.py" --message "$msg.check"
+        status=$?
+        rm -f "$msg.check"
+        exit $status
+    fi
+done
 exit 0

@@ -114,6 +114,13 @@ back), the window procedure restored, hooks disabled, threads still inside a
 hook waited for, GPU objects released, the config saved, the log closed, the
 DLL freed. A new build can then be injected into the same game.
 
+When the game quits with the DLL still loaded, none of that runs. Windows
+ends every other thread, then runs the DLL's static destructors. Worker
+threads kept in static storage are a `StaticThread` (`core/thread.h`), which
+lets go of a thread nobody joined instead of calling `std::terminate`.
+`gk_host` quits a second stand-in game with the DLL loaded and requires exit
+code 0.
+
 ## Finding things in the game, and game updates
 
 Nothing is an absolute address. Each kind of fact is found a different way,
@@ -335,7 +342,7 @@ the first forward), its place remembered.
 | | what | run |
 |---|---|---|
 | `gk_tests` | pure logic by area, plus the resolvers against the installed client | `build\gk_tests.exe <scratch> [filter]` |
-| `gk_host` | a stand-in game (a window and a D3D11 swap chain) that loads the DLL, opens the menu, unloads, and does it again, checking Present and the window procedure are restored | `build\gk_host.exe <scratch>` |
+| `gk_host` | a stand-in game (a window and a D3D11 swap chain) that loads the DLL, opens the menu, unloads, and does it again, checking Present and the window procedure are restored; then a second one that quits with the DLL loaded and must exit with code 0 | `build\gk_host.exe <scratch>` |
 | `gk_harness` | renders the menu and world features offscreen (WARP) through scripted input, against a made-up match (`tools/scene`), one PNG per state | `build\gk_harness.exe <out> [scenario]` |
 | loader shots | every loader screen and state from made-up lists, one PNG each, and the mark turning into a check, an X and back, frame by frame | `build\gk_loader.exe --shots <out> [names]` |
 | loader stand-in | the loader's way into a game, against `gk_host --external`: the copy named by its hash, `LoadLibraryW` on a remote thread, the build seen in the game's modules, the unload event, twice; the stand-in checks the overlay, the menu and a clean unload each time, and must not count as up (it has none of the game's modules) | `build\gk_loader.exe --standin <scratch>` |

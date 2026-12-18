@@ -1,5 +1,6 @@
 #include "script/net.h"
 #include "core/log.h"
+#include "core/thread.h"
 #include <windows.h>
 #include <winhttp.h>
 #include <algorithm>
@@ -20,7 +21,7 @@ std::condition_variable g_cv;
 std::deque<Job> g_queue;
 std::vector<Answer> g_done;
 uint64_t g_running_owner = 0;   // the owner of the request in flight; 0 = none
-std::thread g_thread;
+StaticThread g_thread;
 std::atomic<bool> g_stop{false};
 HINTERNET g_request = nullptr;   // the request in flight, under g_mu: stop() closes it to cancel
 
@@ -194,7 +195,7 @@ void get(uint64_t owner, uint64_t id, const std::string& host, const std::string
     }
     if (!g_thread.joinable()) {
         g_stop = false;
-        g_thread = std::thread(run);
+        g_thread.start(run);
     }
     g_queue.push_back({owner, id, host, path});
     g_cv.notify_one();
