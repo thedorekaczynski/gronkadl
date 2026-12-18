@@ -158,23 +158,25 @@ start. The hideout's own Abrams stands still.
 - [x] Dodge decisions for tracked and straight projectiles.
 - [x] Defensive ability timing for Ivy, Mirage, Calico, Pocket, Dynamo,
   Mina and Yamato.
+- [x] Ivy's binds: Stone Form and her dodge settings listen only while
+  playing Ivy, and a held bind lets go on a hero switch.
+- [x] Grey Talon's Owl alerts, assumed working until the owner checks.
 
 ### Remaining sandbox observations
 
 - [ ] Verify Violet, Baba and Nurse Harrow portraits and all four icons
   across model changes. Heroes should list only Nurse Harrow.
-- [ ] Check Ivy's held bind while switching heroes. Measure message drops
-  over a full match and identify any remaining noisy sources.
-- [ ] Confirm Grey Talon's Owl alerts at map distance with distance labels
-  on and off. Compare actual damage against equipped targets.
-- [ ] Verify model colors at different levels of cover, saved colors and
-  disable behavior. Check ground drops for both teams and confirm ESP
-  layout changes stay in the menu preview.
-- [ ] Compare the same enemy's client resistance and barrier before a
-  Spirit Resilience purchase, while owned above and below its health
-  threshold, and after a sale. Keep other items and effects fixed.
-  Offline tests supply the stats. A shop notification alone cannot
-  establish the effective resistance or its availability to the client.
+- [ ] Chams, Model style: turn it on in a match and read the `[chams]`
+  log lines. "no batches matched" means the owner field isn't the hero;
+  "a colour not ready" means a material never compiled; "none drawn" with
+  matches means the scene draw isn't reached. Then check red through a
+  wall. Also check ground drops for both teams and that ESP layout changes
+  stay in the menu preview.
+- [ ] Spirit Resilience: a recorded match shows the server applying x0.70
+  for it (x0.55 below 50 % health) and dropping it after the sale. Check
+  in a match that your own hits' damage reports arrive (Developer, Net /
+  Last Damage) and that `spirit_taken` follows a bot buying and selling it.
+- [ ] Vindicta's Assassinate misses shots it fires.
 
 ### Unconfirmed in a match
 
@@ -190,3 +192,4 @@ than the list above.
 - [ ] Movement speed readings against the game's own values.
 - [ ] Item prices against the shop.
 - [ ] Chat presets sending to everyone and to the team.
+- [ ] Message drops in the log over a full match, and the noisiest sources.
