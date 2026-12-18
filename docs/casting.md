@@ -1,6 +1,11 @@
 # Aimed abilities
 
-Choose a mode on the hero's card. Hold Alt for manual input. Tab leaves
+Heroes lists dedicated controls for Sleep Dagger, Healing Needles,
+Guided Owl, Killing Blow, Assassinate and defensive abilities. Generic
+presets stay inactive, including their saved binds. The complete hero
+roster remains available for portraits and ability icons.
+
+Choose a mode on Sleep Dagger's card. Hold Alt for manual input. Tab leaves
 upgrades to the game. A press with no hero candidate passes through so
 objectives can be targeted. A hero bind only listens while playing its
 owner. Changing heroes releases a held switch and requires a fresh press.

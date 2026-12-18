@@ -128,9 +128,12 @@ struct Parry {
     bool known = false;
     uintptr_t entity = 0;
     float start = 0;              // m_flParryStartTime (game time)
-    float active = 0;             // the VData's m_flActiveTime
+    float active = 0;             // the ability's active time or the VData default
     float cooldown_end = 0;       // m_flCooldownEnd
 };
 bool parry(uintptr_t local_pawn, Parry& out);
+// A remote cooldown does not require the local parry's active duration.
+float parry_deadline(uintptr_t pawn, float clock);
+float observed_cooldown(float clock, float start, float end, float parry_start, bool cooling);
 
 } // namespace gk::game::melee

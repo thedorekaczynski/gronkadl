@@ -229,12 +229,12 @@ Modifiers:
 
 <!-- study:citadel_ability_chrono_swap -->
 **The swap** flies as an ability bullet (3500 u/s, radius 32.4, no gravity) after its 0.15 s cast delay.
-Its target check (`CCitadel_Ability_ChronoSwap`) takes an enemy hero with no distance test; how far the
-bullet goes is the max range the server sends with each fired bullet (CMsgFireBullets `max_range`), not
-yet matched to its AbilityCastRange (25 m) or its record's m_flRange (10000).
-Tier 2 adds 13 m to the base cast range, giving 38 m without other modifiers.
-Compare shots on either side of 25 m and 38 m. A hit establishes a lower
-bound on travel. A miss alone cannot establish the projectile limit.
+Its target check takes an enemy hero without a separate distance test.
+Tier 2 adds 13 m to the 25 m base cast range. Recorded `CMsgFireBullets`
+events matched to Swap by subclass, caster and tick include `max_range`
+values of 25 m and 38 m as well as other values up to 45.11 m. None of
+the 60 matched shots reported the weapon record's 10000 units.
+The event alone does not establish the upgrade tier or item modifiers.
 
 **Cast check.** `CCitadel_Ability_ChronoSwap` refuses it while rooted (IMMOBILIZED) or chained (CHAINED), then runs the common check.
 

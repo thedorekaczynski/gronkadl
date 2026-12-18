@@ -44,6 +44,18 @@ combat::Track line(V3 p, V3 v, int n = 129) {
 
 } // namespace
 
+GK_TEST(58, "ballistics: Harrow's two magazines") {
+    game::weapon::Bullet b;
+    b.speed = 14000; b.radius = 10; b.range = 7000; b.lifetime = 2;
+    bal::Flight f;
+    check(game::weapon::flight(b, f) && f.speed == 14000 && f.radius == 10 && f.gravity == 0,
+          "normal round flies straight without a gravity lookup");
+    b.radius = 15;
+    check(game::weapon::flight(b, f) && f.radius == 15 && f.range == 7000 &&
+          std::fabs(bal::at(f, {}, {1, 0, 0}, .1).x - f.ahead - 1400) < .01,
+          "syringe keeps weapon speed with its own radius");
+}
+
 GK_TEST(58, "ballistics: the drop is the game's tick by tick") {
     bal::Flight f;
     f.speed = 3500;

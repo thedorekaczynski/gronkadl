@@ -15,6 +15,7 @@
 #include "core/base.h"
 #include "game/abilities.h"
 #include "game/modifiers.h"
+#include "game/weapon.h"
 #include <cstdint>
 
 namespace gk::game {
@@ -119,6 +120,7 @@ struct LocalPlayer {
     // The hero you are ("Haze"), kept through a hex: hexed you are still
     // Haze, wearing the rabbit (`form`). Empty until the model is known.
     char hero[24]{};
+    weapon::Clip clip = weapon::Clip::Normal;
     bool form = false;
     modifiers::States states;
 };

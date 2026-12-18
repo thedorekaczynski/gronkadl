@@ -40,7 +40,19 @@ struct Filter {
     float half_fov = 180;        // degrees: anything farther off the crosshair is left out
     bool skip_invisible = false; // leave out a hero hidden from you (INVISIBLE_TO_ENEMY)
     Immune skip_immune = Immune::Keep;   // leave out a hero this can't hurt
+    bool allies_only = false;
 };
+
+// Applied to weapon targeting only. Never change the player's saved filters.
+inline void apply_clip(Filter& f, const game::LocalPlayer& me, bool automatic) {
+    if (!automatic || me.clip == game::weapon::Clip::Normal) return;
+    f.troopers = f.orbs = false;
+    f.heroes = f.heroes && me.valid && me.health > 0 && !me.form && (me.team == 2 || me.team == 3) &&
+               me.clip == game::weapon::Clip::Needles;
+    f.allies_only = true;
+    f.enemies_only = f.skip_invisible = false;
+    f.skip_immune = Immune::Keep;
+}
 
 // A hero's states as the filter reads them. Each is false while the states
 // are unknown: a hero is never left out on a guess.

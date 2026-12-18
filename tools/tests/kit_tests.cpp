@@ -61,6 +61,22 @@ GK_TEST(60, "kit: ids are unique, every picture is inside the atlas") {
           "assets/game_art.png is the size the table says", "%ux%u", header ? be32(p + 16) : 0, header ? be32(p + 20) : 0);
 }
 
+GK_TEST(60, "kit: complete release portraits and abilities") {
+    for (const char* name : {"Nurse Harrow", "Violet", "Baba"}) {
+        const auto* hero = kit::hero_named(name);
+        check(hero && kit::hero_by_id(hero->id) == hero && inside(hero->icon) && inside(hero->card),
+              "portrait and card", "%s", name);
+        if (!hero) continue;
+        std::set<std::pair<int, int>> cells;
+        for (int i = 0; i < 4; ++i) {
+            const auto* slot = kit::signature(*hero, i);
+            if (slot && inside(slot->icon) && slot->name[0]) cells.emplace(slot->icon.x, slot->icon.y);
+        }
+        check(cells.size() == 4, "four distinct icons", "%s", name);
+    }
+    check(!kit::hero("genericperson"), "generic placeholder is excluded");
+}
+
 GK_TEST(60, "kit: Silver's werewolf form") {
     const kit::Hero* silver = kit::hero_named("silver");
     check(silver != nullptr, "Silver is found by name, any case");

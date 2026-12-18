@@ -1,4 +1,5 @@
 #include "features/abilities/settings.h"
+#include "features/abilities/bind_scope.h"
 #include <cstring>
 #include <deque>
 #include <optional>
@@ -10,6 +11,11 @@ namespace gk::abilities {
 namespace kit = game::kit;
 
 // ---- an ability's own ----
+cfg::Bool needles_allies{"abilities.ability_nurse_healing_needles.on", "Allies only while loaded", true,
+                         "Aim and Trigger use only allied heroes while Healing Needles are equipped. "
+                         "Putting the clip away restores your usual targets."};
+cfg::Bool needles_status{"abilities.ability_nurse_healing_needles.status", "Show in Keybinds", true,
+                         "Shows when Healing Needles are loaded, even without a key bind."};
 cfg::Float snipe_cone{"vindicta.silent_cone", "Target cone", 8, {.lo = 2, .hi = 40, .fmt = "%.0f\xC2\xB0"},
                       "pSilent: how far from the crosshair a target may be."};
 cfg::Bool snipe_draw{"vindicta.draw_cone", "Draw when scoped", true,
@@ -192,8 +198,12 @@ Table& table() {
         t.by_index.assign(all.size(), nullptr);
         for (size_t i = 0; i < all.size(); ++i) {
             const Own* o = own_of(all[i]);
-            if (o || (all[i].aimed() && !not_assisted(all[i])))
-                t.by_index[i] = &t.settings.emplace_back(all[i], o).assist;
+            if (o || (all[i].aimed() && !not_assisted(all[i]))) {
+                // Keep saved settings for generic presets intact. Only a dedicated
+                // control can run, appear in the menu or receive a key bind.
+                auto& row = t.settings.emplace_back(all[i], o);
+                if (dedicated(all[i].id)) t.by_index[i] = &row.assist;
+            }
         }
         return true;
     }();

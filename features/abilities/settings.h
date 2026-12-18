@@ -70,6 +70,7 @@ const Assist* assist_of(const game::kit::Ability& a);
 inline bool assisted(const game::kit::Ability& a) { return assist_of(a) != nullptr; }
 
 // ---- an ability's own ----
+extern cfg::Bool needles_allies, needles_status;
 extern cfg::Float snipe_cone;      // pSilent: degrees around the crosshair a target may be in
 extern cfg::Bool snipe_draw;       // pSilent, scoped: the cone replaces aim's FOV circle
 extern cfg::Color snipe_color;

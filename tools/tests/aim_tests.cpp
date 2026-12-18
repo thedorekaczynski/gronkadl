@@ -41,6 +41,34 @@ const Target* named(const Target* t, int n, const char* name) {
 
 } // namespace
 
+GK_TEST(60, "combat: Healing Needles target teammates for this clip only") {
+    using game::weapon::Clip;
+    using game::weapon::needle_state;
+    check(needle_state(true, 1) == Clip::Needles && needle_state(true, 0) == Clip::Normal, "equipped and stowed");
+    check(needle_state(false, 0) == Clip::Unknown && needle_state(true, 2) == Clip::Unknown, "invalid reads");
+    Match m;
+    auto& me = m.w->local;
+    Target t[64];
+    const auto targets = [&](Clip clip, bool automatic = true) {
+        Filter f;
+        f.troopers = f.orbs = true;
+        me.clip = clip;
+        combat::apply_clip(f, me, automatic);
+        return m.gather(f, t);
+    };
+    const int normal = targets(Clip::Normal);
+    check(normal > 2 && !named(t, normal, "Dynamo"), "normal clip respects ordinary filter");
+    check(targets(Clip::Needles) == 1 && named(t, 1, "Dynamo"), "only friendly heroes, no troopers or souls");
+    check(targets(Clip::Unknown) == 0, "no automatic shot on an unreadable clip");
+    check(targets(Clip::Normal) == normal && named(t, normal, "Haze"), "stowing restores enemies immediately");
+    check(targets(Clip::Needles, false) == normal, "switch off leaves filter alone");
+    me.team = 0;
+    check(targets(Clip::Needles) == 0, "unknown team cannot qualify");
+    me.team = 2;
+    me.health = 0;
+    check(targets(Clip::Needles) == 0, "no stale healing after death");
+}
+
 GK_TEST(60, "combat: who is a candidate") {
     const Match m;
     Target t[64];

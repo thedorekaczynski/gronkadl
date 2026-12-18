@@ -6,7 +6,7 @@
 //
 // For the local gun the flight is re-read from its VData, with your bullet
 // speed items and buffs put in by the game's own resolver, on the game's
-// thread, twice a second and at once for a new pawn.
+// thread, twice a second and at once for a new pawn or a magazine swap.
 #include "features/combat/forecast.h"
 #include "game/weapon.h"
 

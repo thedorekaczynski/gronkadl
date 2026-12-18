@@ -22,7 +22,22 @@ uintptr_t info_of(uintptr_t vd, const char* key) { return node_of(vd, f::weapon:
 
 bool sane(float v, float lo, float hi) { return std::isfinite(v) && v >= lo && v <= hi; }
 
+constexpr const char* kNeedles = "CCitadel_Ability_Nurse_HealingNeedles";
+
+Clip read_clip(uintptr_t pawn, uintptr_t ability) {
+    if (!pawn || !f::nurse::equipped.usable() || !f::entity::owner.usable()) return Clip::Unknown;
+    if (!ability || ents::from_handle(mem::rv<uint32_t>(ability + f::entity::owner)) != pawn)
+        return Clip::Unknown;
+    uint8_t out = 0;
+    const bool read = mem::read(ability + f::nurse::equipped, &out, sizeof out);
+    return needle_state(read, out);
+}
+
 } // namespace
+
+Clip nurse_clip(uintptr_t pawn) {
+    return pawn ? read_clip(pawn, abilities::find(pawn, kNeedles)) : Clip::Unknown;
+}
 
 uintptr_t active(uintptr_t pawn) {
     if (pawn < 0x10000) return 0;
@@ -30,6 +45,19 @@ uintptr_t active(uintptr_t pawn) {
     // the pawn's weapon services stay empty.
     abilities::Held held[abilities::kMax];
     const int n = abilities::list(pawn, held, abilities::kMax);
+    for (int i = 0; i < n; ++i) {
+        if (strcmp(held[i].cls, kNeedles)) continue;
+        const Clip mode = read_clip(pawn, held[i].entity);
+        if (mode == Clip::Unknown) return 0;
+        if (mode != Clip::Needles) break;
+        // m_NewWeaponAbility replaces the gun while the syringes are out.
+        for (int j = 0; j < n; ++j)
+            if ((!strcmp(held[j].name, "citadel_weapon_nurse_healing_needles") ||
+                 !strcmp(held[j].cls, "CCitadel_Ability_Nurse_HealingNeedleWeapon")) &&
+                ents::from_handle(mem::rv<uint32_t>(held[j].entity + f::entity::owner)) == pawn)
+                return held[j].entity;
+        return 0;
+    }
     for (int i = 0; i < n; ++i)
         if (std::strstr(held[i].cls, "PrimaryWeapon") && !std::strstr(held[i].cls, "VData")) return held[i].entity;
     return 0;
@@ -126,7 +154,7 @@ bool flight(const Projectile& p, ballistics::Flight& out, const char** why) {
         return false;
     }
     float g = 0;
-    if (!convars::get("sv_gravity", g)) {
+    if (p.gravity_scale != 0 && !convars::get("sv_gravity", g)) {
         if (why) *why = "sv_gravity unreadable";
         return false;
     }
@@ -159,7 +187,7 @@ bool flight(const Bullet& b, ballistics::Flight& out, const char** why) {
         return false;
     }
     float g = 0;
-    if (!convars::get("sv_gravity", g)) {
+    if (b.gravity_scale != 0 && !convars::get("sv_gravity", g)) {
         if (why) *why = "sv_gravity unreadable";
         return false;
     }

@@ -82,6 +82,10 @@ def inputs_of(game: Path) -> dict:
             (("pak01_dir.vpk", VPK), ("hero names", LOC_HEROES), ("ability names", LOC_ABILITIES))}
 
 
+def table_hash() -> str:
+    return hashlib.sha256(TABLE.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
+
+
 # ---- the game's text formats ----------------------------------------------------------------
 def roots(text: str) -> dict[str, str]:
     """Top-level blocks of a decompiled .vdata: name -> body."""
@@ -128,8 +132,11 @@ def c_string(s: str) -> str:
 
 # ---- the kit --------------------------------------------------------------------------------
 def released(block: str) -> bool:
-    return not (scalar(block, "m_bDisabled") == "true" or scalar(block, "m_bInDevelopment") == "true"
-                or scalar(block, "m_eHeroDevelopmentState") == "EHeroDevState_DebugOnly")
+    # A released roster entry can still carry the development flag.
+    state = scalar(block, "m_eHeroDevelopmentState")
+    if scalar(block, "m_bDisabled") == "true" or state == "EHeroDevState_DebugOnly":
+        return False
+    return state == "EHeroDevState_Release" or scalar(block, "m_bInDevelopment") != "true"
 
 
 def heroes(heroes_vdata: str) -> list[tuple[str, str]]:
@@ -393,7 +400,8 @@ def main() -> int:
         old = json.loads(MANIFEST.read_text()) if MANIFEST.is_file() else {}
         names_ok = NAMES.is_file() and NAMES.read_text(encoding="utf-8") == names_header(game / LOC_HEROES)
         if (old.get("inputs") == now and ATLAS.is_file() and TABLE.is_file() and names_ok
-                and old.get("atlas_sha256") == sha256(ATLAS)):
+                and old.get("atlas_sha256") == sha256(ATLAS)
+                and old.get("table_sha256") == table_hash()):
             print(f"PASS game art: {old['heroes']} heroes, {old['abilities']} abilities, up to date")
             return 0
         print("STALE game art: run python tools/game_art.py")
@@ -450,7 +458,7 @@ def main() -> int:
     TABLE.write_text(table(kit, cells, atlas.size, actives, [n for n, _ in drawn]), encoding="utf-8", newline="\n")
     NAMES.write_text(names_header(game / LOC_HEROES), encoding="utf-8", newline="\n")
     report = dict(
-        inputs=now, atlas_sha256=sha256(ATLAS), atlas=list(atlas.size),
+        inputs=now, atlas_sha256=sha256(ATLAS), table_sha256=table_hash(), atlas=list(atlas.size),
         heroes=len(kit), abilities=sum(len(h["abilities"]) for h in kit), items=len(actives),
         kit={h["name"]: {"abilities": [f"{ab['name']} ({ab['aim']})" for ab in h["abilities"] if not ab["form"]],
                          **{f"{f['name']} form": [f"{ab['name']} ({ab['aim']})"

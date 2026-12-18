@@ -17,6 +17,12 @@
 
 namespace gk::game::weapon {
 
+enum class Clip : uint8_t { Normal, Needles, Unknown };
+constexpr Clip needle_state(bool read, uint8_t out) {
+    return !read || out > 1 ? Clip::Unknown : out ? Clip::Needles : Clip::Normal;
+}
+Clip nurse_clip(uintptr_t pawn);
+
 struct Bullet {
     float speed = 0;            // u/s: the record's m_flBulletSpeed
     float speed_random = 0;     // the speed is drawn from [speed x (1 - this), speed]
@@ -32,8 +38,8 @@ struct Bullet {
     bool speed_is_base = true;  // the shooter's bullet speed modifiers aren't in `speed`
 };
 
-// `pawn`'s gun: the ability of class CCitadel_Ability_PrimaryWeapon_* it
-// holds, or 0.
+// The pawn's current gun, including the replacement for Healing Needles.
+// An unresolved weapon swap returns zero.
 uintptr_t active(uintptr_t pawn);
 
 // The record under `key` of `entity`'s VData (a weapon or an ability).

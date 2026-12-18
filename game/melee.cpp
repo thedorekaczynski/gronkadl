@@ -211,6 +211,27 @@ bool punch(uintptr_t pawn, Punch& out) {
     return out.known;
 }
 
+float observed_cooldown(float clock, float start, float end, float parry_start, bool cooling) {
+    if (!(clock > 0 && end > clock) || !std::isfinite(end)) return 0;
+    // The internal flag may be absent on another hero. A current cooldown
+    // interval is sufficient. Never fabricate an end from a parry animation.
+    if (start > 0 && start <= clock) return end;
+    return start == 0 && cooling && parry_start > 0 && parry_start <= clock ? end : 0;
+}
+
+float parry_deadline(uintptr_t pawn, float clock) {
+    namespace a = fields::ability;
+    if (!pawn || !a::cooldown_end.usable() || !fields::entity::owner.usable()) return 0;
+    const auto e = abilities::find(pawn, kParryClass);
+    if (!e || ents::from_handle(mem::rv<uint32_t>(e + fields::entity::owner)) != pawn) return 0;
+    const float end = mem::rv<float>(e + a::cooldown_end);
+    if (!(end > clock)) return 0;
+    const float start = a::cooldown_start.usable() ? mem::rv<float>(e + a::cooldown_start) : 0;
+    const float parry_start = fields::parry::start.usable() ? mem::rv<float>(e + fields::parry::start) : 0;
+    return observed_cooldown(clock, start, end, parry_start,
+                             a::cooling.usable() && mem::rv<uint8_t>(e + a::cooling) == 1);
+}
+
 bool parry(uintptr_t local_pawn, Parry& out) {
     out = {};
     if (!local_pawn || !fields::parry::start.usable()) return false;
@@ -219,8 +240,12 @@ bool parry(uintptr_t local_pawn, Parry& out) {
     out.entity = e;
     out.start = mem::rv<float>(e + fields::parry::start);
     out.cooldown_end = mem::rv<float>(e + fields::ability::cooldown_end);
-    const uintptr_t vd = vdata::of(e);
-    out.active = vd && fields::parry::active_time.usable() ? mem::rv<float>(vd + fields::parry::active_time) : 0;
+    if (fields::parry::active.usable())
+        out.active = mem::rv<float>(e + fields::parry::active);
+    if (!(out.active > 0 && out.active < 5)) {
+        const uintptr_t vd = vdata::of(e);
+        out.active = vd && fields::parry::active_time.usable() ? mem::rv<float>(vd + fields::parry::active_time) : 0;
+    }
     out.known = std::isfinite(out.start) && out.active > 0 && out.active < 5;
     return out.known;
 }

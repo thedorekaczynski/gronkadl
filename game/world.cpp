@@ -121,11 +121,7 @@ void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
         // The tiers bought, from the player data the server sends for everyone.
         for (abilities::Slot& s : c->slot)
             s.tiers = s.kit ? (int8_t)properties::upgrade_tiers(controller, properties::ability_id(s.kit->id)) : int8_t(-1);
-        melee::Parry parry;
-        c->parry_end = 0;
-        if (h.alive && !h.dormant && f::ability::cooling.usable() && melee::parry(e, parry) && std::isfinite(parry.cooldown_end) && parry.cooldown_end > parry.start &&
-            mem::rv<uint8_t>(parry.entity + f::ability::cooling) == 1)
-            c->parry_end = parry.cooldown_end;
+        c->parry_end = h.alive && !h.dormant ? melee::parry_deadline(e, g_build.clock) : 0;
         c->items = read_items(e, c->item);
         c->at = g_time;
     }
@@ -274,7 +270,15 @@ bool read_hero(uint32_t handle, int local_team, Hero& h) {
     if (skeleton::model_path(node, path, sizeof path))
         heroes::name_of(path, h.name, sizeof h.name, &h.known, &h.form);
     if (h.form) name_wearer(controller, h);
-    else if (h.known) remember(h);
+    else {
+        if (!h.known || !kit::hero_named(h.name)) {
+            if (const kit::Hero* k = played(controller)) {
+                snprintf(h.name, sizeof h.name, "%s", k->name);
+                h.known = true;
+            }
+        }
+        if (h.known) remember(h);
+    }
     if (!h.dormant && h.alive) read_skeleton(node, h);
     hull_points(h);
     if (!h.dormant) read_slots(handle, e, controller, h);
@@ -394,9 +398,11 @@ void read_local(uintptr_t pawn, LocalPlayer& l) {
     if (node > 0x10000 && skeleton::model_path(node, path, sizeof path) &&
         heroes::name_of(path, name, sizeof name, &known, &l.form) && known && !l.form)
         memcpy(s_hero, name, sizeof s_hero);
-    if (l.form)
+    if (l.form || !known || !kit::hero_named(s_hero))
         if (const kit::Hero* k = played(controller_of(pawn))) snprintf(s_hero, sizeof s_hero, "%s", k->name);
     memcpy(l.hero, s_hero, sizeof l.hero);
+    if (!strcmp(l.hero, "Nurse Harrow"))
+        l.clip = l.valid && l.health > 0 && !l.form ? weapon::nurse_clip(pawn) : weapon::Clip::Unknown;
 }
 
 // The states that are on: yours, then each hero's that has any.

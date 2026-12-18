@@ -143,20 +143,33 @@ start. The hideout's own Abrams stands still.
 
 ## Tasks
 
-These observations require a sandbox match. Keep each entry until the
-result has been recorded. Offline simulations alone cannot confirm it.
+Keep each sandbox observation until the result has been recorded.
+
+### Nurse Harrow and hero controls
+
+- [ ] Check Healing Needles through equip, partial reload, recast, death
+  and a hero change. The Keybinds row and allied targets must agree with
+  the loaded magazine. Confirm ordinary targeting returns on stow.
+- [ ] Compare Harrow's normal rounds and syringes against stationary,
+  crossing and stopping heroes at short and long range. Record the shot
+  speed, delay and miss direction with and without bullet speed items.
+- [ ] Check Violet, Baba and Nurse Harrow in a sandbox roster. Confirm
+  that portraits and all four ability icons survive a model change.
+  Verify that only dedicated controls appear under Heroes, including
+  when switching from a supported hero to one without a page.
 
 ### Input, prediction and diagnostics
 
-- [ ] In a separate sandbox session, compare pSilent, Steer camera and
+- [ ] For Haze's Sleep Dagger, compare pSilent, Steer camera and
   Wait for crosshair at short and long range. Check turning during fire,
   a stationary objective, Tab upgrades, repeated presses while spraying,
   a target leaving cover, a crossing trooper and a target stopping during
-  windup. Compare the last marker with the actual release direction.
+  windup. Check the marker follows movement and clears on cancellation.
+  Compare the last marker with the actual release direction.
   Include a direct shot at Bebop, a walker near an enemy and a turn
   while holding forward. Compare strict and ordinary prediction.
 - [ ] Check Active Reload across interrupted reloads and a respawn.
-  Verify the underlying cause of the intermittent missed press.
+  Include a long session and verify the cause of an intermittent missed press.
 - [ ] Check Ivy's held bind while switching heroes. Measure message
   drops over a full match and identify any remaining noisy sources.
 
@@ -176,8 +189,8 @@ result has been recorded. Offline simulations alone cannot confirm it.
 
 - [ ] Verify each [Counterspell candidate](docs/dodge.md#counterspell)
   against a real effect, including partial damage, debuffs and follow-up
-  hits. Check the parry timer on both a successful and missed parry,
-  then confirm when the next parry becomes available.
+  hits. Compare the blue enemy countdown with both a successful and
+  missed parry. Confirm it clears when the next parry becomes available.
 
 ### 3. Grey Talon
 
@@ -188,13 +201,11 @@ result has been recorded. Offline simulations alone cannot confirm it.
 
 - [ ] Confirm visible, partially obstructed and fully covered models with
   actual scene geometry, saved colors and disable behavior. Check ground
-  drops from both teams with the filter on and off.
+  drops from both teams with the filter on and off. Confirm ESP layout
+  changes only in the menu preview.
 
 ### 5. Earlier open checks
 
 - [ ] Compare spirit resistance before and after equipping a bot.
   The client stat and barrier are required for an estimate. The readings
   do not establish enemy item replication, pierce or incoming modifiers.
-- [ ] Compare Paradoxical Swap's fired max range with its 25 m cast
-  range, the 13 m upgrade and 10000-unit bullet record. Static data
-  alone cannot determine the fired value. Keep the limit unchanged.

@@ -16,6 +16,7 @@
 // The camera is never touched. What the page and overlay show is published
 // through `live` (live.h).
 #include "core/clock.h"
+#include "features/abilities/settings.h"
 #include "features/aim/feel.h"
 #include "features/aim/hand.h"
 #include "features/aim/headshots.h"
@@ -247,14 +248,16 @@ void on_command(game::Command& c) {
     const bool active = can && (c.attack() || mode == Observe);
 
     const game::Angles cam{c.pitch, c.yaw};
-    const combat::Filter flt = filter();
+    combat::Filter flt = filter();
+    combat::apply_clip(flt, w.local, abilities::needles_allies);
     combat::want(flt);
     combat::Target all[64], t[64];
     const int n_all = combat::gather(w, c.eye, cam, flt, all, 64);
     for (int k = 0; k < n_all; ++k) t[k] = all[k];
     int n = combat::sight::filter(w, t, n_all, flt.point, {visible_only, kWithout});
-    combat::backtrack::Shot shots[64];
-    n = backtrack_candidates(w, c, built, all, n_all, t, n, shots, flt.half_fov);
+    combat::backtrack::Shot shots[64]{};
+    if (!flt.allies_only)
+        n = backtrack_candidates(w, c, built, all, n_all, t, n, shots, flt.half_fov);
     L.in_fov = n;
     if (!retain) g_pick.reset();   // choose afresh every command: the closest now
     int i = g_pick.choose(t, n, active, now, {(Priority)selection.get()});

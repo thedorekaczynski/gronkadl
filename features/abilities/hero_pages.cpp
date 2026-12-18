@@ -103,7 +103,10 @@ std::span<const Extra> extras_of(const kit::Ability& a) {
     return {};
 }
 
-bool listed(const kit::Ability& a) { return assisted(a) || !extras_of(a).empty(); }
+bool needles(const kit::Ability& a) { return !strcmp(a.id, "ability_nurse_healing_needles"); }
+bool listed(const kit::Ability& a) {
+    return assisted(a) || !extras_of(a).empty() || needles(a) || combat::guards::find(a.id);
+}
 
 // ---- the card ----
 
@@ -162,6 +165,11 @@ void ability_card(const kit::Ability& a, const char* tag) {
     const int mode = s && s->mode ? s->mode->get() : 0;
     ui::push_id(a.id);
     ui::card(a.name, tag);
+    if (needles(a)) {
+        ui::toggle(needles_allies, glyph(a));
+        ui::toggle(needles_status, ui::Icon::keyboard);
+        ui::note("Load syringes with ability 3. Recast to restore normal rounds.");
+    }
     if (s) {
         ui::toggle(*s->on, glyph(a));
         if (s->aimed) aimed_gear(a, *s->aimed, mode);
@@ -236,12 +244,13 @@ void draw_hero() {
         ++nform;
     }
     std::stable_sort(cards.begin(), cards.end(), [](const Entry& x, const Entry& y) { return x.size > y.size; });
-    for (const Entry& e : cards) ability_card(*e.a, e.tag);
+    for (const Entry& e : cards)
+        if (assisted(*e.a) || !extras_of(*e.a).empty() || needles(*e.a)) ability_card(*e.a, e.tag);
     // A guard's dodge (features/combat/guards) gets a card of its own beside
     // the ability's, in the right column.
     for (const Entry& e : cards)
         if (combat::guards::find(e.a->id)) {
-            ui::column(1);
+            ui::column(assisted(*e.a) ? 1 : 0);
             dodge::guard_link_card(e.a->id);
             ui::column(-1);
             break;

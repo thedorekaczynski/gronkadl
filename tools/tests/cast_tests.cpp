@@ -179,6 +179,9 @@ GK_TEST(86, "cast: ability binds belong to the active hero") {
     check(!bind_applies("abilities.citadel_ability_tengu_stone_form.on", "Haze"), "not on Haze");
     check(!bind_applies("ivy.dodge", "") && !bind_applies("talon.owl_distance", "Ivy"), "hero options scoped");
     check(bind_applies("reload.active", "Haze"), "global setting unaffected");
+    check(!bind_applies("abilities.ability_nurse_leech_therapy.on", "Nurse Harrow"), "no hidden generic bind");
+    check(bind_applies("abilities.ability_nurse_healing_needles.on", "Nurse Harrow") &&
+          !bind_applies("abilities.ability_nurse_healing_needles.on", "Violet"), "Needles bind is hero specific");
     static cfg::Bool option{"test.bind.scope", "Scoped", false, nullptr, cfg::Detached};
     binds::Bind b{&option, 'E', binds::Mode::Hold};
     binds::step(b, true, true);

@@ -312,9 +312,14 @@ inline Offset mode{"CPlayer_ObserverServices", "m_iObserverMode", 0x48};     // 
 inline Offset target{"CPlayer_ObserverServices", "m_hObserverTarget", 0x4C}; // an entity handle
 } // namespace observer
 
-// Our own parry (its fields go to every client).
+namespace nurse {
+inline Offset equipped{"CCitadel_Ability_Nurse_HealingNeedles", "m_bNeedlesOut", 0x2554};
+} // namespace nurse
+
+// The parry ability and its active window.
 namespace parry {
 inline Offset start{"CCitadel_Ability_MeleeParry", "m_flParryStartTime", 0x16E4};
+inline Offset active{"CCitadel_Ability_MeleeParry", "m_flParryActiveTime", 0x16E8};
 inline Offset active_time{"CAbilityMeleeParryVData", "m_flActiveTime", 0x1088};
 } // namespace parry
 

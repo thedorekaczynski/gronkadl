@@ -3,6 +3,7 @@
 // is open. Settings live on Interface / HUD.
 #include "platform/binds.h"
 #include "features/abilities/bind_scope.h"
+#include "features/abilities/settings.h"
 #include "game/frame.h"
 #include "platform/events.h"
 #include "ui/hud.h"
@@ -22,12 +23,12 @@ namespace {
 void draw(gfx::Renderer&) {
     if (!keybinds.get()) return;
     const bool active_only = keybinds_active_only.get();
-    ui::PanelRow rows[binds::kMax];
+    ui::PanelRow rows[binds::kMax + 1];
     char keys[binds::kMax][24];
     int n = 0, bound = 0;
+    const auto* world = game::frame().world;
     for (const binds::Bind& b : binds::all()) {
         if (!b.target || !b.vk || n == binds::kMax) continue;
-        const auto* world = game::frame().world;
         if (!abilities::bind_applies(b.target->path(), world && world->in_match && world->local.valid ? world->local.hero : "")) continue;
         ++bound;
         const bool on = b.target->get();
@@ -37,6 +38,9 @@ void draw(gfx::Renderer&) {
                    keybinds_mode.get() ? (b.mode == binds::Mode::Hold ? "hold" : "toggle") : nullptr, on};
         ++n;
     }
+    if (abilities::needles_status && world && world->in_match && world->local.valid &&
+        world->local.health > 0 && world->local.clip == game::weapon::Clip::Needles)
+        rows[n++] = {"Healing Needles", abilities::needles_allies ? "Allies only" : "Loaded", nullptr, true};
     // While the menu is open an empty panel still shows, to be placed.
     const char* empty = !bound ? "No binds yet. Right-click a switch to add one." : "No bind is on.";
     ui::panel("Keybinds", ui::Icon::keyboard, {rows, (size_t)n}, keybinds_x, keybinds_y, empty);

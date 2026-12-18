@@ -200,7 +200,18 @@ Modifiers:
 - `modifier_nurse_healing_needles_equipped` (m_SelfModifier)
 
 <!-- study:ability_nurse_healing_needles -->
-_Not studied yet._
+**Healing clip.** The third ability's `m_bNeedlesOut` indicates whether the
+syringes are equipped. Charge progress and the key press alone do not
+establish which magazine is active. `m_NewWeaponAbility` names
+`citadel_weapon_nurse_healing_needles`. Both weapon records specify
+14000 units per second, a 7000-unit maximum range and zero gravity.
+The normal bullet has radius 10 and the syringe has radius 15.
+
+**Allies only while loaded** limits Aim and Trigger to living allied
+heroes while the healing clip is out. An unreadable clip suspends target
+selection until the next valid reading. Stowing restores the user's
+filters. **Show in Keybinds** displays the loaded state independently
+of a key assignment.
 
 <!-- /study -->
 

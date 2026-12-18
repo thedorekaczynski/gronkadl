@@ -15,13 +15,17 @@ constexpr double kMaxDelay = 1.5;
 } // namespace
 
 const Gun& local_gun(const game::World& w) {
-    static Gun g_gun;
-    static uintptr_t g_pawn = 0;
-    static double g_read_at = -1;
+    static thread_local Gun g_gun;
+    static thread_local uint32_t g_pawn = 0;
+    static thread_local game::weapon::Clip g_clip{};
+    static thread_local double g_read_at = -1;
     const double now = gk::now();
-    // Twice a second, and at once for a new pawn (a respawn, another hero).
-    if (w.local.entity == g_pawn && now < g_read_at + .5) return g_gun;
-    g_pawn = w.local.entity;
+    // A weapon swap can take more than one snapshot. Retry missing data
+    // on the next command instead of retaining a failed read for half a second.
+    if (g_gun.known && w.local.pawn && w.local.pawn == g_pawn && w.local.clip == g_clip && now >= g_read_at &&
+        now < g_read_at + .5) return g_gun;
+    g_pawn = w.local.pawn;
+    g_clip = w.local.clip;
     g_read_at = now;
     const uintptr_t weapon = w.local.entity ? game::weapon::active(w.local.entity) : 0;
     g_gun = {};

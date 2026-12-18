@@ -1,6 +1,7 @@
 // game/roster: what an entity is, from its class name, and that every class
 // it names exists in the installed client.dll.
 #include "game/roster.h"
+#include "game/melee.h"
 #include "game/world.h"
 #include "tools/tests/test.h"
 #include <string>
@@ -20,6 +21,13 @@ bool none(const char* cls) {
 } // namespace
 
 GK_TEST(90, "world: ground pickup ownership and observed parry cooldown") {
+    using melee::observed_cooldown;
+    check(observed_cooldown(100, 99, 103, 0, false) == 103, "remote cooldown without a local active duration or flag");
+    check(observed_cooldown(100, 0, 103, 99, true) == 103, "flag and observed parry when start is absent");
+    check(observed_cooldown(100, 0, 103, 0, false) == 0, "unconfirmed deadline");
+    check(observed_cooldown(100, 99, 100, 99, true) == 0, "ready even if the flag lingers");
+    check(observed_cooldown(100, 101, 105, 0, false) == 0, "clock reset does not show a future parry");
+    check(observed_cooldown(100, 99, 0, 99, true) == 0, "early cooldown cancellation");
     Unit u;
     u.kind = UnitKind::GroundOrb;
     LocalPlayer me;

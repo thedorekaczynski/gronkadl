@@ -18,6 +18,7 @@
 // player firing by hand, commands stopping, unload) releases a press it
 // holds: the worker lets go if commands stop arriving while it's down.
 #include "core/clock.h"
+#include "features/abilities/settings.h"
 #include "features/combat/gate.h"
 #include "features/combat/lead.h"
 #include "features/combat/settings.h"
@@ -111,6 +112,7 @@ void on_command(game::Command& c) {
     f.skip_invisible = skip_invisible;
     f.skip_immune = skip_invulnerable ? combat::Immune::Bullets : combat::Immune::Keep;
     f.half_fov = 45;   // only what could be under the crosshair
+    combat::apply_clip(f, w.local, abilities::needles_allies);
     combat::want(f);
     combat::Target t[64];
     game::Angles view{c.pitch, c.yaw};

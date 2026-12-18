@@ -62,6 +62,8 @@ int gather(const World& w, V3 eye, Angles view, const Filter& f, Target* out, in
         for (int i = 0; i < w.heroes; ++i) {
             const Hero& h = w.hero[i];
             if (!h.alive || h.dormant || (f.enemies_only && !h.enemy) || h.handle == w.local.pawn) continue;
+            if (f.allies_only && (!h.handle || h.enemy || h.team != w.local.team ||
+                                  h.states.has(game::states::out_of_game))) continue;
             if (f.skip_invisible && invisible(h)) continue;
             if (f.skip_immune == Immune::Bullets && bullet_immune(h)) continue;
             if (f.skip_immune == Immune::Spirit && spirit_immune(h)) continue;

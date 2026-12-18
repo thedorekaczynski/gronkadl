@@ -286,11 +286,15 @@ void reset() {
 }
 
 // Draws the world from tools/scene instead of the (absent) game, or stops.
-void esp_scene(bool on, bool full = false) {
+void esp_scene(bool on, bool full = false, bool healing = false) {
     static game::World world;
     static game::Matrix matrix;
     if (!on) { game::fake_frame(nullptr, nullptr); return; }
     scene::build(world);
+    if (healing) {
+        snprintf(world.local.hero, sizeof world.local.hero, "Nurse Harrow");
+        world.local.clip = game::weapon::Clip::Needles;
+    }
     if (full) {
         for (const char* name : {"Grey Talon", "Deadman Danny", "Wraith"}) {
             const auto* hero = game::kit::hero_named(name);
@@ -786,10 +790,19 @@ int main(int argc, char** argv) {
         {"heroes", [] { open_hero("Shiv"); B.shot("heroes-shiv"); }},
         {"hero-haze", [] { open_hero("Haze"); B.shot("hero-haze"); }},
         {"hero-playing", [] {
-            // The scene's local player is Silver: pinned first, under "Playing".
+            esp_scene(true, false, true);
+            open_hero("Nurse Harrow");
+            B.shot("hero-nurse");
+            ui::show_menu(false);
+            B.frames(16);
+            const auto loaded = B.shot("hud-needles", {0, 340, 460, 200});
             esp_scene(true);
-            open_hero("Silver");
-            B.shot("hero-silver");
+            B.frames(16);
+            const auto stowed = B.shot("hud-needles-cleared", {0, 340, 460, 200});
+            if (loaded.empty() || stowed.empty() || loaded == stowed) {
+                ++failures;
+                fprintf(stderr, "  ! Healing Needles status did not clear on a hero change\n");
+            }
             esp_scene(false);
         }},
         {"hero-owl", [] {
@@ -964,16 +977,11 @@ int main(int argc, char** argv) {
         {"hero-pages", [] {
             // Some abilities on, so both switch states and both of Assassinate's
             // modes show.
-            set("abilities.citadel_ability_hornet_sting.on", "On");
             set("abilities.citadel_ability_hornet_snipe.on", "On");
             set("abilities.citadel_ability_hornet_snipe.mode", "pSilent");
-            set("abilities.ability_werewolf_unloadgun.on", "On");
-            set("abilities.ability_werewolf_frenzy.on", "On");
-            set("abilities.ability_werewolf_frenzy.mode", "Steer camera");
             set("abilities.citadel_ability_tengu_stone_form.on", "On");
             set("abilities.ability_sleep_dagger.on", "On");
-            set("abilities.citadel_ability_shiv_dagger.on", "On");
-            for (const char* hero : {"Vindicta", "Silver", "Ivy", "Haze", "Grey Talon", "Shiv"}) {
+            for (const char* hero : {"Vindicta", "Nurse Harrow", "Ivy", "Haze", "Grey Talon", "Shiv"}) {
                 open_hero(hero);
                 B.shot(hero);
             }
@@ -1007,6 +1015,7 @@ int main(int argc, char** argv) {
             for (const ui::detail::CategoryInfo& cat : ui::detail::categories()) {
                 if (strcmp(cat.name, "Heroes")) continue;
                 for (const ui::detail::PageInfo& p : cat.pages) {
+                    if (!strcmp(p.name, "Silver") || !strcmp(p.name, "Lady Geist")) ++failures;
                     open_hero(p.name);
                     ++pages;
                     if (const float o = ui::content_overflow(); o > .5f) {
@@ -1314,6 +1323,42 @@ int main(int argc, char** argv) {
             for (auto& s : esp::spot) { s.side.reset(); s.order.reset(); }
             esp::portrait.reset();
             esp::player_name.reset();
+        }},
+        {"esp-roster", [] {
+            static game::World world;
+            static game::Matrix matrix;
+            scene::build(world);
+            const char* names[] = {"Violet", "Nurse Harrow", "Baba"};
+            for (int i = 0; i < 3; ++i) {
+                auto& h = world.hero[i == 2 ? 3 : i];
+                const auto* hero = game::kit::hero_named(names[i]);
+                if (!hero) { ++failures; return; }
+                snprintf(h.name, sizeof h.name, "%s", names[i]);
+                for (int j = 0; j < 4; ++j) {
+                    h.slot[j] = {};
+                    h.slot[j].kit = game::kit::signature(*hero, j);
+                    h.slot[j].known = true;
+                    if (!h.slot[j].kit) ++failures;
+                }
+            }
+            const auto c = scene::camera();
+            matrix = game::look(c.eye, c.pitch, c.yaw, c.fov, {(float)B.W, (float)B.H});
+            game::fake_frame(&world, &matrix);
+            esp::enemies_only.set(false);
+            esp::abilities.set(true);
+            esp::portrait.set(true);
+            esp::parry_timer.set(true);
+            ui::show_menu(false); B.frames(20);
+            const auto timer = B.shot("esp-roster");
+            world.hero[0].parry_end = 0;
+            B.frames(3);
+            if (B.shot("esp-parry-ready") == timer) {
+                ++failures;
+                fprintf(stderr, "  ! clearing a parry left the same view\n");
+            }
+            esp::parry_timer.reset(); esp::portrait.reset();
+            esp::abilities.reset(); esp::enemies_only.reset();
+            esp_scene(false);
         }},
         // ESP over the made-up match (tools/scene): what the game would show.
         {"esp", [] {
