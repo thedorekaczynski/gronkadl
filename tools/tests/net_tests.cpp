@@ -6,6 +6,7 @@
 #include "features/combat/threats.h"
 #include "features/dodge/ledger.h"
 #include "features/dodge/outcome.h"
+#include "game/command.h"
 #include "game/lagcomp.h"
 #include "game/net.h"
 #include "tools/tests/test.h"
@@ -195,6 +196,19 @@ GK_TEST(111, "dodge: a press's result from reports and states") {
     oc::states(g, T::Effect::Stun, "stunned", false, false, 50.32f);
     oc::verdict(g, line, sizeof line);
     check(strstr(line, "hit, stunned") != nullptr, "stunned in its window: hit", "%s", line);
+}
+
+GK_TEST(104, "command: a shot held back gets its press back when the hold ends") {
+    namespace cm = gk::game::command;
+    bool held = false;
+    check(!cm::press_after_hold(held, false, true), "no hold: the game's own press stands");
+    check(!cm::press_after_hold(held, true, false) && held, "held back: remembered");
+    check(!cm::press_after_hold(held, true, false) && held, "still held");
+    check(cm::press_after_hold(held, false, true) && !held, "the hold ends with the key down: pressed again");
+    check(!cm::press_after_hold(held, false, true), "only once");
+    cm::press_after_hold(held, true, false);
+    check(!cm::press_after_hold(held, false, false) && !held, "let go during the hold: nothing to give back");
+    check(!cm::press_after_hold(held, false, true), "and a later shot is yours");
 }
 
 } // namespace

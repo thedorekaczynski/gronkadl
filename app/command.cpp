@@ -46,6 +46,7 @@ long g_calls = 0, g_bound = 0, g_writes = 0, g_reverted = 0;
 bool g_stopped = false;
 double g_next_probe = 0;
 struct Written { uintptr_t entry, angles; uint32_t number; float pitch, yaw; bool live; } g_last{};
+bool g_held_back = false;   // a feature held your shot back on the last command (press_after_hold)
 
 int filter(unsigned long code) { return (code >> 30) == 3 ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH; }
 
@@ -90,6 +91,9 @@ void on_command() {
         if (wanted) {
             c.writable = !g_stopped;
             game::on_command.emit(c);
+            // A shot a feature held back fires once the hold ends, while
+            // you still hold the key: its press goes back in.
+            if (game::command::press_after_hold(g_held_back, c.released, c.attack())) c.press_attack();
             // Only rebase a player's own movement, once after the final turn.
             if (c.wrote && !c.moved && (c.forward || c.left) && game::wrap180(c.yaw - c.bound_yaw) != 0) {
                 float forward = c.forward, left = c.left;

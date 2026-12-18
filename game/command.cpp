@@ -94,6 +94,20 @@ Seam resolve(mem::Module client) {
     return s;
 }
 
+bool press_after_hold(bool& held_back, bool released, bool attack) {
+    if (released) {
+        held_back = true;
+        return false;
+    }
+    if (!attack) {
+        held_back = false;   // you let go during the hold: nothing to give back
+        return false;
+    }
+    if (!held_back) return false;
+    held_back = false;
+    return true;
+}
+
 uintptr_t newest(uintptr_t ring) {
     if (!ring) return 0;
     uintptr_t best = 0;

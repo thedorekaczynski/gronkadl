@@ -40,6 +40,14 @@ Seam resolve(mem::Module client);
 // The entry with the highest command number in a ring, or 0.
 uintptr_t newest(uintptr_t ring);
 
+// A shot held back takes its press with it: Command::hold_attack clears the
+// attack from every plane and subtick step, and with the key still down the
+// game sends only "held" from then on, while the gun fires on a press. Run
+// after every feature has had a command: true when this one should press
+// the attack again, the first command after a hold that still carries your
+// attack. `held_back` is kept from command to command. Pure.
+bool press_after_hold(bool& held_back, bool released, bool attack);
+
 } // namespace command
 
 // One command, bound for the length of one CreateMove call.
