@@ -1,7 +1,7 @@
 #pragma once
 // game/rules - the match's game rules (C_CitadelGameRules, reached through
 // its C_CitadelGameRulesProxy entity), for what every client is sent of
-// them: how long the match has been paused.
+// them: match phase, winner and pause times.
 //
 // Abilities and weapons keep their times on their own clock: the game's
 // time less every tick the match spent paused (m_nTotalPausedTicks). A
@@ -11,6 +11,14 @@
 #include <cstdint>
 
 namespace gk::game::rules {
+
+// Snapshotted with the scoreboard. Null phase means no reliable reading.
+struct Match {
+    const char* phase = nullptr;
+    int winning_team = 0;  // 0 until a playing team has won
+    int paused = -1;       // -1 when unavailable
+};
+Match match();
 
 struct Pause {
     bool known = false;

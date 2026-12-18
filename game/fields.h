@@ -271,6 +271,8 @@ inline Size size{"STeamFOWEntity", 0x60};
 } // namespace fow
 namespace rules {
 inline Offset of_proxy{"C_CitadelGameRulesProxy", "m_pGameRules", 0x5F0};
+inline Offset winning_team{"C_CitadelGameRules", "m_iWinningTeam", 0xC0};
+inline Offset game_state{"C_CitadelGameRules", "m_eGameState", 0x74};
 inline Offset minimap_mins{"C_CitadelGameRules", "m_vMinimapMins", 0x84};
 inline Offset minimap_maxs{"C_CitadelGameRules", "m_vMinimapMaxs", 0x90};
 inline Offset paused_ticks{"C_GameRules", "m_nTotalPausedTicks", 0x30};

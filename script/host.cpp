@@ -57,6 +57,7 @@ constexpr Example kExamples[] = {
     {"world-radar.lua", GK_RES_SCRIPT_RADAR},
     {"dynamo-ult.lua", GK_RES_SCRIPT_DYNAMO},
     {"chat-presets.lua", GK_RES_SCRIPT_CHAT},
+    {"more-birds.lua", GK_RES_SCRIPT_BIRDS},
     {"lethal-dagger.lua", GK_RES_SCRIPT_DAGGER},
 };
 

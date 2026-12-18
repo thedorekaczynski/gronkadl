@@ -13,6 +13,7 @@
 // OBS_MODE_NONE, so someone who merely sees you is never counted; free
 // roaming watches no one; you are never counted.
 #pragma once
+#include "game/rules.h"
 #include <cstddef>
 #include <cstdint>
 
@@ -50,6 +51,7 @@ struct Snapshot {
     double time = 0;             // gk::now() of the read
     int count = 0;
     Player player[kMax];         // slot order
+    rules::Match match;
     int watchers = 0;            // how many are watching_you
 };
 

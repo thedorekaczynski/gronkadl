@@ -95,7 +95,7 @@ target_include_directories(gk_luau PRIVATE ${GK_LUAU}/VM/src)
 # scripts may call (script/host.h). Reads the game's players; draws nothing
 # itself (features/scripts replays what scripts draw).
 add_library(gk_script STATIC
-  script/vm.cpp script/header.cpp script/json.cpp script/net.cpp script/store.cpp script/host.cpp script/api.cpp)
+  script/vm.cpp script/header.cpp script/json.cpp script/net.cpp script/store.cpp script/host.cpp script/steam.cpp script/api.cpp)
 target_link_libraries(gk_script PUBLIC gk_platform gk_luau winhttp)
 
 add_library(gk_ui STATIC

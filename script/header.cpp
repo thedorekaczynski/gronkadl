@@ -44,6 +44,7 @@ constexpr Kind kKinds[] = {
     {Perm::GameWorld, "game.world", false},
     {Perm::GameAbilities, "game.abilities", false},
     {Perm::ChatSend, "chat.send", false},
+    {Perm::SteamName, "steam.name", false},
     {Perm::GameStats, "game.stats", false},
 };
 
@@ -80,12 +81,13 @@ std::string describe(const Permission& p) {
     case Perm::NetGet: return "Read data from " + p.arg + " over HTTPS";
     case Perm::DrawHud: return "Draw panels on the game screen";
     case Perm::Notify: return "Show notifications";
-    case Perm::GamePlayers: return "See who is in your match: names, Steam ids, heroes and stats, and your own";
+    case Perm::GamePlayers: return "See match progress, the winner and player names, Steam IDs, heroes and stats";
     case Perm::Store: return "Keep its own data on this PC between sessions";
     case Perm::GameWorld: return "See where heroes, crates and Sinner's Sacrifices are, and where you are and look";
     case Perm::GameAbilities:
         return "See each hero's abilities as your game has them (cooldowns, charges and their numbers) and where that hero is";
     case Perm::ChatSend: return "Send chat messages in your match, as you, to everyone or your team";
+    case Perm::SteamName: return "Read and change your public Steam display name across all games";
     case Perm::GameStats:
         return "See each hero's stats and items as your game has them (spirit power, resists, barrier, fire rate, "
                "the items they hold) and how much of your spirit damage each enemy took";

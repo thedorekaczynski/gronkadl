@@ -23,11 +23,12 @@ enum class Perm : unsigned char {
     NetGet,       // net.get <host>: HTTPS GET to that one host
     DrawHud,      // draw.hud: panels on the game screen
     Notify,       // notify: the menu's notices
-    GamePlayers,  // game.players: who is in the match (names, Steam ids, heroes, stats), and you
+    GamePlayers,  // game.players: scoreboard, match phase, pause and winner
     Store,        // store: its own data, kept between sessions
     GameWorld,    // game.world: where heroes, crates and Sinner's Sacrifices are, and where you are and look
     GameAbilities, // game.abilities: each hero's abilities the client has, their cooldowns and numbers, and where the hero is
     ChatSend,     // chat.send: chat lines in the match, sent as you
+    SteamName,    // steam.name: read and change your Steam display name
     GameStats,    // game.stats: each hero's stats (spirit power, resists, barrier...), items, and the spirit damage formula
 };
 

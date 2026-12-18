@@ -1718,6 +1718,8 @@ int main(int argc, char** argv) {
             B.shot("scripts-page-radar");
             go("Scripts", "Met before");
             B.shot("scripts-page-met");
+            go("Scripts", "More Birds");
+            B.shot("scripts-page-birds");
             // A key on a script's button: right-click it, the Key chip, a key.
             go("Scripts", "Chat presets");
             {

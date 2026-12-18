@@ -2,6 +2,7 @@
 #include "core/clock.h"
 #include "core/log.h"
 #include "core/mem.h"
+#include "game/enums.h"
 #include "game/entities.h"
 #include "game/fields.h"
 #include <atomic>
@@ -9,6 +10,24 @@
 
 namespace gk::game::rules {
 namespace {
+
+struct Phase {
+    enums::Value value;
+    const char* name;
+};
+Phase phases[] = {
+    {{"EGameState_", "Init", 1}, "init"},
+    {{"EGameState_", "WaitingForPlayersToJoin", 2}, "waiting"},
+    {{"EGameState_", "HeroSelection", 3}, "hero_selection"},
+    {{"EGameState_", "MatchIntro", 4}, "intro"},
+    {{"EGameState_", "WaitForMapToLoad", 5}, "loading"},
+    {{"EGameState_", "PreGameWait", 6}, "pregame"},
+    {{"EGameState_", "GameInProgress", 7}, "playing"},
+    {{"EGameState_", "PostGame", 8}, "postgame"},
+    {{"EGameState_", "PostGame_PlayOfTheGame", 9}, "highlight"},
+    {{"EGameState_", "Abandoned", 10}, "abandoned"},
+    {{"EGameState_", "End", 11}, "end"},
+};
 
 std::atomic<uint32_t> g_proxy{0};
 std::atomic<double> g_next_walk{0};
@@ -38,6 +57,29 @@ uintptr_t proxy() {
 }
 
 } // namespace
+
+Match match() {
+    namespace f = fields::rules;
+    if (!f::of_proxy.usable() || !f::game_state.usable()) return {};
+    const uintptr_t px = proxy();
+    const uintptr_t r = px ? mem::rv<uintptr_t>(px + f::of_proxy) : 0;
+    int state = 0;
+    if (r < 0x10000 || !mem::read(r + f::game_state, &state, sizeof state)) return {};
+    Match m;
+    for (const auto& phase : phases)
+        if (phase.value.usable() && state == phase.value.get()) {
+            m.phase = phase.name;
+            break;
+        }
+    if (!m.phase) return {};
+    uint8_t paused = 0;
+    if (f::paused.usable() && mem::read(r + f::paused, &paused, sizeof paused) && paused <= 1) m.paused = paused;
+    if (f::winning_team.usable()) {
+        const int team = mem::rv<int>(r + f::winning_team);
+        if (team == 2 || team == 3) m.winning_team = team;
+    }
+    return m;
+}
 
 Pause pause() {
     namespace f = fields::rules;

@@ -1,6 +1,7 @@
 // What a script's Lua can call. docs/scripting.md is the reference for it;
 // this file keeps the same order: always there (print, time, fmt, json, ui),
 // then what needs a permission (hud, notify, net, game, store).
+#include "script/steam.h"
 #include "script/json.h"
 #include "script/net.h"
 #include "script/runner.h"
@@ -1206,6 +1207,52 @@ int l_game_me(lua_State* L) {
     return 1;
 }
 
+int l_game_phase(lua_State* L) {
+    need(L, Perm::GamePlayers, "game.phase");
+    lua_pushstring(L, game::players::acquire_for_scripts().match.phase);
+    return 1;
+}
+
+int l_game_match(lua_State* L) {
+    need(L, Perm::GamePlayers, "game.match");
+    const auto m = game::players::acquire_for_scripts().match;
+    if (!m.phase) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 3);
+    lua_pushstring(L, m.phase);
+    lua_setfield(L, -2, "phase");
+    if (m.paused >= 0) {
+        lua_pushboolean(L, m.paused);
+        lua_setfield(L, -2, "paused");
+    }
+    if (m.winning_team) {
+        lua_pushinteger(L, m.winning_team);
+        lua_setfield(L, -2, "winning_team");
+    }
+    return 1;
+}
+
+int l_steam_name(lua_State* L) {
+    need(L, Perm::SteamName, "steam.name");
+    char name[256]{};
+    if (steam::read_name(name)) lua_pushstring(L, name);
+    else lua_pushnil(L);
+    return 1;
+}
+
+int l_steam_set_name(lua_State* L) {
+    need(L, Perm::SteamName, "steam.set_name");
+    size_t n = 0;
+    const char* text = luaL_checklstring(L, 1, &n);
+    const char* error = steam::set_name({text, n});
+    lua_pushboolean(L, !error);
+    if (!error) return 1;
+    lua_pushstring(L, error);
+    return 2;
+}
+
 int l_game_in_match(lua_State* L) {
     need(L, Perm::GamePlayers, "game.in_match");
     const auto& s = game::players::acquire_for_scripts();
@@ -1728,8 +1775,10 @@ void install_api(Runner& r) {
     lua_pushcfunction(L, l_notify, "notify");
     lua_setglobal(L, "notify");
     lib(L, "net", {{"get", l_net_get}});
+    lib(L, "steam", {{"name", l_steam_name}, {"set_name", l_steam_set_name}});
     lib(L, "chat", {{"say", l_chat_say}, {"team", l_chat_team}, {"ready", l_chat_ready}});
-    lib(L, "game", {{"players", l_game_players}, {"me", l_game_me}, {"in_match", l_game_in_match}, {"world", l_game_world},
+    lib(L, "game", {{"players", l_game_players}, {"me", l_game_me}, {"in_match", l_game_in_match}, {"phase", l_game_phase},
+                    {"match", l_game_match}, {"world", l_game_world},
                     {"view", l_game_view}, {"abilities", l_game_abilities}, {"spirit_hit", l_game_spirit_hit}});
     lib(L, "store", {{"get", l_store_get}, {"set", l_store_set}, {"keys", l_store_keys}, {"append", l_store_append},
                      {"tail", l_store_tail}});

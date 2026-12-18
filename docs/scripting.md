@@ -95,9 +95,10 @@ script invalid (its row in the Library says which line).
 | `notify` | `notify()`: the menu's notices | Show notifications |
 | `store` | `store.*`: its own data, kept between sessions | Keep its own data on this PC between sessions |
 | `net.get <host>` | `net.get()` to that host, over HTTPS | Read data from `<host>` over HTTPS |
-| `game.players` | `game.players()`, `game.me()`, `game.in_match()`: the scoreboard | See who is in your match: names, Steam ids, heroes and stats, and your own |
+| `game.players` | `game.players()`, `game.me()`, `game.in_match()`, `game.phase()`, `game.match()` | See match progress, the winner and player names, Steam IDs, heroes and stats |
 | `game.world` | `game.world()`, `game.view()`: positions of you, heroes, crates and Sinner's Sacrifices | See where heroes, crates and Sinner's Sacrifices are, and where you are and look |
 | `game.abilities` | `game.abilities()`: each hero's four abilities, their cooldowns, charges and numbers, and where the hero is | See each hero's abilities as your game has them (cooldowns, charges and their numbers) and where that hero is |
+| `steam.name` | `steam.name()` and `steam.set_name(text)` | Read and change your public Steam display name across all games |
 | `chat.send` | `chat.say()`, `chat.team()`, `chat.ready()`: lines in the match chat, sent as you | Send chat messages in your match, as you, to everyone or your team |
 | `game.stats` | `stats` and `items` on you and each hero in `game.world()`, `spirit_taken` on each enemy, and `game.spirit_hit()` | See each hero's stats and items as your game has them (spirit power, resists, barrier, fire rate, the items they hold) and how much of your spirit damage each enemy took |
 
@@ -444,12 +445,67 @@ past that the call returns `false`. The game sends one line a second from
 every script together, only in a match, and drops a line still waiting
 after 5 seconds (outside a match, nothing is sent).
 
+## Steam display name
+
+With `--@permission steam.name`, a script can change the public display name of
+the account currently playing. This affects your whole Steam profile and
+persists after you turn the script off. Your login name stays the same.
+
+- `steam.name()` returns the current display name or `nil` if unavailable.
+- `steam.set_name(text)` returns `true` when it sends a request or the name
+  already matches. Otherwise it returns `false, reason`. Use valid UTF-8,
+  1 to 32 characters and at most 127 bytes. Blank names and control codes
+  are rejected. All scripts share one change per minute.
+
+Steam can reject or delay a change. Read the name back later to check it.
+The call uses the running Steam client. If its Friends interface changes,
+these functions can become unavailable.
+
+```lua
+local ok, why = steam.set_name("Early Bird")
+if ok then
+    timer.after(4, function() print(steam.name()) end)
+else
+    print(why)
+end
+```
+
 ## The game: `game`
 
 ### Players (`game.players`)
 
 `game.players()` → a list of everyone on the scoreboard; `game.me()` → your
 own entry, or `nil`; `game.in_match()` → whether you're in a match.
+
+### Match state (`game.players`)
+
+`game.phase()` returns a string from the table below. `game.match()` returns
+a table with that same `phase`, plus `paused` (a boolean when known) and
+`winning_team` (a team number to compare with `game.me().team` when a winner
+is known). Both calls return `nil` when the rules are unavailable or the
+phase is unknown. They use the scoreboard snapshot, updated four times a second.
+
+| Phase | Meaning |
+|---|---|
+| `init`, `waiting` | Initializing or waiting for players. |
+| `hero_selection`, `intro` | Picking heroes or watching the introduction. |
+| `loading`, `pregame` | Waiting for the map or for play to start. |
+| `playing` | Play is in progress. Check `paused` separately. |
+| `postgame`, `highlight` | Results or the play of the game. Both can occur in one match. |
+| `abandoned`, `end` | Abandonment or the terminal state. Neither alone proves a win. |
+
+```lua
+local match, me = game.match(), game.me()
+if match and match.winning_team and me and me.playing then
+    print(match.winning_team == me.team and "Won" or "Lost")
+end
+```
+
+To run once per finish, remember seeing `playing` and clear that flag on the
+first `postgame` or `highlight` reading. See More Birds for a complete example.
+A missing reading or disconnect alone does not mean the game finished.
+
+### Player fields
 
 | Field | |
 |---|---|
@@ -738,6 +794,7 @@ Each is a worked example; each is off until you turn it on.
 | File | Shows how to |
 |---|---|
 | `clock.lua` | The smallest useful script: a setting, a key with `on_key`, a panel, `hud.visible`, centring with `hud.font_height`. Start here. |
+| `more-birds.lua` | Change your Steam name once when a match you played reaches postgame, or with **Rename now**. The script checks the result after four seconds. |
 | `chat-presets.lua` | `chat.say` and `chat.team`: four lines, each with a key and who it goes to, built in a loop of cards; a button per line; `ui.stat` for what happened. |
 | `crypto.lua` | Fetch JSON from an API on a schedule with back-off; a resizable panel whose layout is measured with `hud.text_width` and follows its size; graphs with times; a full readout on hover, its rows built once per answer instead of every draw. |
 | `met-before.lua` | Record people across matches and accounts in the store; a log line per match; combine several finds into one notice; a list panel that pulses; keep a match across a reload with `on_unload`. |

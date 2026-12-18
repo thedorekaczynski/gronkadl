@@ -5,6 +5,7 @@
 #include "script/host.h"
 #include "script/net.h"
 #include "script/store.h"
+#include "script/steam.h"
 #include "script/vm.h"
 #include "game/hits.h"
 #include "game/items.h"
@@ -80,7 +81,7 @@ GK_TEST(95, "script header: fields and permissions") {
     check(script::from_text("game.world", p) && p.kind == script::Perm::GameWorld && script::to_text(p) == "game.world",
           "game.world reads and writes back");
     check(script::from_text("net.get Example.ORG", p) && script::to_text(p) == "net.get example.org", "hosts are lower-cased");
-    for (const char* t : {"net.get example.org", "draw.hud", "notify", "game.players", "store", "game.world", "game.abilities"}) {
+    for (const char* t : {"net.get example.org", "draw.hud", "notify", "game.players", "store", "game.world", "game.abilities", "steam.name"}) {
         script::Permission q;
         check(script::from_text(t, q) && !script::describe(q).empty() && script::describe(q) != "?", t, "no plain words");
     }
@@ -265,6 +266,9 @@ GK_TEST(96, "script host: turning on, settings, requests, errors") {
 
     write(dir / "plain.lua",
           "--@name Plain\n"
+          "print(pcall(steam.set_name, ''))\n"
+          "print(pcall(game.match))\n"
+          "print(pcall(game.phase))\n"
           "ui.card('Things')\n"
           "local on = ui.toggle('on', 'Switch', true, 'help text')\n"
           "ui.slider('speed', 'Speed', 5, {min = 1, max = 10, step = 1, format = '%.0f u'})\n"
@@ -306,6 +310,9 @@ GK_TEST(96, "script host: turning on, settings, requests, errors") {
     check(plain && plain->state == script::State::Running && plain->on, "turned on, a script asking for nothing runs", "%s",
           plain ? plain->error.c_str() : "missing");
     if (plain) {
+        check(output_has(*plain, "game.match needs a permission") && output_has(*plain, "game.phase needs a permission"),
+              "match state needs the players permission");
+        check(output_has(*plain, "--@permission steam.name"), "a name change needs permission");
         check(output_has(*plain, "loaded\ttrue\tSlow\t1,234,567.89\t915.12B\t[1,2,{\"a\":true}]"), "its top level ran with the API",
               "%s", plain->output.empty() ? "" : plain->output.back().c_str());
         check(output_has(*plain, "date\ttrue\t10\ttrue"), "time.date: nil is now, and the format is kept");
@@ -1135,5 +1142,65 @@ GK_TEST(99, "script host: game.stats, items, the spirit damage formula and icon 
     game::properties::publish(values);
     game::World empty;
     game::world::publish(empty);
+    script::step(now());
+}
+
+GK_TEST(99, "script host: More Birds changes once at postgame") {
+    using script::steam::valid_name;
+    check(valid_name("5,294,817,603,941,852 more birds") && valid_name("\xF0\x9F\x90\xA6"), "ASCII and UTF-8 names");
+    check(!valid_name("") && !valid_name("  ") && !valid_name("a\nb") && !valid_name({"a\0b", 3}) &&
+          !valid_name("\xFF") && !valid_name(std::string(33, 'x')), "reject malformed or long names");
+    const fs::path dir = fs::path(folder()) / "scripts-birds";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    fs::copy_file(fs::path(GK_SOURCE_DIR) / "scripts/more-birds.lua", dir / "birds.lua", ec);
+    static std::string saved;
+    static int changes;
+    saved.clear();
+    changes = 0;
+    script::steam::fake([](char* out, const char* desired) {
+        if (desired) { saved = desired; ++changes; }
+        if (out) strcpy_s(out, 256, saved.c_str());
+        return true;
+    });
+    write(dir / "phase.lua", R"(--@name Phase
+--@permission game.players
+timer.every(0.2, function()
+    local m = game.match()
+    if not m then assert(game.phase() == nil) return end
+    assert(m.phase == game.phase())
+    if m.phase == "postgame" then
+        assert(m.winning_team == 2 and m.paused == false)
+    elseif m.phase == "playing" then
+        assert(m.paused and m.winning_team == nil)
+    end
+end)
+)");
+    static game::players::Snapshot snap;
+    snap.count = 1;
+    snap.player[0].local = snap.player[0].playing = true;
+    game::players::fake(&snap);
+    script::start_manual(dir.string());
+    run_host(.2);
+    script::turn_on("birds.lua");
+    script::turn_on("phase.lua");
+    const char* phases[] = {"postgame", "playing", "abandoned", "postgame", "playing", nullptr, "postgame", "highlight"};
+    for (const char* phase : phases) {
+        snap.match = {phase, phase && !strcmp(phase, "postgame") ? 2 : 0, phase && !strcmp(phase, "playing") ? 1 : 0};
+        run_host(1);
+    }
+    run_host(3.5);
+    auto v = view_of("birds.lua");
+    const auto phase_view = view_of("phase.lua");
+    check(phase_view && phase_view->state == script::State::Running && !phase_view->errors, "match snapshot agrees with phase");
+    check(saved.size() == 32 && saved.find(" more birds") == 21 && saved[0] >= '1' && saved[0] <= '9' &&
+          std::count(saved.begin(), saved.end(), ',') == 5, "full length bird name");
+    check(v && !v->errors && changes == 1 && output_has(*v, saved.c_str()) && v->output.size() == 1,
+          "one verified rename after play, none when loaded during results",
+          "%s", v ? v->error.c_str() : "missing");
+    check(script::steam::set_name("Too soon") && changes == 1, "cooldown covers other scripts too");
+    script::steam::fake(nullptr);
+    game::players::fake(nullptr);
     script::step(now());
 }

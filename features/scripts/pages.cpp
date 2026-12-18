@@ -46,6 +46,7 @@ PermLook look_of(Perm p) {
     case Perm::GameWorld: return {ui::Icon::map, "World"};
     case Perm::GameAbilities: return {ui::Icon::wand, "Abilities"};
     case Perm::ChatSend: return {ui::Icon::comments, "Chat"};
+    case Perm::SteamName: return {ui::Icon::users, "Steam name"};
     case Perm::GameStats: return {ui::Icon::gauge, "Stats"};
     }
     return {ui::Icon::code, "?"};

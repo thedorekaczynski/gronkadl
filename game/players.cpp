@@ -23,7 +23,7 @@ Triple<Snapshot> g_out;
 Triple<Snapshot> g_scripts;   // the same snapshots, for the script thread
 double g_next = 0;
 uint64_t g_serial = 0;
-bool g_empty = true;   // the last snapshot published had nobody in it
+bool g_empty = true;   // no players or match state in the last snapshot
 Probe p_players{"Game", "Players"};
 
 // The camera on the pawn the controller has now. Its hero pawn only when
@@ -113,7 +113,8 @@ void tick(double now, uintptr_t you) {
         }
     s.serial = ++g_serial;
     s.time = now;
-    g_empty = s.count == 0;
+    s.match = rules::match();
+    g_empty = s.count == 0 && !s.match.phase;
     g_scripts.back() = s;
     g_scripts.publish();
     g_out.publish();
@@ -127,6 +128,7 @@ void clear(double now) {
     s.count = s.watchers = 0;
     s.serial = ++g_serial;
     s.time = now;
+    s.match = {};
     g_empty = true;
     g_scripts.back() = s;
     g_scripts.publish();
