@@ -229,9 +229,27 @@ void callout(Tone tone, const char* fmt, ...) {
     paragraph(mix(p.muted, col, .45f), buf);
 }
 
+// A value wider than the room beside the label goes on its own line under
+// it, at the card's full width, so it is never cut short in a narrow card.
 static void stat_impl(const char* label, Color ink, const char* value) {
-    const float vw = std::min(g.lay.w * .6f, tw(value, F_Value) + 2);
-    RowSpec s{label}; s.ctrl_w = vw; s.kind = 's';
+    const float vw = tw(value, F_Value) + 2;
+    RowSpec s{label};
+    s.kind = 's';
+    if (vw > g.lay.w * .6f) {
+        const float line = font_h(F_Value);
+        s.stacked = true;
+        s.height = M().row_h + line + 4;
+        RowOut o;
+        if (!row(s, o)) return;
+        const float y = o.row.b() - line - 6;
+        const bool cut = R().text_fit({o.row.x, y}, value, A(ink), F_Value, o.row.w);
+        if (cut && o.hovered && !g.tip_set) {
+            snprintf(g.tip, sizeof g.tip, "%s", value);
+            g.tip_owner = o.id; g.tip_anchor = o.row; g.tip_set = true;
+        }
+        return;
+    }
+    s.ctrl_w = std::min(g.lay.w * .6f, vw);
     RowOut o;
     if (!row(s, o)) return;
     const float y = o.row.y + (o.row.h - font_h(F_Value)) * .5f;

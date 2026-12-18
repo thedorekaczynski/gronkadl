@@ -1157,13 +1157,14 @@ GK_TEST(99, "script host: More Birds changes once at postgame") {
     fs::copy_file(fs::path(GK_SOURCE_DIR) / "scripts/more-birds.lua", dir / "birds.lua", ec);
     static std::string saved;
     static int changes;
-    saved.clear();
+    saved = "Old Name";
     changes = 0;
-    script::steam::fake([](char* out, const char* desired) {
+    static const script::steam::Fake fake = [](char* out, const char* desired) {
         if (desired) { saved = desired; ++changes; }
         if (out) strcpy_s(out, 256, saved.c_str());
         return true;
-    });
+    };
+    script::steam::fake(fake);
     write(dir / "phase.lua", R"(--@name Phase
 --@permission game.players
 timer.every(0.2, function()
@@ -1178,8 +1179,10 @@ timer.every(0.2, function()
 end)
 )");
     static game::players::Snapshot snap;
+    snap = {};
     snap.count = 1;
     snap.player[0].local = snap.player[0].playing = true;
+    snap.player[0].steam_id = 76561190000000001ull;
     game::players::fake(&snap);
     script::start_manual(dir.string());
     run_host(.2);
@@ -1200,6 +1203,61 @@ end)
           "one verified rename after play, none when loaded during results",
           "%s", v ? v->error.c_str() : "missing");
     check(script::steam::set_name("Too soon") && changes == 1, "cooldown covers other scripts too");
+
+    // The page keeps the earlier name for the account, and putting it back
+    // sends it and records the change.
+    int back = -1;
+    if (v && v->box)
+        for (size_t i = 0; i < v->box->widgets.size(); ++i)
+            if (v->box->widgets[i]->kind == script::Widget::Button && v->box->widgets[i]->label == "Put the old name back")
+                back = (int)i;
+    check(back >= 0 && v && v->box, "the page has the put-back button");
+    script::steam::fake(fake);   // a fresh minute between changes
+    if (back >= 0) script::click(v->box, back);
+    run_host(.5);
+    check(saved == "Old Name" && changes == 2, "put back restores the first name", "%s", saved.c_str());
+
+    // The settings shape the preview: six digits, no commas, its own format.
+    if (v && v->box) {
+        auto set = [&](const char* key, const char* text) {
+            script::Widget* w = v->box->find(key);
+            if (w && w->var) w->var->parse(text);
+        };
+        set("digits", "6");
+        set("sep", "false");
+        set("format", "{n} birds");
+        run_host(.2);
+        std::string next;
+        {
+            std::lock_guard lk(v->box->mu);
+            for (size_t i = 0; i < v->box->widgets.size(); ++i)
+                if (v->box->widgets[i]->key == "next") next = v->box->stats[i];
+        }
+        bool six = next.size() == 12 && next.compare(6, 6, " birds") == 0;
+        for (size_t i = 0; i < 6 && six; ++i) six &= next[i] >= '0' && next[i] <= '9';
+        check(six, "the name settings shape the preview", "%s", next.c_str());
+    }
+
+    // Turning them off flushes the store: a record per account and one log
+    // line per change.
+    script::turn_off("phase.lua");
+    script::turn_off("birds.lua");
+    run_host(.3);
+    script::Store s(dir / "data" / "birds");
+    std::string error;
+    const bool loaded = s.load(error);
+    const nlohmann::json* rec = s.get("account:76561190000000001");
+    check(loaded && rec && (*rec)["original"] == "Old Name" && (*rec)["changes"] == 2 &&
+              (*rec)["name"] == "Old Name" && s.get("last_account") && *s.get("last_account") == "76561190000000001",
+          "the account keeps its original, change count and newest name", "%s", error.c_str());
+    std::vector<nlohmann::json> rows;
+    const bool tailed = s.tail("names", 5, rows, error);
+    const std::string bird = rows.size() > 0 ? rows[0]["to"].get<std::string>() : std::string();
+    check(tailed && rows.size() == 2 && rows[0]["account"] == "76561190000000001" && rows[0]["from"] == "Old Name" &&
+              rows[0]["why"] == "after a match" && rows[0]["ok"] == true && bird.size() == 32 &&
+              rows[1]["to"] == "Old Name" && rows[1]["from"] == bird && rows[1]["why"] == "put back",
+          "the log has the match change and the put back", "%zu", rows.size());
+
     script::steam::fake(nullptr);
     game::players::fake(nullptr);
     script::step(now());

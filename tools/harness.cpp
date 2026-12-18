@@ -531,12 +531,28 @@ void seed_script_data(const std::filesystem::path& dir) {
         {"days", {{today, {{"matches", 2}, {"seconds", 3720}, {"kills", 21}, {"deaths", 9}, {"assists", 17}, {"souls", 83900},
                            {"best", best}}}}},
     };
+    json birds = {
+        {"last_account", me},
+        {"account:" + me, {{"first", t - 60 * day}, {"original", "nightowl"}, {"changes", 7},
+                           {"name", "4,182,771,093,560,214 more birds"}, {"at", t - 2 * 3600}}},
+        {"account:" + alt, {{"first", t - 30 * day}, {"original", "owl_two"}, {"changes", 3},
+                            {"name", "8,733,101,449,025,616 more birds"}, {"at", t - 5 * day}}},
+    };
+    const json names = nlohmann::json::array({
+        {{"at", t - 5 * day}, {"account", alt}, {"from", "owl_two"}, {"to", "8,733,101,449,025,616 more birds"}, {"why", "after a match"}, {"ok", true}},
+        {{"at", t - 2 * 3600}, {"account", me}, {"from", "3,640,518,927,301,885 more birds"},
+         {"to", "4,182,771,093,560,214 more birds"}, {"why", "after a match"}, {"ok", true}},
+    });
+    std::string log;
+    for (const auto& row : names) log += row.dump() + "\n";
     std::error_code ec;
     std::string error;
     std::filesystem::create_directories(dir / "data" / "met-before", ec);
     std::filesystem::create_directories(dir / "data" / "session", ec);
     script::write_atomic(dir / "data" / "met-before" / "store.json", met.dump(1), error);
     script::write_atomic(dir / "data" / "session" / "store.json", session.dump(1), error);
+    script::write_atomic(dir / "data" / "more-birds" / "store.json", birds.dump(1), error);
+    script::write_atomic(dir / "data" / "more-birds" / "logs" / "names.jsonl", log, error);
 }
 
 // Every shipped script installed into an empty folder (as on a first run),

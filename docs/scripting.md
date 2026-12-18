@@ -794,7 +794,7 @@ Each is a worked example; each is off until you turn it on.
 | File | Shows how to |
 |---|---|
 | `clock.lua` | The smallest useful script: a setting, a key with `on_key`, a panel, `hud.visible`, centring with `hud.font_height`. Start here. |
-| `more-birds.lua` | Change your Steam name once when a match you played reaches postgame, or with **Rename now**. The script checks the result after four seconds. |
+| `more-birds.lua` | Change your Steam name after a match you played (any match, a win or a loss), with the format, digits and wait as settings and **Rename now** and **Put the old name back** as buttons. A `store` record per Steam account keeps its original name and count; `store.append` logs each change and **Show history** prints the newest with `store.tail`. |
 | `chat-presets.lua` | `chat.say` and `chat.team`: four lines, each with a key and who it goes to, built in a loop of cards; a button per line; `ui.stat` for what happened. |
 | `crypto.lua` | Fetch JSON from an API on a schedule with back-off; a resizable panel whose layout is measured with `hud.text_width` and follows its size; graphs with times; a full readout on hover, its rows built once per answer instead of every draw. |
 | `met-before.lua` | Record people across matches and accounts in the store; a log line per match; combine several finds into one notice; a list panel that pulses; keep a match across a reload with `on_unload`. |
