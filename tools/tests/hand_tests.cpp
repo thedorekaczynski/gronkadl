@@ -111,7 +111,7 @@ GK_TEST(63, "aim: a new target keeps where the hand is") {
           "%.2f then %.2f", a.yaw, b.yaw);
 }
 
-// feel.h: the page's two settings. Every Smoothing value has to be a turn
+// feel.h: every smoothing value has to be a turn
 // you can tell from its neighbours, arrive, and never overshoot.
 GK_TEST(63, "aim: each Smoothing value is its own turn") {
     check(!feel_of(0, false).smooth && !feel_of(0, true).smooth, "Off sends the shot straight on, with or without the hand");

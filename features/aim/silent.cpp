@@ -6,11 +6,9 @@
 //   2. the target aim keeps (pick) and, per engagement, whether its head is
 //      allowed (headshots),
 //   3. Observe stops here: it shows what it would do and never writes;
-//   4. pSilent writes only commands that carry an attack: the
-//      angle to the point, straight on with Smoothing off, or stepped by the
-//      hand with the attack held back until the turn arrives (feel.h);
-//   5. between shots: the hand's offset is walked back over ordinary
-//      commands, so the submitted angle never snaps home in one command.
+//   4. pSilent decides once per shot whether to aim at or beside the
+//      target (shot.h). The profile controls the turn to either point.
+//   5. On release the hand walks its offset back to the camera.
 // There's no aim key: while aim is on, a shot is what engages it (Observe
 // shows its pick all the time).
 // The camera is never touched. What the page and overlay show is published
@@ -23,15 +21,18 @@
 #include "features/aim/live.h"
 #include "features/aim/pick.h"
 #include "features/aim/settings.h"
+#include "features/aim/shot.h"
 #include "features/combat/backtrack.h"
 #include "features/combat/gate.h"
 #include "features/combat/lead.h"
 #include "features/combat/sight.h"
 #include "features/combat/targets.h"
 #include "game/command.h"
+#include "game/fields.h"
 #include "game/lagcomp.h"
 #include "game/los.h"
 #include "game/server.h"
+#include "game/weapon.h"
 #include "platform/events.h"
 #include "platform/probe.h"
 #include <windows.h>
@@ -44,9 +45,15 @@ namespace {
 // All game thread.
 Picker g_pick;
 Hand g_hand;
+ShotChance g_chance;
 HeadshotLimit g_heads;
 Live g_live;
-struct Last { uint32_t number = 0; bool wrote = false; game::Angles angles{}; int tick = 0; } g_last;
+struct Last {
+    uint32_t number = 0;
+    int tick = 0;
+    bool wrote = false, held = false;
+    game::Angles angles{};
+} g_last;
 combat::backtrack::Hold g_hold;
 Probe p_back{"Aim", "Backtrack"};
 
@@ -104,8 +111,15 @@ int backtrack_candidates(const game::World& w, const game::Command& c, int tick,
     return n;
 }
 
-// The feel from the two settings that shape it (feel_of, in feel.h).
-Feel feel() { return feel_of(smoothing.get(), humanize.get()); }
+bool aim_for_hit(const game::World& w, int percent) {
+    uintptr_t gun = 0;
+    uint32_t shots = 0;
+    if (percent > 0 && percent < 100 && game::fields::weapon::shot_number.usable()) {
+        gun = game::weapon::active(w.local.entity);
+        if (gun && !mem::read(gun + game::fields::weapon::shot_number, &shots, sizeof shots)) gun = 0;
+    }
+    return g_chance.hit(percent, gun, shots, HeadshotLimit::system_random);
+}
 
 combat::Filter filter() {
     combat::Filter f;
@@ -164,7 +178,8 @@ bool write(game::Command& c, game::Angles a) {
     // stroke. Settling home after the key is up, and turning while a shot is
     // held, write angles too, and drew the hand following your own mouse.
     if (c.attack()) g_live.stroke(g_live.time, d.pitch, d.yaw);
-    g_last = {c.number, true, a, c.tick};
+    g_last.wrote = true;
+    g_last.angles = a;
     return true;
 }
 
@@ -179,20 +194,30 @@ void on_command(game::Command& c) {
     const double now = gk::now();
     if (c.ability_input) {
         g_hand.reset();
+        g_chance.reset();
         g_pick.reset();
         g_hold.clear();
-        g_last = {c.number, false, {}, c.tick};
+        g_last = {c.number, c.tick};
         g_live.has_point = g_live.locked = false;
         g_live.state = "Using an ability";
         g_live.time = now;
         return publish();
     }
-    // The same command again (a backup): replay what was written, don't step.
-    if (c.number == g_last.number) {
+    // The same command again (a backup): replay what was written, don't
+    // step. Observe and Off write nothing, so there's nothing to replay.
+    const bool observe = mode == Observe;
+    if (c.number == g_last.number && !observe && enabled) {
+        if (g_last.held) c.hold_attack();
         if (g_last.wrote) c.set_angles(g_last.angles.pitch, g_last.angles.yaw);
         if (g_last.tick != c.tick) c.set_tick(g_last.tick);
         return;
     }
+    const int selected = profile.get();
+    const int percent = hit_chance(selected).get();
+    const Feel f = feel_of(smoothing_for(selected), humanize.get());
+    if (observe || !f.smooth) g_hand.reset();
+    if (observe || !enabled || !c.attack()) g_chance.reset();
+    if (observe) g_hold.clear();
     g_last = {c.number};
     // A moved shot's bullet is judged by each command's tick until it lands.
     const int built = c.tick;
@@ -207,7 +232,6 @@ void on_command(game::Command& c) {
     L.target[0] = 0;
     L.lead_time = -1;
     L.lead_why = "no target";
-    const Feel f = feel();
 
     if (!enabled) {
         feature.set(Health::Off);
@@ -220,6 +244,8 @@ void on_command(game::Command& c) {
     const game::World& w = game::world::for_command();
     if (!w.in_match || !c.has_eye) {
         feature.set(Health::Waiting, "not in a match");
+        g_chance.reset();
+        g_hand.reset();
         g_pick.reset();
         L.state = "Not in a match";
         return publish();
@@ -245,7 +271,7 @@ void on_command(game::Command& c) {
     const char* gate = "";
     const bool can = combat::can_act(&gate);
     // Engaged while firing (the attack as the game saw it in this command).
-    const bool active = can && (c.attack() || mode == Observe);
+    const bool active = can && (c.attack() || observe);
 
     const game::Angles cam{c.pitch, c.yaw};
     combat::Filter flt = filter();
@@ -282,10 +308,14 @@ void on_command(game::Command& c) {
     // the target's path a tick at a time, jumps and falls included. The point
     // itself when either is unknown.
     V3 aim_at = tg.point;
-    float bias = 0;
+    V3 shift = shot.offset;
+    float bias = 0, bullet_radius = 0;
     if (i >= 0) {
         const combat::Gun& gun = combat::local_gun(w);
-        if (gun.known) bias = gun.vertical_bias;
+        if (gun.known) {
+            bias = gun.vertical_bias;
+            bullet_radius = gun.flight.radius;
+        }
         L.lead_why = gun.known ? "" : gun.why;
         combat::Lead ld;
         if (shot.ok) {
@@ -295,6 +325,7 @@ void on_command(game::Command& c) {
             L.lead_point = tg.point;
         } else if (gun.known && combat::lead(w, tg, c.eye, gun.flight, ld)) {
             aim_at = ld.aim;
+            shift = ld.meet - tg.point;
             L.lead_time = (float)ld.time;
             L.lead_point = ld.meet;
         } else {
@@ -309,6 +340,10 @@ void on_command(game::Command& c) {
     L.head_rate = g_heads.achieved();
     L.engagements = g_heads.engagements();
 
+    if (observe) {
+        L.state = !can ? gate : i < 0 ? (covered ? covered : g_pick.why()) : "Observing: would aim here";
+        return publish();
+    }
     if (!active) {
         settle(c, now, f);
         L.state = L.phase[0] ? "Settling back" : can ? "Waiting for a shot" : gate;
@@ -322,14 +357,6 @@ void on_command(game::Command& c) {
         L.state = covered ? covered : g_pick.why();
         return publish();
     }
-    if (mode == Observe) {
-        L.state = "Observing: would aim here";
-        return publish();
-    }
-    if (!c.attack()) {
-        L.state = "Waiting for a shot";
-        return publish();
-    }
     game::Angles solve;
     // The game raises the shot by the gun's vertical aim bias: aim that much lower.
     const bool solved = game::angles_to(c.eye, aim_at, solve);
@@ -340,10 +367,30 @@ void on_command(game::Command& c) {
         L.state = "The point is outside the game's pitch range";
         return publish();
     }
+    const bool hit = aim_for_hit(w, percent);
+    Miss miss;
+    float tolerance = radius_of(tg, c.eye);
+    if (!hit) {
+        if (!miss.plan(c.eye, tg.lo + shift, tg.hi + shift, bullet_radius, g_chance.side())) {
+            g_hand.reset();
+            L.locked = false;
+            L.state = "No clear side for a miss";
+            return publish();
+        }
+        solve.yaw = miss.yaw();
+        tolerance = miss.margin() * .5f;
+        L.point = c.eye + game::forward({solve.pitch - bias, solve.yaw}) * distance(c.eye, aim_at);
+    }
     game::Angles out = solve;
     if (f.smooth) {
         out = g_hand.toward(cam, solve, tg.handle, now, f);
-        if (g_hand.hold(out, solve, radius_of(tg, c.eye), now, f) && c.hold_attack()) ++L.holds;
+        if (g_hand.hold(out, solve, tolerance, now, f) && c.hold_attack()) {
+            g_last.held = true;
+            ++L.holds;
+        }
+        // The hand has a time limit. A timeout mustn't fire into the box
+        // during a deliberate miss.
+        if (!hit && !c.released && !miss.clear(out.yaw)) out = solve;
         L.phase = g_hand.phase();
     } else {
         g_hand.reset();
@@ -361,8 +408,8 @@ void on_command(game::Command& c) {
         g_last.tick = c.tick;
     }
     ++L.writes;
-    if (limit_heads) g_heads.observe(tg.head);
-    L.state = c.released ? "Turning; holding fire" : f.smooth ? "Aiming" : "Aiming (direct)";
+    if (limit_heads && hit && !c.released) g_heads.observe(tg.head);
+    L.state = c.released ? "Turning; holding fire" : !hit ? "Deliberate miss" : f.smooth ? "Aiming" : "Aiming (direct)";
     publish();
 }
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat);

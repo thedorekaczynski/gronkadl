@@ -650,6 +650,47 @@ int main(int argc, char** argv) {
 
     const std::vector<Scenario> list = {
         {"aim", [] { go("Combat", "Aim", "General"); B.shot("aim"); }},
+        {"aim-profiles", [] {
+            go("Combat", "Aim", "General");
+            B.click(B.center("Backtrack", 't'));
+            if (!aim::backtrack) {
+                ++failures;
+                fprintf(stderr, "  ! Backtrack missing or unavailable on Combat / Aim\n");
+            }
+            aim::backtrack.reset();
+            const auto choose = [](int key) {
+                const Rect r = B.item("Profile", 'c');
+                B.click({r.r() - 20, r.center().y});
+                B.key(key); B.key(VK_RETURN);
+                B.move({4, 4}, 20);
+            };
+            const auto edit = [](const char* value) {
+                const Rect r = B.item("Hit chance");
+                B.click({r.r() - 16, r.y + 13});
+                B.type(value); B.key(VK_RETURN);
+                B.move({4, 4}, 20);
+            };
+            choose(VK_UP);
+            edit("42");
+            fits("Aim"); B.shot("aim-legit");
+            choose(VK_DOWN);
+            edit("91");
+            B.shot("aim-aggressive");
+            choose(VK_UP);
+            if (aim::profile != aim::Legit || aim::legit_chance != 42 || aim::aggressive_chance != 91) {
+                fprintf(stderr, "  ! switching smoothing profiles lost a hit chance\n");
+                ++failures;
+            }
+            aim::mode.set(aim::Observe);
+            B.frames(20); B.shot("aim-observe");
+            aim::mode.reset();
+            aim::profile.reset();
+            aim::legit_chance.reset();
+            aim::aggressive_chance.reset();
+            esp_scene(true);
+            B.frames(18); fits("Aim in a match"); B.shot("aim-in-match");
+            esp_scene(false);
+        }},
         {"hover", [] { go("Combat", "Aim", "General"); B.move(B.center("Visible only")); B.frames(12); B.shot("hover"); }},
         {"tooltip", [] { go("Combat", "Aim", "General"); B.move(B.center("Visible only")); B.frames(45); B.shot("tooltip"); }},
         {"gear", [] { go("Visuals", "Players", "ESP"); B.click(B.center("Box", 'g')); B.frames(20); B.shot("gear"); }},

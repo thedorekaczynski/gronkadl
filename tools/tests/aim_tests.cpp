@@ -4,6 +4,7 @@
 #include "features/aim/feel.h"
 #include "features/aim/headshots.h"
 #include "features/aim/pick.h"
+#include "features/aim/shot.h"
 #include "features/combat/targets.h"
 #include "tools/scene.h"
 #include "tools/tests/test.h"
@@ -40,6 +41,58 @@ const Target* named(const Target* t, int n, const char* name) {
 }
 
 } // namespace
+
+GK_TEST(62, "aim: hit chance draws once per shot") {
+    aim::ShotChance chance;
+    static int draws;
+    draws = 0;
+    auto roll = []() -> uint32_t { return ++draws % 2 ? 0x7fffffffu : 0x80000000u; };
+    check(!chance.hit(0, 1, 7, roll) && chance.hit(100, 1, 7, roll) && !draws,
+          "never and always need no weapon data or randomness");
+    bool held = true;
+    for (int i = 0; i < 64; ++i) held &= chance.hit(50, 1, 7, roll);
+    check(held && draws == 1, "waiting to align cannot reroll the shot");
+    check(!chance.hit(50, 1, 8, roll) && draws == 2, "next bullet draws again even during a burst");
+    check(!chance.hit(50, 0, 0, roll) && !chance.hit(50, 1, 8, roll) && draws == 2,
+          "losing and recovering the counter keeps the decision");
+    check(chance.hit(50, 2, 8, roll) && draws == 3, "weapon swap starts a new shot");
+    chance.reset();
+    check(!chance.hit(50, 0, 0, roll) && !chance.hit(50, 0, 0, roll) && draws == 4,
+          "without a counter one draw covers the press");
+    chance.reset();
+    check(chance.hit(50, 0, 0, roll) && draws == 5, "releasing fire ends that press");
+}
+
+GK_TEST(62, "aim: hit chance selects deliberate misses") {
+    aim::ShotChance chance;
+    static uint32_t sample;
+    auto roll = []() -> uint32_t { return sample; };
+    bool percentages = true;
+    for (int percent = 0; percent <= 100; ++percent) {
+        int hits = 0;
+        for (uint32_t i = 0; i < 100; ++i) {
+            sample = uint32_t(((2ull * i + 1) << 32) / 200);
+            hits += chance.hit(percent, 1, i, roll);
+        }
+        percentages &= hits == percent;
+    }
+    check(percentages, "each slider value selects its share of 100 evenly spaced rolls");
+
+    aim::Miss miss;
+    const V3 eye{40, -20, 10}, half{18, 24, 40}, pad{5, 5, 5};
+    bool clear = true;
+    for (int yaw = -180; yaw <= 180; yaw += 5) {
+        for (int side : {-1, 1}) {
+            const V3 center = eye + game::forward({0, (float)yaw}) * 400;
+            const V3 lo = center - half, hi = center + half;
+            clear &= miss.plan(eye, lo, hi, pad.x, side) && !miss.clear((float)yaw);
+            const float near_edge = miss.yaw() - side * miss.margin() * .5f;
+            clear &= miss.clear(near_edge) && !game::ray_box(eye, game::forward({0, near_edge}), lo - pad, hi + pad);
+        }
+    }
+    check(clear, "both miss directions clear the projectile-expanded box even at the smoothing tolerance");
+    check(!miss.plan(eye, eye - half, eye + half, 5, 1), "inside the target there is no clear side");
+}
 
 GK_TEST(60, "combat: Healing Needles target teammates for this clip only") {
     using game::weapon::Clip;

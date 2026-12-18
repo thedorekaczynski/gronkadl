@@ -1,3 +1,5 @@
+#include "features/aim/settings.h"
+#include "features/aim/feel.h"
 #include "platform/binds.h"
 #include "platform/config.h"
 #include "tools/tests/test.h"
@@ -10,6 +12,42 @@ namespace {
 cfg::Bool first{"test.first", "First", false};
 cfg::Bool second{"test.second", "Second", false};
 bool key_e(int key) { return key == 'E'; }
+}
+
+GK_TEST(180, "profiles: pSilent remembers each hit chance") {
+    config::set_folder((folder() + "/profiles").c_str());
+    aim::legit_chance.reset();
+    aim::aggressive_chance.reset();
+    check(aim::legit_chance == 100 && aim::aggressive_chance == 100, "both profiles start at full hit chance");
+    aim::profile.set(aim::Legit);
+    aim::hit_chance(aim::profile).set(39);
+    const auto legit = aim::feel_of(aim::smoothing_for(aim::profile), false);
+    check(legit.smooth && legit.hold_fire, "Legit eases in and waits for alignment");
+    aim::profile.set(aim::Aggressive);
+    aim::hit_chance(aim::profile).set(94);
+    const auto aggressive = aim::feel_of(aim::smoothing_for(aim::profile), true);
+    check(!aggressive.smooth && !aggressive.hold_fire, "Aggressive stays direct even with Human hand enabled");
+    aim::profile.set(aim::Legit);
+    check(aim::hit_chance(aim::profile) == 39, "switching back restores the edited value");
+    check(config::save("chance"), "saved both percentages");
+    aim::profile.reset();
+    aim::legit_chance.reset();
+    aim::aggressive_chance.reset();
+    check(config::load("chance") && aim::profile == aim::Legit && aim::hit_chance(aim::profile).get() == 39,
+          "loaded the selected profile and percentage");
+    aim::profile.set(aim::Aggressive);
+    check(aim::hit_chance(aim::profile).get() == 94, "the other percentage survived too");
+    const auto path = folder() + "/profiles/configs/legacy-aim.json";
+    std::ofstream(path) << R"({"settings":{"aim.smoothing":65}})";
+    check(config::load("legacy-aim") && aim::profile == aim::Legit && aim::hit_chance(aim::profile) == 100,
+          "legacy smoothing doesn't become a hit chance");
+    std::ofstream(path) << R"({"settings":{"aim.smoothing":0}})";
+    check(config::load("legacy-aim") && aim::profile == aim::Aggressive, "legacy direct aim stays direct");
+    std::ofstream(path) << R"({"settings":{"aim.smoothing":65,"aim.profile":"Aggressive"}})";
+    check(config::load("legacy-aim") && aim::profile == aim::Aggressive, "explicit profile takes precedence");
+    aim::profile.reset();
+    aim::legit_chance.reset();
+    aim::aggressive_chance.reset();
 }
 
 GK_TEST(180, "profiles: save the switch beneath a hold and release before loading") {

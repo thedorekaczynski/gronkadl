@@ -120,6 +120,13 @@ bool load(const char* profile) {
     binds::clear();
     for (cfg::Var* v = cfg::Var::first(); v; v = v->next()) if (!(v->flags() & cfg::NoSave)) v->reset();
     if (auto it = doc.find("settings"); it != doc.end() && it->is_object()) {
+        // Older configs only had a smoothing slider. Preserve whether the
+        // player used a smooth turn without treating that value as accuracy.
+        if (auto old = it->find("aim.smoothing"); old != it->end() && old->is_number()) {
+            const bool smooth = old->get<double>() > 0;
+            it->erase(old);
+            if (!it->contains("aim.profile")) (*it)["aim.profile"] = smooth ? "Legit" : "Aggressive";
+        }
         for (auto& [key, value] : it->items()) {
             cfg::Var* v = cfg::Var::find(key);
             if (!v || (v->flags() & cfg::NoSave)) {

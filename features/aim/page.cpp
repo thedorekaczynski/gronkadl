@@ -1,5 +1,4 @@
-// The Combat / Aim page: settings only, one tab; only the headshot ceiling
-// sits behind a gear, on its switch. What aim is doing right now (state,
+// The Combat / Aim page: settings only, one tab. What aim is doing right now (state,
 // target, writes, headshot rate) is on Developer / Combat.
 //
 // Each row changes what happens when you fire; nothing is a knob for a mode
@@ -31,13 +30,14 @@ void general() {
         ui::end_gear();
     }
 
-    // Smoothing and the hand shape what pSilent sends; Observe sends nothing.
-    ui::card("Feel");
+    ui::card("pSilent");
     ui::begin_disabled(mode == Observe);
-    ui::slider(smoothing, ui::Icon::feather);
-    ui::begin_disabled(smoothing.get() <= 0);
-    ui::toggle(humanize, ui::Icon::hand);
-    ui::end_disabled();
+    ui::choice(profile, ui::Icon::sliders);
+    if (profile == Legit && ui::gear("Legit options")) {
+        ui::toggle(humanize, ui::Icon::hand);
+        ui::end_gear();
+    }
+    ui::slider(hit_chance(profile.get()), ui::Icon::gauge);
     ui::end_disabled();
     ui::toggle(retain, ui::Icon::lock);
 

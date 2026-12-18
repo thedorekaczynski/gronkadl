@@ -61,14 +61,19 @@ inline cfg::Bool show_correction{"aim.overlay.correction", "Correction trail", f
 inline cfg::Color correction_color{"aim.overlay.correction_color", "Trail colour", rgb(0xef3b3b, .9f)};
 
 // ---- feel (pSilent) ----
-// Three settings, each one you can see change what happens.
-inline cfg::Float smoothing{"aim.smoothing", "Smoothing", 0, {.lo = 0, .hi = 100, .fmt = "%.0f%%", .step = 1, .zero = "Off"},
-                            "Off: every shot goes straight onto the target. Above that, the aim you send eases onto "
-                            "the target and each shot waits until it's there: a 10\xC2\xB0 turn takes about 0.1 s at "
-                            "1%, 0.4 s at 50% and 0.7 s at 100%."};
+enum Profile { Legit, Aggressive };
+constexpr float smoothing_for(int selected) { return selected == Legit ? 65.f : 0.f; }
+inline cfg::Choice profile{"aim.profile", "Profile", Aggressive, {"Legit", "Aggressive"},
+                           "Smoothing preset. Legit eases onto the target before firing. Aggressive aims directly. "
+                           "Set Hit chance separately for each profile."};
+inline constexpr char chance_help[] =
+    "How many of your shots aim at the target. At 70%, 3 shots in 10 go just past it on purpose. "
+    "Spread and movement change the real hit rate. Each profile keeps its own value.";
+inline cfg::Int legit_chance{"aim.legit.hit_chance", "Hit chance", 100, {.fmt = "%d%%"}, chance_help};
+inline cfg::Int aggressive_chance{"aim.aggressive.hit_chance", "Hit chance", 100, {.fmt = "%d%%"}, chance_help};
+inline cfg::Int& hit_chance(int selected) { return selected == Legit ? legit_chance : aggressive_chance; }
 inline cfg::Bool humanize{"aim.humanize", "Human hand", false,
-                          "With Smoothing: a reaction time, a first movement that falls a little short, and a slight "
-                          "tremor, drawn fresh for each target."};
+                          "On Legit, add a reaction delay, a shorter first movement and a slight tremor."};
 inline cfg::Bool retain{"aim.retain", "Keep target while firing", true,
                         "Stays on the target you started a burst on, even when another comes closer to the crosshair."};
 

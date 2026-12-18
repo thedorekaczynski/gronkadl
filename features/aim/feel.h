@@ -1,6 +1,4 @@
-// features/aim/feel.h - pSilent's feel from the two settings that shape it:
-// Smoothing (0..100 %) and Human hand. Every value of either changes what
-// happens; there's no combination that quietly does nothing.
+// features/aim/feel.h - the profile supplies a fixed smoothing percentage.
 //
 //   Smoothing Off   every shot goes straight onto the target (no hand).
 //   Smoothing 1..100 the hand turns the sent aim onto the target (a 10 degree
@@ -22,13 +20,13 @@ namespace gk::aim {
 
 constexpr float kFastestMs = 50, kSlowestMs = 400;   // motion.h's floor; a slow, visible ease
 
-inline Feel feel_of(float smoothing_pct, bool humanize) {
+inline Feel feel_of(float smoothing_pct, bool use_hand) {
     Feel f;
     const float s = std::isfinite(smoothing_pct) ? std::fmin(std::fmax(smoothing_pct, 0.f), 100.f) * .01f : 0;
     f.smooth = s > 0;
-    f.undershoot = f.tremor = f.drift = humanize;
-    f.reaction_ms = humanize ? 130 : 0;
-    f.reaction_var_ms = humanize ? 30 : 0;
+    f.undershoot = f.tremor = f.drift = use_hand;
+    f.reaction_ms = use_hand ? 130 : 0;
+    f.reaction_var_ms = use_hand ? 30 : 0;
     if (!f.smooth) return f;
     f.response_ms = kFastestMs + (kSlowestMs - kFastestMs) * s;
     const float rate = 220.f / f.response_ms;   // 1 at the 220 ms these limits were tuned at
