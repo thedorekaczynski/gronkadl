@@ -36,8 +36,8 @@ inline cfg::Bool visible_only{"aim.visible_only", "Visible only", true,
                               "aims there instead."};
 inline cfg::Bool backtrack{"aim.backtrack", "Backtrack", false,
                            "A hero who has just gone out of sight is shot where they were still in sight, up to "
-                           "about a tenth of a second ago, and the server judges the shot there. Needs the match's "
-                           "server in this game, as in a sandbox match."};
+                           "about a tenth of a second ago (less at a higher ping), and the server judges the shot "
+                           "there."};
 inline cfg::Choice point{"aim.point", "Aim point", Head, {"Head", "Chest", "Pelvis", "Nearest bone"},
                          "The bone aimed at. Nearest bone picks the visible bone closest to the crosshair."};
 inline cfg::Choice selection{"aim.selection", "Priority", ClosestToCrosshair,
