@@ -28,11 +28,13 @@ constexpr int kMaxSegments = 96;   // Baba and her bench: 86
 struct Segment { V3 a, b; };
 struct Hero;
 // A shrunk or tiny hero (game/states: Mo & Krill burrowed): the server cuts
-// its hull to a fraction of its height, but the client isn't sent the pose
-// that goes with it and keeps the standing one, bones above the hull. Its
-// bones, head and body points are pressed down into the hull, each at the
-// same fraction of the hull's height as of the pose's. Nothing for anyone
-// else, or bones already inside. Pure.
+// its hull to a fraction of its height (40 u), but the pose the client shows
+// doesn't match it: sometimes the standing one (bones 3 to 83 u over the
+// feet), sometimes the burrowed one with the bones under the ground (157 u
+// down to 5 u up). Which parts a shot can reach isn't sent; the hull is the
+// box the server gives him. A pose outside the hull is fitted into it, each
+// bone, the head and the body points keeping their share of the pose's
+// height. Nothing for anyone else, or a pose already inside. Pure.
 void fit_to_hull(Hero& h);
 
 struct Hero {

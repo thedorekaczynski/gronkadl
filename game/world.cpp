@@ -639,12 +639,20 @@ void fit_to_hull(Hero& h) {
     if (!h.states.known() || !(h.states.has(states::shrunk) || h.states.has(states::tiny))) return;
     const float base = h.origin.z + h.mins.z, room = h.maxs.z - h.mins.z;
     if (!(room > 1)) return;
-    float top = 0;
-    for (int i = 0; i < h.segments; ++i) top = std::fmax(top, std::fmax(h.segment[i].a.z, h.segment[i].b.z) - base);
-    if (h.has_head) top = std::fmax(top, h.head.z - base);
-    if (!(top > room + 2)) return;
-    const float k = room / top;
-    auto press = [&](V3& p) { p.z = base + std::fmax(0.f, p.z - base) * k; };
+    float lo = 1e9f, hi = -1e9f;
+    auto span = [&](float z) { lo = std::fmin(lo, z); hi = std::fmax(hi, z); };
+    for (int i = 0; i < h.segments; ++i) {
+        span(h.segment[i].a.z);
+        span(h.segment[i].b.z);
+    }
+    if (h.has_head) span(h.head.z);
+    if (h.has_body) {
+        span(h.chest.z);
+        span(h.pelvis.z);
+    }
+    if (!(hi > lo + 1) || (lo >= base - 2 && hi <= base + room + 2)) return;
+    const float k = room / (hi - lo);
+    auto press = [&](V3& p) { p.z = base + (p.z - lo) * k; };
     for (int i = 0; i < h.segments; ++i) {
         press(h.segment[i].a);
         press(h.segment[i].b);

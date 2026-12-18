@@ -152,4 +152,15 @@ GK_TEST(40, "rig: a shrunk hero's standing bones are pressed into its hull") {
     Hero inside = h;
     fit_to_hull(inside);
     check(inside.head.z == h.head.z, "bones already inside stay put");
+    // The burrowed pose: under the ground.
+    Hero under = h;
+    under.segment[0] = {{100, 200, 384 - 157}, {100, 200, 384 + 5}};
+    under.head = {100, 200, 384 - 105};
+    under.chest = {100, 200, 384 - 83};
+    under.pelvis = {100, 200, 384 - 56};
+    fit_to_hull(under);
+    check(std::fabs(under.segment[0].a.z - 384) < .01f && std::fabs(under.segment[0].b.z - 424) < .01f,
+          "a pose under the ground is lifted into the hull", "%.1f to %.1f", under.segment[0].a.z - 384,
+          under.segment[0].b.z - 384);
+    check(under.head.z - 384 > 0 && under.head.z - 384 < 40, "the head lands inside", "%+.1f", under.head.z - 384);
 }
