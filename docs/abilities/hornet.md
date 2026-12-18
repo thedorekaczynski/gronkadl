@@ -233,8 +233,8 @@ dmg   = (Damage + bonus) x charge, + HeadshotBonus % on the head hitgroups
 applied as spirit (ability) damage, so it goes through the target's resist and barrier
 (`features/combat/damage`).
 
-**Assist.** Trigger requires the current crosshair trace to contact the target first,
-then the ShotRadius sphere to pass within its radius of one of the hero's bones, as the
+**Assist.** Trigger checks for cover up to the nearest contact along the crosshair.
+The ShotRadius sphere must reach one of the hero's bones, as the
 hero is and one tick of its motion back, since the sweep touches hitboxes, not the
 movement body. Both modes use body damage and a health margin before counting the
 low-health bonus; the aimed mode can aim at a visible head but doesn't count on the

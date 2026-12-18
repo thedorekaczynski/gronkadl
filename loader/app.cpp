@@ -403,13 +403,22 @@ void App::scan_builds() {
     }
     // Releases first (newest first), then the rest in the order found.
     std::stable_sort(out.begin(), out.end(), [](const BuildItem& a, const BuildItem& b) {
-        if (a.b.packaged != b.b.packaged) return a.b.packaged;
-        if (a.b.packaged) return a.b.mtime > b.b.mtime;
-        return false;
+        return newer_build(a.b, b.b);
     });
 
     builds = std::move(out);
     selected = -1;
+    for (size_t i = 0; i < builds.size(); ++i) {
+        const auto& candidate = builds[i];
+        if (!candidate.b.packaged || candidate.verify == Verify::Missing || !candidate.b.size) continue;
+        if (candidate.path != newest_package_) {
+            newest_package_ = candidate.path;
+            selected = (int)i;
+            opts.build = sys::narrow(candidate.path);
+            return;
+        }
+        break;
+    }
     const std::wstring want = sys::lower(w(opts.build));
     for (size_t i = 0; i < builds.size(); ++i)
         if (!want.empty() && sys::lower(builds[i].path) == want) selected = (int)i;

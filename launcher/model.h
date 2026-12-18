@@ -135,6 +135,8 @@ bool parse_build_json(const std::string& text, Build& b);
 bool parse_current_ini(const std::string& text, std::string& payload, std::string& sha256);
 // "20261216-021925-196151" (UTC) or an ISO time: unix seconds, or 0.
 int64_t parse_build_time(const std::string& s);
+// Packaged builds use the manifest time even after a folder has been copied.
+bool newer_build(const Build& a, const Build& b);
 // The short commit with any "-dirty" mark: "1711ce9", "91a17a9 (uncommitted changes)".
 std::string describe_commit(const std::string& commit);
 

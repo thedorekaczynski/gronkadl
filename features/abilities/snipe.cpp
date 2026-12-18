@@ -9,7 +9,7 @@
 //
 //   Trigger: moves nothing. While the crosshair is on an enemy the charge
 //     kills (body damage: no headshot is assumed), the shot goes out. On
-//     the enemy means the trace's first contact is their pawn and the
+//     the enemy means an unobstructed path to where the
 //     ShotRadius sphere passes that close to one of their bones, as they
 //     are and one tick back.
 //   pSilent: the shot goes to an enemy in the cone, the head when it can be
@@ -182,34 +182,33 @@ void on_command(game::Command& c) {
             if (!pick.ok || t[k].off < pick.t.off) pick = {t[k], nullptr, true};
         }
     } else {
-        // A clear path to the front of a collision box is not a hit: the
-        // shot's sweep touches hitboxes, not the movement body. Trace once
-        // through the crosshair and require this command's first contact
-        // to be the pawn, then the swept sphere to pass within its radius
-        // of one of the hero's bones, as it is and one tick back for the
-        // server's rewind.
-        const auto hit = game::los::probe(dir, v.range);
-        if (hit.ran && hit.entity && hit.distance > 0 && hit.distance <= v.range)
-            for (int k = 0; k < n; ++k) {
-                if (game::ents::from_handle(t[k].handle) != hit.entity) continue;
-                const int i = t[k].index;
-                if (i < 0 || i >= w.heroes) break;
-                const game::Hero& h = w.hero[i];
-                // One tick back for the rewind: the tick length is all it
-                // needs (game/net, in any match).
-                const float tick = game::net::interval();
-                if (!(tick > 0) || !h.segments) {
-                    off_bones = "its bones or the tick length are unknown";
-                    break;
-                }
-                if (marks::sweep_contact(c.eye, dir, v.range, h.segment, h.segments, v.shot_radius,
-                                         h.velocity * -tick) < 0) {
-                    off_bones = "the crosshair is on its body but off its bones";
-                    break;
-                }
-                pick = {t[k], nullptr, true};
-                break;
+        // The world trace can pass through a player and end on a wall
+        // behind them. Find the nearest swept contact first, then check
+        // only the path up to that point for cover.
+        const float tick = game::net::interval();
+        float nearest = v.range;
+        for (int k = 0; k < n; ++k) {
+            const int i = t[k].index;
+            if (i < 0 || i >= w.heroes) continue;
+            const auto& h = w.hero[i];
+            if (!(tick > 0) || !h.segments) {
+                off_bones = "missing bones or tick length";
+                continue;
             }
+            const float at = marks::sweep_contact(c.eye, dir, v.range, h.segment, h.segments, v.shot_radius,
+                                                  h.velocity * -tick);
+            if (!(at > 0 && at <= nearest)) continue;
+            nearest = at;
+            pick = {t[k], nullptr, true};
+        }
+        if (pick.ok) {
+            const auto hit = game::los::probe(dir, nearest);
+            const auto pawn = game::ents::from_handle(pick.t.handle);
+            if (!marks::clear_contact(hit.ran, hit.distance, nearest, hit.entity, pawn)) {
+                off_bones = hit.ran ? "cover before target" : "trace unavailable";
+                pick = {};
+            }
+        } else if (n && !off_bones) off_bones = "sweep missed the bones";
     }
     if (pick.ok && pick.t.index >= 0 && pick.t.index < w.heroes) pick.h = &w.hero[pick.t.index];
 

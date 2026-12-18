@@ -78,6 +78,9 @@ GK_TEST(59, "marks: Killing Blow's threshold") {
 }
 
 GK_TEST(59, "marks: Assassinate's charge and the charge a kill needs") {
+    check(mk::clear_contact(true, 100, 100, 0, 2) && mk::clear_contact(true, 80, 100, 2, 2) &&
+          !mk::clear_contact(true, 80, 100, 3, 2) && !mk::clear_contact(false, 100, 100, 0, 2) &&
+          !mk::clear_contact(true, 100, 100, 0, 0), "clear path to a swept target, earlier cover and missing traces");
     mk::LethalWindow window;
     check(!window.ready(1, 0) && !window.ready(1, .039) && window.ready(1, .04) &&
           !window.ready(2, .05) && !window.ready(0, .1) && !window.ready(2, .11),

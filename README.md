@@ -37,7 +37,9 @@ the builds it finds (a `gronkadl.dll` next to it, packaged builds, files picked
 or dropped on it) and checks each against its release's SHA-256. Settings
 and config profiles live in the in-game menu. `tools\package.py` makes the
 loader's folder: the loader, each build in `builds\<version>\` with its
-manifest, and `current.ini` naming the one it selects.
+manifest, and `current.ini` naming the release. The loader selects the newest
+installed package at startup and when a new release arrives. A manual selection
+lasts until then. For equal timestamps, `current.ini` takes priority.
 
 In a sandbox bot match, `tools\live.ps1` drives it from a shell:
 

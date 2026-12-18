@@ -242,6 +242,15 @@ GK_TEST(92, "launcher: build manifests and current.ini") {
     const int64_t t = parse_build_time("20261216-021925-196151");
     const int64_t iso = parse_build_time("2026-12-16T02:19:25Z");
     check(t == iso && t == 1797387565, "both time formats give the same unix time", "%lld", (long long)t);
+    Build older, newer;
+    older.packaged = newer.packaged = true;
+    older.built = "20260101-120000";
+    newer.built = "20260102-120000";
+    older.mtime = iso;
+    check(newer_build(newer, older) && !newer_build(older, newer), "a copied older package stays behind the latest release");
+    older.built = newer.built;
+    older.current = true;
+    check(newer_build(older, newer), "current package breaks a timestamp tie");
     check(parse_build_time("yesterday") == 0 && parse_build_time("20261316-021925") == 0, "nonsense is 0");
 }
 

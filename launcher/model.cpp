@@ -348,6 +348,17 @@ int digits(const std::string& s, size_t at, size_t n) {
 }
 } // namespace
 
+bool newer_build(const Build& a, const Build& b) {
+    if (a.packaged != b.packaged) return a.packaged;
+    if (!a.packaged) return false;
+    const auto time = [](const Build& item) {
+        const auto made = parse_build_time(item.built);
+        return made ? made : item.mtime;
+    };
+    const auto left = time(a), right = time(b);
+    return left != right ? left > right : a.current && !b.current;
+}
+
 int64_t parse_build_time(const std::string& s) {
     // 20261216-021925[-micro] or 2026-12-16T02:19:25[Z]
     int y, mo, d, h, mi, se;

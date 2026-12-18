@@ -93,6 +93,12 @@ inline bool scope_ready(const Snipe& s, float start, float clock, double age) {
 // Seconds of scope that charge takes (MinScopeTimeToShoot when the minimum
 // already does it).
 float time_for(const Snipe& s, float needed);
+// The trace ends at the bone contact. A clear endpoint need not name
+// the player, but an obstruction before that point must be the player.
+inline bool clear_contact(bool ran, float distance, float contact, uintptr_t hit, uintptr_t pawn) {
+    return ran && pawn && contact > 0 && distance > 0 && (hit == pawn || distance >= contact);
+}
+
 // Where the shot, a sphere of `radius` swept from `eye` along `dir` (a unit
 // vector) for `range`, surely touches the hero: the ray passes within
 // `radius` of a bone of its stick figure (each bone's hitbox holds its

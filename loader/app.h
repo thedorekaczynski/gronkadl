@@ -130,6 +130,7 @@ private:
     std::unordered_map<std::wstring, std::string> hashes_;   // hash_key -> hash, under mu_
     static std::wstring hash_key(const BuildItem& b);        // the path, size and time: a rebuilt file is hashed again
     std::wstring builds_seen_;                               // the builds' sizes and times, to notice a rebuild
+    std::wstring newest_package_;  // keep a manual pick until a newer package arrives
     double builds_checked_ = 0;
     bool inject_done_ = false, inject_ok_ = false;           // under mu_
     std::string inject_why_;                                 // under mu_
