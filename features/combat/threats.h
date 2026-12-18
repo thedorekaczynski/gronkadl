@@ -28,6 +28,19 @@
 // are judged from the message: its origin, direction, speed, radius and
 // range, aged from when it arrived. A cast whose bullet a message covers
 // isn't judged from the caster's aim as well.
+//
+// Time: every danger's `earliest` counts from when the command being built
+// runs on the server. What the client sees of a projectile or a bullet is a
+// snapshot that much older (game/net: the commands' lead, and a tick of
+// interpolation), so it is flown forward by that age first. A cast read from
+// the match's server is already in the server's time.
+//
+// A tracked item's victim: the server's target when the match's server is
+// in this process. Elsewhere the client isn't sent it, but a homing
+// projectile turns toward its target every tick: once its heading (its own
+// move, Unit::motion) has stayed on you, and clearly off every teammate,
+// for a few samples (heading_on), you are taken as the victim
+// (Danger::inferred).
 // The victim is a vertical capsule (incoming::Body). Gravity on a bullet
 // isn't counted (Sleep Dagger's 0.2 drops it under 2 u over its reach).
 #include "core/base.h"
@@ -55,6 +68,8 @@ struct Danger {
     bool selected = false;                       // victim confirmed by a matching target handle
     bool sure = false;                           // in flight and touching the victim's path: no pick to guess
     bool stoppable = false;                      // invulnerability on the victim when it lands stops it
+    bool inferred = false;                       // the victim judged from a homing projectile's heading
+    uint32_t source = 0;                         // what it comes from: the projectile's or cast ability's handle, a shot's id
     float distance = 0;                          // from the caster or the projectile to the victim, units
     // A lock-on's time to lock: protection may end before `latest` by less
     // than this, since no new lock can fill in what's left.
@@ -107,6 +122,7 @@ struct Flying {
     float life = kAhead;                         // seconds it has left
     uint32_t target = 0;                         // confirmed target, if known
     float tracking = 0;                          // seconds it still steers at its target
+    float age = 0;                               // seconds the sample is older than the command's run
 };
 bool from_projectile(const game::threats::Threat* t, const Flying& p, const Victim& v, Danger& out);
 
@@ -115,6 +131,15 @@ bool from_projectile(const game::threats::Threat* t, const Flying& p, const Vict
 // along its own direction, at its speed (the message's, else the threat's),
 // until its range (the message's max range, else the threat's). Pure.
 bool from_shot(const game::threats::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out);
+
+// Whether a homing projectile's heading is on you: of its last `n` samples,
+// degrees off the line to you (`off_you`) and to the nearest teammate
+// (`off_mate`, negative when none), at least kHeadingSamples read (both
+// non-negative where a teammate exists), the middle value off you within
+// kHeadingOn and the teammates' at least kHeadingApart further off. Pure.
+constexpr int kHeadingSamples = 3;
+constexpr float kHeadingOn = 10, kHeadingApart = 8;
+bool heading_on(const float* off_you, const float* off_mate, int n);
 
 // Whether a sphere at `p` of `radius` touches the victim's body with its
 // feet at `feet`. Pure.

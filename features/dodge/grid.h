@@ -26,7 +26,10 @@ struct List {
     bool straight_only;
 };
 
-// The picks as they are in the settings now. Any thread.
+// The picks as they are in the settings now, less any that change nothing:
+// one set apart that the rule already says the same of, one this dodger
+// can't answer at all, one no longer in the threats table (an update that
+// reclassified it). Any thread.
 struct Picks {
     static constexpr int kMax = 16;
     uint32_t on[kMax]{}, off[kMax]{};
@@ -45,6 +48,14 @@ bool answers(const List& l, const Picks& p, const game::threats::Threat& t);
 bool flip(const List& l, const game::threats::Threat& t);
 // Back to the rule: nothing set apart. Menu thread.
 void reset(const List& l);
+// Writes the picks back without the ones that change nothing (picks()).
+// Menu thread.
+void tidy(const List& l);
+// What it answers, for its card: `brief` fits the Answers line ("Ults,
+// disables, items"; "Default, +2 -1" with picks), `names` says which were
+// set apart ("Added: Sand Blast, Ground Strike. Left out: Silence Wave."),
+// "" when none.
+void summary(const List& l, char* brief, size_t nb, char* names, size_t nn);
 
 // The Hero list (shared by every dodger's card) and the icons, in the open
 // card. `on`: the dodger's switch, which dims them when off.

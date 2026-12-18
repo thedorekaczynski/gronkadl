@@ -39,6 +39,10 @@ bool teleport_cover(Read read, void* ctx, counter::Cover& out) {
     return timed(read, ctx, out, "AbilityDuration", 0, G::Invulnerable);
 }
 
+bool void_cover(Read read, void* ctx, counter::Cover& out) {
+    return timed(read, ctx, out, "AbilityDuration", 0, G::Invulnerable | G::Unstoppable | G::OutOfGame);
+}
+
 bool devil_cover(Read read, void* ctx, counter::Cover& out) {
     float delay = 0, range = 0, speed = 0;
     if (!read(ctx, "AbilityCastDelay", delay) || !read(ctx, "AbilityCastRange", range) ||
@@ -56,7 +60,8 @@ const Guard kGuards[] = {
      nullptr, shadow_cover},
     {"ability_nano_shadow_pulse", "Return to Shadows", "Calico", G::Invulnerable, nullptr, channel_cover},
     {"synth_pulse", "Enchanter's Satchel", "Pocket", G::Invulnerable, nullptr, satchel_cover},
-    {"citadel_ability_void_sphere", "Quantum Entanglement", "Dynamo", G::Invulnerable, nullptr, teleport_cover},
+    {"citadel_ability_void_sphere", "Quantum Entanglement", "Dynamo", G::Invulnerable | G::Unstoppable | G::OutOfGame,
+     "takes you out of the fight and carries you toward your aim", void_cover},
     {"ability_vampirebat_batblink", "Sanguine Retreat", "Mina", G::Invulnerable, nullptr, teleport_cover},
 };
 constexpr int kCount = int(sizeof kGuards / sizeof kGuards[0]);

@@ -231,9 +231,44 @@ combat::counter::Wants Picks::wants() const {
 Picks picks(const List& l) {
     Picks p;
     p.rule = l.rule;
-    p.n_on = parse(l.on->get(), p.on, Picks::kMax);
-    p.n_off = parse(l.off->get(), p.off, Picks::kMax);
+    uint32_t on[Picks::kMax], off[Picks::kMax];
+    const int n_on = parse(l.on->get(), on, Picks::kMax), n_off = parse(l.off->get(), off, Picks::kMax);
+    for (int i = 0; i < n_on; ++i) {
+        const T::Threat* t = T::by_token(on[i]);
+        if (t && l.can(*t) && !co::by_rule(*t, l.rule)) p.on[p.n_on++] = on[i];
+    }
+    for (int i = 0; i < n_off; ++i) {
+        const T::Threat* t = T::by_token(off[i]);
+        if (t && l.can(*t) && co::by_rule(*t, l.rule)) p.off[p.n_off++] = off[i];
+    }
     return p;
+}
+
+void tidy(const List& l) {
+    const Picks p = picks(l);
+    uint32_t raw[Picks::kMax];
+    if (parse(l.on->get(), raw, Picks::kMax) != p.n_on) write(*l.on, p.on, p.n_on);
+    if (parse(l.off->get(), raw, Picks::kMax) != p.n_off) write(*l.off, p.off, p.n_off);
+}
+
+void summary(const List& l, char* brief, size_t nb, char* names, size_t nn) {
+    const Picks p = picks(l);
+    if (!p.n_on && !p.n_off)
+        snprintf(brief, nb, "%s", (l.rule & co::Against::TrackedItems) ? "Ults, disables, items" : "Ults and disables");
+    else
+        snprintf(brief, nb, "Default, +%d -%d", p.n_on, p.n_off);
+    size_t at = 0;
+    names[0] = 0;
+    auto list = [&](const uint32_t* tokens, int count, const char* label) {
+        for (int i = 0; i < count && at < nn; ++i) {
+            const T::Threat* t = T::by_token(tokens[i]);
+            at += (size_t)snprintf(names + at, nn - at, "%s%s%s", i ? ", " : at ? " " : "", i ? "" : label,
+                                   t ? name_of(*t) : "?");
+        }
+        if (count && at < nn) at += (size_t)snprintf(names + at, nn - at, ".");
+    };
+    list(p.on, p.n_on, "Added: ");
+    list(p.off, p.n_off, "Left out: ");
 }
 
 bool answers(const List& l, const Picks& p, const T::Threat& t) {
@@ -243,6 +278,7 @@ bool answers(const List& l, const Picks& p, const T::Threat& t) {
 }
 
 bool flip(const List& l, const T::Threat& t) {
+    tidy(l);
     Picks p = picks(l);
     if (remove(p.on, p.n_on, t.token)) return write(*l.on, p.on, p.n_on), true;
     if (remove(p.off, p.n_off, t.token)) return write(*l.off, p.off, p.n_off), true;
@@ -272,6 +308,7 @@ void grid(const List& d, bool on) {
                "Show the current enemies or choose one hero to edit in advance.",
                ui::Icon::users);
 
+    if (on) tidy(d);
     Line l[16];
     const int n = lines(d, l, 16);
     bool heroes = false;

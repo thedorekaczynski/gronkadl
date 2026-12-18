@@ -5,8 +5,9 @@
 // what it dodges).
 //
 // Every command, for the guard you hold: the enemy abilities and items
-// coming at you (features/combat/threats: the server's casts and the
-// projectiles in flight), and the shared counter decision
+// coming at you (the command's shared scan, dodge.h: the server's casts when
+// it is in this process, the projectiles in flight), less what the dash or
+// another guard answered already (ledger.h), and the shared counter decision
 // (features/combat/counter) with the guard's cover, from its values now.
 // It has to be ready and you not in it already. One press, then nothing for
 // half a second: the game decides whether it casts.
@@ -27,7 +28,7 @@
 #include "game/fields.h"
 #include "game/properties.h"
 #include "game/roster.h"
-#include "game/server.h"
+#include "game/net.h"
 #include "game/states.h"
 #include "game/world.h"
 #include "platform/events.h"
@@ -65,8 +66,9 @@ const char* hero_name(const game::World& w, uint32_t handle) {
 const char* what_name(const th::Danger& d) { return d.kit ? d.kit->name : "projectile"; }
 
 void describe(char* out, size_t size, const game::World& w, const th::Danger& d) {
-    snprintf(out, size, "%s's %s, %s, lands in %.2f s%s", hero_name(w, d.attacker), what_name(d),
-             th::stage_name(d.stage), d.earliest, d.stoppable ? "" : " (goes through invulnerability)");
+    snprintf(out, size, "%s's %s, %s, lands in %.2f s%s%s", hero_name(w, d.attacker), what_name(d),
+             th::stage_name(d.stage), d.earliest, d.inferred ? " (at you by its heading)" : "",
+             d.stoppable ? "" : " (goes through invulnerability)");
 }
 
 bool any_on() {
@@ -83,7 +85,7 @@ void interest(const ev::Tick&) {
     const auto& local = w.local;
     const bool known = w.in_match && local.valid && local.health > 0 && local.states.known();
     if (run.pawn && (!known || run.pawn != local.pawn)) observed.clear();
-    const float tick = known ? game::server::interval() : 0;
+    const float tick = known ? game::net::interval() : 0;
     const int ticks = run.observe(local.pawn, w.clock, tick, known, local.states.has(game::states::invulnerable));
     if (ticks) observed.set("%s, %d ticks (%.3f s), ended at %.3f", local.hero, ticks, ticks * tick, w.clock);
 }
@@ -111,7 +113,7 @@ void report(int i, bool in_match, bool applies, bool ready) {
     set_guard_now(i, g_now[i]);
 }
 
-void run(int i, game::Command& c, const game::World& w, const game::abilities::Slot (&slots)[4]) {
+void run(int i, game::Command& c, const game::World& w, const game::abilities::Slot (&slots)[4], const Scan& scan) {
     const GuardSet& set = kGuardSets[i];
     Probe& p = g_probe[i];
     const gd::Guard* g = gd::find(set.id);
@@ -130,9 +132,15 @@ void run(int i, game::Command& c, const game::World& w, const game::abilities::S
     combat::counter::Cover cover;
     if (!g->cover(read_value, &ability, cover)) return p.set("%s's numbers can't be read", g->name);
 
+    // What isn't answered already (the dash, another ability of yours).
+    const double t = now();
     th::Danger d[16];
-    int casts = 0;
-    const int n = th::scan(w, d, 16, &casts);
+    int n = 0, taken = 0;
+    const int casts = scan.casts;
+    for (int k = 0; k < scan.n && n < 16; ++k) {
+        if (ledger().taken(scan.d[k], i, t)) { ++taken; continue; }
+        d[n++] = scan.d[k];
+    }
     char first[160] = "";
     if (n) describe(first, sizeof first, w, d[0]);
     if (!ready)
@@ -140,15 +148,16 @@ void run(int i, game::Command& c, const game::World& w, const game::abilities::S
 
     const Picks picks = dodge::picks(guard_list(i));
     const int k = combat::counter::decide(d, n, cover, set.early.get() / 1000.f, picks.wants());
-    const double t = now();
     if (k < 0 || t - g_pressed < kRetry)
-        return p.set("watching, covers %.2f s from %.2f s: %d enemy casts, %d at you%s%s", cover.lasts, cover.starts,
-                     casts, n, n ? "; the first " : "", first);
+        return p.set("watching, covers %.2f s from %.2f s: %d enemy casts, %d at you%s%s%s", cover.lasts, cover.starts,
+                     casts, n, taken ? " (more answered already)" : "", n ? "; the first " : "", first);
     char what[160];
     describe(what, sizeof what, w, d[k]);
     if (!c.press_ability(s)) return p.set("the press didn't write; %s", what);
     c.defended = true;
     g_pressed = t;
+    ledger().answer(d[k], i, t);
+    follow(d[k], g->name, cover.starts + cover.lasts);
     GK_INFO("[dodge] %s against %s", g->name, what);
     p.set("pressed against %s", what);
     notice::post(notice::Kind::Good, "%s against %s's %s", g->name, hero_name(w, d[k].attacker), what_name(d[k]));
@@ -176,9 +185,11 @@ void on_command(game::Command& c) {
         for (Probe& p : g_probe) p.set("your abilities are unreadable");
         return;
     }
-    for (int i = 0; i < kGuardSetCount && !c.defended; ++i) run(i, c, w, slots);
+    const Scan scan = dangers(c, w);
+    for (int i = 0; i < kGuardSetCount && !c.defended; ++i) run(i, c, w, slots, scan);
 }
-GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat + 4);
+// After the dash (ledger.h: what it took is left alone).
+GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat + 5);
 
 } // namespace
 } // namespace gk::dodge

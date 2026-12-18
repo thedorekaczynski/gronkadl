@@ -6,8 +6,9 @@
 //   - whether a dash can go out (gate.h: the states that stop it, stamina,
 //     the one air dash), and the dash's numbers from the stat calculator
 //     (EGroundDash* or EAirDash*: each hero's, with items);
-//   - the enemy abilities and items coming at you (features/combat/threats),
-//     kept to those on a straight line the card answers;
+//   - the enemy abilities and items coming at you (the command's shared
+//     scan, dodge.h), kept to those on a straight line the card answers and
+//     not already answered by an ability of yours (ledger.h);
 //   - when the first of them calls for a dash (sidestep::calls: it touches
 //     you standing, within `early` of the dash moving you), the way that
 //     keeps the most room from all of them at once (sidestep::best), counted
@@ -71,6 +72,7 @@ struct Press {
     ss::Way way;
     int way_index = -1;
     bool seen = false;       // a dash showed in your states since
+    bool released = false;   // not seen in time: its ledger answers taken back
     char what[160] = "";
 };
 Press g_press;
@@ -159,7 +161,6 @@ void report(bool in_match, gate::Why why, float stamina) {
 }
 
 void on_command(game::Command& c) {
-    if (c.defended) return;
     if (!dash) return p_dash.set("off");
     const game::World& w = game::world::for_command();
     if (!w.in_match || !w.local.valid || !w.local.entity) {
@@ -181,11 +182,20 @@ void on_command(game::Command& c) {
         ++g_dashes;
         GK_INFO("[dash] went %s, against %s", way_name(g_press.way_index), g_press.what);
     }
+    // A press that started no dash in time answered nothing: what it was for
+    // is anyone's again.
+    if (!g_press.seen && !g_press.released && t - g_press.at >= kConfirm) {
+        g_press.released = true;
+        ledger().take_back(kByDash, g_press.at);
+    }
+    // Held even when another dodge pressed this command: the dash takes its
+    // direction from these keys.
     if (t - g_press.at < kHold) {
         c.set_move(g_press.way.forward, g_press.way.left);
         return p_dash.set("dashing %s against %s%s", way_name(g_press.way_index), g_press.what,
                           g_press.seen ? "" : " (not seen yet)");
     }
+    if (c.defended) return p_dash.set("another dodge pressed this command");
 
     gate::Status gs;
     gs.states = states;
@@ -196,21 +206,24 @@ void on_command(game::Command& c) {
     const gate::Why why = gate::check(gs);
     report(true, why, gs.stamina);
 
-    th::Danger d[kMax];
-    int casts = 0;
-    const int n = th::scan(w, d, kMax, &casts);
+    const Scan scan = dangers(c, w);
+    const th::Danger* d = scan.d;
+    const int n = scan.n, casts = scan.casts;
     const Picks picks = dodge::picks(dash_list());
     const th::Danger* lines[kMax];
-    int n_lines = 0;
-    for (int i = 0; i < n; ++i)
-        if (d[i].line && d[i].threat && answers(dash_list(), picks, *d[i].threat)) lines[n_lines++] = &d[i];
+    int n_lines = 0, taken = 0;
+    for (int i = 0; i < n && n_lines < kMax; ++i) {
+        if (!d[i].line || !d[i].threat || !answers(dash_list(), picks, *d[i].threat)) continue;
+        if (ledger().taken(d[i], kByDash, t)) { ++taken; continue; }   // an ability of yours has it
+        lines[n_lines++] = &d[i];
+    }
 
     if (why != gate::Why::Ready)
         return p_dash.set("can't dash: %s; %d enemy casts, %d at you, %d on a line it answers; stamina %.2f",
                           gate::why_name(why), casts, n, n_lines, gs.stamina);
     if (!n_lines)
-        return p_dash.set("watching: %d enemy casts, %d at you, none on a line it answers; stamina %.2f", casts, n,
-                          gs.stamina);
+        return p_dash.set("watching: %d enemy casts, %d at you, none on a line it answers%s; stamina %.2f", casts, n,
+                          taken ? " (or left to an ability)" : "", gs.stamina);
 
     bool live = false;
     const ss::Dash dash_v = dash_now(pawn, ground, live);
@@ -250,6 +263,12 @@ void on_command(game::Command& c) {
     g_press.way = way;
     g_press.way_index = pick.way;
     g_press.seen = false;
+    g_press.released = false;
+    // Every line the way was picked against is the dash's now.
+    for (int i = 0; i < n_lines; ++i) ledger().answer(*lines[i], kByDash, t);
+    char by[48];
+    snprintf(by, sizeof by, "Dash %s", way_name(pick.way));
+    follow(*lines[first], by, dash_v.start + dash_v.duration);
     snprintf(g_press.what, sizeof g_press.what, "%s", what);
     ++g_presses;
     GK_INFO("[dash] %s against %s: lands in %.2f s, %.0f u of room; %.0f u over %.2f s%s, stamina %.2f",
@@ -261,7 +280,8 @@ void on_command(game::Command& c) {
     set_dash_now(g_now);
     notice::post(notice::Kind::Good, "Dashed %s out of %s", way_name(pick.way), what);
 }
-GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat + 5);
+// Before the guards: a dash that clears a danger costs only stamina.
+GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat + 4);
 
 } // namespace
 } // namespace gk::dodge

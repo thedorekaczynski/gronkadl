@@ -66,7 +66,9 @@ inline cfg::Int pocket_early{"pocket.dodge.early_ms", "Cast early by", 100, {.lo
 inline cfg::Text pocket_on{"pocket.dodge.on", "Also dodged", "", "Extra attacks to answer."};
 inline cfg::Text pocket_off{"pocket.dodge.off", "Never dodged", "", "Attacks to leave alone."};
 
-inline cfg::Bool dynamo{"dynamo.dodge", "Dynamo auto dodge", false, "Teleports toward your aim. Pick a valid destination."};
+inline cfg::Bool dynamo{"dynamo.dodge", "Dynamo auto dodge", false,
+                        "Casts Quantum Entanglement before a selected hit: nothing lands while it lasts, and you can't "
+                        "act. It carries you toward your aim."};
 inline cfg::Int dynamo_early{"dynamo.dodge.early_ms", "Cast early by", 100, {.lo = 20, .hi = 400, .fmt = "%d ms"}};
 inline cfg::Text dynamo_on{"dynamo.dodge.on", "Also dodged", "", "Extra attacks to answer."};
 inline cfg::Text dynamo_off{"dynamo.dodge.off", "Never dodged", "", "Attacks to leave alone."};
@@ -98,7 +100,7 @@ inline const GuardSet kGuardSets[] = {
     {"synth_pulse", pocket, pocket_early, pocket_on, pocket_off,
      "Enters the satchel after its cast delay. Another action can end it early."},
     {"citadel_ability_void_sphere", dynamo, dynamo_early, dynamo_on, dynamo_off,
-     "Teleports toward your aim. Pick a valid destination."},
+     "Nothing lands while it lasts, and you can't act. Carries you toward your aim."},
     {"ability_vampirebat_batblink", mina, mina_early, mina_on, mina_off,
      "Flies toward your aim. Pick a valid destination."},
 };

@@ -93,6 +93,11 @@ struct Unit {
     int souls_per_hit = 0;             // a Sinner's Sacrifice's m_nGoldToGiveOnDamage
     V3 origin{}, mins{}, maxs{};
     V3 velocity{};                     // a trooper's, as the server sent it; a projectile's, from its motion; 0 for the rest
+    // A projectile's own move over at least a tick, units/s: where it is
+    // heading now. A homing one's sent velocity can point well off its path
+    // while it turns toward its target, so its heading is this. 0 until it
+    // has moved for a tick.
+    V3 motion{};
     // A soul orb's window, in World::clock's time: a shot takes it from
     // `from` until `until` (fields::xp_orb). 0 when it couldn't be read.
     float from = 0, until = 0;

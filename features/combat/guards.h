@@ -14,6 +14,11 @@
 //     Mirage travels in it, measured in a match at 0.83 s, which is its
 //     AbilityCastRange over TornadoSpeed (787.4 u at 944.9 u/s); it starts
 //     after AbilityCastDelay. It carries you its range along your view.
+//   - Quantum Entanglement (citadel_ability_void_sphere): its modifier
+//     (CCitadel_Modifier_VoidSphere) sets INVULNERABLE, UNSTOPPABLE,
+//     OUT_OF_GAME, COMMAND_RESTRICTED and KNOCKDOWN_IMMUNE in code, for
+//     AbilityDuration (items included) from the press: nothing lands, and
+//     you can't act until it ends.
 #include "features/combat/counter.h"
 
 namespace gk::combat::guards {

@@ -39,21 +39,29 @@ int g_dropped = 0, g_props = 0;   // the last build: units left out, crates and 
 
 constexpr int kMaxPool = 2048;
 
-// A projectile's last place, by handle: its velocity when the server sends
-// none is its move since then. Worker only.
-struct Last { uint32_t handle; V3 at; double time; };
+// A projectile's place a tick or more ago, by handle, and its move since:
+// its velocity when the server sends none, and its heading (Unit::motion).
+// The worker builds several times a tick, and the drawn position moves
+// within a tick, so the move is measured over at least one. Worker only.
+struct Last { uint32_t handle; V3 at; double time; V3 v; };
 Last g_last[64];
 int g_last_next = 0;
+constexpr double kTick = 1 / 64.;
 
 V3 moved_since(uint32_t handle, V3 at, double time) {
     for (Last& l : g_last)
         if (l.handle == handle) {
             const double dt = time - l.time;
-            const V3 v = dt > 1e-3 && dt < .25 ? (at - l.at) * (float)(1 / dt) : V3{};
-            if (dt > 1e-3) { l.at = at; l.time = time; }
-            return v;
+            if (dt >= kTick && dt < .25) {
+                l.v = (at - l.at) * (float)(1 / dt);
+                l.at = at;
+                l.time = time;
+            } else if (dt >= .25) {
+                l = {handle, at, time, {}};
+            }
+            return l.v;
         }
-    g_last[g_last_next] = {handle, at, time};
+    g_last[g_last_next] = {handle, at, time, {}};
     g_last_next = (g_last_next + 1) % 64;
     return {};
 }
@@ -366,6 +374,7 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
         // As the server sent it, else its own move since the last build.
         u.velocity = velocity_of(e, false);
         const V3 moved = moved_since(r.handle, u.origin, g_time);
+        u.motion = finite(moved) ? moved : V3{};
         if (!finite(u.velocity) || length(u.velocity) < 1) u.velocity = moved;
     }
     read_bounds(e, u.mins, u.maxs);

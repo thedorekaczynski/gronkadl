@@ -8,6 +8,11 @@ constexpr uint16_t kDisables = T::Effect::Stun | T::Effect::Sleep | T::Effect::S
                                T::Effect::Restrict | T::Effect::Disarm | T::Effect::NoMovement | T::Effect::NoDash |
                                T::Effect::Hex | T::Effect::Lift | T::Effect::Pull;
 
+// What UNSTOPPABLE refuses (the prevent check's state list, and a modifier
+// that moves its target).
+constexpr uint16_t kUnstoppable = T::Effect::Stun | T::Effect::Sleep | T::Effect::Immobilize | T::Effect::Restrict |
+                                  T::Effect::Lift | T::Effect::Pull;
+
 bool among(uint32_t token, const uint32_t* list, int n) {
     for (int i = 0; i < n; ++i) if (list[i] == token) return true;
     return false;
@@ -23,10 +28,12 @@ bool by_rule(const T::Threat& t, uint8_t rule) {
     return (rule & Against::Disables) && (t.does(kDisables) || t.delivery == T::Delivery::LockOn);
 }
 
+bool unstoppable_stops(const T::Threat& t) { return (t.effects & kUnstoppable) != 0; }
+
 bool stops(const T::Threat& t, uint8_t grants) {
     if (!stoppable(t)) return false;
     if (grants & Grant::Invulnerable) return true;
-    return (grants & Grant::Unstoppable) && t.does(kDisables);
+    return (grants & Grant::Unstoppable) && unstoppable_stops(t);
 }
 
 bool wanted(const T::Threat& t, const Wants& w, uint8_t grants) {

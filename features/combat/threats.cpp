@@ -6,6 +6,7 @@
 #include "game/server.h"
 #include <cstring>
 #include "game/casting.h"
+#include "game/net.h"
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -18,6 +19,28 @@ constexpr float kPi = 3.14159265f;
 constexpr float kStep = 1 / 64.f;
 constexpr float kLockAngle = 60;      // degrees: in front of a lock-on caster
 constexpr uint32_t kIndexMask = 0x7FFF; // an entity handle's index bits
+
+// Each homing projectile's last headings: degrees off the line to you and to
+// the nearest teammate, one sample per world (heading_on).
+struct Heading {
+    uint32_t handle = 0;
+    uint64_t serial = 0;    // the world the newest sample came from
+    int n = 0;              // samples kept, the newest at (n - 1) % kKeep
+    static constexpr int kKeep = 8;
+    float you[kKeep]{}, mate[kKeep]{};
+};
+Heading g_heading[16];
+
+Heading& heading_of(uint32_t handle) {
+    Heading* oldest = &g_heading[0];
+    for (Heading& h : g_heading) {
+        if (h.handle == handle) return h;
+        if (h.serial < oldest->serial) oldest = &h;
+    }
+    *oldest = {};
+    oldest->handle = handle;
+    return *oldest;
+}
 
 V3 chest(V3 feet, const incoming::Body& b) { return feet + V3{0, 0, (b.low + b.high) * .5f}; }
 
@@ -217,7 +240,8 @@ bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Dange
     const bool homing = tracking > 0;
     if (homing && !p.target && angle_off(p.at, dir, chest(feet_at(v, 0), v.body)) > 35) return false;
     const float radius = p.radius > 0 ? p.radius : (t && t->size > 0 ? t->size : 8);
-    float land = fly(p.at, dir, speed, radius, tracking, 0, std::min(p.life, kAhead), v);
+    const float age = std::isfinite(p.age) && p.age > 0 ? p.age : 0;
+    float land = fly(p.at, dir, speed, radius, tracking, -age, std::min(p.life, kAhead), v);
     if (land < 0) return false;
     if (t) land += t->after;
     if (land > kAhead) return false;
@@ -233,11 +257,28 @@ bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Dange
         out.line = true;
         out.from = p.at;
         out.velocity = p.velocity;
-        out.launch = 0;
+        out.launch = -age;
         out.size = radius;
         out.life = std::min(p.life, kAhead);
     }
     return true;
+}
+
+bool heading_on(const float* off_you, const float* off_mate, int n) {
+    if (!off_you || !off_mate || n < kHeadingSamples) return false;
+    float you[32], mate[32];
+    int a = 0, b = 0;
+    for (int i = 0; i < n && i < 32; ++i) {
+        if (off_you[i] >= 0) you[a++] = off_you[i];
+        if (off_mate[i] >= 0) mate[b++] = off_mate[i];
+    }
+    if (a < kHeadingSamples) return false;
+    std::sort(you, you + a);
+    const float mid = you[a / 2];
+    if (mid > kHeadingOn) return false;
+    if (!b) return true;
+    std::sort(mate, mate + b);
+    return mate[b / 2] >= mid + kHeadingApart;
 }
 
 bool from_shot(const T::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out) {
@@ -273,6 +314,10 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
         const float t = i * me.path.dt;
         me.path.p[i] = lp.origin + V3{lp.velocity.x * t, lp.velocity.y * t, 0};
     }
+    // How much older than the command's run what the client sees is: the
+    // commands' lead, and a tick of interpolation.
+    const game::net::Clock clock = game::net::clock();
+    const float seen_age = clock.known ? clock.lead_s() + clock.interval : 0;
     int n = 0;
     // Full invulnerability only. Damage immunity alone need not block a disable.
     const bool protected_now = lp.states.known() && lp.states.has(game::states::invulnerable);
@@ -303,8 +348,9 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
                 t = T::by_id(sl.kit->id);
         if (t && ncov < (int)std::size(covered)) covered[ncov++] = {h->handle, t};
         Danger d;
-        if (from_shot(t, s, (float)(t_now - s.time), me, d)) {
+        if (from_shot(t, s, (float)(t_now - s.time) + seen_age, me, d)) {
             d.attacker = h->handle;
+            d.source = s.shot_id;
             add(d);
         }
     }
@@ -352,7 +398,10 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
         if (c.channelling) tm.channel = std::max(0.f, c.channel_start + channel - c.now);
         else if (c.in_delay) tm.channel = channel;
         Danger d;
-        if (from_cast(*t, k, tm, me, d)) add(d);
+        if (from_cast(*t, k, tm, me, d)) {
+            d.source = c.handle;
+            add(d);
+        }
     }
 
     // Projectiles in flight (the owl is one).
@@ -363,18 +412,51 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
         // Telekinesis' visual trail cannot cause a second hit.
         if (t && t->delivery == T::Delivery::Unit) continue;
         Flying f;
+        bool inferred = false;
         if (t && t->delivery == T::Delivery::Homing && t->has(T::Flag::Item)) {
-            if (!game::server::projectile_targets(u.handle, me.handle)) continue;
+            if (game::server::ready()) {
+                if (!game::server::projectile_targets(u.handle, me.handle)) continue;
+            } else {
+                // Its heading against you and your teammates, once per world.
+                Heading& hd = heading_of(u.handle);
+                if (hd.serial != w.serial) {
+                    hd.serial = w.serial;
+                    // Its own move: the sent velocity can point off its path while it turns.
+                    const float speed = length(u.motion);
+                    const V3 dir = speed >= 1 ? u.motion * (1 / speed) : V3{};
+                    const float off_you = speed >= 1 ? angle_off(u.origin, dir, chest(lp.origin, me.body)) : -1;
+                    float off_mate = -1;
+                    for (int k = 0; k < w.heroes && off_you >= 0; ++k) {
+                        const game::Hero& m = w.hero[k];
+                        if (m.enemy || !m.alive || m.dormant) continue;
+                        const V3 at = m.has_body ? m.chest : m.origin + V3{0, 0, (m.mins.z + m.maxs.z) * .5f};
+                        const float off = angle_off(u.origin, dir, at);
+                        if (off_mate < 0 || off < off_mate) off_mate = off;
+                    }
+                    hd.you[hd.n % Heading::kKeep] = off_you;
+                    hd.mate[hd.n % Heading::kKeep] = off_mate;
+                    ++hd.n;
+                }
+                if (!heading_on(hd.you, hd.mate, std::min(hd.n, Heading::kKeep))) continue;
+                inferred = true;
+            }
             f.target = me.handle;
         }
         f.at = u.origin;
-        f.velocity = u.velocity;
+        f.age = seen_age;
+        // A homing one's heading is its own move (Unit::motion); a straight
+        // one's sent velocity is its flight.
+        const bool homes = t && (t->delivery == T::Delivery::Homing || t->tracking > 0);
+        f.velocity = homes && length(u.motion) >= 1 ? u.motion : u.velocity;
         f.launch_speed = u.speed;
         if (u.lifetime > 0 && u.born > 0) f.life = std::max(0.f, u.born + u.lifetime - w.clock);
         if (t && t->tracking > 0 && u.born > 0) f.tracking = std::max(0.f, u.born + t->tracking - w.clock);
         Danger d;
         if (from_projectile(t, f, me, d)) {
             d.attacker = u.owner;
+            d.source = u.handle;
+            d.inferred = inferred;
+            if (inferred) d.selected = false;
             add(d);
         }
     }

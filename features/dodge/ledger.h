@@ -1,0 +1,61 @@
+#pragma once
+// features/dodge/ledger - which dodge answered which danger, so one hit never
+// spends two of them: the dash leaves alone what an ability of yours took,
+// and the reverse. Keyed by the attacker and the ability (an enemy doesn't
+// cast the same one twice inside a second), held until the danger can no
+// longer land. An answer that didn't happen (a dash press that started no
+// dash) is taken back, and the danger is anyone's again. Pure.
+#include "features/combat/threats.h"
+#include <cstdint>
+
+namespace gk::dodge {
+
+// Who answered: the dash, or guard i (settings.h kGuardSets order).
+constexpr int kByDash = -1;
+
+class Ledger {
+public:
+    // `by` answered `d` at `now`: it holds until `d` can no longer land.
+    void answer(const combat::threats::Danger& d, int by, double now, double margin = .3) {
+        Entry* slot = nullptr;
+        for (Entry& e : e_)   // the same danger's, still held
+            if (!slot && e.until > now && same(e, d)) slot = &e;
+        for (Entry& e : e_)   // else a free one
+            if (!slot && e.until <= now) slot = &e;
+        if (!slot) {          // else the one ending soonest
+            slot = &e_[0];
+            for (Entry& e : e_) if (e.until < slot->until) slot = &e;
+        }
+        *slot = {d.attacker, d.threat, by, now, now + (d.latest > 0 ? d.latest : 0) + margin};
+    }
+    // Whether someone other than `by` answered `d` and it still holds at
+    // `now`; `who` gets who.
+    bool taken(const combat::threats::Danger& d, int by, double now, int* who = nullptr) const {
+        for (const Entry& e : e_)
+            if (e.until > now && same(e, d) && e.by != by) {
+                if (who) *who = e.by;
+                return true;
+            }
+        return false;
+    }
+    // `by`'s answers made at or after `since` didn't happen.
+    void take_back(int by, double since) {
+        for (Entry& e : e_)
+            if (e.by == by && e.at >= since) e = {};
+    }
+    void clear() { for (Entry& e : e_) e = {}; }
+
+private:
+    struct Entry {
+        uint32_t attacker = 0;
+        const game::threats::Threat* threat = nullptr;
+        int by = 0;
+        double at = 0, until = 0;
+    };
+    static bool same(const Entry& e, const combat::threats::Danger& d) {
+        return e.threat && e.attacker == d.attacker && e.threat == d.threat;
+    }
+    Entry e_[16];
+};
+
+} // namespace gk::dodge

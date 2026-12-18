@@ -18,13 +18,29 @@
 
 namespace gk::combat::counter {
 
-// What a cover makes you: invulnerable stops whatever invulnerability stops
-// (stoppable); unstoppable alone stops only the disables, the damage still
-// lands.
+// What a cover makes you, by the server's own checks:
+//   - INVULNERABLE: damage is zeroed (the damage gate), every new enemy
+//     debuff is refused (the modifier's prevent check), the unit filter
+//     drops you, and a homing projectile reaching you is spent with no
+//     effect; not against an ability with PENETRATE_INVULNERABLE or a
+//     modifier with IGNORE_INVULNERABLE (stoppable).
+//   - UNSTOPPABLE: refuses a new debuff modifier that stuns, roots
+//     (IMMOBILIZED), puts to sleep, restricts commands, chains, or locks
+//     movement input or movement abilities, or that moves you (a lift or a
+//     pull: a check on the modifier's motion, read as such). The whole
+//     modifier is refused, whatever else it carries (Telekinesis' lift has
+//     its silence too). A modifier that only silences, disarms, hexes,
+//     slows or locks the dash still lands (Cursed Relic, the rabbit hex),
+//     and so does the damage.
+//   - OUT_OF_GAME: the unit filter drops you before any other test, so not
+//     even an ability that goes through invulnerability can pick or touch
+//     you. Bullets don't go through the unit filter: only with
+//     INVULNERABLE beside it is it a full cover.
 namespace Grant {
 enum : uint8_t {
     Invulnerable = 1,
     Unstoppable = 2,
+    OutOfGame = 4,
 };
 }
 
@@ -59,8 +75,14 @@ struct Wants {
 // nothing of it goes through (PENETRATE_INVULNERABLE, IGNORE_INVULNERABLE).
 bool stoppable(const game::threats::Threat& t);
 // Whether a cover granting `grants` (Grant bits) stops `t`: invulnerability
-// whatever is stoppable, unstoppable the stoppable ones that disable.
+// whatever is stoppable; unstoppable the stoppable ones whose disable it
+// refuses (unstoppable_stops), the damage still landing.
 bool stops(const game::threats::Threat& t, uint8_t grants);
+// Whether UNSTOPPABLE refuses what `t` applies: it applies a state on that
+// list (a stun, sleep, root, command lock, lift or pull). The table joins
+// an ability's modifiers, so a silence on a modifier of its own beside the
+// stun isn't told apart. Pure.
+bool unstoppable_stops(const game::threats::Threat& t);
 // Whether the default alone counts `t`.
 bool by_rule(const game::threats::Threat& t, uint8_t rule);
 // Whether `w` counts `t` against a cover granting `grants`: stopped by it,

@@ -9,10 +9,31 @@
 //     cast just before something it stops lands (features/combat/counter).
 // What each answers is set by clicking icons (grid.h). A guard's hero page
 // has a small card beside the ability's: the switch and a way to this page.
+// Each command the dash goes first, then the guards, from one shared scan;
+// what one answered the others leave alone (ledger.h), and every press is
+// followed to a logged result (outcome.h).
 #include "features/dodge/gate.h"
 #include "features/dodge/grid.h"
+#include "features/dodge/ledger.h"
+
+namespace gk::game { struct Command; struct World; }
 
 namespace gk::dodge {
+
+// This command's dangers (features/combat/threats), scanned once and shared
+// by the dash and every guard, so they judge the same list. Game thread;
+// valid until the next command.
+struct Scan {
+    const combat::threats::Danger* d = nullptr;
+    int n = 0;
+    int casts = 0;   // enemy casts under way
+};
+Scan dangers(const game::Command& c, const game::World& w);
+// Who answered what (ledger.h). Game thread.
+Ledger& ledger();
+// Follows a press against `d` to its result (outcome.h): `by` names the
+// press ("Dash right"), `hold` is how long its own effect lasts. Game thread.
+void follow(const combat::threats::Danger& d, const char* by, float hold);
 
 // What the dash answers: straight flights (a projectile or bullet that
 // doesn't home), ultimates and disables by default.

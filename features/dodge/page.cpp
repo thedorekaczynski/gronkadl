@@ -97,14 +97,13 @@ void last_line(const Now& n, const char* verb) {
     ui::fact(ui::Icon::clock, "%s %s, %s", verb, n.last, when);
 }
 
-// Keep the summary short enough for the narrowest card.
-void picks_line(const List& l, char (&out)[96]) {
-    const Picks p = picks(l);
-    if (p.n_on || p.n_off)
-        snprintf(out, sizeof out, "Custom (+%d, -%d)", p.n_on, p.n_off);
-    else
-        snprintf(out, sizeof out, "%s", (l.rule & co::Against::TrackedItems) ?
-                 "Ults, disables, locks" : "Ults and disables");
+// The Answers line, short enough for the narrowest card, and under it which
+// attacks were set apart, by name.
+void answers_line(const List& l) {
+    char brief[48], names[256];
+    summary(l, brief, sizeof brief, names, sizeof names);
+    ui::stat("Answers", "%s", brief);
+    if (names[0]) ui::note("%s", names);
 }
 
 void attacks_card(int played) {
@@ -174,9 +173,7 @@ void dash_card() {
             if (n.why == gate::Why::Ready) ui::stat_tone("Now", ui::Tone::Good, "Ready, %.0f stamina", n.stamina);
             else ui::stat_tone("Now", ui::Tone::Warn, "Can't dash: %s", gate::why_name(n.why));
         }
-        char what[96];
-        picks_line(kDash, what);
-        ui::stat("Answers", "%s", what);
+        answers_line(kDash);
         last_line(n, "Dashed");
     }
     ui::pop_id();
@@ -203,9 +200,7 @@ void guard_card(int i, bool full) {
                 else ui::stat_tone("Now", ui::Tone::Warn, "On cooldown");
             }
         }
-        char what[96];
-        picks_line(kGuardLists[i], what);
-        ui::stat("Answers", "%s", what);
+        answers_line(kGuardLists[i]);
         if (full) last_line(n, "Cast against");
     }
     ui::pop_id();
@@ -222,9 +217,7 @@ void guard_link_card(const char* id) {
     ui::push_id("guard-link");
     if (ui::card(title)) {
         ui::toggle(kGuardSets[i].on, icon_of(id, ui::Icon::shield));
-        char what[96];
-        picks_line(kGuardLists[i], what);
-        ui::stat("Answers", "%s", what);
+        answers_line(kGuardLists[i]);
         if (ui::button("Choose what it dodges", ui::Style::Secondary,
                        "Opens Combat / Dodge, where each enemy ability and item is an icon to click.",
                        ui::Icon::running)) {

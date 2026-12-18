@@ -1,0 +1,200 @@
+// game/net, game/lagcomp's rules rebuilt from the client, and the dodge's
+// shared parts: what unstoppable refuses, a homing projectile's heading,
+// the age of what the client sees, the ledger and the result of a press.
+#include "features/combat/counter.h"
+#include "features/combat/guards.h"
+#include "features/combat/threats.h"
+#include "features/dodge/ledger.h"
+#include "features/dodge/outcome.h"
+#include "game/lagcomp.h"
+#include "game/net.h"
+#include "tools/tests/test.h"
+#include <cmath>
+#include <cstring>
+
+using namespace gk;
+using namespace gk::test;
+namespace net = gk::game::net;
+namespace lc = gk::game::lagcomp;
+namespace th = gk::combat::threats;
+namespace co = gk::combat::counter;
+namespace gd = gk::combat::guards;
+namespace T = gk::game::threats;
+namespace oc = gk::dodge::outcome;
+
+namespace {
+
+// A second of commands at 64 a second: each read either after prediction
+// (tick base 7 ahead, the newest acked one behind) or just after a snapshot
+// (tick base at the client tick, 7 commands in flight).
+int commands(net::Sample* s, int n, int lead = 7, int flight = 7) {
+    for (int i = 0; i < n; ++i) {
+        s[i].at = i / 64.;
+        s[i].number = 1000 + i;
+        s[i].tick = 5000 + i;
+        const bool snapshot = i % 4 == 0;
+        s[i].tick_base = snapshot ? s[i].tick : s[i].tick + lead;
+        s[i].acked = snapshot ? s[i].number - flight : s[i].number - 1;
+        s[i].sim = s[i].tick_base / 64.f;
+    }
+    return n;
+}
+
+GK_TEST(104, "net: the clock from the client's own readings") {
+    net::Sample s[64];
+    const int n = commands(s, 64);
+    const net::Clock c = net::from(s, n);
+    check(c.known, "known", "%s", c.why);
+    check(std::fabs(c.interval - 1 / 64.f) < 1e-7f, "64 ticks a second", "%f", c.interval);
+    check(c.lead == 7, "the prediction's lead, not the snapshot's", "%d", c.lead);
+    check(c.in_flight == 7, "the server's commands in flight, not prediction's", "%d", c.in_flight);
+    check(c.runs_at() == s[n - 1].tick + 7, "the newest command runs 7 ticks after its client tick");
+    check(std::fabs(c.round_trip() - 7 / 64.f) < 1e-6f, "round trip", "%f", c.round_trip());
+
+    // A spike older than the window is forgotten.
+    net::Sample t[64];
+    commands(t, 64);
+    t[0].tick_base = t[0].tick + 20;
+    check(net::from(t, 64, .5).lead == 7, "a spike a second old: gone");
+    check(net::from(t, 64, 2).lead == 20, "inside the window: the most");
+
+    net::Sample u[8];
+    commands(u, 8);
+    for (net::Sample& x : u) x.acked = 0;
+    check(!net::from(u, 8).known, "no acks: unknown");
+    for (net::Sample& x : u) { x.acked = x.number - 1; x.sim = 0; }
+    check(!net::from(u, 8).known, "no simulation time: no tick length");
+    check(!net::from(nullptr, 0).known, "nothing: unknown");
+}
+
+GK_TEST(104, "lagcomp: the lerp the server works out, and the rules from the client") {
+    check(lc::lerp_from(false, 2, 1, 2, 64, 10, 64) == 0, "no interpolation: no lerp");
+    check(std::fabs(lc::lerp_from(true, 0, 1, 2, 0, 10, 64) - 1 / 10.f) < 1e-6f,
+          "settings not sent: the least ratio over the least rate");
+    check(std::fabs(lc::lerp_from(true, 2, 1, 2, 64, 10, 64) - 2 / 64.f) < 1e-6f, "ratio 2 at 64: two ticks");
+    check(std::fabs(lc::lerp_from(true, 5, 1, 2, 128, 10, 64) - 2 / 64.f) < 1e-6f, "both clamped");
+    check(lc::lerp_from(true, 1, 1, 2, 0, 0, 0) < 0, "no rate: unknown");
+
+    const lc::Rules r = lc::from_client(5000, 5000, 7, 1 / 64.f, .2f, 1, 1 / 64.f);
+    check(r.known && !r.from_server, "known, rebuilt from the client", "%s", r.why);
+    check(r.behind == 7, "the newest command is its lead behind", "%d", r.behind);
+    check(lc::deepest(r) == 3, "200 ms less 7 ticks less a 2-tick margin", "%d", lc::deepest(r));
+    check(lc::from_client(4998, 5000, 7, 1 / 64.f, .2f, 1, 0).behind == 9, "an older command: further behind");
+    check(!lc::from_client(5000, 5000, 7, 1 / 64.f, -1, 1, 0).known, "no window: unknown");
+    check(!lc::from_client(5000, 5000, 7, 0, .2f, 1, 0).known, "no clock: unknown");
+    check(!lc::from_client(5000, 5000, 7, 1 / 64.f, .2f, 1, -1).known, "no lerp: unknown");
+    check(!lc::from_client(5000, 5000, 20, 1 / 64.f, .2f, 1, 0).known, "lead past the window: unknown");
+}
+
+GK_TEST(111, "counter: what unstoppable refuses, by the server's prevent check") {
+    const T::Threat* relic = T::by_id("upgrade_glitch");
+    const T::Threat* lift = T::by_id("citadel_ability_psychic_lift");
+    const T::Threat* hex = T::by_id("ability_magician_animalhexarea");
+    if (!relic || !lift || !hex) return skip("the table lacks Cursed Relic, Telekinesis or Rabbit Hex");
+    check(!co::unstoppable_stops(*relic), "Cursed Relic's silence and disarm land through unstoppable");
+    check(!co::stops(*relic, co::Grant::Unstoppable), "so unstoppable alone doesn't answer it");
+    check(co::stops(*relic, co::Grant::Invulnerable), "invulnerability does");
+    check(co::unstoppable_stops(*lift), "a lift: refused");
+    check(!co::unstoppable_stops(*hex), "the rabbit hex lands through unstoppable");
+
+    const gd::Guard* qe = gd::find("citadel_ability_void_sphere");
+    if (!qe) return skip("no Quantum Entanglement guard");
+    check(qe->grants == (co::Grant::Invulnerable | co::Grant::Unstoppable | co::Grant::OutOfGame),
+          "Quantum Entanglement: invulnerable, unstoppable, out of game");
+    check(co::stops(*relic, qe->grants) && co::stops(*hex, qe->grants), "and stops both");
+}
+
+GK_TEST(111, "threats: a homing projectile's heading names its victim") {
+    const float on_you[] = {2, 3, 1.5f, 40, 2.5f};      // one glitched sample
+    const float mate_far[] = {30, 31, 29, 60, 30};
+    const float mate_near[] = {5, 6, 4, 50, 5};
+    const float none[] = {-1, -1, -1, -1, -1};
+    check(th::heading_on(on_you, mate_far, 5), "on you, a teammate well off: you");
+    check(!th::heading_on(on_you, mate_near, 5), "a teammate in the same line: not sure");
+    check(th::heading_on(on_you, none, 5), "no teammates: you");
+    check(!th::heading_on(on_you, mate_far, 2), "two samples: too few");
+    const float off_you[] = {25, 24, 26};
+    check(!th::heading_on(off_you, none, 3), "heading 25 degrees off: not you");
+    const float unread[] = {-1, 2, -1, 3};
+    check(!th::heading_on(unread, none, 4), "two read samples of four: too few");
+}
+
+GK_TEST(111, "threats: a projectile seen late is flown forward by its age") {
+    th::Victim v;
+    v.handle = 7;
+    v.body.radius = 16;
+    v.body.high = 72;
+    v.path.n = combat::Track::kMax;
+    for (int i = 0; i < v.path.n; ++i) v.path.p[i] = {1000, 0, 0};
+    th::Flying f;
+    f.at = {0, 0, 40};
+    f.velocity = {2000, 0, 0};
+    f.radius = 10;
+    f.life = 2;
+    th::Danger now_d, late_d;
+    check(th::from_projectile(nullptr, f, v, now_d), "seen now: lands");
+    f.age = .1f;
+    check(th::from_projectile(nullptr, f, v, late_d), "seen 0.1 s ago: lands");
+    check(std::fabs((now_d.earliest - late_d.earliest) - .1f) < .01f, "0.1 s sooner", "%.3f vs %.3f", now_d.earliest,
+          late_d.earliest);
+    f.age = .6f;
+    th::Danger gone;
+    check(!th::from_projectile(nullptr, f, v, gone) || gone.earliest <= .01f, "older than its flight: landing now or past");
+}
+
+GK_TEST(111, "dodge: the ledger keeps one answer per danger") {
+    dodge::Ledger l;
+    th::Danger d{};
+    d.attacker = 0x55;
+    d.threat = T::by_id("upgrade_glitch");
+    d.latest = .4f;
+    if (!d.threat) return skip("no Cursed Relic in the table");
+    check(!l.taken(d, dodge::kByDash, 10), "nobody yet");
+    l.answer(d, 2, 10);
+    int who = 0;
+    check(l.taken(d, dodge::kByDash, 10.1, &who) && who == 2, "the dash leaves it to guard 2");
+    check(!l.taken(d, 2, 10.1), "guard 2 itself isn't blocked");
+    check(!l.taken(d, dodge::kByDash, 10.8), "after it can no longer land: free");
+    th::Danger other = d;
+    other.attacker = 0x66;
+    check(!l.taken(other, dodge::kByDash, 10.1), "another attacker's: free");
+    l.answer(d, dodge::kByDash, 20);
+    l.take_back(dodge::kByDash, 20);
+    check(!l.taken(d, 1, 20.1), "a press that didn't happen: taken back");
+}
+
+GK_TEST(111, "dodge: a press's result from reports and states") {
+    th::Danger d{};
+    d.threat = T::by_id("ability_punkgoat_tether");
+    if (!d.threat) return skip("no Chain Gang in the table");
+    d.earliest = d.latest = .2f;
+    oc::Watch w = oc::start(d, 81, 100, .12f, .7f, "Dash right", "Billy's Chain Gang");
+    check(w.lands == 100.2f, "lands 0.2 s after the press");
+    check(!oc::damage(w, 80, d.threat->token, 50, 100.25f), "another attacker's report: not it");
+    check(!oc::damage(w, 81, 0x1234, 50, 100.25f), "another ability's: not it");
+    oc::states(w, 0, nullptr, false, true, 100.05f);
+    check(w.went && std::fabs(w.went_at - 100.05f) < 1e-4f, "the dash seen going");
+    char line[256];
+    oc::verdict(w, line, sizeof line);
+    check(strstr(line, "clear") && strstr(line, "dashed 50 ms"), "clear", "%s", line);
+    check(oc::damage(w, 81, d.threat->token, 120, 100.3f), "its own report: a hit");
+    oc::verdict(w, line, sizeof line);
+    check(strstr(line, "hit, 120 damage") != nullptr, "hit, with the damage", "%s", line);
+    check(!oc::over(w, 100.5f) && oc::over(w, 101.2f), "over once it can't land and its report can't come");
+
+    // A stun from the right ability, in its window; QE's cover seen.
+    th::Danger s{};
+    s.threat = T::by_id("citadel_ability_psychic_lift");
+    if (!s.threat) return skip("no Telekinesis in the table");
+    s.earliest = s.latest = .3f;
+    oc::Watch g = oc::start(s, 9, 50, .1f, 1.43f, "Quantum Entanglement", "Wraith's Telekinesis");
+    oc::states(g, 0, nullptr, true, false, 50.11f);
+    oc::states(g, 0, nullptr, false, false, 51.55f);
+    oc::verdict(g, line, sizeof line);
+    check(strstr(line, "clear") && strstr(line, "covered 110 ms after the press for 1.44 s"), "covered", "%s", line);
+    oc::states(g, T::Effect::Stun, "stunned", false, false, 50.32f);
+    oc::verdict(g, line, sizeof line);
+    check(strstr(line, "hit, stunned") != nullptr, "stunned in its window: hit", "%s", line);
+}
+
+} // namespace
