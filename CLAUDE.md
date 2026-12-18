@@ -175,3 +175,18 @@ start. The hideout's own Abrams stands still.
   threshold, and after a sale. Keep other items and effects fixed.
   Offline tests supply the stats. A shop notification alone cannot
   establish the effective resistance or its availability to the client.
+
+### Unconfirmed in a match
+
+Covered offline, not yet observed in a sandbox match. Lower priority
+than the list above.
+
+- [ ] Crosshair spread ring against the weapon's actual spread.
+- [ ] Backtrack hits on a target that just left sight.
+- [ ] Received chat and server messages in the log and notices.
+- [ ] Ability upgrade pips on enemy heroes.
+- [ ] Minimap enemies across deaths and respawns.
+- [ ] Hero readiness (ultimate and parry cooldowns) on the ESP.
+- [ ] Movement speed readings against the game's own values.
+- [ ] Item prices against the shop.
+- [ ] Chat presets sending to everyone and to the team.
