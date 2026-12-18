@@ -121,7 +121,10 @@ void probes() {
     for (int g = 0; g < n; ++g) {
         if (!ui::card(groups[g])) continue;
         for (Probe* p = Probe::first(); p; p = p->next())
-            if (!strcmp(p->group(), groups[g])) ui::stat(p->name(), "%s", p->text()[0] ? p->text() : "-");
+            if (!strcmp(p->group(), groups[g])) {
+                const auto line = p->text();
+                ui::stat(p->name(), "%s", line[0] ? line.data() : "-");
+            }
     }
 }
 

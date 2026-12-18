@@ -1,5 +1,6 @@
 // The log's bounds: a runaway can't fill the disk, repeats fold, files rotate.
 #include "core/log.h"
+#include "platform/probe.h"
 #include "tools/tests/test.h"
 #include <windows.h>
 #include <algorithm>
@@ -10,6 +11,25 @@
 
 using namespace gk;
 using namespace gk::test;
+
+GK_TEST(9, "diagnostics: concurrent readouts keep complete, independent lines") {
+    static Probe probe{"Test", "Snapshot"};
+    const std::string a(119, 'a'), b(145, 'b');
+    probe.set("%s", a.c_str());
+    const auto saved = probe.text();
+    std::thread writer([&] {
+        for (int i = 0; i < 20000; ++i) probe.set("%s", (i & 1 ? a : b).c_str());
+    });
+    bool intact = true;
+    for (int i = 0; i < 20000; ++i) {
+        const auto line = probe.text();
+        intact &= line.back() == 0 && (!memcmp(line.data(), a.data(), 119) || !memcmp(line.data(), b.data(), 119));
+    }
+    writer.join();
+    probe.clear();
+    check(intact, "a reader never sees a partial or unterminated update");
+    check(!probe.text()[0] && saved.data() == a, "clear leaves the reader's copy intact");
+}
 
 // Four threads logging as fast as they can for 9 s, from three call sites,
 // with default limits.

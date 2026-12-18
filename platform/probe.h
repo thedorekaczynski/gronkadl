@@ -7,10 +7,11 @@
 //   static Probe p_ents{"Game", "Entity system"};
 //   p_ents.set("%p, %d entities", ges, n);
 //
-// The Developer page lists every probe by group. The text is a fixed buffer
-// written in place, so a read racing a write can show a mixed line for one
-// frame; it is always terminated. This is for people reading, not for logic.
+// Read a whole line by value so a concurrent update cannot change it while
+// the Developer page or the text exporter is formatting it.
 #pragma once
+#include <array>
+#include <mutex>
 
 namespace gk {
 
@@ -21,10 +22,11 @@ public:
     Probe& operator=(const Probe&) = delete;
 
     void set(const char* fmt, ...);
-    void clear() { text_[0] = 0; }
+    using Line = std::array<char, 120>;
+    void clear() { std::lock_guard lock(mu_); text_ = {}; }
     const char* group() const { return group_; }
     const char* name() const { return name_; }
-    const char* text() const { return text_; }
+    Line text() const { std::lock_guard lock(mu_); return text_; }
     Probe* next() const { return next_; }
     static Probe* first();
     // Every probe, "Group / Name: text" a line, to `path`. For reading from
@@ -34,7 +36,8 @@ public:
 private:
     const char* group_;
     const char* name_;
-    char text_[120]{};
+    mutable std::mutex mu_;
+    Line text_{};
     Probe* next_ = nullptr;
 };
 
