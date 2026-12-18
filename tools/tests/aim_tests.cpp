@@ -58,6 +58,12 @@ GK_TEST(60, "combat: Healing Needles target teammates for this clip only") {
     };
     const int normal = targets(Clip::Normal);
     check(normal > 2 && !named(t, normal, "Dynamo"), "normal clip respects ordinary filter");
+    check(targets(Clip::Needles) == normal && !me.needles_loaded(), "a stale clip cannot affect another hero");
+    strcpy_s(me.hero, "Nurse Harrow");
+    me.form = true;
+    check(!me.needles_loaded() && targets(Clip::Needles) == 0, "no healing while transformed");
+    me.form = false;
+    check(me.needles_loaded(), "Harrow magazine status returns with the hero");
     check(targets(Clip::Needles) == 1 && named(t, 1, "Dynamo"), "only friendly heroes, no troopers or souls");
     check(targets(Clip::Unknown) == 0, "no automatic shot on an unreadable clip");
     check(targets(Clip::Normal) == normal && named(t, normal, "Haze"), "stowing restores enemies immediately");

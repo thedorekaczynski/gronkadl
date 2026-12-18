@@ -401,7 +401,7 @@ void read_local(uintptr_t pawn, LocalPlayer& l) {
     if (l.form || !known || !kit::hero_named(s_hero))
         if (const kit::Hero* k = played(controller_of(pawn))) snprintf(s_hero, sizeof s_hero, "%s", k->name);
     memcpy(l.hero, s_hero, sizeof l.hero);
-    if (!strcmp(l.hero, "Nurse Harrow"))
+    if (l.is_nurse())
         l.clip = l.valid && l.health > 0 && !l.form ? weapon::nurse_clip(pawn) : weapon::Clip::Unknown;
 }
 

@@ -12,6 +12,7 @@
 // also proves the entity is still the same one.
 #pragma once
 #include <cmath>
+#include <string_view>
 #include "core/base.h"
 #include "game/abilities.h"
 #include "game/modifiers.h"
@@ -123,6 +124,11 @@ struct LocalPlayer {
     weapon::Clip clip = weapon::Clip::Normal;
     bool form = false;
     modifiers::States states;
+
+    bool is_nurse() const { return std::string_view(hero) == "Nurse Harrow"; }
+    bool needles_loaded() const {
+        return valid && health > 0 && !form && is_nurse() && clip == weapon::Clip::Needles;
+    }
 };
 
 inline bool own_ground_orb(const Unit& u, const LocalPlayer& local) {

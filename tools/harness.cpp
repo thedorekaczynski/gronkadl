@@ -336,27 +336,9 @@ void set(const char* path, const char* value) {
     B.frames(2);
 }
 
-// Opens a hero's page, scrolling the page column until its row is in view.
 void open_hero(const char* name) {
-    go("Heroes", nullptr);
-    const Rect m = ui::menu_rect();
-    const Point column{m.x + ui::detail::M().rail_w + ui::detail::M().column_w * .5f, m.y + m.h * .5f};
-    B.wheel(column, 40);   // the column keeps its scroll: back to the top first
-    B.frames(30);
-    for (int i = 0; i < 20; ++i) {
-        for (const auto& it : ui::detail::g.items)
-            if (it.kind == 'p' && !strcmp(it.label, name) && it.rect.y >= m.y + ui::detail::M().header_h &&
-                it.rect.b() < m.b() - 8) {
-                B.click(it.rect.center());
-                B.move({4, 4});
-                B.frames(30);
-                return;
-            }
-        B.wheel(column, -2);
-        B.frames(12);
-    }
-    ++failures;
-    fprintf(stderr, "  ! no hero page \"%s\"\n", name);
+    if (!strcmp(name, "Nurse Harrow")) go("Heroes", name);
+    else go("Combat", "Abilities", name);
 }
 
 // What silent aim publishes mid-engagement (features/aim/live.h), stamped
@@ -788,19 +770,30 @@ int main(int argc, char** argv) {
             B.shot("world-minimap-on");
             minimap::enabled.set(false);
         }},
-        {"heroes", [] { open_hero("Shiv"); B.shot("heroes-shiv"); }},
+        {"heroes", [] { open_hero("Nurse Harrow"); B.shot("heroes-nurse"); }},
         {"hero-haze", [] { open_hero("Haze"); B.shot("hero-haze"); }},
         {"hero-playing", [] {
             esp_scene(true, false, true);
             open_hero("Nurse Harrow");
             B.shot("hero-nurse");
+            fits("Nurse Harrow");
+            ui::prefs::scale.set(.75f);
+            B.frames(20);
+            B.shot("hero-nurse-small");
+            fits("Nurse Harrow small");
+            ui::prefs::scale.set(1);
+            B.frames(20);
             ui::show_menu(false);
             B.frames(16);
             const auto loaded = B.shot("hud-needles", {0, 340, 460, 200});
+            set("abilities.ability_nurse_healing_needles.status", "Off");
+            B.frames(16);
+            const auto hidden = B.shot("hud-needles-hidden", {0, 340, 460, 200});
+            set("abilities.ability_nurse_healing_needles.status", "On");
             esp_scene(true);
             B.frames(16);
             const auto stowed = B.shot("hud-needles-cleared", {0, 340, 460, 200});
-            if (loaded.empty() || stowed.empty() || loaded == stowed) {
+            if (loaded.empty() || stowed.empty() || loaded == stowed || hidden != stowed) {
                 ++failures;
                 fprintf(stderr, "  ! Healing Needles status did not clear on a hero change\n");
             }
@@ -856,8 +849,6 @@ int main(int argc, char** argv) {
             set("dodge.dash", "On");
             open_hero("Ivy");
             B.shot("Ivy-dodge");
-            open_hero("Mirage");
-            B.shot("Mirage-dodge");
             go("Combat", "Dodge", "General");
             B.shot("dodge");
             {
@@ -985,6 +976,7 @@ int main(int argc, char** argv) {
             for (const char* hero : {"Vindicta", "Nurse Harrow", "Ivy", "Haze", "Grey Talon", "Shiv"}) {
                 open_hero(hero);
                 B.shot(hero);
+                if (ui::content_overflow() > .5f) ++failures;
             }
             // An aimed ability's secondary aiming, behind the gear on its switch.
             open_hero("Haze");
@@ -1016,7 +1008,7 @@ int main(int argc, char** argv) {
             for (const ui::detail::CategoryInfo& cat : ui::detail::categories()) {
                 if (strcmp(cat.name, "Heroes")) continue;
                 for (const ui::detail::PageInfo& p : cat.pages) {
-                    if (!strcmp(p.name, "Silver") || !strcmp(p.name, "Lady Geist")) ++failures;
+                    if (strcmp(p.name, "Nurse Harrow")) ++failures;
                     open_hero(p.name);
                     ++pages;
                     if (const float o = ui::content_overflow(); o > .5f) {
@@ -1029,7 +1021,7 @@ int main(int argc, char** argv) {
                 }
             }
             fprintf(stderr, "  %s %d hero pages, %d scroll\n", over ? "FAIL" : "PASS", pages, over);
-            if (over || !pages) ++failures;
+            if (over || pages != 1) ++failures;
 
             open_hero("Haze");
             B.key('F', true); B.type("dagger"); B.frames(30); B.shot("search-dagger");

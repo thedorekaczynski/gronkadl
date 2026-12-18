@@ -38,8 +38,7 @@ void draw(gfx::Renderer&) {
                    keybinds_mode.get() ? (b.mode == binds::Mode::Hold ? "hold" : "toggle") : nullptr, on};
         ++n;
     }
-    if (abilities::needles_status && world && world->in_match && world->local.valid &&
-        world->local.health > 0 && world->local.clip == game::weapon::Clip::Needles)
+    if (abilities::needles_status && world && world->in_match && world->local.needles_loaded())
         rows[n++] = {"Healing Needles", abilities::needles_allies ? "Allies only" : "Loaded", nullptr, true};
     // While the menu is open an empty panel still shows, to be placed.
     const char* empty = !bound ? "No binds yet. Right-click a switch to add one." : "No bind is on.";

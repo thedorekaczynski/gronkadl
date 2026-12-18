@@ -1,36 +1,14 @@
-// Heroes / <hero>: a page for every hero with an ability that can be assisted,
-// from the game's own data (game/kit, generated from the installed game by
-// tools/game_art.py).
-//
-// Everything an ability does is set on its own card: nothing is shared
-// between abilities or heroes. Every card is built the same way, in the Aim
-// page's two columns, with everything in view (no scrolling):
-//   - The switch: the ability's icon and name, which is also the card's title
-//     (as Aim's card opens with Aim). An aimed ability's secondary aiming
-//     (line of sight, where on the body, the request, the circle, steering)
-//     is behind the gear on it.
-//   - Its mode, and an aimed ability's target cone.
-//   - Its own settings (Extra, below). They are greyed while the switch is off
-//     or the mode doesn't use them, so a card never changes size.
-//   - A mark it draws over enemies: it has its own switch, and runs whether
-//     or not the ability's assist is on.
-//   - A card of its own beside it, in the right column (Stone Form's dodge).
-// The biggest card comes first, top left, and the rest fill in beside it. A
-// form's abilities (Silver's werewolf) carry the form's name in their title.
-// Abilities nothing can assist aren't listed, and neither are heroes without
-// any. The hero you play is pinned first, under "Playing".
+// Nurse Harrow has the only Heroes page. Other dedicated ability cards
+// share Combat / Abilities. All defensive settings live in Combat / Dodge.
 #include "features/combat/guards.h"
 #include "features/dodge/dodge.h"
 #include "features/abilities/settings.h"
 #include "game/frame.h"
+#include "gfx/renderer.h"
 #include "ui/art.h"
 #include "ui/ui.h"
-#include <algorithm>
-#include <cstdio>
 #include <cstring>
-#include <deque>
 #include <span>
-#include <vector>
 
 namespace gk::abilities {
 namespace {
@@ -104,14 +82,6 @@ std::span<const Extra> extras_of(const kit::Ability& a) {
 }
 
 bool needles(const kit::Ability& a) { return !strcmp(a.id, "ability_nurse_healing_needles"); }
-bool listed(const kit::Ability& a) {
-    return assisted(a) || !extras_of(a).empty() || needles(a) || combat::guards::find(a.id);
-}
-
-// ---- the card ----
-
-bool stacked(const cfg::Var& v) { return v.type() == cfg::Type::Float || v.type() == cfg::Type::Int; }
-
 void control(const Extra& e) {
     cfg::Var& v = *e.var;
     const ui::Icon icon = resolve(e.icon);
@@ -159,16 +129,52 @@ void aimed_gear(const kit::Ability& a, Aimed& m, int mode) {
     ui::end_gear();
 }
 
-void ability_card(const kit::Ability& a, const char* tag) {
+// A read-only kit reference beside the two Healing Needles preferences.
+void nurse_kit(const kit::Hero& h) {
+    ui::column(1);
+    if (ui::card("Abilities")) {
+        const auto a = ui::area("nurse-kit", 108);
+        if (a.r) {
+            auto& r = *a.r;
+            const auto& c = ui::colors();
+            const auto& cell = h.card;
+            const auto pic = ui::art::icon(cell.x, cell.y, cell.w, cell.h, ui::art::Look::Picture);
+            const Rect photo{a.rect.x, a.rect.y, 79, 108};
+            r.rect(photo, c.raised, 6);
+            ui::art::draw(r, photo, pic, {1, 1, 1, 1}, 6);
+            for (int i = 0; i < 4; ++i) {
+                const auto* slot = kit::signature(h, i);
+                if (!slot) continue;
+                const float y = a.rect.y + 27 * i;
+                const float x = photo.r() + 9;
+                const bool focus = needles(*slot);
+                ui::art::draw(r, {x, y + 5, 17, 17}, glyph(*slot), focus ? c.accent : c.muted);
+                r.text_fit({x + 23, y + (27 - r.font_height(ui::F_Small)) * .5f}, slot->name,
+                           focus ? c.text : c.label, ui::F_Small, a.rect.r() - x - 23);
+            }
+            ui::end_area();
+        }
+    }
+    ui::column(-1);
+}
+
+void ability_card(const kit::Ability& a) {
     const Assist* s = assist_of(a);
     const bool on = s && *s->on;
     const int mode = s && s->mode ? s->mode->get() : 0;
     ui::push_id(a.id);
-    ui::card(a.name, tag);
+    ui::card(a.name, needles(a) ? "Ability 3" : nullptr);
     if (needles(a)) {
         ui::toggle(needles_allies, glyph(a));
         ui::toggle(needles_status, ui::Icon::keyboard);
-        ui::note("Load syringes with ability 3. Recast to restore normal rounds.");
+        const auto* w = game::frame().world;
+        if (w && w->in_match && w->local.is_nurse() && w->local.valid && w->local.health > 0 && !w->local.form) {
+            const auto clip = w->local.clip;
+            const bool loaded = clip == game::weapon::Clip::Needles;
+            ui::stat_tone("Magazine", loaded ? ui::Tone::Good : ui::Tone::Neutral, "%s",
+                          loaded ? "Healing Needles" : clip == game::weapon::Clip::Normal ? "Normal rounds" : "Unknown");
+        }
+        ui::note("Recast Healing Needles to switch back to normal rounds.");
     }
     if (s) {
         ui::toggle(*s->on, glyph(a));
@@ -190,6 +196,7 @@ void ability_card(const kit::Ability& a, const char* tag) {
         }
     }
     for (const Extra& e : extras_of(a)) {
+        if (e.var == &snipe_esp) ui::card("Enemy indicators");
         const bool owl_filter = e.var == &owl_wide || e.var == &owl_range;
         const bool used = (e.own || !s || on) && (e.own || (e.modes >> mode & 1)) &&
                           (owl_filter ? (owl_esp || owl_notify) : (!e.gate || *e.gate)) &&
@@ -201,80 +208,27 @@ void ability_card(const kit::Ability& a, const char* tag) {
     ui::pop_id();
 }
 
-// A card's height in row units (a slider is a row and a half), for the order.
-int size_of(const kit::Ability& a) {
-    const Assist* s = assist_of(a);
-    int n = s ? 2 + (s->mode ? 2 : 0) + (s->aimed ? 5 : 0) : 0;
-    for (const Extra& e : extras_of(a)) n += stacked(*e.var) ? 3 : 2;
-    return n;
-}
-
-// ---- the page ----
-
-// The hero you are, even while hexed (game::LocalPlayer::hero).
-bool playing(const char* page) {
-    const game::World* w = game::frame().world;
-    if (!w || !w->in_match || !w->local.hero[0]) return false;
-    const kit::Hero* h = kit::hero_named(w->local.hero);
-    return h && !strcmp(h->name, page);
-}
-
-std::span<const kit::Ability> form_abilities(const kit::Form& f) {
-    const auto all = kit::abilities();
-    if (f.first >= all.size()) return {};
-    return all.subspan(f.first, std::min<size_t>(f.count, all.size() - f.first));
-}
-
-struct Entry { const kit::Ability* a; const char* tag; int size; };
-
-void draw_hero() {
-    const kit::Hero* h = kit::hero_named(ui::page_name());
-    if (!h) return;
-    // Its own four in slot order, then each form's; the biggest first.
-    std::vector<Entry> cards;
-    for (int slot = 0; slot < 4; ++slot)
-        if (const kit::Ability* a = kit::signature(*h, slot); a && listed(*a)) cards.push_back({a, nullptr, size_of(*a)});
-    char tags[2][32]{};
-    int nform = 0;
-    for (const kit::Form& f : kit::forms_of(*h)) {
-        if (nform == 2) break;
-        snprintf(tags[nform], sizeof tags[nform], "%s form", f.name);
-        for (const kit::Ability& a : form_abilities(f))
-            if (listed(a)) cards.push_back({&a, tags[nform], size_of(a)});
-        ++nform;
+void show_ability(const char* id) {
+    const auto* a = kit::ability(id);
+    if (!a) return;
+    ability_card(*a);
+    if (combat::guards::find(id)) {
+        ui::column(1);
+        dodge::guard_link_card(id);
+        ui::column(-1);
     }
-    std::stable_sort(cards.begin(), cards.end(), [](const Entry& x, const Entry& y) { return x.size > y.size; });
-    for (const Entry& e : cards)
-        if (assisted(*e.a) || !extras_of(*e.a).empty() || needles(*e.a)) ability_card(*e.a, e.tag);
-    // A guard's dodge (features/combat/guards) gets a card of its own beside
-    // the ability's, in the right column.
-    for (const Entry& e : cards)
-        if (combat::guards::find(e.a->id)) {
-            ui::column(assisted(*e.a) ? 1 : 0);
-            dodge::guard_link_card(e.a->id);
-            ui::column(-1);
-            break;
-        }
 }
 
-bool has_settings(const kit::Hero& h) {
-    for (const kit::Ability& a : kit::kit_of(h)) if (listed(a)) return true;
-    return false;
-}
+const auto* nurse = kit::hero("nurse");
+ui::Page nurse_page{"Heroes", nurse ? nurse->name : "Nurse Harrow", "General",
+                    [] { show_ability("ability_nurse_healing_needles"); if (nurse) nurse_kit(*nurse); },
+                    nurse ? portrait(*nurse) : ui::Icon::user};
 
-// One page per hero with something to set, alphabetical. A deque: pages
-// never move once registered.
-std::deque<ui::Page> g_pages;
-const bool g_built = [] {
-    int order = 100;
-    for (const kit::Hero& h : kit::heroes()) {
-        if (!has_settings(h)) continue;
-        ui::Page& p = g_pages.emplace_back("Heroes", h.name, "General", draw_hero, portrait(h), 0, order++);
-        p.section = "Heroes";
-        p.pinned = playing;
-    }
-    return true;
-}();
+ui::Page haze{"Combat", "Abilities", "Haze", [] { show_ability("ability_sleep_dagger"); }, ui::Icon::bolt, 0, 40};
+ui::Page ivy{"Combat", "Abilities", "Ivy", [] { show_ability("citadel_ability_tengu_stone_form"); }, ui::Icon::bolt, 0, 40};
+ui::Page shiv{"Combat", "Abilities", "Shiv", [] { show_ability("citadel_ability_shiv_killing_blow"); }, ui::Icon::bolt, 0, 40};
+ui::Page talon{"Combat", "Abilities", "Grey Talon", [] { show_ability("ability_guided_arrow"); }, ui::Icon::bolt, 0, 40};
+ui::Page vindicta{"Combat", "Abilities", "Vindicta", [] { show_ability("citadel_ability_hornet_snipe"); }, ui::Icon::bolt, 0, 40};
 
 } // namespace
 } // namespace gk::abilities

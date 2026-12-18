@@ -1,7 +1,9 @@
 # Aimed abilities
 
-Heroes lists dedicated controls for Sleep Dagger, Healing Needles,
-Guided Owl, Killing Blow, Assassinate and defensive abilities. Generic
+Heroes shows only Nurse Harrow. Her Healing Needles card reports the current
+magazine while she is alive and in her normal form. Combat / Abilities
+contains Sleep Dagger, Stone Form, Guided Owl, Killing Blow and Assassinate.
+Combat / Dodge contains the defensive settings for all seven heroes. Generic
 presets stay inactive, including their saved binds. The complete hero
 roster remains available for portraits and ability icons.
 

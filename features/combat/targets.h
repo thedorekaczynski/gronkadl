@@ -45,10 +45,9 @@ struct Filter {
 
 // Applied to weapon targeting only. Never change the player's saved filters.
 inline void apply_clip(Filter& f, const game::LocalPlayer& me, bool automatic) {
-    if (!automatic || me.clip == game::weapon::Clip::Normal) return;
+    if (!automatic || me.clip == game::weapon::Clip::Normal || !me.is_nurse()) return;
     f.troopers = f.orbs = false;
-    f.heroes = f.heroes && me.valid && me.health > 0 && !me.form && (me.team == 2 || me.team == 3) &&
-               me.clip == game::weapon::Clip::Needles;
+    f.heroes = f.heroes && me.needles_loaded() && (me.team == 2 || me.team == 3);
     f.allies_only = true;
     f.enemies_only = f.skip_invisible = false;
     f.skip_immune = Immune::Keep;
