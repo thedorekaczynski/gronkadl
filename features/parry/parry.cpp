@@ -210,11 +210,12 @@ void heard_path(game::Command& c, const game::World& w) {
     p_seen.set("heard %s heavy%s: can reach you in %.3f s, lunge ends in %.3f s; %s on its heading (closest %.0f u)",
                who->name, best_travel > 1 ? " (more travel)" : "", best.earliest, best_v.end,
                best_v.likely ? "catches you" : "misses", best_v.closest);
-    // Up just before the soonest it can catch us, so its 0.75 s spans the
-    // rest of the lunge and the hit's delay; no earlier, so a lunge steered
-    // off us or out of reach meanwhile costs nothing.
-    if (best.earliest > 2 * tick)
-        return say("heard %s's heavy: watching, pressing in %.2f s", who->name, best.earliest - 2 * tick);
+    // Up a little before the soonest it can catch us (press_lead), so its
+    // 0.75 s spans the rest of the lunge and the hit's delay with room either
+    // side; no earlier, so a lunge steered off us before then costs nothing.
+    const float lead = press_lead(best.earliest, best.latest, own.known ? own.active : .75f, tick);
+    if (best.earliest > lead)
+        return say("heard %s's heavy: watching, pressing in %.2f s", who->name, best.earliest - lead);
     best.earliest = std::fmax(0.f, best.earliest);
     // One press per heavy: the game's time can step back between commands,
     // so a press is remembered by the sound it answered, on the wall clock.

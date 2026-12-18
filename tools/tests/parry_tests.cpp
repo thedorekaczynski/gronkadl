@@ -246,8 +246,10 @@ GK_TEST(106, "parry: a heavy heard by its sounds is parried just before its lung
     float e = 0, l = 0;
     // The charge heard now, a 100 ms round trip: the lunge reaches the server
     // 0.25 s after a press sent now would.
-    check(parry::heard_window(10.0, 0, 10.0, .1f, .16f, e, l) && std::fabs(e - .25f) < 1e-4f &&
-              std::fabs(l - .81f) < 1e-4f, "from the charge: the lunge and the latest hit", "%.3f %.3f", e, l);
+    const bool from_charge = parry::heard_window(10.0, 0, 10.0, .1f, .16f, e, l);
+    const float lunge_in = parry::kHoldToLunge - .1f;
+    check(from_charge && std::fabs(e - lunge_in) < 1e-4f && std::fabs(l - (lunge_in + parry::kLunge + .16f)) < 1e-4f,
+          "from the charge: the lunge and the latest hit", "%.3f %.3f", e, l);
     // The lunge heard: its own time wins over the charge's forecast.
     check(parry::heard_window(10.0, 10.36, 10.4, .1f, .16f, e, l) && std::fabs(e + .14f) < 1e-4f &&
               std::fabs(l - .42f) < 1e-4f, "from the lunge", "%.3f %.3f", e, l);
@@ -338,4 +340,23 @@ GK_TEST(106, "parry: the heavy lunge as the server moves it") {
     v = L::predict(a, me, tick);
     check(v.reachable && v.trigger >= .19f && v.trigger < .23f, "next to us: caught the moment it starts",
           "trigger %.3f", v.trigger);
+}
+
+GK_TEST(106, "parry: the press leads the soonest hit by half the parry's spare room") {
+    const float tick = 1.f / 64;
+    // Adjacent: caught at once, dealt by the lunge's end plus the delay
+    // (0.56 s). 0.75 s leaves 0.17 s spare: lead by half of it.
+    float lead = parry::press_lead(0, .56f, .75f, tick);
+    check(std::fabs(lead - (.75f - .56f - tick) * .5f) < 1e-4f, "half the spare room", "%.3f", lead);
+    // Far: caught only at the timeout, dealt 0.16 s later: lots of room, but
+    // never more than 0.1 s early.
+    lead = parry::press_lead(.3f, .46f, .75f, tick);
+    check(std::fabs(lead - .1f) < 1e-4f, "at most 0.1 s early", "%.3f", lead);
+    // No room at all: two ticks, as before.
+    lead = parry::press_lead(0, .74f, .75f, tick);
+    check(std::fabs(lead - 2 * tick) < 1e-4f, "two ticks without room", "%.3f", lead);
+    // The parry then covers both ends.
+    const float e = .2f, l = .76f;
+    lead = parry::press_lead(e, l, .75f, tick);
+    check(e - lead <= e && e - lead + .75f >= l, "the parry covers the soonest and the latest", "lead %.3f", lead);
 }

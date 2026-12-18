@@ -48,6 +48,12 @@ bool heard_window(double hold, double lunge, double now, float rtt, float delay_
     return latest >= 0;
 }
 
+float press_lead(float earliest, float latest, float active, float tick) {
+    if (!(tick > 0) || !(active > 0) || !std::isfinite(earliest) || !std::isfinite(latest)) return 2 * tick;
+    const float room = active - (latest - earliest) - tick;
+    return std::fmin(std::fmax(2 * tick, room * .5f), std::fmax(2 * tick, std::fmin(.1f, room)));
+}
+
 const char* act_name(Act a) {
     switch (a) {
     case Act::Press: return "press";

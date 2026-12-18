@@ -55,8 +55,16 @@ struct Decision {
 // after. `earliest` and `latest` are seconds from a press sent now
 // reaching the server, `rtt` the round trip. False when it's over, or the
 // charge is too old to still become a lunge.
-constexpr float kHoldToLunge = .35f, kLunge = .4f;
+constexpr float kHoldToLunge = .355f, kLunge = .4f;
 bool heard_window(double hold, double lunge, double now, float rtt, float delay_max, float& earliest, float& latest);
+
+// How long before the soonest a hit can be queued (`earliest`, seconds) a
+// parry lasting `active` should be pressed, for a hit dealt by `latest` at
+// the last: half the room the parry has beyond the span, so the round
+// trip's jitter and the sounds' timing can be off either way, but at least
+// two ticks and at most 0.1 s, so a lunge steered off us before then costs
+// nothing. Pure.
+float press_lead(float earliest, float latest, float active, float tick);
 
 // `now` server time; `tick` seconds a tick; `pressed_at` when we last
 // pressed (server time, negative for never); `retry` seconds after a press
