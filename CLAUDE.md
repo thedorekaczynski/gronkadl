@@ -143,69 +143,30 @@ start. The hideout's own Abrams stands still.
 
 ## Tasks
 
-Keep each sandbox observation until the result has been recorded.
+### Verified gameplay
 
-### Nurse Harrow and hero controls
+- [x] Nurse Harrow's Healing Needles, targeting and Keybinds status.
+- [x] Harrow's normal and healing magazines.
+- [x] Haze's Sleep Dagger prediction, cancellation and manual controls.
+- [x] Active Reload timing across interruptions and respawns.
+- [x] Counterspell and the enemy parry countdown.
+- [x] Dodge decisions for tracked and straight projectiles.
+- [x] Defensive ability timing for Ivy, Mirage, Calico, Pocket, Dynamo,
+  Mina and Yamato.
 
-- [ ] Check Healing Needles through equip, partial reload, recast, death
-  and a hero change. The Keybinds row and allied targets must agree with
-  the loaded magazine. Confirm ordinary targeting returns on stow.
-- [ ] Compare Harrow's normal rounds and syringes against stationary,
-  crossing and stopping heroes at short and long range. Record the shot
-  speed, delay and miss direction with and without bullet speed items.
-- [ ] Check Violet, Baba and Nurse Harrow in a sandbox roster. Confirm
-  that portraits and all four ability icons survive a model change.
-  Verify that only dedicated controls appear under Heroes, including
-  when switching from a supported hero to one without a page.
+### Remaining sandbox observations
 
-### Input, prediction and diagnostics
-
-- [ ] For Haze's Sleep Dagger, compare pSilent, Steer camera and
-  Wait for crosshair at short and long range. Check turning during fire,
-  a stationary objective, Tab upgrades, repeated presses while spraying,
-  a target leaving cover, a crossing trooper and a target stopping during
-  windup. Check the marker follows movement and clears on cancellation.
-  Compare the last marker with the actual release direction.
-  Include a direct shot at Bebop, a walker near an enemy and a turn
-  while holding forward. Compare strict and ordinary prediction.
-- [ ] Check Active Reload across interrupted reloads and a respawn.
-  Include a long session and verify the cause of an intermittent missed press.
-- [ ] Check Ivy's held bind while switching heroes. Measure message
-  drops over a full match and identify any remaining noisy sources.
-
-### 1. Dodge decisions and Enemy attacks
-
-- [ ] Compare predicted contact with actual impact for Cursed Relic,
-  Disarming Hex, Rusted Barrel, Decay, Focus Lens, Slowing Hex and Spirit
-  Sap. Include close launches, strafing and a teammate beside the victim.
-  Verify the first observable projectile tick and Wraith's stored target
-  across turns and range changes. Compare a genuine straight shot.
-- [ ] Measure protected ticks for Ivy, Mirage, Calico, Pocket, Dynamo,
-  Mina and Yamato. Include obstacles, interrupted casts, cooldowns,
-  early exits, existing invulnerability and effects that bypass it.
-  Require phase evidence before expanding to Apollo or Ethereal Shift.
-
-### 2. Counterspell and parry
-
-- [ ] Verify each [Counterspell candidate](docs/dodge.md#counterspell)
-  against a real effect, including partial damage, debuffs and follow-up
-  hits. Compare the blue enemy countdown with both a successful and
-  missed parry. Confirm it clears when the next parry becomes available.
-
-### 3. Grey Talon
-
-- [ ] Confirm Owl alerts at map distance with and without the distance
-  label and verify actual damage against equipped targets.
-
-### 4. Chams and visual settings
-
-- [ ] Confirm visible, partially obstructed and fully covered models with
-  actual scene geometry, saved colors and disable behavior. Check ground
-  drops from both teams with the filter on and off. Confirm ESP layout
-  changes only in the menu preview.
-
-### 5. Earlier open checks
-
-- [ ] Compare spirit resistance before and after equipping a bot.
-  The client stat and barrier are required for an estimate. The readings
-  do not establish enemy item replication, pierce or incoming modifiers.
+- [ ] Verify Violet, Baba and Nurse Harrow portraits and all four icons
+  across model changes. Heroes should list only Nurse Harrow.
+- [ ] Check Ivy's held bind while switching heroes. Measure message drops
+  over a full match and identify any remaining noisy sources.
+- [ ] Confirm Grey Talon's Owl alerts at map distance with distance labels
+  on and off. Compare actual damage against equipped targets.
+- [ ] Verify model colors at different levels of cover, saved colors and
+  disable behavior. Check ground drops for both teams and confirm ESP
+  layout changes stay in the menu preview.
+- [ ] Compare the same enemy's client resistance and barrier before a
+  Spirit Resilience purchase, while owned above and below its health
+  threshold, and after a sale. Keep other items and effects fixed.
+  Offline tests supply the stats. A shop notification alone cannot
+  establish the effective resistance or its availability to the client.
