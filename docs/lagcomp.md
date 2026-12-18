@@ -41,6 +41,31 @@ In a sandbox match (64 ticks a second, lerp 0) a command's tick runs 3 to 4
 ticks behind the server's tick when it is built. That leaves about 7 ticks
 (109 ms) to move back with 2 ticks to spare (`lagcomp::deepest`).
 
+## A match hosted elsewhere
+
+With no server in this process, `lagcomp::rules` rebuilds the same rules
+from the client (`Rules::from_server` false):
+
+- **How far behind** the server's tick a command's tick is: the client's
+  network clock (`game/net`). The controller's `m_nTickBase`, as the client
+  predicts it, is the tick the command runs on; less the command's
+  `client_tick`, that is `behind`. In the same CreateMove the field
+  sometimes still holds the server's own value from a snapshot just
+  received, so the most over the last half second is taken.
+- **The window**: read from `server.dll`'s code, which the game keeps
+  loaded for its hideout. The match server is the same build.
+- **sv_maxunlag**: the convar as this game has it.
+- **The lerp**: the `m_fLerpTime` a server in this process last kept for
+  this client, since the same settings reach a match server; else worked out
+  as the server's code does it (`lerp_from`): 0 when `cl_interpolate` is
+  off (a user-info convar), else `cl_interp_ratio` clamped to
+  `sv_client_min_interp_ratio`..`sv_client_max_interp_ratio` over
+  `cl_updaterate` clamped to `sv_minupdaterate`..`sv_maxupdaterate`.
+
+The latency the server subtracts is still not read. Leaving it out is the
+cautious side: the window is centred on the server's tick less latency, so
+a command's tick may in fact go further back than `deepest` allows.
+
 ## A melee hit
 
 A melee attack (`CCitadel_Ability_HoldMelee`) reads no command tick. Its

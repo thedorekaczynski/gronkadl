@@ -19,6 +19,7 @@ namespace F = fields::server;
 Shapes g_shapes;
 uintptr_t g_base = 0;                       // server.dll's base when the shapes were found
 std::atomic<bool> g_ready{false};
+std::atomic<float> g_window{-1};          // the rewind window from the loaded image's code
 std::atomic<uintptr_t> g_system{0};         // the server's CGameEntitySystem*
 std::atomic<const char*> g_status{"not looked for yet"};
 uint32_t g_checked = 0;                     // the local pawn handle the table was checked with
@@ -156,6 +157,7 @@ void refresh(uint32_t local_pawn) {
         g_ready.store(false);
         g_base = 0;
         g_system.store(0);
+        g_window.store(-1);
         say("no server in this process (the match runs elsewhere)");
         return;
     }
@@ -164,6 +166,7 @@ void refresh(uint32_t local_pawn) {
         g_checked = 0;
         g_base = m.base;
         g_shapes = find(m);
+        g_window.store(g_shapes.rewind_window);
         if (g_shapes.ok())
             GK_INFO("[server] server.dll at %p: entities +0x%llX, clock now +0x%X tick +0x%X, timeout +0x%X, pending +0x%X, "
                     "handle serial 0x%X",
@@ -220,6 +223,7 @@ void refresh(uint32_t local_pawn) {
 }
 
 bool ready() { return g_ready.load(std::memory_order_acquire); }
+float rewind_window() { return g_window.load(std::memory_order_relaxed); }
 const char* status() { return g_status.load(); }
 const Shapes& shapes() { return g_shapes; }
 

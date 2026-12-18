@@ -18,8 +18,19 @@
 // latency, a tick, the attack's own ticks and the lerp, clamped by
 // citadel_melee_hit_delay_max_time.
 //
-// Every number comes from the match's own server.dll (game/server), so this
-// is known only when this process hosts the match; elsewhere it says so.
+// When this process hosts the match, every number comes from its server
+// (game/server). Elsewhere the same rules are rebuilt from what the client
+// has (Rules::from_server false):
+//   - the tick length and how far behind the server's tick a command's tick
+//     is: the client's network clock (game/net), the ticks from a command's
+//     client tick to the tick it runs on;
+//   - the window: read from server.dll's code, which the game keeps loaded
+//     for its own hideout and which is the same build as the match server;
+//   - sv_maxunlag: the convar as this game has it;
+//   - the lerp: the one a server in this process last kept for this client
+//     (the hideout's: the same settings reach a match server), else worked
+//     out the way the server works out m_fLerpTime from a client's settings
+//     (lerp_from).
 // Any thread.
 #pragma once
 
@@ -27,6 +38,7 @@ namespace gk::game::lagcomp {
 
 struct Rules {
     bool known = false;
+    bool from_server = false; // read from the match's server; else rebuilt from the client
     float interval = 0;       // seconds a tick
     float window = 0;         // seconds either side of the server's tick less latency
     float max_unlag = 0;      // sv_maxunlag
@@ -38,6 +50,19 @@ struct Rules {
 // The rules now, `command_tick` being the tick the game just put in its
 // command. Cheap: a few reads.
 Rules rules(int command_tick);
+
+// The server's m_fLerpTime for a client, as its code sets it from the
+// client's settings: 0 when the client doesn't interpolate, else the
+// interp ratio clamped to [min_ratio, max_ratio] over the update rate
+// clamped to [min_rate, max_rate]. A setting the client doesn't send reads
+// 0 there. Pure.
+float lerp_from(bool interpolates, float ratio, float min_ratio, float max_ratio, float rate, float min_rate,
+                float max_rate);
+
+// The rules rebuilt from the client: `clock_lead` ticks from the newest
+// command's client tick (`clock_tick`) to the tick it runs on. Pure.
+Rules from_client(int command_tick, int clock_tick, int clock_lead, float interval, float window, float max_unlag,
+                  float lerp);
 
 // The most ticks a command's tick may be moved back and still be what the
 // server rewinds to, keeping `margin` ticks off the window's edge for the

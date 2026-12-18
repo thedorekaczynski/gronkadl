@@ -11,6 +11,7 @@
 #include "game/command.h"
 #include "game/entities.h"
 #include "game/fields.h"
+#include "game/lagcomp.h"
 #include "game/local.h"
 #include "game/server.h"
 #include "game/world.h"
@@ -55,8 +56,14 @@ void watch(game::Command& c) {
     if (t < g_next) return;
     g_next = t + .25;
     if (!game::server::ready()) {
-        p_ticks.set("no server here: %s", game::server::status());
-        p_lerp.clear();
+        // The rules rebuilt from the client (game/lagcomp).
+        const game::lagcomp::Rules r = game::lagcomp::rules(c.tick);
+        if (!r.known) p_ticks.set("from the client: unknown, %s", r.why);
+        else
+            p_ticks.set("from the client: command %d runs %d ticks later; up to %d ticks back", c.tick, r.behind,
+                        game::lagcomp::deepest(r));
+        p_lerp.set("from the client: lerp %.4f s (%.1f ticks), window %.3f s, sv_maxunlag %.2f s", r.lerp,
+                   r.interval > 0 ? r.lerp / r.interval : NAN, r.window, r.max_unlag);
         return;
     }
     const float interval = game::server::interval();

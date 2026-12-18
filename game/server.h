@@ -65,6 +65,11 @@ inline bool same_handle(uint32_t server_handle, uint32_t client_handle, uint32_t
 // moves.
 void refresh(uint32_t local_pawn);
 bool ready();                // everything found and checked
+// The rewind window (Shapes::rewind_window) read from server.dll's own code
+// while it is loaded, whether or not this process hosts the match: the
+// code is the same build's as the match server's. -1 when unknown. Any
+// thread.
+float rewind_window();
 const char* status();        // what it's waiting for, or what failed
 const Shapes& shapes();      // valid while ready()
 
