@@ -176,7 +176,15 @@ start. The hideout's own Abrams stands still.
   for it (x0.55 below 50 % health) and dropping it after the sale. Check
   in a match that your own hits' damage reports arrive (Developer, Net /
   Last Damage) and that `spirit_taken` follows a bot buying and selling it.
-- [ ] Vindicta's Assassinate misses shots it fires.
+- [ ] Vindicta's Assassinate misses shots it fires. Each shot now logs
+  its outcome 0.3 s later (`[assassinate] result`): a miss with full
+  health is a whiff, a hit that leaves them alive is the damage estimate.
+  Still open: Trigger fires on the trace's first contact, which may be the
+  collision body rather than a hitbox the 4 u sweep can reach; Hold shots
+  until lethal clears only the first bitplane of your click; the estimate
+  leaves out all-damage multipliers and reductions unless your own hits
+  measured the target; MinScopeTimeToShoot is taken as 0 (it is 0 in the
+  installed VData).
 
 ### Unconfirmed in a match
 
