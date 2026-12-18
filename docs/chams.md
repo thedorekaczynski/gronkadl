@@ -6,8 +6,15 @@ The Chams switch starts off. Color settings are saved independently.
 ## Model
 
 The renderer copies the submitted mesh batch and identifies living
-heroes by their current pawn handles. It skips the local player, dormant
-heroes and unknown owners. The original material pointers stay intact.
+heroes by the entity index in each mesh's owner field, the part the
+engine itself reads, and confirms the hero's current pawn handle is still
+live. It skips the local player, dormant heroes and unknown owners. The
+original material pointers stay intact. While the Behind walls colour is
+still compiling, the visible colour is drawn alone.
+
+The log records each model colour made or refused, and a line each time
+what the draws see changes: heroes published, whether any batch matched
+one, whether a colour wasn't ready, and whether anything was drawn.
 
 With Behind walls enabled, an enemy is drawn first using a solid tint
 (red by default). That pass ignores depth and writes neither depth nor

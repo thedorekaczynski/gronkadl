@@ -1,12 +1,14 @@
 #include "features/chams/model.h"
 #include "features/chams/settings.h"
 #include "core/clock.h"
+#include "core/log.h"
 #include "game/entities.h"
 #include "game/material.h"
 #include "game/world.h"
 #include "platform/probe.h"
 #include <windows.h>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 
 namespace gk::chams::model {
@@ -44,7 +46,11 @@ Material* make(unsigned tint, bool hidden) {
     snprintf(name, sizeof name, "gk_model_%p_%d_%06x", (void*)&cache[used], hidden, tint);
     auto& m = cache[used];
     m.binding = game::material::make(api, name, text, reason, sizeof reason);
-    if (!m.binding) return nullptr;
+    if (!m.binding) {
+        GK_WARN("[chams] no %s model colour %06x: %s", hidden ? "covered" : "visible", tint, reason);
+        return nullptr;
+    }
+    GK_INFO("[chams] made the %s model colour %06x", hidden ? "covered" : "visible", tint);
     m.rgb = tint;
     m.hidden = hidden;
     ++used;
@@ -83,15 +89,23 @@ uintptr_t resolve(Material* m) {
 
 Paint select(uintptr_t scene, const void* context) {
     const auto& s = *static_cast<const State*>(context);
+    // The engine reads only the entity index from the owner field (and eax,
+    // 0x7FFF); the published handle, still live, confirms the serial.
     const auto handle = mem::rv<uint32_t>(scene + game::scene::kOwner);
     for (int i = 0; i < s.n; ++i) {
         const auto& owner = s.owners[i];
-        if (owner.handle != handle) continue;
-        if (!game::ents::from_handle(handle)) return {};
+        if ((owner.handle & 0x7FFF) != (handle & 0x7FFF)) continue;
+        if (!game::ents::from_handle(owner.handle)) return {};
+        ++matched;
         if (!owner.enemy) return {resolve(s.palette.ally), 0};
         const auto front = resolve(s.palette.front);
         const auto back = resolve(s.palette.back);
-        if (!front || (s.palette.back && !back)) return {};
+        if (!front) {
+            ++unready;
+            return {};
+        }
+        // A covered colour still compiling leaves the visible one drawn.
+        if (s.palette.back && !back) ++unready;
         return {front, back};
     }
     return {};
@@ -157,6 +171,20 @@ void update(double time, bool on) {
     published = s;
     ReleaseSRWLockExclusive(&lock);
     passes.set("%u visible, %u covered, %u faults", visible_calls.load(), hidden_calls.load(), failures.load());
+    // One log line each time what the draws see changes, at most every 2 s.
+    static char last_line[160];
+    static double next_line = 0;
+    if (time >= next_line) {
+        next_line = time + 2;
+        char line[160];
+        snprintf(line, sizeof line, "%d heroes published, %s batches matched, %s colour not ready, %s drawn", s.n,
+                 matched.exchange(0) ? "some" : "no", unready.exchange(0) ? "a" : "no",
+                 visible_calls.load() ? "some" : "none");
+        if (strcmp(line, last_line)) {
+            GK_INFO("[chams] models: %s", line);
+            strcpy_s(last_line, line);
+        }
+    }
     status.set("%d heroes, %d materials, %s", s.n, used, dirty ? reason : "ready");
     if (dirty) feature.set(Health::Degraded, "Updating model colours");
     else feature.set(Health::Ok);
