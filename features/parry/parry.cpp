@@ -15,6 +15,7 @@
 #include "core/log.h"
 #include "features/combat/incoming.h"
 #include "features/parry/heard.h"
+#include "features/parry/lunge.h"
 #include "features/parry/logic.h"
 #include "features/parry/settings.h"
 #include "game/command.h"
@@ -132,15 +133,18 @@ void counterspell(game::Command& c) {
 }
 GK_SUBSCRIBE(game::on_command, counterspell, ev::order::combat + 3);
 
-// Reach for a heavy heard (connect.py in the research notes: 464 u from a
-// standing target, 576 u from one walking in), and how far the attacker may
-// still be turned away just before it lunges (a 30 degree cone, and it turns
-// while lunging). Both are wide on purpose: a parry spent on a heavy that
-// goes elsewhere costs a cooldown, a heavy let through costs the hit.
-constexpr float kHeardReach = 560, kHeardFacing = 80;
-// Once the lunge is heard, its reach is from where it started: a heavy
-// covers 268 u and then hits 197 u ahead (464 u at a target standing still).
-constexpr float kLungeReach = 500;
+// The attacker's melee travel scale from the items it holds: 1 plus each
+// one's MeleeDistanceScale percentage (Melee Charge, Crushing Fists, Runed
+// Gauntlets), from the items table.
+float travel_of(const game::Hero& h) {
+    float pct = 0;
+    for (int k = 0; k < h.items && k < game::Hero::kMaxItems; ++k) {
+        const game::items::Item* it = game::items::by_id(h.item[k]);
+        float v = 0;
+        if (it && game::items::property(*it, "MeleeDistanceScale", v) && std::isfinite(v)) pct += v;
+    }
+    return 1 + pct / 100;
+}
 
 // A match hosted elsewhere: heavy melees by their sounds.
 void heard_path(game::Command& c, const game::World& w) {
@@ -168,8 +172,8 @@ void heard_path(game::Command& c, const game::World& w) {
     const double t = now();
     inc::Danger best{};
     const game::Hero* who = nullptr;
-    float best_d = 0, best_off = -1;
-    int heard_close = 0;
+    lunge::Verdict best_v{};
+    float best_travel = 1;
     for (int i = 0; i < n; ++i) {
         const game::Hero* h = nullptr;
         for (int k = 0; k < w.heroes; ++k)
@@ -177,30 +181,40 @@ void heard_path(game::Command& c, const game::World& w) {
         if (!h || !h->enemy || !h->alive || h->dormant) continue;
         float earliest = 0, latest = 0;
         if (!heard_window(heard_now[i].hold, heard_now[i].lunge, t, rtt, delay_max, earliest, latest)) continue;
-        const float d = distance(h->origin, w.local.origin);
-        const float off = facing_off(h->handle, h->origin, w.local.origin);
-        if (d > kHeardReach || off > kHeardFacing) continue;
-        if (heard_now[i].lunge > 0 && heard_now[i].lunge_from > kLungeReach) continue;
-        ++heard_close;
-        if (best.coming() && best.earliest <= earliest) continue;
+        // Both heroes where they'll be when a press sent now lands: the
+        // snapshot is about a round trip behind that.
+        lunge::Attacker at;
+        at.feet = h->origin + h->velocity * rtt;
+        at.velocity = h->velocity;
+        if (!view_yaw(h->handle, at.view_yaw)) continue;
+        at.t = -earliest;
+        at.travel = travel_of(*h);
+        lunge::Target me;
+        me.feet = w.local.origin + w.local.velocity * (rtt * .5f);
+        me.velocity = w.local.velocity;
+        const lunge::Verdict v = lunge::predict(at, me, tick);
+        if (!v.reachable) continue;
+        if (best.coming() && best.earliest <= v.trigger) continue;
         best.from = inc::From::Heard;
         best.attacker = h->handle;
         best.parryable = true;
         best.kind = game::melee::Kind::Heavy;
-        best.earliest = earliest;
-        best.latest = latest;
+        best.earliest = v.trigger;
+        best.latest = v.end + delay_max;
         who = h;
-        best_d = d;
-        best_off = off;
+        best_v = v;
+        best_travel = at.travel;
     }
     if (!best.coming())
         return say("from sounds (heavy melee only): idle; %d pressed, %d parries started", g_presses, g_parries);
-    p_seen.set("heard %s heavy, %.1f m, facing %.0f deg: lunge in %.3f s, lands by %.3f s", who->name, best_d / 39.37f,
-               best_off, best.earliest, best.latest);
-    // Up just before the lunge, so its 0.75 s spans the whole lunge and the
-    // hit's delay; no earlier.
+    p_seen.set("heard %s heavy%s: can reach you in %.3f s, lunge ends in %.3f s; %s on its heading (closest %.0f u)",
+               who->name, best_travel > 1 ? " (more travel)" : "", best.earliest, best_v.end,
+               best_v.likely ? "catches you" : "misses", best_v.closest);
+    // Up just before the soonest it can catch us, so its 0.75 s spans the
+    // rest of the lunge and the hit's delay; no earlier, so a lunge steered
+    // off us or out of reach meanwhile costs nothing.
     if (best.earliest > 2 * tick)
-        return say("heard %s's heavy charge: pressing in %.2f s", who->name, best.earliest - 2 * tick);
+        return say("heard %s's heavy: watching, pressing in %.2f s", who->name, best.earliest - 2 * tick);
     best.earliest = std::fmax(0.f, best.earliest);
     // One press per heavy: the game's time can step back between commands,
     // so a press is remembered by the sound it answered, on the wall clock.
@@ -227,8 +241,10 @@ void heard_path(game::Command& c, const game::World& w) {
     c.defended = true;
     ++g_presses;
     g_next_probe = 0;
-    GK_INFO("[parry] pressed from sounds: %s heavy, %.1f m, facing %.0f deg, lunge in %.3f s, lands by %.3f s "
-            "(round trip %.0f ms)", who->name, best_d / 39.37f, best_off, best.earliest, best.latest, rtt * 1000);
+    GK_INFO("[parry] pressed from sounds: %s heavy, %.1f m%s, can reach you in %.3f s, lunge ends in %.3f s, %s on "
+            "its heading (closest %.0f u), round trip %.0f ms", who->name,
+            distance(who->origin, w.local.origin) / 39.37f, best_travel > 1 ? " (more travel)" : "", best.earliest,
+            best_v.end, best_v.likely ? "catches you" : "misses", best_v.closest, rtt * 1000);
     say("pressed for %s's heavy, landing by %.3f s", who->name, best.latest);
 }
 

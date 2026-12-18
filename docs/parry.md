@@ -27,12 +27,32 @@ sent two sound events from the attacker (`game/sounds`):
 time and turns heavy, and `Player.Melee.Dash.Ground` (or `.Air`) when the
 heavy lunge starts, 0.35 s later (the 0.55 s heavy hold less the 0.2 s a
 light can be held). Auto parry keeps both per enemy (`features/parry/heard.h`)
-and, for an enemy within 560 u whose view is turned less than 80 degrees
-from you, presses so the parry is up at the server two ticks before the
-lunge: its 0.75 s then spans the whole lunge (0.4 s, the heavy movement
-curve) and the hit's delay. The round trip from `game/net` is taken off
-both ends: a sound arrives one way late and the press arrives one way
-later. A light melee sends no sound before it hits and isn't parried there.
+and steps each lunge forward a tick at a time the way the server moves it
+(`features/parry/lunge`, from the HoldMelee dash update, vtable slot 415
+of `CCitadel_Ability_HoldMelee` in `server.dll`):
+
+- its speed is the heavy movement curve at the time into the lunge, times
+  the attacker's melee travel scale: 1 plus the `MeleeDistanceScale` of
+  each item it holds (Melee Charge 50, Crushing Fists 60, Runed Gauntlets
+  150, from the items table);
+- its direction turns toward where the attacker looks, at most
+  `m_flHeavyMeleeMaxTurnRate` (700 degrees a second) times
+  `m_HeavyTurnSpeedCurve` at the fraction of the lunge gone (full for the
+  first 60 %, a quarter near the end), so a lunge can be steered onto you
+  or off you;
+- it triggers on contact (`m_flCollisionDistance`) or at the curve's end
+  and catches who is within `MeleeAttackLength` and `MeleeHalfAngle`.
+
+Both heroes are moved to where they'll be when a press sent now lands (a
+round trip ahead of the snapshot). The worst case (the attacker steering
+onto you as hard as the turn limit allows) decides: a lunge that can't
+catch you that way is left alone, and one that can gets the parry two
+ticks before the soonest it could, so a lunge steered off you before then
+costs nothing. The likely case (it keeps steering where it looks now) is
+reported beside it. The numbers come from `melee_data.generated.h`
+(`tools/melee_data.py`, with a `--check`). The parry's own cooldown is
+read from it, so an item that shortens it (Rebuttal, 1.25 s) is taken
+as it is. A light melee sends no sound before it hits and isn't parried there.
 
 ## How the server runs a melee
 

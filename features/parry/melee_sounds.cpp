@@ -98,7 +98,6 @@ void on_sound(const game::sounds::Sound& s) {
         e.lunge = 0;
     } else {
         e.lunge = s.time;
-        e.lunge_from = d;
         if (e.hold > 0 && s.time - e.hold < 2) snprintf(after, sizeof after, ", %.3f s after its charge", s.time - e.hold);
     }
     if (!h->enemy) e = {};   // teammates are logged, not kept
@@ -127,6 +126,16 @@ int heard(Heard* out, int max, double within) {
     for (int i = 1; i < n; ++i)
         for (int j = i; j > 0 && out[j].hold > out[j - 1].hold; --j) std::swap(out[j], out[j - 1]);
     return n;
+}
+
+bool view_yaw(uint32_t handle, float& out) {
+    if (!game::fields::pawn::eye_angles.usable()) return false;
+    const uintptr_t pawn = game::ents::from_handle(handle);
+    if (!pawn) return false;
+    const V3 ang = mem::rv<V3>(pawn + game::fields::pawn::eye_angles);
+    if (!std::isfinite(ang.y)) return false;
+    out = ang.y;
+    return true;
 }
 
 float facing_off(uint32_t handle, V3 from, V3 at) {

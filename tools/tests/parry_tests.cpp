@@ -2,6 +2,7 @@
 // connect and when, and when the parry is pressed.
 #include "features/combat/incoming.h"
 #include "features/parry/logic.h"
+#include "features/parry/lunge.h"
 #include "tools/tests/test.h"
 #include <cmath>
 #include <cstring>
@@ -276,4 +277,65 @@ GK_TEST(106, "parry: a heavy heard by its sounds is parried just before its lung
     const float up = pressed + rtt, lunge = parry::kHoldToLunge, last = lunge + parry::kLunge + .16f;
     check(pressed >= 0 && up <= lunge && up + active >= last, "up before the lunge, still up at its latest hit",
           "pressed %.3f s after the charge, up %.3f to %.3f, needs %.3f to %.3f", pressed, up, up + active, lunge, last);
+}
+
+GK_TEST(106, "parry: the heavy lunge as the server moves it") {
+    namespace L = parry::lunge;
+    // The curve covers 268 u in its 0.4 s.
+    float d = 0;
+    for (float t = 0; t < L::duration(); t += 1.f / 512) d += L::speed(t + 1.f / 1024) / 512;
+    check(std::fabs(d - 268) < 4, "the lunge covers 268 u", "%.1f", d);
+    check(L::turn_scale(0) == 1 && L::turn_scale(.5f) == 1 && L::turn_scale(.88f) < .3f && L::turn_scale(1) >= .01f,
+          "full turning for 60 %, a quarter near the end");
+
+    const float tick = 1.f / 64;
+    L::Target me;
+    me.feet = {300, 0, 0};
+    L::Attacker a;
+    a.view_yaw = 0;
+    // Straight at us from 300 u, standing still: contact before the timeout.
+    L::Verdict v = L::predict(a, me, tick);
+    check(v.reachable && v.likely && v.trigger > 0 && v.trigger < v.end, "straight at us from 300 u: caught on contact",
+          "trigger %.3f end %.3f", v.trigger, v.end);
+    // From 400 u it stops 132 u short: caught at the timeout, in its reach.
+    me.feet = {400, 0, 0};
+    v = L::predict(a, me, tick);
+    check(v.reachable && v.likely && v.trigger >= v.end, "from 400 u: caught at the timeout", "trigger %.3f", v.trigger);
+    // Looking 90 degrees away: it can still steer onto us (worst case), but
+    // on its heading it misses.
+    a.view_yaw = 90;
+    v = L::predict(a, me, tick);
+    check(v.reachable && !v.likely, "looking away: can steer onto us, won't on its heading", "closest %.0f", v.closest);
+    // From 600 u it can't reach a target standing still: 268 u of travel
+    // and 197 u of attack.
+    a.view_yaw = 0;
+    me.feet = {600, 0, 0};
+    v = L::predict(a, me, tick);
+    check(!v.reachable && !v.likely, "600 u away: out of reach");
+    // Crushing Fists' +60 % travel brings it into reach.
+    a.travel = 1.6f;
+    v = L::predict(a, me, tick);
+    check(v.reachable, "with +60 % travel it reaches 600 u");
+    // Running away at 300 u/s from 450 u: out of reach without items.
+    a.travel = 1;
+    me.feet = {450, 0, 0};
+    me.velocity = {300, 0, 0};
+    v = L::predict(a, me, tick);
+    check(!v.reachable, "running away from 450 u escapes it");
+    // Half way into a lunge already heading past us near its end: the turn
+    // curve leaves too little to come back.
+    me.feet = {150, 260, 0};
+    me.velocity = {};
+    a.t = .3f;
+    a.velocity = {800, 0, 0};
+    a.view_yaw = 0;
+    v = L::predict(a, me, tick);
+    check(!v.likely, "late in a lunge heading past us: it misses on its heading");
+    // Before it starts: the press waits for the lunge.
+    a = {};
+    me.feet = {60, 0, 0};
+    a.t = -.2f;
+    v = L::predict(a, me, tick);
+    check(v.reachable && v.trigger >= .19f && v.trigger < .23f, "next to us: caught the moment it starts",
+          "trigger %.3f", v.trigger);
 }

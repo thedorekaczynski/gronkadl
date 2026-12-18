@@ -1,0 +1,33 @@
+// features/parry/melee_data.generated.h - written by tools/melee_data.py from
+// the installed game's citadel_hold_melee (scripts/abilities.vdata). Don't edit:
+// rerun the tool; its --check says when the game's numbers moved.
+#pragma once
+
+namespace gk::parry::melee_data {
+
+// A CPiecewiseCurve point: x, y, the slope coming in and going out.
+struct CurvePoint { float x, y, in, out; };
+
+// The heavy lunge's speed (units a second) by seconds into it.
+inline constexpr CurvePoint kHeavySpeed[] = {
+    {8e-05f, 470.109f, 1842.53f, 1842.53f},
+    {0.179122f, 800.0f, 940.241f, 940.241f},
+    {0.350938f, 800.0f, -4623.69f, -4623.69f},
+    {0.352144f, 0.0f, -663344.0f, -663344.0f},
+};
+inline constexpr float kHeavySpeedDomain = 0.4f;   // seconds: the curve's end, the lunge's timeout
+
+// The heavy lunge's turn rate scale by the fraction of the lunge gone.
+inline constexpr CurvePoint kHeavyTurn[] = {
+    {0.0f, 1.0f, 0.0f, 0.0f},
+    {0.6f, 1.0f, -0.847226f, -0.847226f},
+    {0.879035f, 0.255258f, -2.66899f, -2.66899f},
+};
+inline constexpr float kHeavyTurnMin = 0.01f, kHeavyTurnMax = 1.0f;
+
+inline constexpr float kHeavyMaxTurnRate = 700.0f;   // degrees a second (m_flHeavyMeleeMaxTurnRate)
+inline constexpr float kCollisionDistance = 50.0f;  // units: an enemy this close triggers it (m_flCollisionDistance)
+inline constexpr float kAttackLength = 196.85f;          // units (MeleeAttackLength)
+inline constexpr float kHalfAngle = 30.0f;               // degrees (MeleeHalfAngle)
+
+} // namespace gk::parry::melee_data
