@@ -143,11 +143,21 @@ void model_preview(Color front, Color back) {
         s.covered = back;
         s.wall = wall * scale;
         s.clear = rgb(0x171c22);
-        if (auto* view = g_mesh.render(r, (int)std::lround(st.w * scale), (int)std::lround(st.h * scale), s))
+        if (auto* view = g_mesh.render(r, (int)std::lround(st.w * scale), (int)std::lround(st.h * scale), s)) {
             r.texture(st, view, {1,1,1,1}, 8);
-        else r.text_centered(st, g_mesh.state() == gfx::Mesh::State::Failed ? "Model unavailable" : "Loading model", ui::colors().muted, ui::F_Small);
+            r.line({st.x, st.y + wall}, {st.r(), st.y + wall}, rgb(0x596170), 1);
+        } else {
+            // A missing mesh cannot demonstrate the two model colors.
+            r.rect(st, ui::colors().raised, 8);
+            const auto& cell = k->card;
+            const auto art = ui::art::icon(cell.x, cell.y, cell.w, cell.h, ui::art::Look::Picture);
+            const Rect card{st.center().x - 44, st.y + wall - 60, 88, 120};
+            ui::art::draw(r, card, art, {1, 1, 1, .75f}, 6);
+            r.text_centered({st.x, card.b() + 8, st.w, 20},
+                            g_mesh.state() == gfx::Mesh::State::Failed ? "3D model unavailable" : "Loading model",
+                            ui::colors().label, ui::F_Small);
+        }
     }
-    r.line({st.x, st.y + wall}, {st.r(), st.y + wall}, rgb(0x596170), 1);
     r.text({st.x + 10, st.y + 9}, "Visible", front, ui::F_Small);
     r.text({st.x + 10, st.b() - 24}, back.a ? "Behind walls" : "Hidden", back.a ? back : ui::colors().muted, ui::F_Small);
     ui::end_area();

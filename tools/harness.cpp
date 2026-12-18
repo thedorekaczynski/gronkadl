@@ -213,13 +213,14 @@ struct Bench {
         if (crop.empty()) {
             // The window and anything open over it, plus room for shadows.
             Rect m = ui::menu_rect();
-            for (int i = 0; i < ui::detail::g.npop; ++i) {
-                const Rect p = ui::detail::g.pops[i].rect;
-                if (p.empty()) continue;
-                if (m.empty()) { m = p; continue; }
+            auto include = [&](Rect p) {
+                if (p.empty()) return;
+                if (m.empty()) { m = p; return; }
                 const float x = std::min(m.x, p.x), y = std::min(m.y, p.y);
                 m = {x, y, std::max(m.r(), p.r()) - x, std::max(m.b(), p.b()) - y};
-            }
+            };
+            for (int i = 0; i < ui::detail::g.npop; ++i) include(ui::detail::g.pops[i].rect);
+            include(ui::detail::g.tip_rect);
             crop = m.empty() ? Rect{0, 0, r.width(), r.height()} : expand(m, 40);
             crop = intersect(crop, {0, 0, r.width(), r.height()});
         }

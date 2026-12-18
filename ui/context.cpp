@@ -235,6 +235,7 @@ void end_popover() {
 
 // ---- tooltip ---------------------------------------------------------------------------------
 void draw_tooltip() {
+    g.tip_rect = {};
     const bool want = g.tip_set && g.tip[0];
     if (want && g.tip_owner != g.tip_shown) { g.tip_shown = g.tip_owner; g.tip_since = g.time; }
     if (!want) { g.tip_shown = 0; }
@@ -253,7 +254,8 @@ void draw_tooltip() {
     Rect a = g.tip_anchor;
     Rect box{g.in->mouse.x - 12, a.b() + 6, bw, bh};
     if (box.b() > r.height() - 8) box.y = a.y - 6 - bh;
-    box.x = std::clamp(box.x, 8.f, r.width() - 8 - bw);
+    box.x = std::clamp(box.x, 8.f, std::max(8.f, r.width() - 8 - bw));
+    g.tip_rect = box;
     r.set_layer(kLayerTooltip);
     r.set_channel(gfx::Channel::Front);
     const float k = g.tip_alpha;

@@ -177,6 +177,7 @@ struct Ctx {
     uint64_t tip_owner = 0, tip_shown = 0; double tip_since = 0; bool tip_set = false;
     char tip[320]{}; Point tip_at{}; Rect tip_anchor{};
     float tip_alpha = 0;
+    Rect tip_rect{};
 
     Edit edit;
     ValueClip clip;
