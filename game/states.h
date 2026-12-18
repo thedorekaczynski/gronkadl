@@ -27,6 +27,10 @@ inline Value items_disabled{kPrefix, "ITEMS_DISABLED", 16};
 inline Value immobilized{kPrefix, "IMMOBILIZED", 13};
 inline Value asleep{kPrefix, "IS_ASLEEP", 81};
 inline Value combat_abilities_disabled{kPrefix, "COMBAT_ABILITIES_DISABLED", 92};
+// A tiny character (Mo & Krill burrowed, with SHRUNK_CHARACTER below): its
+// hull is cut to a fraction of its height while the client keeps drawing
+// its standing pose.
+inline Value tiny{kPrefix, "IS_TINY_CHARACTER", 292};
 inline Value signature_abilities_disabled{kPrefix, "SIGNATURE_ABILITIES_DISABLED", 93};
 inline Value movement_abilities_restricted{kPrefix, "MOVEMENT_ABILITY_ACTIVATION_RESTRICTED", 48};
 inline Value frozen{kPrefix, "FROZEN", 205};

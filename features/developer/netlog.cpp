@@ -360,6 +360,35 @@ void interest(const ev::Tick&) {
 }
 GK_SUBSCRIBE(ev::tick, interest, ev::order::world);
 
+// ---- a hero shrunk or underground (Mo & Krill's Burrow) ----
+// Where its bones and hull are, against its feet, while the game says it is
+// burrowing, spinning, shrunk or tiny: to see what a shot can reach.
+Value burrow{st::kPrefix, "DIGGER_BURROW_CHANNEL", 178}, spin{st::kPrefix, "DIGGER_SPIN", 179},
+    &shrunk = st::shrunk, &tiny = st::tiny;
+
+void small_heroes(const game::World& w) {
+    static double next = 0;
+    if (now() < next) return;
+    next = now() + .5;
+    for (int i = 0; i < w.heroes; ++i) {
+        const game::Hero& h = w.hero[i];
+        if (!h.alive || h.dormant || !h.states.known()) continue;
+        const bool b = h.states.has(burrow), sp = h.states.has(spin), sh = h.states.has(shrunk), ti = h.states.has(tiny);
+        if (!b && !sp && !sh && !ti) continue;
+        float lo = 1e9f, hi = -1e9f;
+        for (int k = 0; k < h.segments; ++k) {
+            lo = std::fmin(lo, std::fmin(h.segment[k].a.z, h.segment[k].b.z) - h.origin.z);
+            hi = std::fmax(hi, std::fmax(h.segment[k].a.z, h.segment[k].b.z) - h.origin.z);
+        }
+        GK_INFO("[netlog] small: %s%s%s%s%s at %.0f %.0f %.0f%s; hull z %.0f to %.0f; head %+.0f%s, chest %+.0f, pelvis "
+                "%+.0f%s; %d bone lines z %+.0f to %+.0f", h.name, b ? " BURROW" : "", sp ? " SPIN" : "",
+                sh ? " SHRUNK" : "", ti ? " TINY" : "", h.origin.x, h.origin.y, h.origin.z, h.ground ? " (ground)" : "",
+                h.mins.z, h.maxs.z, h.head.z - h.origin.z, h.has_head ? "" : " (no rig)", h.chest.z - h.origin.z,
+                h.pelvis.z - h.origin.z, h.has_body ? "" : " (hull)", h.segments, h.segments ? lo : 0,
+                h.segments ? hi : 0);
+    }
+}
+
 void on_command(game::Command& c) {
     if (!netlog) {
         p_clock.clear();
@@ -372,6 +401,7 @@ void on_command(game::Command& c) {
     casts(w);
     projectiles(w);
     states(w);
+    small_heroes(w);
 }
 // Last: after every assist has written its presses.
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::last);

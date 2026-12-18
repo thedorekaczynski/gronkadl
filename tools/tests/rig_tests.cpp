@@ -1,7 +1,10 @@
 // game/rig: which bones make a stick figure, and whether a parent table is a
 // real skeleton.
 #include "game/rig.h"
+#include "game/states.h"
+#include "game/world.h"
 #include "tools/tests/test.h"
+#include <cmath>
 #include <cstring>
 
 using namespace gk::game;
@@ -119,4 +122,34 @@ GK_TEST(72, "rig: aim's body points") {
           chest >= 0 ? sphere[chest] : "(none)", pelvis >= 0 ? sphere[pelvis] : "(none)");
     rig::body_of(sphere, sp, sk, 6, 1, -1, chest, pelvis);
     check(chest < 0 && pelvis < 0, "and nothing without a head");
+}
+
+GK_TEST(40, "rig: a shrunk hero's standing bones are pressed into its hull") {
+    using namespace gk::game;
+    Hero h;
+    h.origin = {100, 200, 384};
+    h.mins = {-16, -16, 0};
+    h.maxs = {16, 16, 40};
+    h.segments = 1;
+    h.segment[0] = {{100, 200, 384 + 3}, {100, 200, 384 + 83}};
+    h.head = {100, 200, 384 + 79};
+    h.has_head = true;
+    h.chest = {100, 200, 384 + 75};
+    h.pelvis = {100, 200, 384 + 48};
+    h.has_body = true;
+    Hero standing = h;
+    fit_to_hull(standing);
+    check(standing.head.z == 384 + 79, "states unknown: left alone");
+    const int bit = states::shrunk.get();
+    h.states.words = 16;
+    h.states.bits[bit >> 5] |= 1u << (bit & 31);
+    fit_to_hull(h);
+    const float top = std::fmax(h.segment[0].a.z, h.segment[0].b.z) - 384;
+    check(std::fabs(top - 40) < .01f, "the pose's top is the hull's top", "%.2f", top);
+    check(h.head.z - 384 < 40 && h.head.z - 384 > 35 && h.pelvis.z - 384 > 20 && h.pelvis.z - 384 < 25,
+          "head and pelvis keep their share of the height", "head %+.1f pelvis %+.1f", h.head.z - 384, h.pelvis.z - 384);
+    check(h.head.x == 100 && h.head.y == 200, "only the height changes");
+    Hero inside = h;
+    fit_to_hull(inside);
+    check(inside.head.z == h.head.z, "bones already inside stay put");
 }

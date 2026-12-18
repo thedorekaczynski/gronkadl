@@ -26,6 +26,14 @@ constexpr int kMaxUnits = 256;
 constexpr int kMaxSegments = 96;   // Baba and her bench: 86
 
 struct Segment { V3 a, b; };
+struct Hero;
+// A shrunk or tiny hero (game/states: Mo & Krill burrowed): the server cuts
+// its hull to a fraction of its height, but the client isn't sent the pose
+// that goes with it and keeps the standing one, bones above the hull. Its
+// bones, head and body points are pressed down into the hull, each at the
+// same fraction of the hull's height as of the pose's. Nothing for anyone
+// else, or bones already inside. Pure.
+void fit_to_hull(Hero& h);
 
 struct Hero {
     uint32_t handle = 0;               // the pawn
