@@ -11,6 +11,12 @@
 //     kills (body damage: no headshot is assumed), the shot goes out.
 //   pSilent: the shot goes to an enemy in the cone, the head when it can be
 //     seen; with Fire when lethal it goes out by itself once that kills.
+//     The kill check counts body damage: which hitbox the 4 u sweep reports
+//     isn't known.
+// The target's spirit resist is your own recent spirit hits on them
+// (game/hits) when those agree and still apply, else the stat calculator's.
+// Each shot's outcome is logged 0.3 s later: their health then, and whether
+// they are alive.
 //   Hold shots until lethal (either mode): a shot you fire at an enemy waits
 //     until the charge kills them, even at full charge.
 // A kill has to hold for Lethal dwell first. Game thread.
@@ -25,6 +31,7 @@
 #include "game/command.h"
 #include "game/entities.h"
 #include "game/frame.h"
+#include "game/hits.h"
 #include "game/states.h"
 #include "gfx/renderer.h"
 #include "platform/events.h"
@@ -49,6 +56,29 @@ struct State {
     float shot_scope = 0;
 };
 State g;
+
+// The last shot, to log what it did.
+struct Result {
+    uint32_t handle = 0;
+    int health = 0;
+    double at = -1;
+    char name[24]{};
+    char resist_from[12]{};
+};
+Result g_result;
+
+void report_result(const game::World& w) {
+    if (g_result.at < 0 || now() - g_result.at < .3) return;
+    const game::Hero* h = nullptr;
+    for (int i = 0; i < w.heroes && !h; ++i)
+        if (w.hero[i].handle == g_result.handle) h = &w.hero[i];
+    if (!h) GK_INFO("[assassinate] result on %s: no longer in the hero list", g_result.name);
+    else if (h->dormant) GK_INFO("[assassinate] result on %s: out of view (dormant)", g_result.name);
+    else
+        GK_INFO("[assassinate] result on %s: hp %d -> %d, %s (resist from %s)", g_result.name, g_result.health,
+                h->health, h->alive && h->health > 0 ? "alive" : "dead", g_result.resist_from);
+    g_result = {};
+}
 
 // The scoped cone, for the overlay.
 struct Cone {
@@ -92,6 +122,7 @@ void publish_cone(bool on) {
 void on_command(game::Command& c) {
     const game::World& w = game::world::for_command();
     if (!w.in_match || !w.local.valid || !w.local.entity || !c.has_eye) return publish_cone(false);
+    report_result(w);
     ab::Slot slots[4];
     if (!ab::signature(w.local.entity, slots)) return publish_cone(false);
     const int s = values::slot_of(slots, "citadel_ability_hornet_snipe");
@@ -168,15 +199,20 @@ void on_command(game::Command& c) {
 
     bool lethal = false;
     float need = 0, resist = 0, barrier = 0, damage = 0;
+    bool measured = false;
     if (pick.h) {
         const game::Hero& h = *pick.h;
         const uintptr_t pawn = game::ents::from_handle(h.handle);
         const bool immune = !h.states.known() || combat::spirit_immune(h);
         if (pawn && !immune && combat::resist_and_barrier(pawn, resist, barrier)) {
+            game::hits::Taken taken;
+            measured = game::hits::taken(game::hits::index_of(h.handle), game::hits::index_of(w.local.pawn), now(), 10,
+                                         taken) &&
+                       taken.agree == taken.hits && game::hits::still_applies(taken, h);
+            if (measured) resist = (1 - taken.multiplier) * 100;
             marks::Snipe sn = v.s;
             sn.damage = marks::snipe_damage(sn.damage, v.low_bonus, v.low_pct, h.health, h.max_health, snipe_margin.get());
-            need = marks::charge_needed(sn, mode == SnipeSilent && pick.t.head, out_pct, resist, barrier, h.health,
-                                        snipe_margin.get());
+            need = marks::charge_needed(sn, false, out_pct, resist, barrier, h.health, snipe_margin.get());
             damage = sn.damage;
             lethal = h.health > 0 && std::isfinite(need) && v.charge >= need;
         }
@@ -194,9 +230,16 @@ void on_command(game::Command& c) {
     if (fire) {
         if (mode == SnipeSilent) aim_at(pick.t.point);
         if (c.press_attack()) {
-            GK_INFO("[assassinate] command %u %s on %s hp %d/%d damage %.1f outgoing %.1f%% resist %.1f%% barrier %.1f charge %.3f required %.3f margin %.0f scoped %.3f s",
+            GK_INFO("[assassinate] command %u %s on %s hp %d/%d damage %.1f outgoing %.1f%% resist %.1f%% (%s) barrier %.1f charge %.3f required %.3f margin %.0f scoped %.3f s",
                     c.number, mode == SnipeTrigger ? "trigger" : "aim", pick.h->name, pick.h->health, pick.h->max_health,
-                    damage, out_pct, resist, barrier, v.charge, need, snipe_margin.get(), w.clock - v.scope_start);
+                    damage, out_pct, resist, measured ? "measured" : "stats", barrier, v.charge, need,
+                    snipe_margin.get(), w.clock - v.scope_start);
+            g_result = {};
+            g_result.handle = pick.h->handle;
+            g_result.health = pick.h->health;
+            g_result.at = t_now;
+            snprintf(g_result.name, sizeof g_result.name, "%s", pick.h->name);
+            snprintf(g_result.resist_from, sizeof g_result.resist_from, "%s", measured ? "measured" : "stats");
             g.shot_at = t_now;
             g.shot_scope = v.scope_start;
         } else return probe("attack write failed");
