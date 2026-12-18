@@ -10,6 +10,9 @@
 #include <cstdio>
 
 namespace gk::developer {
+
+extern cfg::Bool netlog;   // netlog.cpp
+
 namespace {
 
 ui::Tone tone_of(game::los::State s) {
@@ -63,6 +66,10 @@ void page() {
         if (A.head_rate < 0) ui::stat("Headshots", "no engagements yet");
         else ui::stat("Headshots", "%.0f%% over ~%.0f engagements", A.head_rate, A.engagements);
     }
+
+    ui::card("Network");
+    ui::toggle(netlog, ui::Icon::terminal);
+    ui::note("[netlog] lines in the log: the command clock, enemy casts and projectiles, your states, hits on you.");
 
     ui::card("Trigger");
     const trigger::Live& T = trigger::live.acquire();
