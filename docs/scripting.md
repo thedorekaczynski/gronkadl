@@ -640,12 +640,13 @@ Spirit damage as it reaches `target`'s health: `amount` scaled by the
 caster's `spirit_damage`, then by the target's `spirit_resist`, then taken
 from its `barrier` first. `target` and `caster` are entries of
 `game.world()` with their `stats`; `caster` left out is you. It returns
-`nil` when a stat it needs isn't known, else `{ dealt, to_health, kills }`:
-`dealt` before the barrier, `to_health` after it, `kills` whether that is at
-least the target's `health`. Not in it, because your game has no single
-number for them: the caster's resist piercing and the target's damage taken
-increases (both make it err low), and the target's damage taken reductions
-(these make it err high). `lethal-dagger.lua` uses it.
+`nil` when a required stat is unknown or the result is nonfinite.
+The result includes the `spirit_resist` percentage and `barrier` used,
+`dealt` before the barrier, `absorbed` by the barrier and `to_health`
+after it. With known health, `kills` reports whether the hit reaches it.
+This estimate uses the stats available to the client. It cannot confirm
+which enemy items contributed to resistance. Piercing and increased damage
+taken can raise actual damage, while damage reductions can lower it. `lethal-dagger.lua` uses it.
 
 ## Helpers
 

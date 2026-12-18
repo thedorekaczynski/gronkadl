@@ -6,6 +6,8 @@
 #include "script/net.h"
 #include "script/store.h"
 #include "script/vm.h"
+#include "game/items.h"
+#include "game/stats.h"
 #include "game/players.h"
 #include "game/roster.h"
 #include "game/world.h"
@@ -974,6 +976,14 @@ GK_TEST(99, "script host: game.stats, items, the spirit damage formula and icon 
           "      hud.marker(h.x, h.y, h.z, { icon = 'Haze' })\n"
           "    elseif h.name == 'Abrams' then\n"
           "      local hit = game.spirit_hit(100, h)\n"
+          "      local owns = false\n"
+          "      for _, item in ipairs(h.items) do if item.id == 'upgrade_tech_purge' then owns = true end end\n"
+          "      if not hit then\n"
+          "        if h.stats.barrier == nil then print('missing barrier', hit)\n"
+          "        else print('defense', owns, #h.items, 'unknown') end\n"
+          "        return\n"
+          "      end\n"
+          "      print('defense', owns, #h.items, hit.spirit_resist, hit.barrier, hit.absorbed, hit.to_health)\n"
           "      print('abrams', string.format('%.1f %.1f', hit.dealt, hit.to_health), hit.kills, h.stats.barrier)\n"
           "    end\n"
           "  end\n"
@@ -1004,6 +1014,65 @@ GK_TEST(99, "script host: game.stats, items, the spirit damage formula and icon 
               frame->markers[2].picture,
           "icon marks: an ability's glyph at 12, an item's and a hero's pictures", "%zu",
           frame ? frame->markers.size() : 0);
+
+    // Model inventory snapshots before purchase, while owned and after
+    // sale. The shop event does not tell us the effective resistance.
+    // Stat samples below are synthetic and change independently of ownership.
+    auto* enemy = std::find_if(w.hero, w.hero + w.heroes, [](const game::Hero& h) {
+        return h.enemy && !strcmp(h.name, "Abrams");
+    });
+    const auto* armor = game::items::by_name("upgrade_tech_purge");
+    const auto* burn = game::items::by_name("upgrade_spirit_burn");
+    float bonus = 0, threshold = 0, conditional = 0;
+    int k = 0;
+    while (k < game::stats::kForScriptsCount && strcmp(game::stats::kForScripts[k].key, "spirit_resist")) ++k;
+    auto* stats = std::find_if(values.hero, values.hero + values.heroes, [&](const auto& h) {
+        return enemy != w.hero + w.heroes && h.pawn == enemy->handle;
+    });
+    const bool ready = stats != values.hero + values.heroes && k < game::stats::kForScriptsCount &&
+                       armor && armor->sold && burn && burn->sold &&
+                       game::items::property(*armor, "TechResist", bonus) && bonus == 30 &&
+                       game::items::property(*armor, "HealthThreshold", threshold) && threshold == 50 &&
+                       game::items::property(*armor, "TechResistBelowThreshold", conditional) && conditional == 15;
+    check(ready, "Spirit Resilience and the same enemy are present");
+    if (ready) {
+        auto publish = [&](const char* output, const char* label) {
+            values.time = w.time = now();
+            game::properties::publish(values);
+            game::world::publish(w);
+            run_host(.25);
+            auto view = view_of("stats.lua");
+            check(view && output_has(*view, output), label);
+        };
+        enemy->items = 0;
+        stats->value[k] = 0;
+        stats->barrier = 20;
+        publish("defense\tfalse\t0\t0\t20\t20\t80", "before purchase, barrier applied once");
+        enemy->item[enemy->items++] = armor->id;
+        stats->known &= ~(1u << k);
+        publish("defense\ttrue\t1\tunknown", "purchase alone cannot supply missing resistance");
+        stats->known |= 1u << k;
+        stats->value[k] = bonus;
+        publish("defense\ttrue\t1\t30\t20\t20\t50", "after purchase, use the reported resistance");
+        enemy->item[enemy->items++] = burn->id;
+        publish("defense\ttrue\t2\t30\t20\t20\t50", "buying Spirit Burn preserves Spirit Resilience");
+        const int hp = enemy->health;
+        enemy->health = enemy->max_health / 4;
+        // Do not add the conditional bonus to the reported value again.
+        stats->value[k] = 39;
+        publish("defense\ttrue\t2\t39\t20\t20\t41", "low health, same inventory, supplied total used once");
+        enemy->health = hp;
+        stats->value[k] = bonus;
+        publish("defense\ttrue\t2\t30\t20\t20\t50", "health recovers without selling either item");
+        stats->has_barrier = false;
+        publish("missing barrier\tnil", "a missing barrier is not treated as zero");
+        stats->has_barrier = true;
+        enemy->item[0] = burn->id;
+        enemy->item[1] = 0;
+        enemy->items = 1;
+        stats->value[k] = 0;
+        publish("defense\tfalse\t1\t0\t20\t20\t80", "after selling Spirit Resilience, Spirit Burn and the barrier remain");
+    }
 
     // Without game.stats: no stats, no items, and no formula.
     write(dir / "plain.lua",

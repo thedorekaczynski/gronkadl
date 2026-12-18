@@ -1398,13 +1398,14 @@ bool stat_of(lua_State* L, int t, const char* key, float& out) {
 // `caster` (you, when left out) as it reaches `target`'s health: the
 // caster's spirit damage, then the target's spirit resist, then its barrier
 // (game/damage.h). Both are game.world() entries with their stats. nil when
-// a stat it needs isn't known; else { dealt, to_health, kills }.
+// a stat it needs is unknown. Report the inputs used with the result.
 int l_game_spirit_hit(lua_State* L) {
     need(L, Perm::GameStats, "game.spirit_hit");
     const double amount = luaL_checknumber(L, 1);
     luaL_checktype(L, 2, LUA_TTABLE);
     float resist = 0, barrier = 0, out_pct = 0;
-    bool known = std::isfinite(amount) && stat_of(L, 2, "spirit_resist", resist) && stat_of(L, 2, "barrier", barrier);
+    bool known = std::isfinite((float)amount) && stat_of(L, 2, "spirit_resist", resist) &&
+                 stat_of(L, 2, "barrier", barrier);
     if (lua_isnoneornil(L, 3)) {
         game::properties::want_stats();
         const game::World& w = game::world::for_scripts();
@@ -1422,15 +1423,22 @@ int l_game_spirit_hit(lua_State* L) {
     const bool has_health = lua_type(L, -1) == LUA_TNUMBER;
     const double health = has_health ? lua_tonumber(L, -1) : 0;
     lua_pop(L, 1);
-    if (!known) {
+    if (!known || !std::isfinite(out_pct)) {
         lua_pushnil(L);
         return 1;
     }
     const game::SpiritHit h = game::spirit_hit((float)amount, out_pct, resist, barrier);
-    lua_createtable(L, 0, 3);
+    if (!std::isfinite(h.dealt)) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_createtable(L, 0, 6);
+    set_num(L, "spirit_resist", h.resist);
+    set_num(L, "barrier", h.barrier);
+    set_num(L, "absorbed", std::min(h.barrier, h.dealt));
     set_num(L, "dealt", h.dealt);
     set_num(L, "to_health", h.to_health);
-    if (has_health) set_flag(L, "kills", h.to_health >= health);
+    if (has_health && std::isfinite(health)) set_flag(L, "kills", h.to_health >= health);
     return 1;
 }
 
