@@ -69,6 +69,10 @@ void trace_why(const char* why) {
 void trace_end() {
     if (!g_trace.on) return;
     const Trace& t = g_trace;
+    // Ended before its window came (cancelled, or the reload flag dropping
+    // for a command as it starts): nothing to say, and the same reload may
+    // carry on.
+    if (!t.pressed && t.hi < t.open) return;
     if (t.pressed)
         GK_INFO("[reload] window %.3f to %.3f: pressed at %.3f (%d commands, %d inside)", t.open, t.close,
                 t.pressed_at, t.commands, t.inside);
@@ -133,6 +137,7 @@ void on_command(game::Command& c) {
         return say("the window doesn't read as one");
     if (!g_trace.on || g_trace.start != start) {
         trace_end();
+        g_trace = {};
         g_trace.on = true;
         g_trace.start = start;
     }
