@@ -152,7 +152,9 @@ def package(folder, version, game_build):
         "changes": changes,
     }
     write(target / "build.json", json.dumps(manifest, indent=2) + "\n")
-    shutil.copy2(loader, folder / "gk_loader.exe")
+    # A running loader locks its own file: copy it only when it changed.
+    if not (folder / "gk_loader.exe").exists() or sha256(folder / "gk_loader.exe") != sha256(loader):
+        shutil.copy2(loader, folder / "gk_loader.exe")
     write(folder / "current.ini", f"[build]\npayload=builds\\{version}\\gronkadl.dll\nsha256={digest}\n")
     print(f"{folder}: build {version} ({digest[:12]}), {len(changes)} change{'s' if len(changes) != 1 else ''}")
 
