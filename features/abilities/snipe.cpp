@@ -34,7 +34,7 @@
 #include "game/command.h"
 #include "game/entities.h"
 #include "game/frame.h"
-#include "game/lagcomp.h"
+#include "game/net.h"
 #include "game/states.h"
 #include "gfx/renderer.h"
 #include "platform/events.h"
@@ -200,13 +200,15 @@ void on_command(game::Command& c) {
                 const int i = t[k].index;
                 if (i < 0 || i >= w.heroes) break;
                 const game::Hero& h = w.hero[i];
-                const game::lagcomp::Rules r = game::lagcomp::rules(c.tick);
-                if (!r.known || !h.segments) {
-                    off_bones = "its bones or the rewind rules are unknown";
+                // One tick back for the rewind: the tick length is all it
+                // needs (game/net, in any match).
+                const float tick = game::net::interval();
+                if (!(tick > 0) || !h.segments) {
+                    off_bones = "its bones or the tick length are unknown";
                     break;
                 }
                 if (marks::sweep_contact(c.eye, dir, v.range, h.segment, h.segments, v.shot_radius,
-                                         h.velocity * -r.interval) < 0) {
+                                         h.velocity * -tick) < 0) {
                     off_bones = "the crosshair is on its body but off its bones";
                     break;
                 }
