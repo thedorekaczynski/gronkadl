@@ -72,14 +72,17 @@ void on_sound(const game::sounds::Sound& s) {
     if (what < 0 || s.entity < 0) return;
     const game::World& w = game::world::for_command();
     if (!w.local.valid) return;
-    if (what == Parried) {
-        // A parry's sound plays from whoever parried.
-        if (game::hits::index_of(w.local.pawn) == s.entity) GK_INFO("[melee] you parried at clock %.4f", w.clock);
-        return;
-    }
     const game::Hero* h = nullptr;
     for (int i = 0; i < w.heroes; ++i)
         if (game::hits::index_of(w.hero[i].handle) == s.entity) h = &w.hero[i];
+    if (what == Parried) {
+        // Which entity a parry's sound plays from isn't read from the game:
+        // logged as heard.
+        const bool you = game::hits::index_of(w.local.pawn) == s.entity;
+        GK_INFO("[melee] parry sound from %s (#%d) at clock %.4f", you ? "you" : h ? h->name : "another entity", s.entity,
+                w.clock);
+        return;
+    }
     if (!h) return;
     const float d = distance(h->origin, w.local.origin);
     const bool hold = what == Charge;
@@ -95,6 +98,7 @@ void on_sound(const game::sounds::Sound& s) {
         e.lunge = 0;
     } else {
         e.lunge = s.time;
+        e.lunge_from = d;
         if (e.hold > 0 && s.time - e.hold < 2) snprintf(after, sizeof after, ", %.3f s after its charge", s.time - e.hold);
     }
     if (!h->enemy) e = {};   // teammates are logged, not kept

@@ -6,11 +6,14 @@
 // show one: the gun reloading, its m_bCanActiveReload set, and its owner
 // holding MODIFIER_STATE_CAN_ACTIVE_RELOAD (the Active Reload item).
 //
-// The client compares the window against its global current time; that
-// isn't read here. The command's time is taken as the local pawn's
-// m_flSimulationTime (World::clock's source) plus one local server tick,
-// less every tick the match was paused: the weapon's times are on the
-// abilities' clock, which stops while the game is paused (game/rules).
+// The server judges the press at the tick the command runs on: the
+// command's client tick plus the network clock's lead (game/net). The pawn's
+// m_flSimulationTime is the snapshot's time, a lead behind that (about
+// 0.15 s in a match hosted elsewhere), so a press timed by it landed late in
+// the window or past it; it's used only while the clock isn't known yet.
+// Either way every tick the match was paused comes off: the weapon's times
+// are on the abilities' clock, which stops while the game is paused
+// (game/rules).
 // The smallest observed step is the fallback when the interval is unknown.
 // The press keeps up to a tick clear of each edge. The
 // Developer probe shows the window and the command's time on every reload.
@@ -74,8 +77,8 @@ void trace_end() {
     // carry on.
     if (!t.pressed && t.hi < t.open) return;
     if (t.pressed)
-        GK_INFO("[reload] window %.3f to %.3f: pressed at %.3f (%d commands, %d inside)", t.open, t.close,
-                t.pressed_at, t.commands, t.inside);
+        GK_INFO("[reload] window %.3f to %.3f: pressed for %.3f, %.0f ms in (%d commands, %d inside)", t.open, t.close,
+                t.pressed_at, (t.pressed_at - t.open) * 1000, t.commands, t.inside);
     else
         GK_INFO("[reload] window %.3f to %.3f: not pressed; commands at %.3f to %.3f (%d, %d inside); last: %s",
                 t.open, t.close, t.lo, t.hi, t.commands, t.inside, t.why[0] ? t.why : "never reached the window");
@@ -150,7 +153,9 @@ void on_command(game::Command& c) {
         return say("the match's pause time can't be read");
     }
     if (pause.paused) return say("the match is paused");
-    const float at = sim + timing.tick - pause.total_ticks * timing.tick;
+    const game::net::Clock clk = game::net::clock();
+    const float runs = clk.known && c.tick > 0 ? (c.tick + clk.lead) * timing.tick : sim + timing.tick;
+    const float at = runs - pause.total_ticks * timing.tick;
     ++g_trace.commands;
     g_trace.lo = std::fmin(g_trace.lo, at);
     g_trace.hi = std::fmax(g_trace.hi, at);

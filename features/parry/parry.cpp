@@ -31,6 +31,7 @@
 #include "game/hits.h"
 #include "game/melee.h"
 #include "game/net.h"
+#include "game/rules.h"
 #include "game/server.h"
 #include "game/world.h"
 #include "platform/events.h"
@@ -137,12 +138,19 @@ GK_SUBSCRIBE(game::on_command, counterspell, ev::order::combat + 3);
 // while lunging). Both are wide on purpose: a parry spent on a heavy that
 // goes elsewhere costs a cooldown, a heavy let through costs the hit.
 constexpr float kHeardReach = 560, kHeardFacing = 80;
+// Once the lunge is heard, its reach is from where it started: a heavy
+// covers 268 u and then hits 197 u ahead (464 u at a target standing still).
+constexpr float kLungeReach = 500;
 
 // A match hosted elsewhere: heavy melees by their sounds.
 void heard_path(game::Command& c, const game::World& w) {
     const game::net::Clock clk = game::net::clock();
     const float tick = clk.interval > 0 ? clk.interval : game::net::interval();
-    const float now_s = w.clock;
+    // Our parry's times are on the abilities' clock, which stops while the
+    // match is paused (game/rules); the game's time doesn't.
+    const game::rules::Pause pause = game::rules::pause();
+    if (!pause.known) return say("the match's pause time can't be read");
+    const float now_s = w.clock - pause.total_ticks * tick;
     if (!(tick > 0) || !(now_s > 0)) return say("the clock doesn't read yet");
     const float rtt = clk.known ? clk.round_trip() : 0;
     const float delay_max = game::convars::get_or("citadel_melee_hit_delay_max_time", .16f);
@@ -172,6 +180,7 @@ void heard_path(game::Command& c, const game::World& w) {
         const float d = distance(h->origin, w.local.origin);
         const float off = facing_off(h->handle, h->origin, w.local.origin);
         if (d > kHeardReach || off > kHeardFacing) continue;
+        if (heard_now[i].lunge > 0 && heard_now[i].lunge_from > kLungeReach) continue;
         ++heard_close;
         if (best.coming() && best.earliest <= earliest) continue;
         best.from = inc::From::Heard;
@@ -193,12 +202,28 @@ void heard_path(game::Command& c, const game::World& w) {
     if (best.earliest > 2 * tick)
         return say("heard %s's heavy charge: pressing in %.2f s", who->name, best.earliest - 2 * tick);
     best.earliest = std::fmax(0.f, best.earliest);
-    const Decision d = decide(&best, 1, own, now_s, tick, g_pressed_at, kRetry);
+    // One press per heavy: the game's time can step back between commands,
+    // so a press is remembered by the sound it answered, on the wall clock.
+    static int pressed_for = -1;
+    static double pressed_hold = 0, pressed_wall = 0;
+    const int key = game::hits::index_of(best.attacker);
+    double hold_key = 0;
+    for (int i = 0; i < n; ++i)
+        if (heard_now[i].entity == key) hold_key = heard_now[i].hold > 0 ? heard_now[i].hold : heard_now[i].lunge;
+    const bool parry_up = own.known && own.start > 0 && own.start <= now_s && own.start + own.active > now_s;
+    // A parry shows only a round trip after its press.
+    const double wait = std::fmax(kRetry, rtt + 4 * tick);
+    if (pressed_for == key && pressed_hold == hold_key && (parry_up || t - pressed_wall < wait))
+        return say("pressed for %s's heavy; %d pressed, %d parries started", who->name, g_presses, g_parries);
+    const Decision d = decide(&best, 1, own, now_s, tick, -1, kRetry);
     if (d.act != Act::Press)
         return say("heard %s heavy: %s; %d pressed, %d parries started", who->name, act_name(d.act), g_presses,
                    g_parries);
     if (!c.press_key((uint64_t)held_key.wide())) return say("the press didn't write");
     g_pressed_at = now_s;
+    pressed_for = key;
+    pressed_hold = hold_key;
+    pressed_wall = t;
     c.defended = true;
     ++g_presses;
     g_next_probe = 0;

@@ -12,6 +12,7 @@ struct Heard {
     int entity = -1;      // the attacker's entity index
     double hold = 0;      // core/clock seconds its charge sound arrived; 0 for none
     double lunge = 0;     // and its lunge sound; 0 for none yet
+    float lunge_from = 0; // how far it was from you when the lunge sound came (units)
 };
 
 // The ones heard in the last `within` seconds, newest charge first. Any
