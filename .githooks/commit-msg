@@ -19,7 +19,8 @@ fi
 
 root=$(git rev-parse --show-toplevel)
 for py in python3 python; do
-    if command -v "$py" >/dev/null 2>&1; then
+    # Windows can answer for python3 with a store stub that runs nothing.
+    if "$py" -c "import sys" >/dev/null 2>&1; then
         grep -v '^#' "$msg" > "$msg.check"
         "$py" "$root/tools/check_public.py" --message "$msg.check"
         status=$?
