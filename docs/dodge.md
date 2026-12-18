@@ -101,6 +101,24 @@ attacker and ability, or a state it applies turning on in its landing
 window) or clear, with the dash seen going or the cover seen on you, how
 long after the press and for how long (`features/dodge/outcome.h`).
 
+## Lash and Death Slam
+
+[The ability data](abilities/lash.md) describes Death Slam as a
+channel with a lock, a lift and a slam. The lock can build again while
+the channel continues. The damage in the landing area is a separate
+question from the initial grab.
+
+| Response | What it does |
+|---|---|
+| Melee parry | Watches melee and Puddle Punch. Death Slam has no entry in that path. |
+| Counterspell | The single-impact picker excludes Death Slam. This is a limitation of the picker. Whether the item can stop any individual phase in the game remains unverified. |
+| Dash dodge | Only considers straight projectiles and bullets. Death Slam is a lock, so it stays out of the dash list. |
+| Hero defensive abilities | The threat model considers the first possible lock and possible reacquisition. The guard test covers a protection window long enough for the remaining channel and a shorter one that leaves another chance to lock. |
+
+What the client is sent of Death Slam in a match hosted elsewhere (the
+lock, the lift, the slam) hasn't been read from a match yet, so no
+response above times itself against those phases there.
+
 ## Targeted attacks in the installed table
 
 These are classifications from the local game data. A projectile record

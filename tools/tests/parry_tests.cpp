@@ -12,6 +12,16 @@ namespace inc = gk::combat::incoming;
 namespace M = gk::game::melee;
 using gk::parry::Act;
 
+GK_TEST(106, "parry: Death Slam is a channel, outside the single-impact responses") {
+    combat::threats::Danger d{};
+    d.threat = game::threats::by_id("citadel_ability_lash_ultimate");
+    d.stage = combat::threats::Stage::Casting;
+    d.selected = true;
+    d.earliest = d.latest = .25f;
+    check(d.threat && !d.threat->sidesteppable(), "Death Slam is outside the straight projectile dash list");
+    check(parry::spell_pick(&d, 1, 1.f / 64, .8f) < 0, "a Death Slam lock does not trigger Counterspell");
+}
+
 GK_TEST(106, "parry: Counterspell uses confirmed single impacts inside the window") {
     using State = parry::SpellState;
     auto state = [](bool owned, bool cooling, bool disabled, bool immune, bool ready, float end, float start = 0) {
