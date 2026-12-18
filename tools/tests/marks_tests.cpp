@@ -98,6 +98,41 @@ GK_TEST(59, "marks: Assassinate's charge and the charge a kill needs") {
     check(near(resisted, 1), "25 % resist and a 30 barrier: (120 + 30) / 150", "%.3f", resisted);
     check(near(mk::time_for(s, .75f), .5f) && mk::time_for(s, .4f) == 0 && std::isinf(mk::time_for(s, 1.2f)),
           "the scope time a charge takes");
+    // The server's order: the barrier comes off before what is taken past it
+    // is reduced.
+    mk::Snipe raw;
+    raw.damage = 200;
+    const float plain = mk::charge_needed(raw, false, 0, 0, 30, 150, 0);
+    const float reduced = mk::charge_needed(raw, false, 0, 0, 30, 150, 0, {1, .75f});
+    const float weaker = mk::charge_needed(raw, false, 0, 0, 30, 150, 0, {.75f, 1});
+    check(near(plain, .9f) && near(reduced, 1.15f), "a 25 % reduction past the barrier: 1.15, no charge kills",
+          "%.3f / %.3f", plain, reduced);
+    check(near(weaker, .9f / .75f), "a 0.75 multiplier before it scales the need by 1 / 0.75", "%.3f", weaker);
+    check(std::isinf(mk::charge_needed(raw, false, 0, 0, 30, 150, 0, {1, 0})), "no damage past the barrier: never");
+    s.min_scope = .2f;
+    check(near(mk::charge(s, 10, 10.1f), .5f), "MinScopeTimeToShoot 0.2: the minimum at 0.1 s");
+    check(near(mk::charge(s, 10, 10.7f), .75f), "and 75 % at 0.7 s");
+    check(near(mk::time_for(s, .75f), .7f) && near(mk::time_for(s, .4f), .2f), "its wait comes first");
+}
+
+GK_TEST(59, "marks: Assassinate's sweep against a hero's bones") {
+    const game::Segment spine{{100, 0, 0}, {100, 0, 60}};
+    const V3 x{1, 0, 0};
+    const float centre = mk::sweep_contact({0, 0, 30}, x, 1000, &spine, 1, 4, {});
+    check(near(centre, 100), "through the spine: contact 100 u out", "%.2f", centre);
+    check(mk::sweep_contact({0, 10, 30}, x, 1000, &spine, 1, 4, {}) < 0,
+          "10 u to the side, inside the body: no contact");
+    check(mk::sweep_contact({0, 3, 30}, x, 1000, &spine, 1, 4, {}) > 0, "3 u off a standing hero: contact");
+    check(mk::sweep_contact({0, 3, 30}, x, 1000, &spine, 1, 4, {0, -400.f / 64, 0}) < 0,
+          "3 u off one running 400 u/s across: a tick back it is out of reach");
+    const game::Segment behind{{-100, 0, 0}, {-100, 0, 60}};
+    check(mk::sweep_contact({0, 0, 30}, x, 1000, &behind, 1, 4, {}) < 0, "behind the eye: none");
+    check(mk::sweep_contact({0, 0, 30}, x, 50, &spine, 1, 4, {}) < 0, "past the range: none");
+    check(mk::sweep_contact({0, 0, 30}, x, 1000, nullptr, 0, 4, {}) < 0, "no bones: none");
+    const game::Segment two[2] = {{{300, 0, 0}, {300, 0, 60}}, spine};
+    check(near(mk::sweep_contact({0, 0, 30}, x, 1000, two, 2, 4, {}), 100), "the nearest bone counts");
+    float along = 0;
+    check(near(mk::segment_gap({0, 0, 0}, {10, 0, 0}, {0, 2, 0}, {10, 2, 0}, along), 2), "parallel: 2 apart");
 }
 
 GK_TEST(59, "marks: Stone Form's flight and reach") {

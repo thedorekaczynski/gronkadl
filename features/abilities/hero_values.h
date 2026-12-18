@@ -23,6 +23,7 @@ struct Snipe {
     marks::Snipe s;                  // Damage, the charge, the headshot bonus
     float low_bonus = 0, low_pct = 0;   // LowHealthEnemyDamageBonus, under LowHealthEnemyThresholdPct
     float range = 0;                 // Range, units
+    float shot_radius = 0;           // ShotRadius: the swept sphere, units
     float scope_start = 0;           // 0: not scoped
     float charge = 0;                // now
 };

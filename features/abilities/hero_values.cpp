@@ -57,13 +57,19 @@ bool snipe(uintptr_t ability, float clock, Snipe& out) {
     if (!ability || !f::hornet_snipe::scope_start.usable()) return false;
     float min_pct = 0;
     if (!value(ability, "Damage", out.s.damage, 0) || !value(ability, "MinChargeDamagePercent", min_pct, 0, 100) ||
-        !value(ability, "TimeToFullCharge", out.s.full_time, 0, 60) || !value(ability, "Range", out.range, 0))
+        !value(ability, "TimeToFullCharge", out.s.full_time, 0, 60) || !value(ability, "Range", out.range, 0) ||
+        !value(ability, "ShotRadius", out.shot_radius, 0, 100))
         return false;
     out.s.min_charge = min_pct / 100;
     // These three may be absent at some tiers: 0 then.
     if (!value(ability, "HeadshotBonus", out.s.headshot, 0, 1000)) out.s.headshot = 0;
     if (!value(ability, "LowHealthEnemyDamageBonus", out.low_bonus, 0)) out.low_bonus = 0;
     if (!value(ability, "LowHealthEnemyThresholdPct", out.low_pct, 0, 100)) out.low_pct = 0;
+    // The wait before the charge rises, from the ability's VData.
+    const uintptr_t vd = game::vdata::of(ability);
+    if (!f::hornet_snipe::min_scope.usable() || !vd) return false;
+    out.s.min_scope = mem::rv<float>(vd + f::hornet_snipe::min_scope);
+    if (!std::isfinite(out.s.min_scope) || out.s.min_scope < 0 || out.s.min_scope > 10) return false;
     out.scope_start = mem::rv<float>(ability + f::hornet_snipe::scope_start);
     if (!std::isfinite(out.scope_start)) return false;
     out.charge = marks::charge(out.s, out.scope_start, clock);

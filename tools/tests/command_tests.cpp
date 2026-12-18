@@ -117,6 +117,42 @@ GK_TEST(81, "command: binding and writing one") {
     check(!bound, "nor does a command with no base message", "%s", why);
 }
 
+GK_TEST(87, "command: holding the attack back takes it out of every plane and subtick step") {
+    FakeCommand f;
+    f.number(5, 321);
+    f.wire(5);
+    const size_t at = (size_t)5 * L::kCommandStride;
+    constexpr uint64_t W = 8, attack = 1;
+    // Held and pressed in both records, and a subtick step pressing it with W.
+    for (int i = 0; i < 2; ++i) {
+        put<uint64_t>(f.buttons, L::kButtonWords + i * 8, attack | W);
+        put<uint64_t>(f.ring, at + L::kCommandNativeButtons + i * 8, attack | W);
+    }
+    std::vector<uint8_t> step(0x38);
+    put<uint64_t>(step, L::kSubtickButton, attack | W);
+    uintptr_t elements[2] = {1, (uintptr_t)step.data()};
+    put<int32_t>(f.base, L::kBaseSubticks + L::kRepeatedCount, 1);
+    put<uintptr_t>(f.base, L::kBaseSubticks + L::kRepeatedElements, (uintptr_t)elements);
+    Command c;
+    check(command::bind(f.entry(5), c) && c.attack(), "it binds with the attack held");
+    check(c.hold_attack() && !c.attack() && c.released, "held back, read back");
+    bool gone = true, kept = true;
+    for (int i = 0; i < 3; ++i) {
+        uint64_t pb = 0, native = 0;
+        memcpy(&pb, &f.buttons[L::kButtonWords + i * 8], 8);
+        memcpy(&native, &f.ring[at + L::kCommandNativeButtons + i * 8], 8);
+        gone &= !(pb & attack) && !(native & attack);
+        if (i < 2) kept &= (pb & W) && (native & W);
+    }
+    uint64_t sub = 0;
+    memcpy(&sub, &step[L::kSubtickButton], 8);
+    check(gone && !(sub & attack), "no plane of either record and no subtick step keeps it");
+    check(kept && (sub & W), "W stays wherever it was");
+    check(c.hold_attack(), "a second hold is a no-op");
+    c.writable = false;
+    check(!c.hold_attack(), "nothing is written once writing is stopped");
+}
+
 GK_TEST(87, "command: moving the player holds the keys for the move") {
     FakeCommand f;
     f.number(5, 321);

@@ -239,8 +239,27 @@ bool Command::holds_ability(int slot) const {
 
 bool Command::hold_ability(int slot) {
     if (slot < 0 || slot > 3) return false;
-    if (!writable || !base || !entry) return false;
-    const uint64_t key = layout::kAbilityKey[slot];
+    if (!hold_key(layout::kAbilityKey[slot])) return false;
+    // The message's own request to cast it.
+    uint32_t exec = 0, back = 0;
+    const uintptr_t at = entry + layout::kCommandMessage + layout::kMessageExecute;
+    if (!mem::read(at, &exec, sizeof exec)) return false;
+    if (exec & (1u << slot)) {
+        exec &= ~(1u << slot);
+        if (!mem::write(at, &exec, sizeof exec) || !mem::read(at, &back, sizeof back) || back != exec) return false;
+    }
+    return true;
+}
+
+bool Command::hold_attack() {
+    const bool had = (buttons & 1) != 0;
+    if (!hold_key(1)) return false;
+    if (had) released = true;
+    return true;
+}
+
+bool Command::hold_key(uint64_t key) {
+    if (!writable || !base || !entry || !key) return false;
     // Every plane of both button records: held, pressed, released.
     for (int i = 0; i < 3; ++i) {
         if (!clear_bits(entry + layout::kCommandNativeButtons + i * 8, key)) return false;
@@ -257,14 +276,6 @@ bool Command::hold_ability(int slot) {
         uintptr_t step = 0;
         if (!mem::read(elements + (uintptr_t)(i + 1) * 8, &step, sizeof step) || !step) return false;
         if (!clear_bits(step + layout::kSubtickButton, key)) return false;
-    }
-    // The message's own request to cast it.
-    uint32_t exec = 0, back = 0;
-    const uintptr_t at = entry + layout::kCommandMessage + layout::kMessageExecute;
-    if (!mem::read(at, &exec, sizeof exec)) return false;
-    if (exec & (1u << slot)) {
-        exec &= ~(1u << slot);
-        if (!mem::write(at, &exec, sizeof exec) || !mem::read(at, &back, sizeof back) || back != exec) return false;
     }
     if (button_msg) mem::read(button_msg + layout::kButtonWords, &buttons, sizeof buttons);
     return true;

@@ -47,21 +47,43 @@ struct Snipe {
     float min_charge = .5f;     // MinChargeDamagePercent / 100
     float full_time = 1;        // TimeToFullCharge, seconds
     float headshot = 0;         // HeadshotBonus, percent
+    float min_scope = 0;        // m_flMinScopeTimeToShoot, seconds (the VData's)
 };
-// The charge now: MinChargeDamagePercent/100 at the scope, rising linearly
-// to 1 over TimeToFullCharge; 0 while not scoped (scope_start 0).
+// The charge now: RemapValClamped(clock - scope_start, MinScopeTimeToShoot,
+// MinScopeTimeToShoot + TimeToFullCharge, MinChargeDamagePercent/100, 1);
+// 0 while not scoped (scope_start 0).
 float charge(const Snipe& s, float scope_start, float clock);
 // Damage = Damage, plus LowHealthEnemyDamageBonus while health x 100 / max
 // health < LowHealthEnemyThresholdPct (strict).
 float snipe_damage(float damage, float low_bonus, float low_pct, int health, int max_health, float margin = 0);
-// The charge a kill needs on them: damage x charge x (1 + headshot/100 on
-// the head), then the resist and the barrier, must take health + margin.
-// Above 1: no charge kills. `outgoing` is the caster's amplification
-// (combat::outgoing), `resist` the target's percent.
+// The server's other damage terms, as factors: `before` multiplies the hit
+// before the barrier (the caster's ALL_DAMAGE_MULTIPLIER, the target's
+// damage taken increase and ability damage reduction), `after` what is left
+// past the barrier (the target's ALL_DAMAGE_TAKEN_REDUCTION). 1 when there
+// are none; the client reads none of them yet.
+struct Terms {
+    float before = 1, after = 1;
+};
+// The charge a kill needs on them, in the server's order: damage x charge
+// x (1 + headshot/100 on the head) x the caster's amplification x
+// terms.before x (1 - resist/100), less the barrier, x terms.after, must
+// take health + margin. Above 1: no charge kills. `outgoing` is the
+// caster's amplification (combat::outgoing), `resist` the target's percent.
 float charge_needed(const Snipe& s, bool head, float outgoing, float resist, float barrier, int health,
-                    float margin);
-// Seconds of scope that charge takes (0 when the minimum already does it).
+                    float margin, Terms terms = {});
+// Seconds of scope that charge takes (MinScopeTimeToShoot when the minimum
+// already does it).
 float time_for(const Snipe& s, float needed);
+// Where the shot, a sphere of `radius` swept from `eye` along `dir` (a unit
+// vector) for `range`, surely touches the hero: the ray passes within
+// `radius` of a bone of its stick figure (each bone's hitbox holds its
+// axis) both as it is and moved by `back` (one tick of its motion, for the
+// server's rewind). The distance along the ray to the nearest such bone,
+// or -1 when there is none. Pure.
+float sweep_contact(V3 eye, V3 dir, float range, const game::Segment* bones, int n, float radius, V3 back);
+// The closest distance between segments [a0, a1] and [b0, b1]; `along` is
+// how far along the first, 0 to 1. Pure.
+float segment_gap(V3 a0, V3 a1, V3 b0, V3 b1, float& along);
 
 // ---- Stone Form: where it lands ----
 // Rising for LiftTime toward LiftHeight above the start at

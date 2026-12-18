@@ -15,8 +15,9 @@
 // An enemy that can't be hurt now gets none. A grey icon with "?" is a mark
 // whose numbers didn't read.
 // Spirit damage goes through combat/damage (your amplification, their
-// resist, their barrier). Their resist is the client's figure; whether it
-// holds an enemy's item resist is unproven (CLAUDE.md, Enemy resist).
+// resist, their barrier). Their resist is what your own recent spirit hits
+// on them measured (game/hits) when those agree, else the client's stat
+// figure, which may not hold an enemy's item resist.
 // Killing Blow's needs only their health.
 //
 // Built on the game's thread ten times a second (the evaluator and the stat
@@ -220,6 +221,8 @@ void build(const game::World& w, const game::Command& c) {
         const uintptr_t pawn = game::ents::from_handle(h.handle);
         float resist = 0, barrier = 0;
         const bool defense_known = pawn && combat::resist_and_barrier(pawn, resist, barrier);
+        // Your own recent spirit hits on them, when they agree, over the stat.
+        if (float taken = 0; defense_known && combat::measured_resist(h, w.local.pawn, now(), taken)) resist = taken;
         const bool spirit_known = out_known && defense_known;
         if (dist < closest) {
             closest = dist;

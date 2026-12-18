@@ -233,11 +233,17 @@ dmg   = (Damage + bonus) x charge, + HeadshotBonus % on the head hitgroups
 applied as spirit (ability) damage, so it goes through the target's resist and barrier
 (`features/combat/damage`).
 
-**Assist.** Trigger requires the current crosshair trace to contact the target first.
-It uses body damage and a health margin before counting the low-health bonus.
-Kill charge shows that body threshold. The aimed mode can use a visible head.
-The target must remain lethal throughout Lethal dwell. Hold shots until lethal
-continues to hold a nonlethal manual shot even at full charge.
+**Assist.** Trigger requires the current crosshair trace to contact the target first,
+then the ShotRadius sphere to pass within its radius of one of the hero's bones, as the
+hero is and one tick of its motion back, since the sweep touches hitboxes, not the
+movement body. Both modes use body damage and a health margin before counting the
+low-health bonus; the aimed mode can aim at a visible head but doesn't count on the
+headshot bonus. Kill charge shows that body threshold. The target's resist is your own
+recent spirit hits on them when they agree (`game/hits`), else the stat calculator's.
+No shot goes out before MinScopeTimeToShoot. The target must remain lethal throughout
+Lethal dwell. Hold shots until lethal holds a nonlethal manual shot back from every
+button plane and subtick step, even at full charge. Each shot's outcome is logged
+0.3 s later.
 
 **Cast check.** Unscoped (`m_flScopeStartTime` 0), `CCitadel_Ability_Hornet_Snipe` is busy (BusyWithAction) while the owner holds the handle at +0xCC (as Riposte; not in the schema); otherwise, and always when scoped, the common check.
 

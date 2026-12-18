@@ -77,6 +77,8 @@ inline Offset current{"CCitadel_Modifier_BarrierTracker", "m_flCurrentHealth", 0
 // Vindicta's Assassinate: when the scope went up (0: not scoped).
 namespace hornet_snipe {
 inline Offset scope_start{"CCitadel_Ability_Hornet_Snipe", "m_flScopeStartTime", 0x1FEC};
+// On its VData: seconds of scope before the charge starts rising.
+inline Offset min_scope{"CAbilityHornetSnipeVData", "m_flMinScopeTimeToShoot", 0x1450};
 } // namespace hornet_snipe
 
 namespace collision {

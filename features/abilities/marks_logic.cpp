@@ -64,8 +64,9 @@ bool executable(int health, int max_health, float enemy_health_pct, bool immune)
 
 float charge(const Snipe& s, float scope_start, float clock) {
     if (scope_start == 0) return 0;
-    if (s.full_time <= 0) return clock - scope_start >= 0 ? 1.f : s.min_charge;
-    const float t = std::clamp((clock - scope_start) / s.full_time, 0.f, 1.f);
+    const float scoped = clock - scope_start - std::max(0.f, s.min_scope);
+    if (s.full_time <= 0) return scoped >= 0 ? 1.f : s.min_charge;
+    const float t = std::clamp(scoped / s.full_time, 0.f, 1.f);
     return s.min_charge + (1 - s.min_charge) * t;
 }
 
@@ -75,18 +76,66 @@ float snipe_damage(float damage, float low_bonus, float low_pct, int health, int
 }
 
 float charge_needed(const Snipe& s, bool head, float outgoing, float resist, float barrier, int health,
-                    float margin) {
-    // to_health = d x c x k x (1 - r) - barrier >= health + margin
+                    float margin, Terms terms) {
+    // to_health = (d x c x k x before x (1 - r) - barrier) x after >= health + margin
     const float per = s.damage * (head ? 1 + s.headshot / 100 : 1) * std::max(0.f, 1 + outgoing / 100) *
-                      (1 - std::min(resist, 100.f) / 100);
-    if (per <= 0) return INFINITY;
-    return (health + margin + std::max(0.f, barrier)) / per;
+                      std::max(0.f, terms.before) * (1 - std::min(resist, 100.f) / 100);
+    if (!(per > 0) || !(terms.after > 0)) return INFINITY;
+    return ((health + margin) / terms.after + std::max(0.f, barrier)) / per;
 }
 
 float time_for(const Snipe& s, float needed) {
-    if (needed <= s.min_charge) return 0;
+    const float wait = std::max(0.f, s.min_scope);
+    if (needed <= s.min_charge) return wait;
     if (needed > 1 || s.min_charge >= 1) return INFINITY;
-    return (needed - s.min_charge) / (1 - s.min_charge) * s.full_time;
+    return wait + (needed - s.min_charge) / (1 - s.min_charge) * s.full_time;
+}
+
+float segment_gap(V3 a0, V3 a1, V3 b0, V3 b1, float& along) {
+    // The classic clamped solve for the closest points of two segments.
+    const V3 d1 = a1 - a0, d2 = b1 - b0, r = a0 - b0;
+    const float a = dot(d1, d1), e = dot(d2, d2), f = dot(d2, r);
+    float sv = 0, tv = 0;
+    if (a <= 1e-9f && e <= 1e-9f) {
+        along = 0;
+        return length(r);
+    }
+    if (a <= 1e-9f) {
+        tv = std::clamp(f / e, 0.f, 1.f);
+    } else {
+        const float c = dot(d1, r);
+        if (e <= 1e-9f) {
+            sv = std::clamp(-c / a, 0.f, 1.f);
+        } else {
+            const float b = dot(d1, d2), den = a * e - b * b;
+            sv = den > 1e-9f ? std::clamp((b * f - c * e) / den, 0.f, 1.f) : 0.f;
+            tv = (b * sv + f) / e;
+            if (tv < 0) {
+                tv = 0;
+                sv = std::clamp(-c / a, 0.f, 1.f);
+            } else if (tv > 1) {
+                tv = 1;
+                sv = std::clamp((b - c) / a, 0.f, 1.f);
+            }
+        }
+    }
+    along = sv;
+    return length((a0 + d1 * sv) - (b0 + d2 * tv));
+}
+
+float sweep_contact(V3 eye, V3 dir, float range, const game::Segment* bones, int n, float radius, V3 back) {
+    if (!bones || n <= 0 || !(range > 0) || !(radius > 0)) return -1;
+    const V3 end = eye + dir * range;
+    float best = -1;
+    for (int i = 0; i < n; ++i) {
+        float now_along = 0, then_along = 0;
+        const float now_gap = segment_gap(eye, end, bones[i].a, bones[i].b, now_along);
+        const float then_gap = segment_gap(eye, end, bones[i].a + back, bones[i].b + back, then_along);
+        if (!(now_gap <= radius) || !(then_gap <= radius)) continue;
+        const float at = std::max(now_along, then_along) * range;
+        if (best < 0 || at < best) best = at;
+    }
+    return best;
 }
 
 float airtime(const Flight& f, float drop) {

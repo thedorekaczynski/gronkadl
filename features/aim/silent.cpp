@@ -343,7 +343,7 @@ void on_command(game::Command& c) {
     game::Angles out = solve;
     if (f.smooth) {
         out = g_hand.toward(cam, solve, tg.handle, now, f);
-        if (g_hand.hold(out, solve, radius_of(tg, c.eye), now, f) && c.release_attack()) ++L.holds;
+        if (g_hand.hold(out, solve, radius_of(tg, c.eye), now, f) && c.hold_attack()) ++L.holds;
         L.phase = g_hand.phase();
     } else {
         g_hand.reset();

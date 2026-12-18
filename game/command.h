@@ -101,6 +101,12 @@ struct Command {
     // Only the protobuf's first bitplane. True when
     // there was nothing to take.
     bool release_attack();
+    // Holds back the primary attack entirely: its bit out of every bitplane
+    // of both button records and of the subtick steps, so neither the held
+    // state nor a press edge reaches the server. Read back.
+    bool hold_attack();
+    // The same for any button (layout's k*Key).
+    bool hold_key(uint64_t key);
 
     // Set by the app: false once the watchdog saw writes being undone.
     bool writable = true;

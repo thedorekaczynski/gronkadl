@@ -8,7 +8,10 @@
 // (1 + HeadshotBonus/100 on the head), as spirit damage (combat/damage).
 //
 //   Trigger: moves nothing. While the crosshair is on an enemy the charge
-//     kills (body damage: no headshot is assumed), the shot goes out.
+//     kills (body damage: no headshot is assumed), the shot goes out. On
+//     the enemy means the trace's first contact is their pawn and the
+//     ShotRadius sphere passes that close to one of their bones, as they
+//     are and one tick back.
 //   pSilent: the shot goes to an enemy in the cone, the head when it can be
 //     seen; with Fire when lethal it goes out by itself once that kills.
 //     The kill check counts body damage: which hitbox the 4 u sweep reports
@@ -31,7 +34,7 @@
 #include "game/command.h"
 #include "game/entities.h"
 #include "game/frame.h"
-#include "game/hits.h"
+#include "game/lagcomp.h"
 #include "game/states.h"
 #include "gfx/renderer.h"
 #include "platform/events.h"
@@ -152,7 +155,7 @@ void on_command(game::Command& c) {
     }
     c.ability_input = true;
     const bool user = c.attack();
-    if (user && snipe_wait) c.release_attack();
+    if (user && snipe_wait) c.hold_attack();
     const int mode = as->mode->get();
     publish_cone(mode == SnipeSilent && snipe_draw);
     // Our shot is out: leave the scope alone until it ends or half a second.
@@ -160,7 +163,7 @@ void on_command(game::Command& c) {
 
     float out_pct = 0;
     if (!combat::outgoing(w.local.entity, out_pct) || !values::ready(slots[s], w.clock) ||
-        w.clock < v.scope_start || now() - w.time > .1) {
+        w.clock < v.scope_start + v.s.min_scope || now() - w.time > .1) {
         g.target = 0;
         g.lethal_since = -1;
         return probe("waiting for a ready shot and fresh damage values");
@@ -176,6 +179,7 @@ void on_command(game::Command& c) {
     combat::Target t[32];
     int n = combat::gather(w, c.eye, cam, flt, t, 32);
     Pick pick;
+    const char* off_bones = nullptr;
     if (mode == SnipeSilent) {
         n = combat::sight::filter(w, t, n, flt.point, {true, combat::sight::Without::Refuse});
         for (int k = 0; k < n; ++k) {
@@ -183,17 +187,32 @@ void on_command(game::Command& c) {
             if (!pick.ok || t[k].off < pick.t.off) pick = {t[k], nullptr, true};
         }
     } else {
-        // A clear path to the front of a collision box is not a hit.
-        // Trace once through the crosshair and require this command's
-        // first contact to be the actual pawn. Conservative at the rim
-        // of the ability's wider swept shot.
+        // A clear path to the front of a collision box is not a hit: the
+        // shot's sweep touches hitboxes, not the movement body. Trace once
+        // through the crosshair and require this command's first contact
+        // to be the pawn, then the swept sphere to pass within its radius
+        // of one of the hero's bones, as it is and one tick back for the
+        // server's rewind.
         const auto hit = game::los::probe(dir, v.range);
         if (hit.ran && hit.entity && hit.distance > 0 && hit.distance <= v.range)
-            for (int k = 0; k < n; ++k)
-                if (game::ents::from_handle(t[k].handle) == hit.entity) {
-                    pick = {t[k], nullptr, true};
+            for (int k = 0; k < n; ++k) {
+                if (game::ents::from_handle(t[k].handle) != hit.entity) continue;
+                const int i = t[k].index;
+                if (i < 0 || i >= w.heroes) break;
+                const game::Hero& h = w.hero[i];
+                const game::lagcomp::Rules r = game::lagcomp::rules(c.tick);
+                if (!r.known || !h.segments) {
+                    off_bones = "its bones or the rewind rules are unknown";
                     break;
                 }
+                if (marks::sweep_contact(c.eye, dir, v.range, h.segment, h.segments, v.shot_radius,
+                                         h.velocity * -r.interval) < 0) {
+                    off_bones = "the crosshair is on its body but off its bones";
+                    break;
+                }
+                pick = {t[k], nullptr, true};
+                break;
+            }
     }
     if (pick.ok && pick.t.index >= 0 && pick.t.index < w.heroes) pick.h = &w.hero[pick.t.index];
 
@@ -205,11 +224,9 @@ void on_command(game::Command& c) {
         const uintptr_t pawn = game::ents::from_handle(h.handle);
         const bool immune = !h.states.known() || combat::spirit_immune(h);
         if (pawn && !immune && combat::resist_and_barrier(pawn, resist, barrier)) {
-            game::hits::Taken taken;
-            measured = game::hits::taken(game::hits::index_of(h.handle), game::hits::index_of(w.local.pawn), now(), 10,
-                                         taken) &&
-                       taken.agree == taken.hits && game::hits::still_applies(taken, h);
-            if (measured) resist = (1 - taken.multiplier) * 100;
+            float m = 0;
+            measured = combat::measured_resist(h, w.local.pawn, now(), m);
+            if (measured) resist = m;
             marks::Snipe sn = v.s;
             sn.damage = marks::snipe_damage(sn.damage, v.low_bonus, v.low_pct, h.health, h.max_health, snipe_margin.get());
             need = marks::charge_needed(sn, false, out_pct, resist, barrier, h.health, snipe_margin.get());
@@ -253,6 +270,7 @@ void on_command(game::Command& c) {
     if (pick.h)
         probe("scoped on %s: charge %.0f%%, needs %.0f%%%s", pick.h->name, v.charge * 100, need * 100,
               lethal && !held ? " (dwell)" : "");
+    else if (off_bones) probe("scoped; no shot: %s", off_bones);
     else probe("scoped; no enemy %s", mode == SnipeSilent ? "in the cone" : "under the crosshair");
 }
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat - 12);
