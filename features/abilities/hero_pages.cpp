@@ -1,10 +1,10 @@
-// Nurse Harrow has the only Heroes page. Other dedicated ability cards
+// Nurse Harrow has the only Heroes page, with Healing Needles alone: her
+// other abilities have nothing to assist. Other dedicated ability cards
 // share Combat / Abilities. All defensive settings live in Combat / Dodge.
 #include "features/combat/guards.h"
 #include "features/dodge/dodge.h"
 #include "features/abilities/settings.h"
 #include "game/frame.h"
-#include "gfx/renderer.h"
 #include "ui/art.h"
 #include "ui/ui.h"
 #include <cstring>
@@ -129,35 +129,6 @@ void aimed_gear(const kit::Ability& a, Aimed& m, int mode) {
     ui::end_gear();
 }
 
-// A read-only kit reference beside the two Healing Needles preferences.
-void nurse_kit(const kit::Hero& h) {
-    ui::column(1);
-    if (ui::card("Abilities")) {
-        const auto a = ui::area("nurse-kit", 108);
-        if (a.r) {
-            auto& r = *a.r;
-            const auto& c = ui::colors();
-            const auto& cell = h.card;
-            const auto pic = ui::art::icon(cell.x, cell.y, cell.w, cell.h, ui::art::Look::Picture);
-            const Rect photo{a.rect.x, a.rect.y, 79, 108};
-            r.rect(photo, c.raised, 6);
-            ui::art::draw(r, photo, pic, {1, 1, 1, 1}, 6);
-            for (int i = 0; i < 4; ++i) {
-                const auto* slot = kit::signature(h, i);
-                if (!slot) continue;
-                const float y = a.rect.y + 27 * i;
-                const float x = photo.r() + 9;
-                const bool focus = needles(*slot);
-                ui::art::draw(r, {x, y + 5, 17, 17}, glyph(*slot), focus ? c.accent : c.muted);
-                r.text_fit({x + 23, y + (27 - r.font_height(ui::F_Small)) * .5f}, slot->name,
-                           focus ? c.text : c.label, ui::F_Small, a.rect.r() - x - 23);
-            }
-            ui::end_area();
-        }
-    }
-    ui::column(-1);
-}
-
 void ability_card(const kit::Ability& a) {
     const Assist* s = assist_of(a);
     const bool on = s && *s->on;
@@ -221,7 +192,7 @@ void show_ability(const char* id) {
 
 const auto* nurse = kit::hero("nurse");
 ui::Page nurse_page{"Heroes", nurse ? nurse->name : "Nurse Harrow", "General",
-                    [] { show_ability("ability_nurse_healing_needles"); if (nurse) nurse_kit(*nurse); },
+                    [] { show_ability("ability_nurse_healing_needles"); },
                     nurse ? portrait(*nurse) : ui::Icon::user};
 
 ui::Page haze{"Combat", "Abilities", "Haze", [] { show_ability("ability_sleep_dagger"); }, ui::Icon::bolt, 0, 40};
