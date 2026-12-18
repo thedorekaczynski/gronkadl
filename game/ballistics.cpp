@@ -6,7 +6,8 @@ namespace gk::game::ballistics {
 bool Flight::valid() const {
     return std::isfinite(speed) && speed > 1 && std::isfinite(spread) && spread >= 0 && spread < speed &&
            std::isfinite(gravity) && gravity >= 0 && std::isfinite(tick) && tick >= 0 && tick < .5f &&
-           std::isfinite(range) && range >= 0 && std::isfinite(lifetime) && lifetime >= 0 && std::isfinite(ahead) &&
+           std::isfinite(radius) && radius >= 0 && std::isfinite(range) && range >= 0 &&
+           std::isfinite(lifetime) && lifetime >= 0 && std::isfinite(ahead) &&
            ahead >= 0;
 }
 

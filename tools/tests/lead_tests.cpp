@@ -54,6 +54,12 @@ GK_TEST(58, "ballistics: Harrow's two magazines") {
     check(game::weapon::flight(b, f) && f.radius == 15 && f.range == 7000 &&
           std::fabs(bal::at(f, {}, {1, 0, 0}, .1).x - f.ahead - 1400) < .01,
           "syringe keeps weapon speed with its own radius");
+    b.radius = NAN;
+    check(!game::weapon::flight(b, f), "an unreadable radius invalidates the new magazine");
+    b.radius = -1;
+    check(!game::weapon::flight(b, f), "a negative radius cannot become a collision volume");
+    b.radius = 10;
+    check(game::weapon::flight(b, f) && f.radius == 10, "the next normal magazine recovers");
 }
 
 GK_TEST(58, "ballistics: the drop is the game's tick by tick") {

@@ -11,6 +11,7 @@ bool Timing::observe(uintptr_t pawn, uintptr_t weapon, float simulation, float i
     // match or pawn has a different clock, so measure its tick afresh.
     if (pawn != owner || simulation < last - .1f) *this = {};
     owner = pawn;
+    if (simulation < last) return false;
     const float delta = simulation - last;
     // A gap in observations can span several ticks. Prefer the local
     // server's actual interval, including the first command after a spawn.
@@ -18,8 +19,7 @@ bool Timing::observe(uintptr_t pawn, uintptr_t weapon, float simulation, float i
         tick = interval;
     else if (last > 0 && delta >= 1.f / 256 && delta <= .1f)
         tick = tick > 0 ? std::min(tick, delta) : delta;
-    last = std::max(last, simulation);
-    if (simulation < last) return false;
+    last = simulation;
     if (weapon && weapon != gun) {
         gun = weapon;
         pressed_start = -1;

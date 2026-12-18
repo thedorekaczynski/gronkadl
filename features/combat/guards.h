@@ -24,6 +24,7 @@ struct ProtectionRun {
     uint32_t pawn = 0;
     float last = 0, start = 0;
     bool active = false;
+    float interval = 0;
     int observe(uint32_t owner, float clock, float tick, bool known, bool protected_now);
 };
 

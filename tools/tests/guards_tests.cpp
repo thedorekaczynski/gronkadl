@@ -38,6 +38,9 @@ GK_TEST(111, "guards: record observed protection, discard interruptions and part
           "count each simulation tick once through early exit");
     check(!sample(5, true) && !sample(7, false), "missed tick discards the interval");
     check(!sample(8, true) && !sample(9, false, false) && !sample(10, false), "unreadable state");
+    check(!sample(11, true) && !run.observe(7, 10 + 12.f / 64, 1.f / 32, true, false),
+          "changing tick length invalidates a partial measurement");
+    sample(10, false);
     check(!sample(11, true) && !sample(12, false, true, 8), "different hero cannot complete a previous run");
 }
 

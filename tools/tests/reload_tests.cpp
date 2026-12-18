@@ -150,7 +150,7 @@ GK_TEST(100, "reload: gaps, a stale weapon and a respawn during the window") {
     check(t.observe(7, 12, win.open, step) && t.tick == step &&
           reload::press(win, win.open + t.tick, t.tick), "four missing samples do not stretch the tick");
     t.pressed_start = 10;
-    check(!t.observe(7, 13, win.open - step, step) && t.observe(7, 12, win.open + step, step) &&
+    check(!t.observe(7, 13, win.open - step, step / 2) && t.tick == step && t.observe(7, 12, win.open + step, step) &&
           t.already_pressed(10), "corrected command with another gun cannot rearm the reload");
     check(t.observe(7 + 0x8000, 12, win.open + 2 * step, step) && !t.already_pressed(10),
           "a new pawn serial gets its own window even if storage is reused");

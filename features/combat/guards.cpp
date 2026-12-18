@@ -70,8 +70,8 @@ int ProtectionRun::observe(uint32_t owner, float clock, float tick, bool known, 
         *this = {};
         return 0;
     }
-    if (owner != pawn || clock < last || clock - last > 1.5f * tick) {
-        *this = {owner, clock, 0, protected_now};
+    if (owner != pawn || interval != tick || clock < last || clock - last > 1.5f * tick) {
+        *this = {owner, clock, 0, protected_now, tick};
         return 0;
     }
     if (clock == last) return 0;
