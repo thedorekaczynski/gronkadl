@@ -211,6 +211,7 @@ GK_TEST(86, "cast: manual input, cover, release and fresh requests") {
     check(r.step(in) == CastAct::Hold, "wait for crosshair");
     in.lost = true;
     check(r.step(in) == CastAct::Hold && r.phase() == CastPhase::Spent, "cover cancels");
+    check(r.feedback() && !strcmp(r.feedback(), "Cast cancelled"), "explain a cancelled pending cast");
     in.lost = false;
     in.aligned = true;
     check(r.step(in) == CastAct::Hold, "no late cast on reappearance");

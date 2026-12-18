@@ -54,6 +54,7 @@ CastAct CastRequest::step(const CastIn& in) {
         }
         if (in.lost) {
             phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
+            feedback_ = "Cast cancelled";
             return held_back("target lost or blocked");
         }
         if (in.cancel) {
