@@ -66,7 +66,7 @@ _Not studied yet._
 > Dash forward, gaining {g:citadel_inline_attribute:'SlowResistance'} while leaving a flaming trail that deals {g:citadel_inline_attribute:'SpiritDPS'}. Hold [MoveForward] while active to dash farther.
 
 - T2: +1s Trail Duration and +20.0 DPS
-- T3: Enable 2 Ability Charges with `AbilityCooldownBetweenCharge?`s Recharge time
+- T3: Enable 2 Ability Charges with 14s Recharge time
 
 | cast | |
 |---|---|

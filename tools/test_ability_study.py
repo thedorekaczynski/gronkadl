@@ -16,6 +16,20 @@ def tier(*bonuses):
 
 
 class DescriptionTests(unittest.TestCase):
+    def test_charge_unlock_uses_the_existing_recharge_interval(self):
+        props = {"AbilityCooldownBetweenCharge": {"m_strValue": "14"}}
+        text = "{s:AbilityCharges} charges, {s:AbilityCooldownBetweenCharge}s recharge"
+        unlock = ("AbilityCharges", "2", None)
+        def render(*rows):
+            return study.tier_description(text, tier(*rows), props, "Infernus")
+        self.assertEqual(render(unlock), "2 charges, 14s recharge")
+        self.assertIn("-2s recharge", render(unlock, ("AbilityCooldownBetweenCharge", "-2", None)))
+        self.assertIn("Charge?", render(unlock, ("AbilityCooldownBetweenCharge", "2", "EMultiplyBase")))
+        self.assertIn("Charge?", render())
+        for value in ("-1.0", "0", "14m", None):
+            props["AbilityCooldownBetweenCharge"]["m_strValue"] = value
+            self.assertIn("Charge?", render(unlock))
+
     def test_swap_range_and_cooldown(self):
         props = {"AbilityCastRange": {"m_strValue": "25m"}, "AbilityCooldown": {"m_strValue": "95"}}
         upgrade = tier(("AbilityCastRange", "13m", None), ("AbilityCooldown", "-30", None))

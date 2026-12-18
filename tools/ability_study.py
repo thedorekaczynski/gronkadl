@@ -88,10 +88,12 @@ STATES = re.compile(r"MODIFIER_STATE_\w+")
 def tier_description(text: str, tier: dict, props: dict, hero: str) -> str:
     """Resolve a tier from its own rows, including explicit localization aliases."""
     bonuses = {}
+    touched = set()
     for row in tier.get("m_vecPropertyUpgrades", []) or []:
         if not isinstance(row, dict):
             continue
         key, value = row.get("m_strPropertyName"), row.get("m_strBonus")
+        touched.add(key)
         kind = row.get("m_eUpgradeType")
         if not key or value is None or kind not in (None, "EAddToBase", "EAddToScale"):
             continue
@@ -101,6 +103,15 @@ def tier_description(text: str, tier: dict, props: dict, hero: str) -> str:
             if name:
                 bonuses.setdefault((name + suffix).casefold(), []).append((key, str(value).strip()))
 
+    # A tier that unlocks charges can describe the existing recharge
+    # interval. It is an absolute value, not a bonus to that interval.
+    recharge = "AbilityCooldownBetweenCharge"
+    charges = bonuses.get("abilitycharges", [])
+    if (len(charges) == 1 and charges[0][0] == "AbilityCharges" and
+            charges[0][1].isdecimal() and int(charges[0][1]) > 0 and recharge not in touched):
+        seconds = (props.get(recharge) or {}).get("m_strValue")
+        if isinstance(seconds, str) and re.fullmatch(r"\d+(?:\.\d+)?", seconds) and float(seconds) > 0:
+            bonuses.setdefault(recharge.casefold(), [(recharge, str(seconds))])
     values = {}
     for token in re.findall(r"\{s:(\w+)\}", text):
         matches = set(bonuses.get(token.casefold(), ()))
