@@ -11,6 +11,7 @@ __pycache__/
 # Local tool state.
 .claude/
 .playwright-mcp/
+CLAUDE.md
 CLAUDE.local.md
 
 # Internal names check_public.py looks for: never public themselves.

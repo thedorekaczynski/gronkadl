@@ -5,7 +5,10 @@ commit message and identity on HEAD.
     python tools/check_public.py --tree     # the tree only
     python tools/check_public.py --message <file>   # one commit message
 
-What counts as public and why: CLAUDE.md, "Public-facing". Names that must
+Everything tracked and every commit message is public. None of it names a
+machine, a user, a private address, a home path or an internal tool, states
+session or version history, carries AI attribution or an em dash, or uses a
+personal email; subjects read "[area] What changed". Names that must
 never appear (people, machines, other projects) are regexes in
 tools/public_deny.txt, one a line, which git ignores. Extend the patterns,
 never loosen them. Exits 1 when anything is found.
@@ -22,7 +25,7 @@ DENY_FILE = ROOT / "tools" / "public_deny.txt"
 VENDORED = ("third_party/", "assets/fonts/")
 
 # The files that state the attribution rule itself.
-RULE_FILES = {"CLAUDE.md", ".githooks/commit-msg", "tools/check_public.py"}
+RULE_FILES = {".githooks/commit-msg", "tools/check_public.py"}
 
 ATTRIBUTION = re.compile(
     r"claude-session:|claude\.ai/code|co-authored-by:.*(claude|anthropic)|generated with \[?claude|\U0001F916 generated",

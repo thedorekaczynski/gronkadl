@@ -68,7 +68,13 @@ from the installed game).
 | `docs/` | [architecture.md](docs/architecture.md) and `abilities/` (every hero's abilities, from the game's data) |
 | `third_party/` | MinHook, nlohmann/json |
 
-[CLAUDE.md](CLAUDE.md) has the rules and the task list.
+## Contributing
+
+Commit subjects read `[area] What changed`, at most 80 characters (`[aim]
+Backtrack holds the tick until the bullet lands`). `git config
+core.hooksPath .githooks` turns on the commit-msg hook, which runs
+`python tools/check_public.py` on each message; run it on the tree before a
+push.
 
 ## License
 
