@@ -70,7 +70,7 @@ void counterspell(game::Command& c) {
     const auto& w = game::world::for_command();
     const auto& me = w.local;
     if (!w.in_match || !me.valid || !me.entity || !game::server::ready() || now() - w.time > .1)
-        return spell_status.set("waiting for a local match");
+        return spell_status.set("enemy casts aren't sent to your game in this match");
     static const auto* item = game::items::by_name("upgrade_counterspell");
     if (!item || !F::weapon::subclass.usable() || !F::ability::cooling.usable() || !F::ability::cooldown_end.usable())
         return spell_status.set("item data unavailable");
@@ -135,7 +135,7 @@ void on_command(game::Command& c) {
         return;
     }
     if (!game::server::ready()) {
-        feature.set(Health::Waiting, "needs a match your game hosts (the sandbox, or a map you loaded)");
+        feature.set(Health::Waiting, "enemy melee isn't sent to your game in this match");
         return say("server: %s", game::server::status());
     }
     if (!held_key.usable()) {
