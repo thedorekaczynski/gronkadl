@@ -830,6 +830,44 @@ int main(int argc, char** argv) {
             minimap::enabled.set(false);
         }},
         {"heroes", [] { open_hero("Nurse Harrow"); B.shot("heroes-nurse"); }},
+        {"link-hero", [] {
+            const auto expect = [](const char* path) {
+                char actual[160]{};
+                cfg::Var::find("menu.page")->format(actual, sizeof actual);
+                if (strcmp(actual, path)) {
+                    ++failures;
+                    fprintf(stderr, "  ! expected %s, got %s\n", path, actual);
+                }
+            };
+            static game::World world;
+            scene::build(world);
+            const auto play = [](const char* hero) {
+                snprintf(world.local.hero, sizeof world.local.hero, "%s", hero);
+                game::fake_frame(&world, nullptr);
+                B.frames(20);
+            };
+            play("Nurse Harrow");
+            go("Heroes", nullptr);
+            expect("Heroes/Nurse Harrow/General");
+            B.shot("hero-follow");
+            open_hero("Grey Talon");
+            expect("Heroes/Grey Talon/General");
+            play("Haze");
+            expect("Heroes/Haze/General");
+            B.shot("hero-switched");
+            play("Vindicta");
+            expect("Heroes/Vindicta/General");
+            // A hero with nothing to set has no page: the menu stays put.
+            play("Silver");
+            expect("Heroes/Vindicta/General");
+            B.shot("hero-no-page");
+            go("Settings", "Menu");
+            play("Nurse Harrow");
+            expect("Settings/Menu/General");
+            go("Heroes", nullptr);
+            expect("Heroes/Nurse Harrow/General");
+            game::fake_frame(nullptr, nullptr);
+        }},
         {"hero-haze", [] { open_hero("Haze"); B.shot("hero-haze"); }},
         {"hero-playing", [] {
             esp_scene(true, false, true);
@@ -1069,13 +1107,18 @@ int main(int argc, char** argv) {
             B.shot("Vindicta-off");   // the indicator rows don't wait on the switch
             set("abilities.citadel_ability_hornet_snipe.on", "On");
 
-            // Every hero page fits the default menu without scrolling.
+            // Every hero page fits the default menu without scrolling, and
+            // only heroes with something built get one.
             int pages = 0, over = 0;
             for (const ui::detail::CategoryInfo& cat : ui::detail::categories()) {
                 if (strcmp(cat.name, "Heroes")) continue;
                 for (const ui::detail::PageInfo& p : cat.pages) {
-                    if (!strcmp(p.name, "Silver") || !strcmp(p.name, "Lady Geist")) ++failures;
-                    open_hero(p.name);
+                    if (!strcmp(p.name, "Silver") || !strcmp(p.name, "Lady Geist")) {
+                        ++failures;
+                        fprintf(stderr, "  ! Heroes lists %s, who has nothing to set\n", p.name);
+                    }
+                    ui::open_page((std::string("Heroes/") + p.name + "/General").c_str());
+                    B.frames(12);
                     ++pages;
                     if (const float o = ui::content_overflow(); o > .5f) {
                         ++over;
@@ -1087,7 +1130,7 @@ int main(int argc, char** argv) {
                 }
             }
             fprintf(stderr, "  %s %d hero pages, %d scroll\n", over ? "FAIL" : "PASS", pages, over);
-            if (over || pages < 2) ++failures;
+            if (over || pages < 2 || pages >= (int)game::kit::heroes().size()) ++failures;
 
             open_hero("Haze");
             B.key('F', true); B.type("dagger"); B.frames(30); B.shot("search-dagger");

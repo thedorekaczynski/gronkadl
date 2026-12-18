@@ -43,6 +43,10 @@ bool g_drawn = false;
 
 // where we are
 int g_cat = 0, g_page = 0, g_tab = 0;
+// Only follow changes. A manual choice or search result stays selected
+// until the hero changes or the user opens the category again.
+constexpr int kExplicitPage = -2;
+int g_last_playing = -1;
 bool g_where_loaded = false;
 std::unordered_map<std::string, int> g_last_page;   // per category
 std::unordered_map<std::string, int> g_last_tab;    // per page
@@ -108,6 +112,7 @@ void save_where() {
 
 void go(int cat, int page, int tab) {
     const auto& cats = categories();
+    g_last_playing = page < 0 ? -1 : kExplicitPage;
     cat = std::clamp(cat, 0, (int)cats.size() - 1);
     if (page < 0) { auto it = g_last_page.find(cats[cat].name); page = it != g_last_page.end() ? it->second : 0; }
     page = std::clamp(page, 0, (int)cats[cat].pages.size() - 1);
@@ -260,6 +265,17 @@ void draw_column(Rect win) {
     // Scrolls when the list is taller than the column (a page per hero).
     const Rect area{col.x, y, col.w, win.b() - y - 6};
     const uint64_t sk = 0x636f6c73ull ^ (uint64_t)g_cat * 0x9e37;
+    const int playing = any_pinned ? lines.front().page : -1;
+    if (playing < 0) {
+        g_last_playing = -1;
+    } else if (g_last_playing == kExplicitPage) {
+        g_last_playing = playing;
+    } else if (playing != g_last_playing && g_visible && !g_drag && !g.active && !g.focus && !any_popover()) {
+        go(g_cat, playing, -1);
+        g_last_playing = playing;
+        snap(sk ^ 1, 0);
+        snap(sk, 0);
+    }
     const float max_scroll = std::max(0.f, list_h - area.h + 4);
     float target = held(sk ^ 1, 0);
     if (max_scroll > 0 && In().wheel != 0 && area.contains(In().mouse) && !over_popover(In().mouse) && !any_popover()) {
@@ -668,6 +684,7 @@ void open_page(const char* where) {
     if (!where || !*where) return;
     s_where.set(where);
     load_where();
+    g_last_playing = kExplicitPage;
     save_where();
     show_menu(true);
 }
