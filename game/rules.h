@@ -1,0 +1,25 @@
+#pragma once
+// game/rules - the match's game rules (C_CitadelGameRules, reached through
+// its C_CitadelGameRulesProxy entity), for what every client is sent of
+// them: how long the match has been paused.
+//
+// Abilities and weapons keep their times on their own clock: the game's
+// time less every tick the match spent paused (m_nTotalPausedTicks). A
+// match that was paused for 45 s has its reload windows 45 s behind the
+// pawn's simulation time, so a time compared with an ability's must have
+// the pause taken off first.
+#include <cstdint>
+
+namespace gk::game::rules {
+
+struct Pause {
+    bool known = false;
+    int total_ticks = 0;     // m_nTotalPausedTicks
+    int start_tick = 0;      // m_nPauseStartTick
+    bool paused = false;     // m_bGamePaused
+};
+// Any thread. Finds the proxy by walking the entities at most once a
+// second while it isn't known.
+Pause pause();
+
+} // namespace gk::game::rules

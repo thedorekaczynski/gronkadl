@@ -8,17 +8,21 @@
 //
 // The client compares the window against its global current time; that
 // isn't read here. The command's time is taken as the local pawn's
-// m_flSimulationTime (World::clock's source) plus one local server tick.
+// m_flSimulationTime (World::clock's source) plus one local server tick,
+// less every tick the match was paused: the weapon's times are on the
+// abilities' clock, which stops while the game is paused (game/rules).
 // The smallest observed step is the fallback when the interval is unknown.
 // The press keeps up to a tick clear of each edge. The
 // Developer probe shows the window and the command's time on every reload.
 #include "core/clock.h"
+#include "core/log.h"
 #include "features/reload/logic.h"
 #include "features/reload/settings.h"
 #include "game/command.h"
 #include "game/fields.h"
 #include "game/modifiers.h"
 #include "game/net.h"
+#include "game/rules.h"
 #include "game/states.h"
 #include "game/vdata.h"
 #include "game/weapon.h"
@@ -42,6 +46,36 @@ void say(const char* fmt, auto... args) {
     if (t < g_next_probe) return;
     g_next_probe = t + .25;
     p_reload.set(fmt, args...);
+}
+
+// One reload, for the "[reload]" line written when it ends: the window, the
+// command times seen during it, and what stopped a press when none went.
+struct Trace {
+    bool on = false;
+    float start = 0;              // the raw start: the reload, whatever its window does
+    float open = 0, close = 0;    // its window, as last read (a pause moves it)
+    float lo = 1e9f, hi = -1e9f;
+    int commands = 0, inside = 0;
+    bool pressed = false;
+    float pressed_at = 0;
+    char why[96] = "";
+};
+Trace g_trace;
+
+void trace_why(const char* why) {
+    if (g_trace.on) snprintf(g_trace.why, sizeof g_trace.why, "%s", why);
+}
+
+void trace_end() {
+    if (!g_trace.on) return;
+    const Trace& t = g_trace;
+    if (t.pressed)
+        GK_INFO("[reload] window %.3f to %.3f: pressed at %.3f (%d commands, %d inside)", t.open, t.close,
+                t.pressed_at, t.commands, t.inside);
+    else
+        GK_INFO("[reload] window %.3f to %.3f: not pressed; commands at %.3f to %.3f (%d, %d inside); last: %s",
+                t.open, t.close, t.lo, t.hi, t.commands, t.inside, t.why[0] ? t.why : "never reached the window");
+    g_trace = {};
 }
 
 bool fields_ok() {
@@ -73,13 +107,21 @@ void on_command(game::Command& c) {
 
     const float sim = mem::rv<float>(pawn + f::entity::sim_time);
     const uintptr_t gun = game::weapon::active(pawn);
-    if (!timing.observe(w.local.pawn, gun, sim, game::net::interval()))
+    if (!timing.observe(w.local.pawn, gun, sim, game::net::interval())) {
+        trace_why(gun ? "the simulation time went back" : "no gun in hand");
         return say(gun ? "waiting for simulation timing" : "no gun in hand");
-    if (!mem::rv<uint8_t>(gun + f::weapon::in_reload)) return say("not reloading; %d pressed", g_pressed);
+    }
+    if (!mem::rv<uint8_t>(gun + f::weapon::in_reload)) {
+        trace_end();
+        return say("not reloading; %d pressed", g_pressed);
+    }
     if (!mem::rv<uint8_t>(gun + f::weapon::can_active_reload)) return say("this gun has no active reload");
     game::modifiers::States states;
     if (!game::modifiers::read(pawn, states) || !states.known()) return say("your modifier states can't be read");
-    if (!states.has(game::states::can_active_reload)) return say("no Active Reload (the state isn't on you)");
+    if (!states.has(game::states::can_active_reload)) {
+        trace_why("no Active Reload state on you");
+        return say("no Active Reload (the state isn't on you)");
+    }
 
     const uintptr_t vd = game::vdata::of(gun);
     if (!vd) return say("the gun's VData can't be read");
@@ -89,10 +131,34 @@ void on_command(game::Command& c) {
                 mem::rv<float>(gun + f::weapon::delay_end), mem::rv<float>(vd + f::weapon::reload_timing_start),
                 mem::rv<float>(vd + f::weapon::reload_timing_duration), win))
         return say("the window doesn't read as one");
+    if (!g_trace.on || g_trace.start != start) {
+        trace_end();
+        g_trace.on = true;
+        g_trace.start = start;
+    }
+    g_trace.open = win.open;
+    g_trace.close = win.close;
     if (timing.already_pressed(start)) return say("pressed this reload (window %.3f to %.3f)", win.open, win.close);
-    const float at = sim + timing.tick;
-    if (!press(win, at, timing.tick, offset_ms.get() * .001f)) return say("window %.3f to %.3f, command at %.3f", win.open, win.close, at);
-    if (!c.press_reload()) return say("the press didn't write");
+    const game::rules::Pause pause = game::rules::pause();
+    if (!pause.known) {
+        trace_why("the match's pause time can't be read");
+        return say("the match's pause time can't be read");
+    }
+    if (pause.paused) return say("the match is paused");
+    const float at = sim + timing.tick - pause.total_ticks * timing.tick;
+    ++g_trace.commands;
+    g_trace.lo = std::fmin(g_trace.lo, at);
+    g_trace.hi = std::fmax(g_trace.hi, at);
+    if (at >= win.open && at <= win.close) ++g_trace.inside;
+    if (!press(win, at, timing.tick, offset_ms.get() * .001f))
+        return say("window %.3f to %.3f, command at %.3f (%.1f s paused)", win.open, win.close, at,
+                   pause.total_ticks * timing.tick);
+    if (!c.press_reload()) {
+        trace_why("the press didn't write");
+        return say("the press didn't write");
+    }
+    g_trace.pressed = true;
+    g_trace.pressed_at = at;
     timing.pressed_start = start;
     ++g_pressed;
     g_next_probe = 0;

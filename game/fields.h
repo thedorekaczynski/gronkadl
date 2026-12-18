@@ -273,6 +273,9 @@ namespace rules {
 inline Offset of_proxy{"C_CitadelGameRulesProxy", "m_pGameRules", 0x5F0};
 inline Offset minimap_mins{"C_CitadelGameRules", "m_vMinimapMins", 0x84};
 inline Offset minimap_maxs{"C_CitadelGameRules", "m_vMinimapMaxs", 0x90};
+inline Offset paused_ticks{"C_GameRules", "m_nTotalPausedTicks", 0x30};
+inline Offset pause_start{"C_GameRules", "m_nPauseStartTick", 0x34};
+inline Offset paused{"C_GameRules", "m_bGamePaused", 0x38};
 } // namespace rules
 
 namespace controller {
