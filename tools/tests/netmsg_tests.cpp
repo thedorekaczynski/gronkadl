@@ -8,6 +8,7 @@
 #include "game/fired.h"
 #include "game/netmsg.h"
 #include "game/protobuf.h"
+#include "game/sounds.h"
 #include "tools/tests/image.h"
 #include "tools/tests/test.h"
 #include <cstdio>
@@ -240,4 +241,46 @@ GK_TEST(113, "netmsg: CNetChan's processing and filters in the installed network
     if (at) memset((void*)at, 'x', 4);
     const nm::Shapes t = nm::locate(img.c);
     check(!t.ok() && *t.why, "refused without it", "%s", t.why);
+}
+
+GK_TEST(113, "sounds: melee sound names hash as the server sends them") {
+    namespace snd = gk::game::sounds;
+    // The values seen in recorded matches, from the attacker's entity
+    // before each heavy melee hit.
+    check(snd::hash("Player.Melee.Hold.Shared") == 558424367u, "the heavy charge", "%u",
+          snd::hash("Player.Melee.Hold.Shared"));
+    check(snd::hash("Player.Melee.Dash.Ground") == 2639377287u, "the heavy lunge", "%u",
+          snd::hash("Player.Melee.Dash.Ground"));
+    check(snd::hash("player.melee.hold.shared") == snd::hash("PLAYER.MELEE.HOLD.SHARED"), "case doesn't matter");
+    check(snd::hash("") != snd::hash("a") && snd::hash("abc") != snd::hash("abd"), "every length mixes in");
+}
+
+GK_TEST(113, "sounds: a sound event decoded by the installed client's descriptor") {
+    namespace snd = gk::game::sounds;
+    Image img;
+    if (!img.load()) { skip("no installed Deadlock found (set GK_CLIENT_DLL)"); return; }
+    const pb::File f = pb::file(img.m, "gameevents.proto");
+    check((bool)f, "gameevents.proto is in client.dll");
+    const snd::Numbers k = snd::numbers(f);
+    check(k.ok(), "soundevent_hash and source_entity_index by name", "%u %u", k.hash, k.entity);
+    int v = 0;
+    check(pb::enum_value(f, "EBaseGameEvents", "GE_SosStartSoundEvent", v) && v == 208, "GE_SosStartSoundEvent is 208",
+          "%d", v);
+    std::vector<uint8_t> b;
+    put_tag(b, 1, 0); put_varint(b, 409);                      // soundevent_guid
+    put_tag(b, k.hash, 5);
+    const uint32_t h = 558424367u;
+    for (int i = 0; i < 4; ++i) b.push_back((uint8_t)(h >> (8 * i)));
+    put_tag(b, k.entity, 0); put_varint(b, 89);
+    snd::Sound s;
+    check(snd::decode(b.data(), b.size(), k, s) && s.hash == h && s.entity == 89, "hash and entity", "%u %d", s.hash,
+          s.entity);
+    std::vector<uint8_t> none;
+    put_tag(none, k.entity, 0); put_varint(none, 89);
+    check(!snd::decode(none.data(), none.size(), k, s), "no hash, no sound");
+    std::vector<uint8_t> neg;
+    put_tag(neg, k.hash, 5);
+    for (int i = 0; i < 4; ++i) neg.push_back((uint8_t)(h >> (8 * i)));
+    put_tag(neg, k.entity, 0); put_varint(neg, 0xFFFFFFFFFFFFFFFFull);   // -1, as int32 sends it
+    check(snd::decode(neg.data(), neg.size(), k, s) && s.entity == -1, "no entity reads as -1");
 }

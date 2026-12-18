@@ -50,7 +50,7 @@ wire format after, is refused and counted.
 `client.dll` embeds every `.proto` file's descriptor (a protobuf
 `FileDescriptorProto`, found through its `DescriptorTable` by the file's
 name). Message ids are read from the descriptors' enums by name
-(`ECitadelGameEvents`, `CitadelUserMessageIds`), and field numbers by
+(`ECitadelGameEvents`, `CitadelUserMessageIds`, `EBaseGameEvents`), and field numbers by
 message and field name, so an update that renumbers them is picked up.
 
 | message | id's name | what's read |
@@ -62,9 +62,24 @@ message and field name, so an update that renumbers them is picked up.
 | `CCitadelUserMessage_ImportantAbilityUsed` | `k_EUserMsg_ImportantAbilityUsed` | the Developer page |
 | `CCitadelUserMsg_AbilityInterrupted` | `k_EUserMsg_AbilityInterrupted` | the Developer page |
 | `CCitadelUserMessage_Damage` | `k_EUserMsg_Damage` | a hit: damage to health, pre_damage, damage absorbed, victim, attacker, ability id, damage type, the victim's health |
+| `CMsgSosStartSoundEvent` | `GE_SosStartSoundEvent` | a sound event started: its name's hash, the entity it plays from |
 
 The client registers no message class for `GE_PlayerAnimEvent`: it never
 arrives.
+
+## Sound events
+
+`game/sounds` reads each started sound event: `soundevent_hash` and
+`source_entity_index`. The hash is MurmurHash2 of the event's lowercased
+name with the seed `0x53524332`, so a name is matched by hashing it
+(`sounds::hash`). Some sounds are the only sign of what another player is
+doing: the melee's state reaches only its owner, but every client is sent
+`Player.Melee.Hold.Shared` from the attacker when a charge turns into a
+heavy, and `Player.Melee.Dash.Ground` (or `.Air`) when the heavy lunge
+starts. `features/parry/melee_sounds` writes a `[melee]` line for each one
+from a hero within 25 m: the hero, the distance, how far its view is
+turned from you, and for a lunge, the time since its charge. Developer /
+Probes shows the counts under Parry.
 
 ## Damage reports
 
