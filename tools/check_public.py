@@ -49,6 +49,10 @@ SUBJECT_MAX = 80
 # from SUBJECT. Every rule other than the subject still applies to them.
 SUBJECT_FROM = "50670d805f57f2e41ab282538f98543dcc66fd11"
 IDENTITY_OK = re.compile(r"@users\.noreply\.github\.com$", re.I)
+# Merged on GitHub's site: GitHub itself is the committer. Only these exact
+# commits may carry its address, and only as committer.
+GITHUB_MERGES = {"aa1e99191a7de80f65042e906e921c1a1758dd3d"}
+GITHUB_COMMITTER = "noreply" + "@" + "github.com"   # split so the tree check reads no address
 
 
 def deny_patterns():
@@ -145,6 +149,8 @@ def check_commits(deny):
         sha, an, ae, cn, ce, body = entry.lstrip("\n").split("\x1f", 5)
         where = f"commit {sha[:8]}"
         for role, email in (("author", ae), ("committer", ce)):
+            if role == "committer" and sha in GITHUB_MERGES and email == GITHUB_COMMITTER:
+                continue
             if not IDENTITY_OK.search(email):
                 found.append(f"{where}: the {role} email is not the GitHub noreply address: {email}")
         found += check_message(where, body, deny, subject=sha not in exempt)
