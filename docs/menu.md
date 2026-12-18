@@ -61,9 +61,11 @@ The menu and the assists work around the player, not the other way round.
   "Target immune") and the next press starts over.
 - **Nothing is swallowed by something the player can't see.** A hero
   behind cover never blocks a press aimed elsewhere.
-- **A held shot is released, never dropped.** When an assist holds the
-  attack while it turns, the attack goes out as soon as the hold ends,
-  if the button is still down.
+- **Aim moves aim, never the trigger.** pSilent changes where a shot
+  goes, never whether or when it fires: every click fires the moment it's
+  made (gk_tests checks that nothing in features/aim holds, releases or
+  presses the attack). Only an option named for it may wait on a shot
+  (Assassinate's hold until lethal).
 
 ## Copy
 

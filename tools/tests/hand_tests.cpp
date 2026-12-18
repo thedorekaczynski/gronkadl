@@ -119,7 +119,7 @@ GK_TEST(63, "aim: each Smoothing value is its own turn") {
 
     // A 10 degree turn, at 64 commands a second, for each setting.
     const Angles solve{1, 10};
-    float prev = 0, worst_over = 0, worst_hold = -1e9f;   // the turn's time past its wait: below 0 is good
+    float prev = 0, worst_over = 0;
     bool rising = true;
     char trace[160] = {};
     size_t at = 0;
@@ -137,14 +137,11 @@ GK_TEST(63, "aim: each Smoothing value is its own turn") {
         if (!(ms > prev)) rising = false;
         prev = ms;
         worst_over = std::fmax(worst_over, over);
-        // The hold must outlast the turn, or a smoothed shot fires early.
-        worst_hold = std::fmax(worst_hold, ms - f.hold_fire_ms);
         at += snprintf(trace + at, sizeof trace - at, "%s%.0f%%: %.0f ms", at ? ", " : "", s, ms);
     }
     check(rising, "a higher setting arrives later, every step", "%s", trace);
     check(prev < 700, "the slowest still arrives", "%s", trace);
     check(worst_over < .1f, "none of them overshoots", "worst %.3f degrees", worst_over);
-    check(worst_hold < 0, "each shot's wait outlasts its turn", "closest %.0f ms", worst_hold);
 
     // The hand: a reaction first, and only with Smoothing.
     const Feel hand = feel_of(50, true), plain = feel_of(50, false);
@@ -185,35 +182,6 @@ GK_TEST(63, "aim: a target sweeping past is followed, not trailed") {
         if (t > 1.5) lag = std::fmax(lag, goal - x);
     }
     check(lag > .5f, "without following, the same sweep is trailed", "%.2f degrees behind", lag);
-}
-
-GK_TEST(63, "aim: hold fire") {
-    Hand h;
-    Feel f = quiet();
-    f.hold_fire = true;
-    f.hold_fire_ms = 2000;
-    const Angles solve{0, 10};
-    double t = 0;
-    int held = 0, released_at = -1;
-    for (int i = 0; i < 128; ++i, t += kTick) {
-        const Angles a = h.toward({0, 0}, solve, 7, t, f);
-        if (h.hold(a, solve, .5f, t, f)) ++held;
-        else if (released_at < 0) released_at = i;
-    }
-    check(held > 5 && released_at == held, "held while turning, then let go", "%d commands held", held);
-
-    // Off the target again mid-burst (it juked): that shot waits too.
-    check(h.hold({0, 0}, solve, .5f, t, f), "after arriving, a shot off the target waits again");
-
-    // The limit: a turn that can't arrive is let go after hold_fire_ms.
-    Hand slow;
-    f.hold_fire_ms = 100;
-    t = 0;
-    int held_slow = 0;
-    for (int i = 0; i < 64; ++i, t += kTick)
-        if (slow.hold(slow.toward({0, 0}, {0, 40}, 9, t, f), {0, 40}, .5f, t, f)) ++held_slow;
-    check(held_slow >= 6 && held_slow <= 8, "a turn that can't arrive is let go at the limit", "%d commands at 64/s",
-          held_slow);
 }
 
 GK_TEST(63, "aim: settling back") {

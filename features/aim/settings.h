@@ -64,8 +64,8 @@ inline cfg::Color correction_color{"aim.overlay.correction_color", "Trail colour
 enum Profile { Legit, Aggressive };
 constexpr float smoothing_for(int selected) { return selected == Legit ? 65.f : 0.f; }
 inline cfg::Choice profile{"aim.profile", "Profile", Aggressive, {"Legit", "Aggressive"},
-                           "Smoothing preset. Legit eases onto the target before firing. Aggressive aims directly. "
-                           "Set Hit chance separately for each profile."};
+                           "Legit eases your shots onto the target. Aggressive puts them straight on. Either way every "
+                           "click fires the moment you make it. Each profile keeps its own Hit chance."};
 inline constexpr char chance_help[] =
     "How many of your shots aim at the target. At 70%, 3 shots in 10 go just past it on purpose. "
     "Spread and movement change the real hit rate. Each profile keeps its own value.";

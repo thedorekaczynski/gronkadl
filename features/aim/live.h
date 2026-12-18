@@ -23,7 +23,7 @@ struct Live {
     V3 lead_point{};               // where the bullet meets the target
     const char* lead_why = "";     // why there's no lead (string literals only)
     float head_rate = -1, engagements = 0;
-    long writes = 0, holds = 0, refusals = 0;
+    long writes = 0, refusals = 0;
 
     // The last corrections (submitted minus the camera's angles), for the
     // overlay's trail.

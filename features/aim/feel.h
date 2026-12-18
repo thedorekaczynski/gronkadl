@@ -2,9 +2,9 @@
 //
 //   Smoothing Off   every shot goes straight onto the target (no hand).
 //   Smoothing 1..100 the hand turns the sent aim onto the target (a 10 degree
-//                   turn: about 0.1 s at 1 %, 0.4 s at 50 %, 0.7 s at 100 %)
-//                   and holds each shot until it's there; it lets go after
-//                   its own arrival time so it never stalls.
+//                   turn: about 0.1 s at 1 %, 0.4 s at 50 %, 0.7 s at 100 %).
+//                   Shots are never held back: each click fires at wherever
+//                   the hand points then.
 //   Human hand      with Smoothing: a reaction before the first movement, a
 //                   first movement that falls short, a tremor and a drift.
 //
@@ -33,11 +33,6 @@ inline Feel feel_of(float smoothing_pct, bool use_hand) {
     f.speed = std::fmin(20000.f, 900 * rate);
     f.accel = std::fmin(500000.f, 20000 * rate * rate);
     f.jerk = std::fmin(1e7f, 300000 * rate * rate * rate);
-    f.hold_fire = true;
-    // A turn arrives in about 1.6 x the response plus the reaction (measured in
-    // hand_tests); the wait is longer than that, so it only lets go early when
-    // the target can't be reached at all.
-    f.hold_fire_ms = (int)(f.reaction_ms + f.reaction_var_ms + f.response_ms * 2 + 50);
     return f;
 }
 

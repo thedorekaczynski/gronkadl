@@ -370,7 +370,6 @@ void aim_live() {
     snprintf(L.target, sizeof L.target, "Haze");
     L.in_fov = 2;
     L.writes = 418;
-    L.holds = 37;
     aim::live.back() = L;
     aim::live.publish();
 }

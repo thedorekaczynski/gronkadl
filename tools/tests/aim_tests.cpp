@@ -338,3 +338,28 @@ GK_TEST(62, "aim: the headshot limit") {
     check(a != b || b != c, "the system source draws different numbers");
 }
 
+
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+GK_TEST(62, "aim: pSilent moves aim only, never the trigger") {
+    // Your click is yours: aim may change where a shot goes, never whether
+    // or when it fires. Nothing under features/aim/ may hold, release or
+    // press the attack.
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::path(GK_SOURCE_DIR) / "features" / "aim";
+    int files = 0;
+    std::string found;
+    for (const auto& e : fs::directory_iterator(dir)) {
+        if (e.path().extension() != ".cpp" && e.path().extension() != ".h") continue;
+        ++files;
+        std::ifstream in(e.path());
+        std::stringstream ss;
+        ss << in.rdbuf();
+        const std::string text = ss.str();
+        for (const char* call : {"hold_attack(", "release_attack(", "press_attack("})
+            if (text.find(call) != std::string::npos) found += e.path().filename().string() + ": " + call + " ";
+    }
+    check(files > 5, "read the aim sources", "%d files", files);
+    check(found.empty(), "no attack hold, release or press in aim", "%s", found.c_str());
+}

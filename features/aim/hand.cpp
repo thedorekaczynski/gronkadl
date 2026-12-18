@@ -71,8 +71,6 @@ Angles Hand::toward(Angles game, Angles solve, uint32_t target, double now, cons
         target_ = target;
         engaged_ = true;
         draw(now, f);
-        hold_armed_ = true;
-        hold_since_ = -1;
         solve_at_ = -1;
         goal_v_ = {};
     }
@@ -116,28 +114,7 @@ Angles Hand::toward(Angles game, Angles solve, uint32_t target, double now, cons
 // first: a target that jukes mid-burst is waited for again. One wait never
 // runs past the limit, and a wait that ran out doesn't come back until the
 // aim has arrived once, so an unreachable target is fired at, not stalled on.
-bool Hand::hold(Angles submitted, Angles solve, float radius, double now, const Feel& f) {
-    if (!f.hold_fire) { hold_since_ = -1; return false; }
-    const Angles d = game::delta(submitted, solve);
-    if (!(radius > 0) || size(d) <= radius) {
-        hold_armed_ = true;           // there: fire, and the next miss may wait again
-        hold_since_ = -1;
-        return false;
-    }
-    if (!hold_armed_) return false;   // this wait ran out: shoot until it arrives again
-    if (hold_since_ < 0) hold_since_ = now;
-    if (now < hold_since_ || now - hold_since_ >= f.hold_fire_ms * .001) {
-        hold_armed_ = false;          // waited long enough: shoot, without snapping
-        hold_since_ = -1;
-        return false;
-    }
-    phase_ = "holding fire";
-    return true;
-}
-
 void Hand::release(double now, const Feel& f) {
-    hold_armed_ = true;
-    hold_since_ = -1;
     engaged_ = false;
     if (settling_) return;
     if (size(off_) < f.settle_deg) { off_ = {}; settling_ = false; return; }

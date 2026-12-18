@@ -59,7 +59,7 @@ void page() {
         if (A.has_point) ui::stat("Target", "%s%s", A.target, A.locked ? " (held)" : "");
         if (A.phase[0]) ui::stat("Hand", "%s", A.phase);
         ui::stat("In view", "%d candidates", A.in_fov);
-        ui::stat("Written", "%ld (%ld held fire)", A.writes, A.holds);
+        ui::stat("Written", "%ld", A.writes);
         if (A.refusals) ui::stat_tone("Refused", ui::Tone::Warn, "%ld", A.refusals);
     }
     if (aim::limit_heads) {

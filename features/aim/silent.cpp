@@ -51,7 +51,7 @@ Live g_live;
 struct Last {
     uint32_t number = 0;
     int tick = 0;
-    bool wrote = false, held = false;
+    bool wrote = false;
     game::Angles angles{};
 } g_last;
 combat::backtrack::Hold g_hold;
@@ -138,14 +138,6 @@ combat::Filter filter() {
 // body part; without line of sight, what the server sends counts.
 constexpr combat::sight::Without kWithout = combat::sight::Without::Allow;
 
-// How close the turn must be for hold fire to let go: most of the target's
-// angular half-width (heroes .6 of the hull, which is wider than the body).
-float radius_of(const combat::Target& t, V3 eye) {
-    const float half = std::fmin(t.hi.x - t.lo.x, t.hi.y - t.lo.y) * .5f * (t.kind == combat::Kind::Hero ? .6f : 1.f);
-    const float d = distance(eye, t.point);
-    return d > 1 ? std::atan2(half, d) * 57.29578f : 0;
-}
-
 Probe p_aim{"Aim", "State"};
 Probe p_lead{"Aim", "Lead"};
 Probe p_gun{"Aim", "Bullet"};
@@ -156,8 +148,8 @@ void publish() {
     static double next = 0;
     if (g_live.time >= next) {
         next = g_live.time + .25;
-        p_aim.set("%s; target %s; %d in view; %ld written, %ld held, %ld refused", g_live.state,
-                  g_live.has_point ? g_live.target : "-", g_live.in_fov, g_live.writes, g_live.holds, g_live.refusals);
+        p_aim.set("%s; target %s; %d in view; %ld written, %ld refused", g_live.state,
+                  g_live.has_point ? g_live.target : "-", g_live.in_fov, g_live.writes, g_live.refusals);
         if (g_live.lead_time >= 0)
             p_lead.set("%.0f ms of flight, meeting at %.0f %.0f %.0f", g_live.lead_time * 1000, g_live.lead_point.x,
                        g_live.lead_point.y, g_live.lead_point.z);
@@ -207,7 +199,6 @@ void on_command(game::Command& c) {
     // step. Observe and Off write nothing, so there's nothing to replay.
     const bool observe = mode == Observe;
     if (c.number == g_last.number && !observe && enabled) {
-        if (g_last.held) c.hold_attack();
         if (g_last.wrote) c.set_angles(g_last.angles.pitch, g_last.angles.yaw);
         if (g_last.tick != c.tick) c.set_tick(g_last.tick);
         return;
@@ -367,9 +358,11 @@ void on_command(game::Command& c) {
         L.state = "The point is outside the game's pitch range";
         return publish();
     }
+    // Every click fires: nothing here holds a shot back. A shot outside
+    // Hit chance goes straight to a point just past the target's box; one
+    // inside it goes onto the target, eased by the profile's hand.
     const bool hit = aim_for_hit(w, percent);
     Miss miss;
-    float tolerance = radius_of(tg, c.eye);
     if (!hit) {
         if (!miss.plan(c.eye, tg.lo + shift, tg.hi + shift, bullet_radius, g_chance.side())) {
             g_hand.reset();
@@ -378,27 +371,19 @@ void on_command(game::Command& c) {
             return publish();
         }
         solve.yaw = miss.yaw();
-        tolerance = miss.margin() * .5f;
         L.point = c.eye + game::forward({solve.pitch - bias, solve.yaw}) * distance(c.eye, aim_at);
     }
     game::Angles out = solve;
-    if (f.smooth) {
+    if (f.smooth && hit) {
         out = g_hand.toward(cam, solve, tg.handle, now, f);
-        if (g_hand.hold(out, solve, tolerance, now, f) && c.hold_attack()) {
-            g_last.held = true;
-            ++L.holds;
-        }
-        // The hand has a time limit. A timeout mustn't fire into the box
-        // during a deliberate miss.
-        if (!hit && !c.released && !miss.clear(out.yaw)) out = solve;
         L.phase = g_hand.phase();
-    } else {
+    } else if (!f.smooth) {
         g_hand.reset();
     }
     if (!write(c, out)) return publish();
     // A moved shot: this command and every one until its bullet lands say
     // the tick it was aimed at.
-    if (shot.ok && !c.released) {
+    if (shot.ok) {
         if (c.tick != built - shot.shift && !c.set_tick(built - shot.shift)) {
             ++L.refusals;
             L.state = "The command's tick didn't read back";
@@ -408,8 +393,8 @@ void on_command(game::Command& c) {
         g_last.tick = c.tick;
     }
     ++L.writes;
-    if (limit_heads && hit && !c.released) g_heads.observe(tg.head);
-    L.state = c.released ? "Turning; holding fire" : !hit ? "Deliberate miss" : f.smooth ? "Aiming" : "Aiming (direct)";
+    if (limit_heads && hit) g_heads.observe(tg.head);
+    L.state = !hit ? "Deliberate miss" : f.smooth ? "Aiming" : "Aiming (direct)";
     publish();
 }
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat);

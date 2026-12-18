@@ -22,11 +22,11 @@ GK_TEST(180, "profiles: pSilent remembers each hit chance") {
     aim::profile.set(aim::Legit);
     aim::hit_chance(aim::profile).set(39);
     const auto legit = aim::feel_of(aim::smoothing_for(aim::profile), false);
-    check(legit.smooth && legit.hold_fire, "Legit eases in and waits for alignment");
+    check(legit.smooth, "Legit eases in");
     aim::profile.set(aim::Aggressive);
     aim::hit_chance(aim::profile).set(94);
     const auto aggressive = aim::feel_of(aim::smoothing_for(aim::profile), true);
-    check(!aggressive.smooth && !aggressive.hold_fire, "Aggressive stays direct even with Human hand enabled");
+    check(!aggressive.smooth, "Aggressive stays direct even with Human hand enabled");
     aim::profile.set(aim::Legit);
     check(aim::hit_chance(aim::profile) == 39, "switching back restores the edited value");
     check(config::save("chance"), "saved both percentages");

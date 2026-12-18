@@ -13,8 +13,7 @@
 //     put instead of counting the turn twice;
 //   - a target whose angle keeps moving (you strafing past it, it running)
 //     is followed at its own rate, not trailed by a spring's steady lag;
-//   - hold fire (optional): each shot is held back while the aim is outside
-//     the target's angular size, each wait capped by a time limit;
+//   - it moves aim only: a shot is never held back, whatever the aim;
 //   - after the last correction the offset is walked back to the camera,
 //     slower than it went out, instead of snapping home in one command; the
 //     camera's own turns go straight through meanwhile (no rebase), so the
@@ -38,8 +37,6 @@ struct Feel {
     bool drift = true;                      // a slow wander once on target
     float drift_deg = .07f;
     float settle_deg = .05f;                // closer than this is on target
-    bool hold_fire = false;
-    int hold_fire_ms = 350;
     float release_scale = 2;                // the way back is this much slower
     int release_ms = 700;                   // and never takes longer than this
 };
@@ -48,8 +45,6 @@ class Hand {
 public:
     // A new command's angles: the camera's (`game`) stepped toward `solve`.
     game::Angles toward(game::Angles game, game::Angles solve, uint32_t target, double now, const Feel& f);
-    // Hold this command's attack back? (The turn hasn't arrived.)
-    bool hold(game::Angles submitted, game::Angles solve, float radius_deg, double now, const Feel& f);
     // Corrections stopped (key up, target lost): walk the offset home.
     void release(double now, const Feel& f);
     // One step home. False when there's nothing left to submit: stop writing.
@@ -74,8 +69,6 @@ private:
     uint32_t seed_ = 1;
     float under_ = .9f, tremor_hz_ = 10, drift_hz_ = .6f, phase_a_ = 0, phase_b_ = 0;
     double reaction_ = .13;
-    bool hold_armed_ = true;
-    double hold_since_ = -1;
     game::Angles solve_{}, goal_v_{};   // the last solve, and how fast it moves (degrees/s)
     double solve_at_ = -1;
     bool settling_ = false;
