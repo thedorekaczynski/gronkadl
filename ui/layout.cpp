@@ -73,6 +73,10 @@ void flush_label() {
     if (l.icon != Icon::None) icon(l.icon_at, l.icon, mix(c.muted, c.accent, .35f + .65f * l.lit), F_Icon);
     const Color ink = mix(c.muted, c.label, .5f + .5f * l.lit);
     const bool cut = text_fade(l.at, l.text, mix(ink, c.text, l.hover * .6f), F_Label, l.maxw, l.bg);
+    // Marked on the row's record, for the harness's design check.
+    if (cut)
+        for (auto it = g.items.rbegin(); it != g.items.rend(); ++it)
+            if (it->id == l.id) { it->cut = true; break; }
     if (l.hint) {
         // An unbound switch's key, where the label's room still holds it.
         const Rect h = key_hint_rect(l);
@@ -150,6 +154,7 @@ bool row(const RowSpec& s, RowOut& out) {
     g.row_id = id; g.row_rect = rr; g.row_ctrl = ctrl; g.row_var = s.var;
     g.last_id = id; g.last_rect = rr; g.last_hovered = out.hovered;
     record(id, rr, s.kind, s.label, false);
+    g.items.back().var = s.var;
     return true;
 }
 

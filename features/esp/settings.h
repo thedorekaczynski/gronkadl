@@ -83,7 +83,8 @@ inline cfg::Bool own_ground{"esp.ground_orbs.own", "Our team only", true, "Hide 
 inline cfg::Color ground_orb_color{"esp.color.ground_orb", "Ground orb colour", rgb(0xf2c94c)};
 inline cfg::Choice orb_style{"esp.orbs.style", "Orb marker", 3, {"Box", "Corners", "Cross", "Dot"},
                              "Dot is a small mark with no box: the quietest."};
-inline cfg::Float orb_range{"esp.orbs.range", "Range", 3000, {.lo = 500, .hi = 12000, .fmt = "%.0f u", .step = 100}};
+inline cfg::Float orb_range{"esp.orbs.range", "Range", 3000, {.lo = 500, .hi = 12000, .fmt = "%.0f u", .step = 100},
+                             "Orbs further away than this aren't drawn."};
 
 // ---- abilities in the world ----
 inline cfg::Bool owl{"esp.owl", "Guided Owl", false, "Grey Talon's ultimate in flight: where the owl is."};

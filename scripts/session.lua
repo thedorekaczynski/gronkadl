@@ -16,7 +16,7 @@ ui.toggle("current", "Show the match in progress", true)
 ui.toggle("best", "Show today's best match", true)
 ui.slider("min_length", "Count matches longer than", 60, {
     min = 0, max = 600, step = 30, format = "%.0f s",
-    help = "Shorter ones (a quick test in the sandbox, a reconnect) aren't logged.",
+    help = "Shorter ones (a quick test in the hideout, a reconnect) aren't logged.",
 })
 
 ui.card("All time")

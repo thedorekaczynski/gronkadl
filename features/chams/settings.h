@@ -9,7 +9,9 @@ namespace gk::chams {
 
 inline Feature feature{"chams", "Chams", "Colour hero models in sight and behind cover."};
 
-inline cfg::Choice style{"chams.style", "Style", 0, {"Model", "Outline fill"}};
+inline cfg::Choice style{"chams.style", "Style", 0, {"Model", "Outline fill"},
+                         "Model colours the hero's own model. Outline fill uses the game's reveal effect: one colour "
+                         "over the whole silhouette."};
 inline cfg::Bool behind{"chams.behind", "Behind walls", true, "Draw the covered parts of enemy models in a separate colour."};
 inline cfg::Color hidden_color{"chams.color.hidden", "Behind walls colour", rgb(0xff3737)};
 inline cfg::Bool enabled{"chams.enabled", "Chams", false,

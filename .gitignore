@@ -13,6 +13,7 @@ __pycache__/
 .playwright-mcp/
 CLAUDE.md
 CLAUDE.local.md
+AGENTS.md
 
 # Internal names check_public.py looks for: never public themselves.
 tools/public_deny.txt

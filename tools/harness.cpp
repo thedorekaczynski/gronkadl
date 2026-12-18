@@ -1137,6 +1137,91 @@ int main(int argc, char** argv) {
             B.key(VK_ESCAPE); B.frames(20);
         }},
         {"settings", [] { go("Settings", "Menu"); B.shot("settings-menu"); }},
+        {"design", [] {
+            // docs/menu.md's rules, on every setting and every page a player
+            // can open. Each broken rule is a failure, named.
+            int copy = 0, unhelped = 0;
+            const auto lower_has = [](const char* s, const char* needle) {
+                for (; *s; ++s) {
+                    size_t i = 0;
+                    while (needle[i] && s[i] && tolower((unsigned char)s[i]) == needle[i]) ++i;
+                    if (!needle[i]) return true;
+                }
+                return false;
+            };
+            // Words a player should never read in the menu.
+            static const char* const kBanned[] = {
+                // Normal input never needs a held key to get past an assist:
+                // a throw, cast or shot the assist can't use is the game's.
+                "hold alt", "hold tab", "hold shift", "hold ctrl", "hold control",
+                "to throw manually", "for a manual cast", "for a manual throw", "to cast manually",
+                // Nothing depends on who hosts the match.
+                "local server", "locally hosted", "local match", "sandbox", "insecure",
+                // Internals go to the log and the Developer pages.
+                "0x", ".dll", "m_", "vtable",
+                // Plain words: say the thing or nothing.
+                "should work", "might not work", "hopefully", "todo", "fixme",
+            };
+            const auto check = [&](const cfg::Var& v, const char* what, const char* s) {
+                if (!s || !*s) return;
+                if (strstr(s, "\xE2\x80\x94")) {
+                    ++copy;
+                    fprintf(stderr, "  ! design: %s's %s has an em dash\n", v.path(), what);
+                }
+                for (const char* b : kBanned)
+                    if (lower_has(s, b)) {
+                        ++copy;
+                        fprintf(stderr, "  ! design: %s's %s says \"%s\"\n", v.path(), what, b);
+                    }
+            };
+            for (cfg::Var* v = cfg::Var::first(); v; v = v->next()) {
+                check(*v, "label", v->label());
+                check(*v, "help", v->help());
+                if (v->type() == cfg::Type::Choice) {
+                    const auto& c = static_cast<const cfg::Choice&>(*v);
+                    for (int i = 0; i < c.count; ++i) check(*v, "choice", c.names[i]);
+                }
+            }
+
+            // Every page and tab outside Developer: it fits the default menu
+            // without scrolling, and no row's label is cut short.
+            int pages = 0, over = 0, cut = 0;
+            ui::prefs::developer.set(false);
+            for (const ui::detail::CategoryInfo& cat : ui::detail::categories()) {
+                if (cat.developer) continue;
+                for (const ui::detail::PageInfo& p : cat.pages)
+                    for (const ui::detail::TabInfo& t : p.tabs) {
+                        const std::string where = std::string(cat.name) + "/" + p.name + "/" + t.name;
+                        ui::open_page(where.c_str());
+                        B.move({4, 4});
+                        B.frames(12);
+                        ++pages;
+                        if (const float o = ui::content_overflow(); o > .5f) {
+                            ++over;
+                            fprintf(stderr, "  ! design: %s runs %.0f past the page\n", where.c_str(), o);
+                        }
+                        for (const auto& it : ui::detail::g.items) {
+                            if (it.cut && strchr("tlcksbxu", it.kind)) {
+                                ++cut;
+                                fprintf(stderr, "  ! design: %s cuts the label \"%s\"\n", where.c_str(), it.label);
+                            }
+                            // A slider or a list says what moving it changes.
+                            const cfg::Var* v = it.var;
+                            if (v && (v->type() == cfg::Type::Int || v->type() == cfg::Type::Float ||
+                                      v->type() == cfg::Type::Choice) && (!v->help() || !*v->help())) {
+                                ++unhelped;
+                                fprintf(stderr, "  ! design: %s, \"%s\" (%s) has no help\n", where.c_str(), it.label,
+                                        v->path());
+                            }
+                        }
+                    }
+            }
+            fprintf(stderr, "  %s design: %d pages, %d scroll, %d cut labels, %d copy, %d sliders without help\n",
+                    over + cut + copy + unhelped ? "FAIL" : "PASS", pages, over, cut, copy, unhelped);
+            failures += over + cut + copy + unhelped;
+            go("Combat", "Aim", "General");
+            B.shot("design");
+        }},
         {"menu-cost", [] {
             // Every page and tab opened, then what each costs to build, the
             // slowest first (Developer / Menu shows the same).

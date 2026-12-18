@@ -28,7 +28,8 @@ inline cfg::Bool lead{"trigger.lead", "Lead moving targets", true,
                       "the target's movement stepped forward. Off, it clicks on where the target is."};
 inline cfg::Bool require_key{"trigger.require_key", "Only while a key is held", false};
 inline cfg::Key key{"trigger.key", "Trigger key", VK_XBUTTON1};   // Mouse 4
-inline cfg::Int interval{"trigger.interval_ms", "Click interval", 90, {.lo = 20, .hi = 500, .fmt = "%d ms"}};
+inline cfg::Int interval{"trigger.interval_ms", "Click interval", 90, {.lo = 20, .hi = 500, .fmt = "%d ms"},
+                          "The shortest time between two clicks."};
 inline cfg::Float region{"trigger.region", "Target region", .75f, {.lo = .2f, .hi = 1, .fmt = "%.2f"},
                          "How much of the target's box counts as on target."};
 

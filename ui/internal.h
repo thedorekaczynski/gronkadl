@@ -119,7 +119,7 @@ struct Edit {
 struct ValueClip { cfg::Type type{}; size_t size = 0; unsigned char bytes[cfg::Text::kCap]{}; char text[96]{}; };
 
 // ---- per-row recording, for the harness ----------------------------------------------------
-struct Item { uint64_t id; Rect rect, clip; char kind; bool cut; char label[48]; };
+struct Item { uint64_t id; Rect rect, clip; char kind; bool cut; char label[48]; const cfg::Var* var = nullptr; };
 
 struct Card {
     bool open = false, shown = false, titled = false, title_match = false;
