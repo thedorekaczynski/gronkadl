@@ -4,6 +4,7 @@
 #include "features/combat/counter.h"
 #include "features/combat/threats.h"
 #include "features/combat/sidestep.h"
+#include "features/combat/sweep.h"
 #include "tools/tests/test.h"
 #include <cmath>
 
@@ -14,6 +15,18 @@ namespace co = gk::combat::counter;
 namespace T = gk::game::threats;
 
 namespace {
+GK_TEST(110, "dodge: grazing contact and a stationary segment") {
+    combat::incoming::Body body{};
+    body.radius = 16;
+    body.high = 72;
+    const combat::Sweep tangent({-32, 20, 40}, {32, 20, 40}, body, 4);
+    const combat::Sweep outside({-32, 20.01f, 40}, {32, 20.01f, 40}, body, 4);
+    const combat::Sweep still({0, 0, 76}, {0, 0, 76}, body, 4);
+    check(std::fabs(tangent.first() - .5f) < .001f && tangent.gap() == 0, "touching at mid tick");
+    check(outside.first() < 0 && outside.gap() > 0, "just beyond the radius");
+    check(still.first() == 0, "touching the upper cap without relative motion");
+}
+
 // A victim standing at `at`, or running at `vel` u/s.
 th::Victim victim(V3 at, V3 vel = {}) {
     th::Victim v;

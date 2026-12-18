@@ -59,6 +59,11 @@ GK_TEST(106, "parry: Counterspell uses confirmed single impacts inside the windo
     d[0].sure = false;
     check(pick() < 0, "uncertain hook");
     check(parry::spell_pick(d, 2, 0, .8f) < 0, "missing tick");
+    d[0].sure = true;
+    d[0].latest = d[0].earliest - .01f;
+    check(pick() < 0, "a reversed contact window cannot qualify");
+    d[0].latest = NAN;
+    check(pick() < 0, "missing end of the contact window");
 }
 
 namespace {
