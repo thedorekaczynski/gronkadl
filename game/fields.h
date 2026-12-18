@@ -100,7 +100,14 @@ inline Offset eye_angles{"C_CitadelPlayerPawn", "m_angEyeAngles", 0x1118};
 inline Offset controller{"C_CitadelPlayerPawn", "m_hController", 0x1050};
 // Inline in the pawn: the component, then its ability handles.
 inline Offset ability_component{"C_CitadelPlayerPawn", "m_CCitadelAbilityComponent", 0x1440};
+// CPlayer_MovementServices*: the pawn's movement, with the newest command
+// number the server says it ran (movement::last_command).
+inline Offset movement_services{"C_BasePlayerPawn", "m_pMovementServices", 0xEC0};
 } // namespace pawn
+
+namespace movement {
+inline Offset last_command{"CPlayer_MovementServices", "m_nLastCommandNumberProcessed", 0x188};
+} // namespace movement
 
 namespace ability_component {
 // C_NetworkUtlVectorBase<CHandle>: an int count, then a pointer to uint32
@@ -204,6 +211,7 @@ inline Offset in_cast_delay{"C_CitadelBaseAbility", "m_bInCastDelay", 0x749};
 inline Offset channeling{"C_CitadelBaseAbility", "m_bChanneling", 0x748};
 inline Offset cast_completed{"C_CitadelBaseAbility", "m_flCastCompletedTime", 0x778};
 inline Offset cast_delay_start{"C_CitadelBaseAbility", "m_flCastDelayStartTime", 0x780};
+inline Offset channel_start{"C_CitadelBaseAbility", "m_flChannelStartTime", 0x77C};
 inline Offset toggle_state{"C_CitadelBaseAbility", "m_bToggleState", 0x764};
 // Read by the game's own cast check (game/orders) to find it: its trained
 // bits (the word at +2), and when its post-cast delay ends.
@@ -269,6 +277,8 @@ inline Offset minimap_maxs{"C_CitadelGameRules", "m_vMinimapMaxs", 0x90};
 
 namespace controller {
 inline Offset pawn{"CCitadelPlayerController", "m_hPawn", 0x6BC};
+// The tick the controller's next command runs on, as the client predicts it.
+inline Offset tick_base{"CBasePlayerController", "m_nTickBase", 0x6B8};
 inline Offset is_hltv{"CCitadelPlayerController", "m_bIsHLTV", 0x6F0};
 inline Offset connected{"CCitadelPlayerController", "m_iConnected", 0x6F4};          // PlayerConnectedState, int32
 inline Offset player_name{"CCitadelPlayerController", "m_iszPlayerName", 0x6FC};      // char[], up to 0x8C
@@ -353,6 +363,7 @@ inline Offset sim_time{"CBaseEntity", "m_flSimulationTime", 0x330, "server.dll"}
 // What the server keeps of a player's settings for its rewind (game/lagcomp).
 inline Offset lerp_time{"CBasePlayerController", "m_fLerpTime", 0x5B0, "server.dll"};
 inline Offset lag_compensation{"CBasePlayerController", "m_bLagCompensation", 0x5B4, "server.dll"};
+inline Offset tick_base{"CBasePlayerController", "m_nTickBase", 0x4C0, "server.dll"};
 
 // Every ability's cast, as the server runs it (the client is sent its own).
 namespace cast {

@@ -18,7 +18,7 @@
 #include "game/command.h"
 #include "game/fields.h"
 #include "game/modifiers.h"
-#include "game/server.h"
+#include "game/net.h"
 #include "game/states.h"
 #include "game/vdata.h"
 #include "game/weapon.h"
@@ -73,7 +73,7 @@ void on_command(game::Command& c) {
 
     const float sim = mem::rv<float>(pawn + f::entity::sim_time);
     const uintptr_t gun = game::weapon::active(pawn);
-    if (!timing.observe(w.local.pawn, gun, sim, game::server::interval()))
+    if (!timing.observe(w.local.pawn, gun, sim, game::net::interval()))
         return say(gun ? "waiting for simulation timing" : "no gun in hand");
     if (!mem::rv<uint8_t>(gun + f::weapon::in_reload)) return say("not reloading; %d pressed", g_pressed);
     if (!mem::rv<uint8_t>(gun + f::weapon::can_active_reload)) return say("this gun has no active reload");
