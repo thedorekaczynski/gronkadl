@@ -20,9 +20,7 @@
 // (game/hits) when those agree and still apply, else the stat calculator's.
 // Each shot's outcome is logged 0.3 s later: their health then, and whether
 // they are alive.
-//   Hold shots until lethal (either mode): a shot you fire at an enemy waits
-//     until the charge kills them, even at full charge.
-// A kill has to hold for Lethal dwell first. Game thread.
+// Fire when lethal never owns a manual click. Game thread.
 #include "core/clock.h"
 #include "core/log.h"
 #include "features/abilities/hero_values.h"
@@ -52,8 +50,7 @@ namespace ab = game::abilities;
 Probe p_snipe{"Abilities", "Assassinate"};
 
 struct State {
-    uint32_t target = 0;
-    double lethal_since = -1;   // gk::now() it started killing; -1: it doesn't
+    marks::LethalWindow window;
     double shot_at = -1;        // our press, and the scope it was for
     float scope = 0;
     float shot_scope = 0;
@@ -155,7 +152,6 @@ void on_command(game::Command& c) {
     }
     c.ability_input = true;
     const bool user = c.attack();
-    if (user && snipe_wait) c.hold_attack();
     const int mode = as->mode->get();
     publish_cone(mode == SnipeSilent && snipe_draw);
     // Our shot is out: leave the scope alone until it ends or half a second.
@@ -163,9 +159,8 @@ void on_command(game::Command& c) {
 
     float out_pct = 0;
     if (!combat::outgoing(w.local.entity, out_pct) || !values::ready(slots[s], w.clock) ||
-        w.clock < v.scope_start + v.s.min_scope || now() - w.time > .1) {
-        g.target = 0;
-        g.lethal_since = -1;
+        !marks::scope_ready(v.s, v.scope_start, w.clock, now() - w.time)) {
+        g.window = {};
         return probe("waiting for a ready shot and fresh damage values");
     }
 
@@ -231,23 +226,20 @@ void on_command(game::Command& c) {
             if (measured) resist = m;
             marks::Snipe sn = v.s;
             sn.damage = marks::snipe_damage(sn.damage, v.low_bonus, v.low_pct, h.health, h.max_health, snipe_margin.get());
-            need = marks::charge_needed(sn, false, out_pct, resist, barrier, h.health, snipe_margin.get());
+            need = marks::kill_charge(sn, out_pct, resist, barrier, h.health, snipe_margin.get());
             damage = sn.damage;
             lethal = h.health > 0 && std::isfinite(need) && v.charge >= need;
         }
     }
     const double t_now = now();
-    if (!pick.h || pick.h->handle != g.target || !lethal) g.lethal_since = lethal ? t_now : -1;
-    g.target = pick.h ? pick.h->handle : 0;
-    const bool held = lethal && g.lethal_since >= 0 && t_now - g.lethal_since >= snipe_dwell.get() / 1000.0;
-
-    const bool fire = held && (mode == SnipeTrigger || snipe_auto || user);
     auto aim_at = [&](V3 p) {
         game::Angles a;
         if (game::angles_to(c.eye, p, a)) c.set_angles(a.pitch, a.yaw);
     };
+    const bool fire = g.window.ready(snipe_auto && lethal ? pick.h->handle : 0, t_now);
+    if ((user || fire) && pick.h && mode == SnipeSilent) aim_at(pick.t.point);
+    // Add the pressed edge even if a prior manual press is still held.
     if (fire) {
-        if (mode == SnipeSilent) aim_at(pick.t.point);
         if (c.press_attack()) {
             GK_INFO("[assassinate] command %u %s on %s hp %d/%d damage %.1f outgoing %.1f%% resist %.1f%% (%s) barrier %.1f charge %.3f required %.3f margin %.0f scoped %.3f s",
                     c.number, mode == SnipeTrigger ? "trigger" : "aim", pick.h->name, pick.h->health, pick.h->max_health,
@@ -264,14 +256,8 @@ void on_command(game::Command& c) {
         } else return probe("attack write failed");
         return probe("fired at %s: charge %.0f%%, needs %.0f%%", pick.h->name, v.charge * 100, need * 100);
     }
-    if (user && snipe_wait) {
-        if (!pick.h) return probe("holding for a confirmed target");
-        return probe("holding your shot: %s needs %.0f%%, at %.0f%%", pick.h->name, need * 100, v.charge * 100);
-    }
-    if (user && pick.h && mode == SnipeSilent) aim_at(pick.t.point);
     if (pick.h)
-        probe("scoped on %s: charge %.0f%%, needs %.0f%%%s", pick.h->name, v.charge * 100, need * 100,
-              lethal && !held ? " (dwell)" : "");
+        probe("scoped on %s: charge %.0f%%, needs %.0f%%", pick.h->name, v.charge * 100, need * 100);
     else if (off_bones) probe("scoped; no shot: %s", off_bones);
     else probe("scoped; no enemy %s", mode == SnipeSilent ? "in the cone" : "under the crosshair");
 }

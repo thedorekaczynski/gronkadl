@@ -14,6 +14,8 @@ using namespace gk::test;
 namespace ol = gk::game::outline;
 
 GK_TEST(114, "chams: model batches preserve originals and separate covered surfaces") {
+    check(chams::same_owner(0x8002, 0x8002) && !chams::same_owner(0x10002, 0x8002) &&
+          !chams::same_owner(2, 0x8002) && !chams::same_owner(0, 0), "a reused index cannot inherit a hero colour");
     using game::scene::Mesh;
     Mesh m[4]{};
     for (int i = 0; i < 4; ++i) { m[i].object = i + 1; m[i].material = 10 + i; }

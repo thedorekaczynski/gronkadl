@@ -253,10 +253,9 @@ void build(const game::World& w, const game::Command& c) {
                 // damage, your margin on top of their health.
                 marks::Snipe s = snipe.s;
                 s.damage = marks::snipe_damage(s.damage, snipe.low_bonus, snipe.low_pct, h.health, h.max_health, snipe_margin.get());
-                const float need = std::max(
-                    marks::charge_needed(s, false, out_pct, resist, barrier, h.health, snipe_margin.get()),
-                    s.min_charge);
-                const bool ready = snipe_ready && snipe.scope_start != 0 && snipe.charge >= need;
+                const float need = marks::kill_charge(s, out_pct, resist, barrier, h.health, snipe_margin.get());
+                const bool ready = snipe_ready && snipe.charge >= need &&
+                                   marks::scope_ready(s, snipe.scope_start, w.clock, now() - w.time);
                 // Past a full charge it can't kill: no mark.
                 if (need <= 1) add(m, slots[s_snipe].kit, ready ? kReady : kNotYet, "%.0f%%", need * 100);
             }

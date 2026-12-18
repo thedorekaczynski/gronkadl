@@ -78,6 +78,10 @@ GK_TEST(59, "marks: Killing Blow's threshold") {
 }
 
 GK_TEST(59, "marks: Assassinate's charge and the charge a kill needs") {
+    mk::LethalWindow window;
+    check(!window.ready(1, 0) && !window.ready(1, .039) && window.ready(1, .04) &&
+          !window.ready(2, .05) && !window.ready(0, .1) && !window.ready(2, .11),
+          "automatic shots wait for one lethal target and reset on loss");
     mk::Snipe s;
     s.damage = 200;
     s.min_charge = .5f;
@@ -90,6 +94,12 @@ GK_TEST(59, "marks: Assassinate's charge and the charge a kill needs") {
     check(near(mk::snipe_damage(90, 90, 50, 499, 1000), 180) && near(mk::snipe_damage(90, 90, 50, 500, 1000), 90),
           "the low-health bonus only under the threshold (strict)");
     check(mk::snipe_damage(90, 90, 50, 490, 1000, 15) == 90, "regeneration margin crosses bonus threshold");
+    check(mk::kill_charge(s, 0, 0, 0, 189, 0) == .95f && mk::kill_charge(s, 0, 0, 0, 190, 0) == .95f,
+          "a 95 percent mark covers 94.5 and 95 percent kills");
+    s.min_scope = .25f;
+    check(!mk::scope_ready(s, 10, 10.2f, 0) && mk::scope_ready(s, 10, 10.25f, 0) &&
+          !mk::scope_ready(s, 10, 11, .2), "green and automatic fire share scope time and freshness");
+    s.min_scope = 0;
     const float body = mk::charge_needed(s, false, 0, 0, 0, 150, 0);
     check(near(body, .75f), "150 health from 200: 75 %", "%.3f", body);
     const float head = mk::charge_needed(s, true, 0, 0, 0, 150, 0);

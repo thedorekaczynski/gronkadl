@@ -22,19 +22,15 @@ cfg::Bool snipe_draw{"vindicta.draw_cone", "Draw when scoped", true,
                      "pSilent: while you are scoped, this cone is drawn in place of aim's FOV circle. It is measured "
                      "through the zoomed view, so it covers exactly what the shot may reach."};
 cfg::Color snipe_color{"vindicta.cone_color", "Cone colour", rgb(0xffffff, .35f)};
-cfg::Bool snipe_auto{"vindicta.auto_fire", "Fire when lethal", true, "pSilent: the shot goes out by itself once it kills."};
-cfg::Bool snipe_wait{"vindicta.wait_lethal", "Hold shots until lethal", false,
-                     "Only release a scoped shot when the target is lethal, including at full charge."};
+cfg::Bool snipe_auto{"vindicta.auto_fire", "Fire when lethal", true,
+                     "Fire automatically at lethal charge in either mode. You can still shoot early."};
 cfg::Float snipe_margin{"vindicta.margin_hp", "Kill margin", 15, {.lo = 0, .hi = 100, .fmt = "%.0f HP"},
                         "Extra damage required on top of their health, for regeneration and rounding."};
-cfg::Int snipe_dwell{"vindicta.dwell_ms", "Lethal dwell", 40, {.lo = 0, .hi = 300, .fmt = "%d ms"},
-                     "How long the target must stay lethal before the shot."};
 cfg::Bool snipe_esp{"vindicta.esp", "Kill charge", true,
                     "Above each enemy in range: Assassinate's icon and the charge a body shot needs to kill them, "
                     "after their spirit resistance and barrier. Yellow until you are scoped and charged that far, "
-                    "then green: Trigger fires at that charge. Nothing when a full charge won't kill. Their "
-                    "resistance is the "
-                    "figure your game has for them, which may not count their items."};
+                    "then green. Automatic shots still need a target under the crosshair or in sight inside the cone. "
+                    "Nothing when a full charge won't kill. The resistance estimate can miss items."};
 cfg::Float snipe_range{"vindicta.esp_range", "Kill charge range", 100, {.lo = 10, .hi = 300, .fmt = "%.0f m"},
                        "Drawn only on enemies this close."};
 cfg::Bool owl_esp{"talon.owl_esp", "Owl targets", true,
@@ -83,8 +79,7 @@ constexpr Own kOwn[] = {
      "To have it only while you hold Stone Form's key, right-click this switch and bind it to that key with "
      "Hold: the game still gets the key and casts."},
     {"citadel_ability_hornet_snipe", kSnipe, 2,
-     "Shoots when the shot kills. Trigger moves nothing: while you are scoped on a target, it fires once the "
-     "charge kills them. pSilent aims the shot at a target in the cone."},
+     "Trigger checks the enemy under your crosshair. pSilent aims the shot at a visible enemy in the cone."},
     {"citadel_ability_shiv_killing_blow", kBlow, 2,
      "Executes. pSilent: your press goes to an enemy in range that it kills, instead of whoever is under the "
      "crosshair. Auto kill: cast by itself the moment an enemy in range can be executed."},

@@ -7,6 +7,11 @@
 
 namespace gk::chams {
 
+// The index alone can be reused by a different entity while a mesh is queued.
+inline bool same_owner(uint32_t scene, uint32_t hero) {
+    return scene && scene != 0xffffffffu && scene == hero;
+}
+
 struct Paint {
     uintptr_t visible = 0, hidden = 0;
 };

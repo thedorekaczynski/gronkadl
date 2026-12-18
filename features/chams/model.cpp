@@ -89,13 +89,13 @@ uintptr_t resolve(Material* m) {
 
 Paint select(uintptr_t scene, const void* context) {
     const auto& s = *static_cast<const State*>(context);
-    // The engine reads only the entity index from the owner field (and eax,
-    // 0x7FFF); the published handle, still live, confirms the serial.
     const auto handle = mem::rv<uint32_t>(scene + game::scene::kOwner);
     for (int i = 0; i < s.n; ++i) {
         const auto& owner = s.owners[i];
-        if ((owner.handle & 0x7FFF) != (handle & 0x7FFF)) continue;
-        if (!game::ents::from_handle(owner.handle)) return {};
+        if (!same_owner(handle, owner.handle)) continue;
+        const auto pawn = game::ents::from_handle(handle);
+        const char* cls = pawn ? game::ents::class_name(pawn) : nullptr;
+        if (!cls || std::strcmp(cls, "C_CitadelPlayerPawn")) return {};
         ++matched;
         if (!owner.enemy) return {resolve(s.palette.ally), 0};
         const auto front = resolve(s.palette.front);

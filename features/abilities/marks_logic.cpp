@@ -84,6 +84,14 @@ float charge_needed(const Snipe& s, bool head, float outgoing, float resist, flo
     return ((health + margin) / terms.after + std::max(0.f, barrier)) / per;
 }
 
+float kill_charge(const Snipe& s, float outgoing, float resist, float barrier, int health, float margin) {
+    const float need = charge_needed(s, false, outgoing, resist, barrier, health, margin);
+    if (!std::isfinite(need) || need > 1) return INFINITY;
+    const float threshold = std::max(need, s.min_charge);
+    const int percent = (int)std::round(threshold * 100);
+    return (percent + (percent / 100.f < threshold ? 1 : 0)) / 100.f;
+}
+
 float time_for(const Snipe& s, float needed) {
     const float wait = std::max(0.f, s.min_scope);
     if (needed <= s.min_charge) return wait;

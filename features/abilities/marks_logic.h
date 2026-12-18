@@ -71,6 +71,25 @@ struct Terms {
 // caster's amplification (combat::outgoing), `resist` the target's percent.
 float charge_needed(const Snipe& s, bool head, float outgoing, float resist, float barrier, int health,
                     float margin, Terms terms = {});
+// Automatic shots need the same lethal target for 40 ms. A manual
+// click never goes through this timer.
+struct LethalWindow {
+    uint32_t target = 0;
+    double since = 0;
+    bool ready(uint32_t handle, double now) {
+        if (handle != target) {
+            target = handle;
+            since = now;
+        }
+        return target && now >= since + .040;
+    }
+};
+
+// Whole percent shown by the mark and required for an automatic body shot.
+float kill_charge(const Snipe& s, float outgoing, float resist, float barrier, int health, float margin);
+inline bool scope_ready(const Snipe& s, float start, float clock, double age) {
+    return start > 0 && clock >= start + s.min_scope && age <= .1;
+}
 // Seconds of scope that charge takes (MinScopeTimeToShoot when the minimum
 // already does it).
 float time_for(const Snipe& s, float needed);

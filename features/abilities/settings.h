@@ -74,10 +74,8 @@ extern cfg::Bool needles_allies, needles_status;
 extern cfg::Float snipe_cone;      // pSilent: degrees around the crosshair a target may be in
 extern cfg::Bool snipe_draw;       // pSilent, scoped: the cone replaces aim's FOV circle
 extern cfg::Color snipe_color;
-extern cfg::Bool snipe_auto;       // pSilent: fires by itself once lethal
-extern cfg::Bool snipe_wait;       // a shot you fire waits until it kills
+extern cfg::Bool snipe_auto;       // both modes: fires by itself once lethal
 extern cfg::Float snipe_margin;    // HP on top of theirs the shot must deal
-extern cfg::Int snipe_dwell;       // ms a target must stay lethal before the shot
 extern cfg::Bool snipe_esp;        // indicator: the charge needed to kill
 extern cfg::Float snipe_range;     // metres: drawn only on enemies this close
 extern cfg::Bool owl_esp;         // indicator: a Guided Owl would kill them now

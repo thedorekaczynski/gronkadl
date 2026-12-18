@@ -66,10 +66,8 @@ struct Extra {
 const Extra kSnipe[] = {
     {&snipe_cone, kCone, only(SnipeSilent)},
     {&snipe_draw, ui::Icon::eye, only(SnipeSilent), &snipe_color},
-    {&snipe_auto, ui::Icon::bolt, only(SnipeSilent)},
-    {&snipe_wait, ui::Icon::hand},
+    {&snipe_auto, ui::Icon::bolt},
     {&snipe_margin, ui::Icon::heart},
-    {&snipe_dwell, ui::Icon::hourglass},
     {&snipe_esp, ui::Icon::skull, kAnyMode, nullptr, true},
     {&snipe_range, ui::Icon::ruler, kAnyMode, nullptr, true, &snipe_esp},
 };
