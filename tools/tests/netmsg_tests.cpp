@@ -94,6 +94,20 @@ GK_TEST(113, "protobuf: a message read in a match, field by field") {
     check(pb::find(twice.data(), twice.size(), 4, f) && f.value == 3 && f.zigzag() == -2, "the last one wins; zigzag");
 }
 
+GK_TEST(113, "protobuf: reject malformed fields without returning partial data") {
+    pb::Field f;
+    for (const char* bytes : {"00", "0e", "0980", "0d8080", "0a030102", "0880",
+                              "08ffffffffffffffffff02", "0a80808080808080808002"}) {
+        const auto b = hex(bytes);
+        pb::Reader r(b.data(), b.size());
+        check(!r.next(f) && r.bad() && !r.next(f), "malformed input stays rejected", "%s", bytes);
+    }
+    const auto max = hex("08ffffffffffffffffff01");
+    check(pb::find(max.data(), max.size(), 1, f) && f.value == UINT64_MAX, "all 64 bits of a valid varint survive");
+    const auto partial = hex("08010a03ff");
+    check(!pb::find(partial.data(), partial.size(), 1, f), "an incomplete tail invalidates earlier fields");
+}
+
 GK_TEST(113, "protobuf: the developer display can outlive the descriptor image") {
     pb::StoredFile saved;
     {

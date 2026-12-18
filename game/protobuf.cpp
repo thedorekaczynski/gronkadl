@@ -11,6 +11,7 @@ const uint8_t* varint(const uint8_t* p, const uint8_t* end, uint64_t& out) {
     uint64_t v = 0;
     for (int shift = 0; shift < 70 && p < end; shift += 7) {
         const uint8_t b = *p++;
+        if (shift == 63 && b > 1) return nullptr;   // only one bit fits in byte ten
         v |= (uint64_t)(b & 0x7F) << shift;
         if (!(b & 0x80)) {
             out = v;
@@ -72,7 +73,7 @@ bool Reader::next(Field& f) {
     case Wire::Len: {
         uint64_t n = 0;
         p = varint(p, end_, n);
-        if (p && n <= (uint64_t)(end_ - p)) {
+        if (p && n <= UINT32_MAX && n <= (uint64_t)(end_ - p)) {
             f.data = p;
             f.size = (uint32_t)n;
             f.value = n;
