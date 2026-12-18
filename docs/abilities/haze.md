@@ -68,7 +68,7 @@ spirit damage, then applies the sleep. ExplosionRadius is 0 at base and no upgra
 
 **Assist.** The [cast assist](../casting.md) defaults to the pelvis. It updates the
 intercept through the windup and cancels a pending request if its target disappears.
-Hold Alt for a manual throw. Tab passes upgrades through.
+It takes a press only when the crosshair is on an enemy hero; any other press is an ordinary throw.
 
 <!-- /study -->
 

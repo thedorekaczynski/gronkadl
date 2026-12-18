@@ -130,32 +130,15 @@ void control(const Extra& e) {
 
 // An aimed ability's secondary aiming, behind the gear on its switch.
 void aimed_gear(const kit::Ability& a, Aimed& m, int mode) {
-    if (!ui::gear("Line of sight, where on the body, the request, the circle and steering, for this ability alone."))
+    if (!ui::gear("Targeting, prediction and cast timing"))
         return;
     ui::toggle(m.visible_only, ui::Icon::eye);
-    ui::begin_disabled(a.aim == kit::Aim::Ground);   // a ground cast goes to the feet
-    ui::select(m.point, ui::Icon::crosshair_dot);
-    ui::end_disabled();
+    if (a.aim != kit::Aim::Ground) ui::select(m.point, ui::Icon::crosshair_dot);
+    if (a.aim == kit::Aim::Projectile) ui::toggle(m.sure, ui::Icon::target);
+    if (mode != Wait) ui::toggle(m.yaw_only, ui::Icon::arrow_up_right);
+    ui::heading("Display");
+    if (a.aim == kit::Aim::Projectile) ui::toggle(m.prediction, ui::Icon::map_pin);
     ui::toggle_color(m.circle, m.color, ui::Icon::circle);
-    ui::begin_disabled(a.aim != kit::Aim::Projectile);
-    ui::toggle(m.prediction, ui::Icon::map_pin);
-    if (strcmp(a.id, "ability_sleep_dagger")) ui::toggle(m.sure, ui::Icon::target);
-    ui::end_disabled();
-    ui::choice(m.request, ui::Icon::hand);
-    ui::begin_disabled(m.request.get() != RequestPress);
-    ui::slider(m.timeout, ui::Icon::hourglass);
-    ui::end_disabled();
-    ui::begin_disabled(mode == Silent);
-    ui::slider(m.cancel, ui::Icon::ban);
-    ui::slider(m.alignment, ui::Icon::ruler);
-    ui::end_disabled();
-    ui::begin_disabled(mode != Steer);
-    ui::slider(m.response, ui::Icon::wave);
-    ui::slider(m.speed, ui::Icon::gauge);
-    ui::end_disabled();
-    ui::begin_disabled(mode == Wait);
-    ui::toggle(m.yaw_only, ui::Icon::arrow_up_right);
-    ui::end_disabled();
     ui::end_gear();
 }
 
@@ -184,11 +167,7 @@ void ability_card(const kit::Ability& a, const char* tag) {
         if (s->mode) ui::select(*s->mode, ui::Icon::crosshair_dot);
         if (s->aimed) ui::slider(s->aimed->cone, resolve(kCone));
         ui::end_disabled();
-        if (s->aimed) {
-            if (!strcmp(a.id, "ability_sleep_dagger")) {
-                ui::toggle(s->aimed->sure, ui::Icon::target);
-                ui::note("Hold Alt to throw manually. Tab passes upgrades through.");
-            }
+        if (s->aimed && !(s->aimed->ready.flags() & cfg::Detached)) {
             ui::toggle(s->aimed->ready, ui::Icon::circle_dot);
             if (ui::gear("When the mark shows.")) {
                 ui::toggle(s->aimed->ready_kills, ui::Icon::skull);

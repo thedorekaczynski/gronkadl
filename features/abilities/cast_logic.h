@@ -23,6 +23,9 @@
 #include <cstdint>
 #include "core/base.h"
 
+namespace gk::combat { struct Target; }
+namespace gk::game { struct World; }
+
 namespace gk::abilities {
 
 enum class CastPhase : uint8_t { Idle, Waiting, Casting, Spent };
@@ -36,6 +39,10 @@ enum class CastAct : uint8_t {
 };
 
 bool crosses_unit(V3 from, V3 to, float radius, V3 origin, V3 mins, V3 maxs, V3 velocity, float start, float end);
+
+// Decide only on the first press. A negative result leaves the whole
+// gesture with the game, even if a hero walks into view later.
+int hero_under_aim(const game::World& w, V3 eye, V3 dir, const combat::Target* visible, int count);
 
 struct CastIn {
     bool manual = false;

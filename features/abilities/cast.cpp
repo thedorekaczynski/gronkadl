@@ -1,5 +1,5 @@
 // features/abilities/cast.cpp - the aimed-ability assist: a press of an
-// assisted ability's key is cast at an enemy hero in its cone.
+// assisted ability's key belongs to the game unless aimed at a hero.
 //
 // Per command (the game's thread), for each of your four slots:
 //   - what sits in it now (game/abilities: forms and copied ultimates
@@ -19,7 +19,7 @@
 //     crosshair moves nothing and lets the press go once your crosshair is
 //     on that point; Steer camera turns your view onto it and casts once
 //     aligned;
-//   - Sure hits only (a projectile): the target qualifies only while the
+//   - Strict prediction (a projectile): the target qualifies only while the
 //     shot meets them whatever they do from now on (features/combat/sure),
 //     so the press waits for that.
 //
@@ -213,7 +213,7 @@ void on_command(game::Command& c) {
         const bool engaged = pending || in.key;
         Aim aim;
         combat::Target tg{};
-        // Sure hits only: checked before the press, not once it is out. The
+        // Strict prediction: checked before the press, not once it is out. The
         // live test checks it for the record and casts either way.
         const bool projectile = missile && st.req.phase() != CastPhase::Casting;
         const char* failure = nullptr;
@@ -226,7 +226,9 @@ void on_command(game::Command& c) {
             combat::Filter flt;
             flt.heroes = true;
             flt.enemies_only = true;
-            flt.skip_immune = combat::Immune::Spirit;   // a cast on one it can't hurt is wasted
+            // Keep immune heroes in the initial intent check. An intentional
+            // cast at one should fail instead of falling through as manual.
+            flt.skip_immune = testing ? combat::Immune::Spirit : combat::Immune::Keep;
             const int p = m.point.get();
             flt.point = p == AimHead ? combat::Point::Head : p == AimPelvis ? combat::Point::Pelvis : combat::Point::Chest;
             flt.half_fov = m.cone;
@@ -235,19 +237,23 @@ void on_command(game::Command& c) {
             const int candidates = combat::gather(w, c.eye, cam, flt, t, 32);
             const int n = combat::sight::filter(w, t, candidates, flt.point,
                                                 {(bool)m.visible_only, combat::sight::Without::Refuse});
-            if (candidates && !n && missile && m.visible_only) failure = "No clear path";
             int pick = -1;
-            for (int k = 0; k < n; ++k)
-                if (t[k].handle == st.target) pick = k;
-            if (pick < 0 && !pending)
+            if (pending) {
+                for (int k = 0; k < n; ++k)
+                    if (t[k].handle == st.target) pick = k;
+            } else if (testing) {
                 for (int k = 0; k < n; ++k)
                     if (pick < 0 || t[k].off < t[pick].off) pick = k;
+            } else {
+                pick = hero_under_aim(w, c.eye, game::forward(cam), t, n);
+            }
             if (pick >= 0) {
                 tg = t[pick];
                 const double delay = st.req.phase() == CastPhase::Casting ? left : full;
-                aim = aim_for(w, c.eye, *a, sl.entity, tg, delay);
-                if (!aim.ok) failure = "No intercept";
-                else if (missile && m.visible_only) failure = casting::blocked(w, c.eye, aim, tg.handle, delay);
+                if (combat::spirit_immune(w.hero[tg.index])) failure = "Target immune";
+                else aim = aim_for(w, c.eye, *a, sl.entity, tg, delay);
+                if (!failure && !aim.ok) failure = "No intercept";
+                if (!failure && missile && m.visible_only) failure = casting::blocked(w, c.eye, aim, tg.handle, delay);
                 in.target = !failure;
                 if (in.target && want_sure) {
                     sure_checked = true;
@@ -259,7 +265,7 @@ void on_command(game::Command& c) {
         if (!testing && engaged && st.req.phase() != CastPhase::Spent) {
             // No hero at the press means a manual throw, including objectives.
             // A locked request may never switch victims or wait behind cover.
-            in.manual = !pending && !tg.handle && !failure;
+            in.manual = !pending && !tg.handle;
             in.lost = failure || (pending && !tg.handle);
             if (pending && !tg.handle && !failure) failure = "Target lost";
             if (pending && gate && !in.key && st.req.phase() == CastPhase::Waiting && (!in.target || st.waited_unsafe)) {

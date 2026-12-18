@@ -8,6 +8,7 @@
 // game would see: whether a press reaches it, in which command, and that a
 // key held back never comes back as a late press.
 #include "features/abilities/cast_logic.h"
+#include "features/combat/targets.h"
 #include "tools/tests/test.h"
 #include <vector>
 
@@ -194,6 +195,44 @@ GK_TEST(86, "cast: ability binds belong to the active hero") {
     binds::step(b, true, true);
     check(option.get(), "fresh press works");
     binds::step(b, false, true);
+}
+
+GK_TEST(86, "cast: the first press belongs to the player unless aimed at a hero") {
+    using namespace gk;
+    static game::World world;
+    combat::Target heroes[2]{};
+    heroes[0].handle = 1;
+    heroes[0].lo = {400, -20, -40};
+    heroes[0].hi = {440, 20, 40};
+    heroes[1] = heroes[0];
+    heroes[1].handle = 2;
+    heroes[1].lo.x = 200;
+    heroes[1].hi.x = 240;
+    const V3 straight{1, 0, 0};
+    check(hero_under_aim(world, {}, straight, heroes, 0) < 0, "a hidden hero cannot suppress a farm cast");
+    check(hero_under_aim(world, {}, game::forward({0, 8}), heroes, 2) < 0,
+          "two heroes in the cone but off the crosshair leave a normal cast alone");
+    check(hero_under_aim(world, {}, straight, heroes, 2) == 1, "the hero under the crosshair owns the attempt");
+    world.units = 1;
+    auto& farm = world.unit[0];
+    farm.origin = {120, 0, 0};
+    farm.mins = {-10, -10, -10};
+    farm.maxs = {10, 10, 10};
+    farm.health = 100;
+    check(hero_under_aim(world, {}, straight, heroes, 2) < 0, "farming takes priority over a hero behind the unit");
+    farm.origin.x = 300;
+    check(hero_under_aim(world, {}, straight, heroes, 2) == 1, "a unit behind the hero doesn't interfere");
+    CastRequest r;
+    CastIn in;
+    in.key = in.lost = true;
+    check(r.step(in) == CastAct::Hold && r.phase() == CastPhase::Spent, "an impossible hero shot is rejected");
+    in.lost = false;
+    in.target = true;
+    check(r.step(in) == CastAct::Hold, "the rejected shot can't fire late if the hero moves");
+    in.key = false;
+    r.step(in);
+    in.key = in.manual = true;
+    check(r.step(in) == CastAct::Pass, "the next manual press goes straight through");
 }
 
 GK_TEST(86, "cast: manual input, cover, release and fresh requests") {

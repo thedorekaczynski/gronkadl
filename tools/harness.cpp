@@ -1041,6 +1041,11 @@ int main(int argc, char** argv) {
             }
             // An aimed ability's secondary aiming, behind the gear on its switch.
             open_hero("Haze");
+            if (cfg::Var::find("abilities.ability_sleep_dagger.ready") ||
+                cfg::Var::find("abilities.ability_sleep_dagger.ready_kills")) {
+                fprintf(stderr, "  ! retired Sleep Dagger marks are still registered\n");
+                ++failures;
+            }
             B.click(B.center("Sleep Dagger", 'g')); B.frames(20); B.shot("Haze-gear");
             B.key(VK_ESCAPE); B.frames(10);
             set("abilities.ability_sleep_dagger.sure", "On");

@@ -67,7 +67,7 @@ constexpr const char* kAiming[] = {"pSilent", "Steer camera", "Wait for crosshai
 constexpr const char* kAimHelp =
     "Aims this ability's cast. pSilent points only the cast at the target: the camera never moves. Steer camera "
     "turns your view onto the target first. Wait for crosshair moves nothing and holds the cast until you are "
-    "on target. Hold Alt for a manual cast. Tab always passes upgrades through.";
+    "on target. Aim away from enemy heroes to cast normally.";
 
 // The abilities with modes of their own; every other aimed ability takes kAiming.
 struct Own { const char* id; const char* const* names; int count; const char* help; };
@@ -131,39 +131,39 @@ Aimed::Aimed(const kit::Ability& a)
       p_yaw(path_of(a, "yaw_only")), p_ready(path_of(a, "ready")), p_ready_kills(path_of(a, "ready_kills")),
       visible_only(p_visible.c_str(), "Visible only", true,
                    "Checks sight and the predicted projectile path. Cover or an intervening trooper cancels a pending cast."),
-      cone(p_cone.c_str(), "Target cone", 20, {.lo = 2, .hi = 90, .fmt = "%.0f\xC2\xB0"},
-           "How far from the crosshair a target may be."),
+      cone(p_cone.c_str(), "Tracking cone", 20, {.lo = 2, .hi = 90, .fmt = "%.0f\xC2\xB0"},
+           "How far a hero can move from your crosshair during a cast. Start near a hero to use the assist."),
       point(p_point.c_str(), "Aim at", point_for(a), {"Head", "Chest", "Pelvis"},
             "Where on the hero the cast goes. A cast on the ground always goes to their feet."),
       circle(p_circle.c_str(), "Cone circle", true, "The target cone, drawn around the crosshair while the cast waits "
                                                     "or goes out."),
       color(p_color.c_str(), "Circle colour", rgb(0xffffff, .35f)),
-      prediction(p_prediction.c_str(), "Prediction marker", true, "Where to aim, updated during the cast delay."),
-      sure(p_sure.c_str(), "Sure hits only", false,
-           "Wait for all simulated paths to intersect the shot. This can reject a moving target. "
-           "Hold Alt for a manual throw."),
-      request(p_request.c_str(), "Request", RequestPress, {"Press", "Hold"},
-              "Press waits for alignment on the chosen hero. Hold waits only while pressed. Without a target "
-              "the cast is manual. Hold Alt to aim manually even near a hero."),
-      timeout(p_timeout.c_str(), "Request timeout", 1200, {.lo = 200, .hi = 3000, .fmt = "%d ms", .step = 50},
-              "How long a press can wait for alignment or a safer shot."),
-      cancel(p_cancel.c_str(), "Cancel angle", 6, {.lo = 1, .hi = 15, .fmt = "%.1f\xC2\xB0"},
-             "Pulling the crosshair this far away from the target drops a waiting cast."),
-      response(p_response.c_str(), "Camera response", 240, {.lo = 80, .hi = 800, .fmt = "%.0f ms"},
-               "Steer camera: how quickly the view turns onto the target."),
-      speed(p_speed.c_str(), "Camera speed limit", 240, {.lo = 20, .hi = 720, .fmt = "%.0f\xC2\xB0/s"}),
-      alignment(p_alignment.c_str(), "Cast alignment", .35f, {.lo = .05f, .hi = 1, .fmt = "%.2f\xC2\xB0"},
-                "Steer camera and Wait for crosshair: how close to the point counts as on it, at the least. A "
-                "target's own size counts too."),
+      prediction(p_prediction.c_str(), "Show aim point", true, "Draw a small ring while casting. This only changes the display."),
+      sure(p_sure.c_str(), "Check escape paths", false,
+           "Only cast at a hero if the shot covers every movement path tested. "
+           "Leave off to use their predicted path. Manual throws are unaffected."),
+      // Timing is tuned here, not by the player: these six are fixed values,
+      // outside the registry, so no menu row, config entry or bind reaches them.
+      request(p_request.c_str(), "Request", RequestPress, {"Press", "Hold"}, nullptr, cfg::Detached),
+      timeout(p_timeout.c_str(), "Request timeout", 1200, {.lo = 200, .hi = 3000, .fmt = "%d ms", .step = 50}, nullptr,
+              cfg::Detached),
+      cancel(p_cancel.c_str(), "Cancel angle", 6, {.lo = 1, .hi = 15, .fmt = "%.1f\xC2\xB0"}, nullptr, cfg::Detached),
+      response(p_response.c_str(), "Camera response", 240, {.lo = 80, .hi = 800, .fmt = "%.0f ms"}, nullptr,
+               cfg::Detached),
+      speed(p_speed.c_str(), "Camera speed limit", 240, {.lo = 20, .hi = 720, .fmt = "%.0f\xC2\xB0/s"}, nullptr,
+            cfg::Detached),
+      alignment(p_alignment.c_str(), "Cast alignment", .35f, {.lo = .05f, .hi = 1, .fmt = "%.2f\xC2\xB0"}, nullptr,
+                cfg::Detached),
       yaw_only(p_yaw.c_str(), "Yaw only", false,
                "pSilent and Steer camera turn only left and right: up and down stay yours, and the cast waits until "
                "your own aim's height is on them."),
       ready(p_ready.c_str(), "Ready mark", false,
-            "Show a green icon for an eligible target, even with the assist off. Sure hits only requires "
-            "all simulated paths to intersect the shot."),
+            "Show a green icon for an eligible target, even with the assist off.",
+            !strcmp(a.id, "ability_sleep_dagger") ? cfg::Detached : 0),
       ready_kills(p_ready_kills.c_str(), "Only when it kills", false,
                   "The mark only while its Damage, after their spirit resist and barrier, takes all their health. "
-                  "A grey mark with \"?\" when that can't be read (an ability whose damage isn't one hit).") {}
+                  "A grey mark with \"?\" when that can't be read (an ability whose damage isn't one hit).",
+                  !strcmp(a.id, "ability_sleep_dagger") ? cfg::Detached : 0) {}
 
 namespace {
 

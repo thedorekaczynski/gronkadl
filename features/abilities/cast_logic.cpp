@@ -1,7 +1,30 @@
 #include "features/abilities/cast_logic.h"
+#include "features/combat/targets.h"
 #include "game/angles.h"
 
 namespace gk::abilities {
+
+int hero_under_aim(const game::World& w, V3 eye, V3 dir, const combat::Target* visible, int count) {
+    int chosen = -1;
+    float nearest = 1e30f;
+    for (int i = 0; i < count; ++i) {
+        const auto& t = visible[i];
+        float d = 0;
+        if (t.kind != combat::Kind::Hero || !t.handle || !game::ray_box(eye, dir, t.lo, t.hi, &d) || d >= nearest)
+            continue;
+        nearest = d;
+        chosen = i;
+    }
+    if (chosen < 0) return -1;
+    // A farm target in front owns the press. The hero behind it doesn't.
+    for (int i = 0; i < w.units; ++i) {
+        const auto& u = w.unit[i];
+        if (u.dormant || !u.alive || u.kind == game::UnitKind::Projectile || u.kind == game::UnitKind::Owl) continue;
+        float d = 0;
+        if (game::ray_box(eye, dir, u.origin + u.mins, u.origin + u.maxs, &d) && d < nearest) return -1;
+    }
+    return chosen;
+}
 
 bool crosses_unit(V3 from, V3 to, float radius, V3 origin, V3 mins, V3 maxs, V3 velocity, float start, float end) {
     const V3 pad{radius, radius, radius};
