@@ -45,6 +45,19 @@ struct Decision {
     combat::incoming::Danger danger;   // the one decided on
 };
 
+// A heavy melee known only by its sounds (game/sounds), in a match hosted
+// elsewhere: the attacker's charge sound at `hold` and its lunge sound at
+// `lunge` (0 when not heard yet), in core/clock seconds like `now`. The
+// lunge follows the charge by kHoldToLunge (the VData's 0.55 s heavy hold
+// less the 0.2 s a light can be held; 0.358 and 0.360 s measured live). Its
+// hit is queued anywhere from the lunge's start (contact) to its end
+// (kLunge, the heavy movement curve's length) and dealt up to `delay_max`
+// after. `earliest` and `latest` are seconds from a press sent now
+// reaching the server, `rtt` the round trip. False when it's over, or the
+// charge is too old to still become a lunge.
+constexpr float kHoldToLunge = .35f, kLunge = .4f;
+bool heard_window(double hold, double lunge, double now, float rtt, float delay_max, float& earliest, float& latest);
+
 // `now` server time; `tick` seconds a tick; `pressed_at` when we last
 // pressed (server time, negative for never); `retry` seconds after a press
 // with no parry started before pressing again.

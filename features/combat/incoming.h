@@ -25,7 +25,7 @@
 
 namespace gk::combat::incoming {
 
-enum class From : uint8_t { None, Queued, Dash, Punch };
+enum class From : uint8_t { None, Queued, Dash, Punch, Heard };   // Heard: from its sounds (features/parry)
 const char* from_name(From f);
 
 struct Danger {

@@ -19,8 +19,20 @@ everyone.
 A match the game hosts itself (the sandbox, or a map loaded from the
 console, with any bots in it) is a listen server: `server.dll` runs in the
 same process as the client. Its entities hold every melee's state, and auto parry reads them
-there (`game/server`, `game/melee`). In a match hosted elsewhere there is no
-server to read, and auto parry waits with that reason.
+there (`game/server`, `game/melee`).
+
+In a match hosted elsewhere there is no server to read, but every client is
+sent two sound events from the attacker (`game/sounds`):
+`Player.Melee.Hold.Shared` when a charge passes the light attack's hold
+time and turns heavy, and `Player.Melee.Dash.Ground` (or `.Air`) when the
+heavy lunge starts, 0.35 s later (the 0.55 s heavy hold less the 0.2 s a
+light can be held). Auto parry keeps both per enemy (`features/parry/heard.h`)
+and, for an enemy within 560 u whose view is turned less than 80 degrees
+from you, presses so the parry is up at the server two ticks before the
+lunge: its 0.75 s then spans the whole lunge (0.4 s, the heavy movement
+curve) and the hit's delay. The round trip from `game/net` is taken off
+both ends: a sound arrives one way late and the press arrives one way
+later. A light melee sends no sound before it hits and isn't parried there.
 
 ## How the server runs a melee
 

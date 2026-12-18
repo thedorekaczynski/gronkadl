@@ -33,6 +33,7 @@ const char* from_name(From f) {
     case From::Queued: return "queued";
     case From::Dash: return "dash";
     case From::Punch: return "punch";
+    case From::Heard: return "heard";
     default: return "none";
     }
 }

@@ -6,10 +6,11 @@
 
 namespace gk::parry {
 
-inline Feature feature{"parry", "Auto parry", "Parries melee that will connect, from the match's server."};
+inline Feature feature{"parry", "Auto parry", "Parries melee that will connect."};
 
 inline cfg::Bool enabled{"parry.enabled", "Auto parry", false,
-                         "Parries a melee hit queued on you, or a dash that will catch you. Never a charge alone."};
+                         "Parries a melee that will catch you. In a match your game hosts, every melee; in one hosted "
+                         "elsewhere, heavy melees, heard by their charge and lunge."};
 inline cfg::Bool spells{"parry.counterspell", "Counterspell", false,
                         "Use a ready Counterspell for tracked items, Telekinesis, Sleep Dagger and Grapple Arm."};
 inline cfg::Bool puddle_punch{"parry.puddle_punch", "Puddle Punch", true,

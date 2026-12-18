@@ -240,3 +240,40 @@ GK_TEST(103, "parry: pressed in time, held while it can't reach, never twice") {
     check(gk::parry::decide(nullptr, 0, own, 100, kTick, -1, .12f).act == Act::Idle, "nothing coming: idle");
     check(gk::parry::decide(&d, 1, gk::parry::Own{}, 100, kTick, -1, .12f).act == Act::Unknown, "our parry unread: nothing");
 }
+
+GK_TEST(106, "parry: a heavy heard by its sounds is parried just before its lunge") {
+    float e = 0, l = 0;
+    // The charge heard now, a 100 ms round trip: the lunge reaches the server
+    // 0.25 s after a press sent now would.
+    check(parry::heard_window(10.0, 0, 10.0, .1f, .16f, e, l) && std::fabs(e - .25f) < 1e-4f &&
+              std::fabs(l - .81f) < 1e-4f, "from the charge: the lunge and the latest hit", "%.3f %.3f", e, l);
+    // The lunge heard: its own time wins over the charge's forecast.
+    check(parry::heard_window(10.0, 10.36, 10.4, .1f, .16f, e, l) && std::fabs(e + .14f) < 1e-4f &&
+              std::fabs(l - .42f) < 1e-4f, "from the lunge", "%.3f %.3f", e, l);
+    check(!parry::heard_window(10.0, 0, 10.92, .1f, .16f, e, l), "a charge whose lunge never came is let go");
+    check(!parry::heard_window(10.0, 10.35, 11.0, .1f, .16f, e, l), "over once its latest hit has passed");
+    check(!parry::heard_window(10.0, 0, 10.0, -1, .16f, e, l) && !parry::heard_window(0, 0, 10.0, .1f, .16f, e, l),
+          "nothing from a bad round trip or no sound");
+
+    // Command by command from the charge: the press goes when the lunge is
+    // two ticks off, and the parry it raises spans the lunge and the hit's
+    // delay.
+    const float tick = 1.f / 64, rtt = .11f, active = .75f;
+    parry::Own own{true, 0, active, 0};
+    float pressed = -1;
+    for (int k = 0; k < 64 && pressed < 0; ++k) {
+        const double t = 10.0 + k * tick;
+        if (!parry::heard_window(10.0, 0, t, rtt, .16f, e, l)) break;
+        if (e > 2 * tick) continue;
+        combat::incoming::Danger d{};
+        d.from = combat::incoming::From::Heard;
+        d.parryable = true;
+        d.earliest = std::fmax(0.f, e);
+        d.latest = l;
+        if (parry::decide(&d, 1, own, 100.f + k * tick, tick, -1, .12f).act == Act::Press) pressed = (float)(t - 10.0);
+    }
+    // At the server: the parry is up from the press's arrival (sent + rtt).
+    const float up = pressed + rtt, lunge = parry::kHoldToLunge, last = lunge + parry::kLunge + .16f;
+    check(pressed >= 0 && up <= lunge && up + active >= last, "up before the lunge, still up at its latest hit",
+          "pressed %.3f s after the charge, up %.3f to %.3f, needs %.3f to %.3f", pressed, up, up + active, lunge, last);
+}

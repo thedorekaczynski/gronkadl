@@ -3,13 +3,18 @@
 // a melee or a Puddle Punch will connect (features/combat/incoming).
 //
 // Every enemy's melee state is the server's (the client is sent only its
-// own), so this needs the match's server in this process: a match the game
-// hosts (the sandbox, a map loaded from the console). Every enemy pawn is
-// read the same way.
+// own). With the match's server in this process (a match the game hosts:
+// the sandbox, a map loaded from the console) every enemy's melee is read
+// from it. In a match hosted elsewhere, a heavy melee is known by its
+// sounds instead (heard.h): the charge, then the lunge 0.35 s later, and
+// the parry goes up just before the lunge. A light melee makes no sound
+// before it hits, so it isn't parried there.
 // Our own parry is read from the client, in the server's time. A press
 // that starts no parry within kRetry is pressed again.
 #include "core/clock.h"
+#include "core/log.h"
 #include "features/combat/incoming.h"
+#include "features/parry/heard.h"
 #include "features/parry/logic.h"
 #include "features/parry/settings.h"
 #include "game/command.h"
@@ -22,7 +27,10 @@
 #include "game/roster.h"
 #include "game/states.h"
 #include "game/enums.h"
+#include "game/convars.h"
+#include "game/hits.h"
 #include "game/melee.h"
+#include "game/net.h"
 #include "game/server.h"
 #include "game/world.h"
 #include "platform/events.h"
@@ -123,6 +131,82 @@ void counterspell(game::Command& c) {
 }
 GK_SUBSCRIBE(game::on_command, counterspell, ev::order::combat + 3);
 
+// Reach for a heavy heard (connect.py in the research notes: 464 u from a
+// standing target, 576 u from one walking in), and how far the attacker may
+// still be turned away just before it lunges (a 30 degree cone, and it turns
+// while lunging). Both are wide on purpose: a parry spent on a heavy that
+// goes elsewhere costs a cooldown, a heavy let through costs the hit.
+constexpr float kHeardReach = 560, kHeardFacing = 80;
+
+// A match hosted elsewhere: heavy melees by their sounds.
+void heard_path(game::Command& c, const game::World& w) {
+    const game::net::Clock clk = game::net::clock();
+    const float tick = clk.interval > 0 ? clk.interval : game::net::interval();
+    const float now_s = w.clock;
+    if (!(tick > 0) || !(now_s > 0)) return say("the clock doesn't read yet");
+    const float rtt = clk.known ? clk.round_trip() : 0;
+    const float delay_max = game::convars::get_or("citadel_melee_hit_delay_max_time", .16f);
+    game::melee::Parry mine;
+    Own own;
+    if (game::melee::parry(w.local.entity, mine)) {
+        own = {true, mine.start, mine.active, mine.cooldown_end};
+        if (mine.start > g_last_start) {
+            if (g_last_start > 0 && g_pressed_at >= 0 && mine.start >= g_pressed_at - tick) ++g_parries;
+            g_last_start = mine.start;
+        }
+    }
+    Heard heard_now[16];
+    const int n = heard(heard_now, 16);
+    const double t = now();
+    inc::Danger best{};
+    const game::Hero* who = nullptr;
+    float best_d = 0, best_off = -1;
+    int heard_close = 0;
+    for (int i = 0; i < n; ++i) {
+        const game::Hero* h = nullptr;
+        for (int k = 0; k < w.heroes; ++k)
+            if (game::hits::index_of(w.hero[k].handle) == heard_now[i].entity) h = &w.hero[k];
+        if (!h || !h->enemy || !h->alive || h->dormant) continue;
+        float earliest = 0, latest = 0;
+        if (!heard_window(heard_now[i].hold, heard_now[i].lunge, t, rtt, delay_max, earliest, latest)) continue;
+        const float d = distance(h->origin, w.local.origin);
+        const float off = facing_off(h->handle, h->origin, w.local.origin);
+        if (d > kHeardReach || off > kHeardFacing) continue;
+        ++heard_close;
+        if (best.coming() && best.earliest <= earliest) continue;
+        best.from = inc::From::Heard;
+        best.attacker = h->handle;
+        best.parryable = true;
+        best.kind = game::melee::Kind::Heavy;
+        best.earliest = earliest;
+        best.latest = latest;
+        who = h;
+        best_d = d;
+        best_off = off;
+    }
+    if (!best.coming())
+        return say("from sounds (heavy melee only): idle; %d pressed, %d parries started", g_presses, g_parries);
+    p_seen.set("heard %s heavy, %.1f m, facing %.0f deg: lunge in %.3f s, lands by %.3f s", who->name, best_d / 39.37f,
+               best_off, best.earliest, best.latest);
+    // Up just before the lunge, so its 0.75 s spans the whole lunge and the
+    // hit's delay; no earlier.
+    if (best.earliest > 2 * tick)
+        return say("heard %s's heavy charge: pressing in %.2f s", who->name, best.earliest - 2 * tick);
+    best.earliest = std::fmax(0.f, best.earliest);
+    const Decision d = decide(&best, 1, own, now_s, tick, g_pressed_at, kRetry);
+    if (d.act != Act::Press)
+        return say("heard %s heavy: %s; %d pressed, %d parries started", who->name, act_name(d.act), g_presses,
+                   g_parries);
+    if (!c.press_key((uint64_t)held_key.wide())) return say("the press didn't write");
+    g_pressed_at = now_s;
+    c.defended = true;
+    ++g_presses;
+    g_next_probe = 0;
+    GK_INFO("[parry] pressed from sounds: %s heavy, %.1f m, facing %.0f deg, lunge in %.3f s, lands by %.3f s "
+            "(round trip %.0f ms)", who->name, best_d / 39.37f, best_off, best.earliest, best.latest, rtt * 1000);
+    say("pressed for %s's heavy, landing by %.3f s", who->name, best.latest);
+}
+
 void on_command(game::Command& c) {
     if (c.defended) return;
     if (!enabled.get()) {
@@ -134,15 +218,12 @@ void on_command(game::Command& c) {
         feature.set(Health::Waiting, "waiting for a match");
         return;
     }
-    if (!game::server::ready()) {
-        feature.set(Health::Waiting, "enemy melee isn't sent to your game in this match");
-        return say("server: %s", game::server::status());
-    }
     if (!held_key.usable()) {
         feature.set(Health::Failed, "the parry button isn't in the game's button list");
         return;
     }
     feature.set(Health::Ok);
+    if (!game::server::ready()) return heard_path(c, w);
 
     const float now_s = game::server::time(), tick = game::server::interval();
     if (!std::isfinite(now_s) || !(tick > 0)) return say("the server's clock doesn't read");

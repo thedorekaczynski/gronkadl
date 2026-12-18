@@ -36,6 +36,18 @@ int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float 
     return pick;
 }
 
+bool heard_window(double hold, double lunge, double now, float rtt, float delay_max, float& earliest, float& latest) {
+    if (!(hold > 0 || lunge > 0) || !std::isfinite(now) || !(rtt >= 0 && rtt < 1) || !(delay_max >= 0 && delay_max < 1))
+        return false;
+    // A charge whose lunge never came (released, cancelled, a slower charge
+    // than any heard) is let go once its lunge would be over.
+    if (lunge <= 0 && now - hold > kHoldToLunge + kLunge + delay_max) return false;
+    const double start = (lunge > 0 ? lunge : hold + kHoldToLunge) - rtt;
+    earliest = (float)(start - now);
+    latest = earliest + kLunge + delay_max;
+    return latest >= 0;
+}
+
 const char* act_name(Act a) {
     switch (a) {
     case Act::Press: return "press";
