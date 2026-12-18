@@ -75,7 +75,7 @@ add_library(gk_game OBJECT
   game/convars.cpp game/weapon.cpp game/bullet_speed.cpp game/ballistics.cpp game/motion.cpp game/vdata.cpp
   game/properties.cpp game/camera.cpp game/minimap.cpp game/spread.cpp game/chat.cpp game/orders.cpp
   game/server.cpp game/melee.cpp game/items.cpp game/console.cpp game/casting.cpp game/threats.cpp game/lagcomp.cpp
-  game/protobuf.cpp game/netmsg.cpp game/fired.cpp game/outline.cpp game/material.cpp game/scene.cpp)
+  game/protobuf.cpp game/netmsg.cpp game/fired.cpp game/hits.cpp game/outline.cpp game/material.cpp game/scene.cpp)
 target_link_libraries(gk_game PUBLIC gk_platform gk_minhook)   # gk_minhook: hde64, to decode the trace chain
 
 # Luau (MIT), the script VM: the compiler and VM of release 0.750, vendored in

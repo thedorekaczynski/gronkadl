@@ -6,6 +6,7 @@
 #include "script/net.h"
 #include "script/store.h"
 #include "script/vm.h"
+#include "game/hits.h"
 #include "game/items.h"
 #include "game/stats.h"
 #include "game/players.h"
@@ -978,6 +979,10 @@ GK_TEST(99, "script host: game.stats, items, the spirit damage formula and icon 
           "      local hit = game.spirit_hit(100, h)\n"
           "      local owns = false\n"
           "      for _, item in ipairs(h.items) do if item.id == 'upgrade_tech_purge' then owns = true end end\n"
+          "      local t = h.spirit_taken\n"
+          "      if t and hit then print('taken', h.health, hit.source, string.format('%.3f %.1f %d %d', t.multiplier,\n"
+          "        hit.to_health, t.hits, t.agree))\n"
+          "      elseif hit then print('taken', h.health, hit.source) end\n"
           "      if not hit then\n"
           "        if h.stats.barrier == nil then print('missing barrier', hit)\n"
           "        else print('defense', owns, #h.items, 'unknown') end\n"
@@ -1072,6 +1077,39 @@ GK_TEST(99, "script host: game.stats, items, the spirit damage formula and icon 
         enemy->items = 1;
         stats->value[k] = 0;
         publish("defense\tfalse\t1\t0\t20\t20\t80", "after selling Spirit Resilience, Spirit Burn and the barrier remain");
+
+        // Your own spirit hit, as the server reported it in a recorded
+        // match: Spirit Resilience held, the target at 51 % health.
+        enemy->item[0] = armor->id;
+        enemy->item[1] = burn->id;
+        enemy->items = 2;
+        stats->value[k] = bonus;
+        game::hits::clear();
+        game::hits::Hit hit;
+        hit.time = now();
+        hit.victim = game::hits::index_of(enemy->handle);
+        hit.attacker = game::hits::index_of(w.local.pawn);
+        hit.type = 2;
+        hit.damage = hit.health_lost = 75;
+        hit.pre = 133.55096f;
+        hit.health_max = 4105;
+        hit.health_new = 2023;
+        game::hits::add(hit, 2);
+        char line[96];
+        enemy->health = enemy->max_health * 7 / 10 + 3;
+        snprintf(line, sizeof line, "taken\t%d\tmeasured\t0.562 36.2 1 1", enemy->health);
+        publish(line, "your measured hit stands in for the resistance reading, the barrier after it");
+        enemy->health = enemy->max_health * 2 / 5 - 3;
+        snprintf(line, sizeof line, "taken\t%d\tstats", enemy->health);
+        publish(line, "below Spirit Resilience's threshold the measurement no longer applies");
+        enemy->health = enemy->max_health * 7 / 10 + 5;
+        hit.attacker = game::hits::index_of(w.local.pawn) + 1;
+        game::hits::clear();
+        game::hits::add(hit, 2);
+        snprintf(line, sizeof line, "taken\t%d\tstats", enemy->health);
+        publish(line, "another player's hit measures nothing for you");
+        game::hits::clear();
+        enemy->health = hp;
     }
 
     // Without game.stats: no stats, no items, and no formula.

@@ -99,7 +99,7 @@ script invalid (its row in the Library says which line).
 | `game.world` | `game.world()`, `game.view()`: positions of you, heroes, crates and Sinner's Sacrifices | See where heroes, crates and Sinner's Sacrifices are, and where you are and look |
 | `game.abilities` | `game.abilities()`: each hero's four abilities, their cooldowns, charges and numbers, and where the hero is | See each hero's abilities as your game has them (cooldowns, charges and their numbers) and where that hero is |
 | `chat.send` | `chat.say()`, `chat.team()`, `chat.ready()`: lines in the match chat, sent as you | Send chat messages in your match, as you, to everyone or your team |
-| `game.stats` | `stats` and `items` on you and each hero in `game.world()`, and `game.spirit_hit()` | See each hero's stats and items as your game has them (spirit power, resists, barrier, fire rate, the items they hold) |
+| `game.stats` | `stats` and `items` on you and each hero in `game.world()`, `spirit_taken` on each enemy, and `game.spirit_hit()` | See each hero's stats and items as your game has them (spirit power, resists, barrier, fire rate, the items they hold) and how much of your spirit damage each enemy took |
 
 `net.get` takes one host per line; a script that reads two sites has two
 lines. Everything else (`ui`, `time`, `fmt`, `json`, `color`, `timer`,
@@ -632,6 +632,26 @@ couldn't be read.
 | `cost` | Its price in souls. |
 | `active` | Pressed (or toggled), not passive. |
 
+Each enemy also carries `spirit_taken` once your own ability damage has
+hit them in the last 10 seconds and the server's report of that hit
+reached your game: how much of the hit they took, measured. Every hit
+report gives the damage before the target's mitigation and what went to
+their health and barrier; their ratio is the multiplier the server
+applied, their spirit resist, your resist reduction and their damage taken
+changes in it. Hits under 20 damage before mitigation don't count, since
+health damage comes in whole points. It is left out while the enemy's health
+is on the other side of a held item's health threshold from the measured hit
+(Spirit Resilience adds 15 resist below 50 % health), and while their items
+or health are unread.
+
+| `spirit_taken.` | |
+|---|---|
+| `multiplier` | The newest hit's damage taken over its damage before mitigation: 0.7 is 30 % resist. |
+| `health` | Their health fraction before that hit. |
+| `age` | Seconds since it arrived. |
+| `hits` | Measured hits on them in the 10 seconds. |
+| `agree` | Of those, how many match the newest within rounding. Fewer than `hits` means the hits disagree, for example an ability that ignores resist. |
+
 ```lua
 local hit = game.spirit_hit(amount, target, caster)
 ```
@@ -641,12 +661,18 @@ caster's `spirit_damage`, then by the target's `spirit_resist`, then taken
 from its `barrier` first. `target` and `caster` are entries of
 `game.world()` with their `stats`; `caster` left out is you. It returns
 `nil` when a required stat is unknown or the result is nonfinite.
-The result includes the `spirit_resist` percentage and `barrier` used,
-`dealt` before the barrier, `absorbed` by the barrier and `to_health`
-after it. With known health, `kills` reports whether the hit reaches it.
-This estimate uses the stats available to the client. It cannot confirm
-which enemy items contributed to resistance. Piercing and increased damage
-taken can raise actual damage, while damage reductions can lower it. `lethal-dagger.lua` uses it.
+When `target` has a `spirit_taken` whose hits all agree, its multiplier
+stands in for `spirit_resist` and `source` is `"measured"`; otherwise
+`source` is `"stats"`. Whether the server's damage before mitigation
+already includes the caster's `spirit_damage` isn't established, so with
+a nonzero `spirit_damage` a measured estimate can be off by that factor.
+The result includes the `source`, the `spirit_resist` percentage and
+`barrier` used, `dealt` before the barrier, `absorbed` by the barrier and
+`to_health` after it. With known health, `kills` reports whether the hit
+reaches it. From `"stats"`, the estimate uses the stats available to the
+client and cannot confirm which enemy items contributed to resistance;
+piercing and increased damage taken can raise actual damage, while damage
+reductions can lower it. `lethal-dagger.lua` uses it.
 
 ## Helpers
 

@@ -61,9 +61,24 @@ message and field name, so an update that renumbers them is picked up.
 | `CCitadelUserMsg_AbilityNotify` | `k_EUserMsg_AbilityNotify` | the Developer page |
 | `CCitadelUserMessage_ImportantAbilityUsed` | `k_EUserMsg_ImportantAbilityUsed` | the Developer page |
 | `CCitadelUserMsg_AbilityInterrupted` | `k_EUserMsg_AbilityInterrupted` | the Developer page |
+| `CCitadelUserMessage_Damage` | `k_EUserMsg_Damage` | a hit: damage to health, pre_damage, damage absorbed, victim, attacker, ability id, damage type, the victim's health |
 
 The client registers no message class for `GE_PlayerAnimEvent`: it never
 arrives.
+
+## Damage reports
+
+`game/hits` keeps the last 256 ability hits (ECitadelDamageType
+`CITADEL_DAMAGETYPE_ABILITY`) with at least 20 damage before mitigation.
+Each measures what the target took: (damage + damage absorbed) /
+pre_damage, the server's multiplier for the target's spirit resist, the
+attacker's resist reduction and the target's damage taken changes.
+Recorded matches show one attacker's same ability on a target scaled by
+0.70 after it bought Spirit Resilience (30 TechResist), by 0.55 while it
+was below the item's 50 % health threshold (30 + 15), and back to 0.70
+after a heal. Scripts see your own hits on each enemy as `spirit_taken`
+([scripting.md](scripting.md)). Which damage reports the client is sent
+in a live match isn't established statically.
 
 ## Bullets fired
 

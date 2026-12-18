@@ -46,6 +46,7 @@ enum class Known : uint8_t {
     AbilityNotify,          // k_EUserMsg_AbilityNotify
     ImportantAbilityUsed,   // k_EUserMsg_ImportantAbilityUsed
     AbilityInterrupted,     // k_EUserMsg_AbilityInterrupted
+    Damage,                 // k_EUserMsg_Damage: a hit, before and after the target's mitigation
     Count
 };
 const char* name(Known k);         // the enum value's name ("GE_FireBullets")

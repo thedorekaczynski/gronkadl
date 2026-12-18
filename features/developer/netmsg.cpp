@@ -35,7 +35,7 @@ int g_before_n = 0;
 // The last of each other message (FireBullets is the line above): k - 1.
 Probe p_last[kKinds - 1] = {
     {"Net", "Last GE_RemoveBullet"},      {"Net", "Last MeleeHit"},           {"Net", "Last AbilityNotify"},
-    {"Net", "Last ImportantAbilityUsed"}, {"Net", "Last AbilityInterrupted"},
+    {"Net", "Last ImportantAbilityUsed"}, {"Net", "Last AbilityInterrupted"}, {"Net", "Last Damage"},
 };
 
 struct Last {

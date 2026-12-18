@@ -25,6 +25,7 @@ constexpr KnownInfo kKnown[] = {
      "CCitadelUserMessage_ImportantAbilityUsed"},
     {"citadel_usermessages.proto", "CitadelUserMessageIds", "k_EUserMsg_AbilityInterrupted",
      "CCitadelUserMsg_AbilityInterrupted"},
+    {"citadel_usermessages.proto", "CitadelUserMessageIds", "k_EUserMsg_Damage", "CCitadelUserMessage_Damage"},
 };
 static_assert(std::size(kKnown) == (size_t)Known::Count, "one entry per Known message");
 

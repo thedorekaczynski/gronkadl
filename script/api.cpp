@@ -8,6 +8,7 @@
 #include "core/log.h"
 #include "game/chat.h"
 #include "game/damage.h"
+#include "game/hits.h"
 #include "game/items.h"
 #include "game/kit.h"
 #include "game/orders.h"
@@ -1254,6 +1255,26 @@ void set_stats(lua_State* L, const game::properties::Snapshot* snap, uint32_t pa
     lua_setfield(L, -2, "stats");
 }
 
+// What your own spirit hits on `h` measured (game/hits) as the
+// `spirit_taken` field of the table on top: the newest within kTakenWithin
+// seconds that still describes it. Left out otherwise.
+constexpr double kTakenWithin = 10;
+void set_taken(lua_State* L, const game::Hero& h, const game::LocalPlayer& me) {
+    if (!me.valid || !h.handle) return;
+    const double t = now();
+    game::hits::Taken k;
+    if (!game::hits::taken(game::hits::index_of(h.handle), game::hits::index_of(me.pawn), t, kTakenWithin, k) ||
+        !game::hits::still_applies(k, h))
+        return;
+    lua_createtable(L, 0, 5);
+    set_num(L, "multiplier", k.multiplier);
+    set_num(L, "health", k.health_before);
+    set_num(L, "age", t - k.time);
+    set_num(L, "hits", k.hits);
+    set_num(L, "agree", k.agree);
+    lua_setfield(L, -2, "spirit_taken");
+}
+
 // The shop items a hero holds (game.stats) as the `items` field of the table
 // on top: each its game name, shop name, slot, tier, price and whether it's
 // pressed. Left out while they couldn't be read.
@@ -1331,6 +1352,7 @@ int l_game_world(lua_State* L) {
         if (snap) {
             set_stats(L, snap, h.handle);
             set_items(L, &h);
+            if (h.enemy) set_taken(L, h, me);
         }
         lua_rawseti(L, -2, i + 1);
     }
@@ -1394,17 +1416,40 @@ bool stat_of(lua_State* L, int t, const char* key, float& out) {
     return ok;
 }
 
+// t.spirit_taken.multiplier, when every measured hit in it agrees.
+bool taken_of(lua_State* L, int t, float& out) {
+    if (lua_type(L, t) != LUA_TTABLE) return false;
+    lua_getfield(L, t, "spirit_taken");
+    bool ok = false;
+    if (lua_istable(L, -1)) {
+        lua_getfield(L, -1, "multiplier");
+        lua_getfield(L, -2, "hits");
+        lua_getfield(L, -3, "agree");
+        if (lua_type(L, -3) == LUA_TNUMBER && lua_type(L, -2) == LUA_TNUMBER && lua_type(L, -1) == LUA_TNUMBER) {
+            out = (float)lua_tonumber(L, -3);
+            ok = std::isfinite(out) && out >= 0 && lua_tonumber(L, -2) >= 1 && lua_tonumber(L, -1) == lua_tonumber(L, -2);
+        }
+        lua_pop(L, 3);
+    }
+    lua_pop(L, 1);
+    return ok;
+}
+
 // game.spirit_hit(amount, target, caster?): `amount` of spirit damage from
 // `caster` (you, when left out) as it reaches `target`'s health: the
 // caster's spirit damage, then the target's spirit resist, then its barrier
-// (game/damage.h). Both are game.world() entries with their stats. nil when
-// a stat it needs is unknown. Report the inputs used with the result.
+// (game/damage.h). Both are game.world() entries with their stats. The
+// target's measured spirit_taken, when it has one that agrees, stands in for
+// its spirit resist. nil when a stat it needs is unknown. Report the inputs
+// used with the result.
 int l_game_spirit_hit(lua_State* L) {
     need(L, Perm::GameStats, "game.spirit_hit");
     const double amount = luaL_checknumber(L, 1);
     luaL_checktype(L, 2, LUA_TTABLE);
-    float resist = 0, barrier = 0, out_pct = 0;
-    bool known = std::isfinite((float)amount) && stat_of(L, 2, "spirit_resist", resist) &&
+    float resist = 0, barrier = 0, out_pct = 0, taken = 0;
+    const bool measured = taken_of(L, 2, taken);
+    if (measured) resist = (1 - taken) * 100;
+    bool known = std::isfinite((float)amount) && (measured || stat_of(L, 2, "spirit_resist", resist)) &&
                  stat_of(L, 2, "barrier", barrier);
     if (lua_isnoneornil(L, 3)) {
         game::properties::want_stats();
@@ -1432,7 +1477,8 @@ int l_game_spirit_hit(lua_State* L) {
         lua_pushnil(L);
         return 1;
     }
-    lua_createtable(L, 0, 6);
+    lua_createtable(L, 0, 7);
+    set_str(L, "source", measured ? "measured" : "stats");
     set_num(L, "spirit_resist", h.resist);
     set_num(L, "barrier", h.barrier);
     set_num(L, "absorbed", std::min(h.barrier, h.dealt));
