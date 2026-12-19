@@ -85,7 +85,7 @@ private:
     CastPhase phase_ = CastPhase::Idle;
     bool was_key_ = false;     // the key in the last command, as the game built it
     bool stripping_ = false;   // the last command went out with the held key taken out
-    double opened_ = 0, pressed_ = 0;
+    double opened_ = 0, pressed_ = 0, last_ = 0;
     const char* why_ = "idle";
     const char* feedback_ = nullptr;
 };

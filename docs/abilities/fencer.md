@@ -68,7 +68,7 @@ _Not studied yet._
 
 ### 2. Riposte (`ability_fencer_riposte`)
 
-> Prepare to deflect all incoming ability and melee damage. On a successful deflection, briefly become invulnerable and gain the ability to dash to an enemy hero whose attack you deflected. Hitting them deals {g:citadel_inline_attribute:'SpiritDamage'}, knocks them back, applies {g:citadel_inline_attribute:'Slow'} and prevents stamina usage. While deflecting, bullets are reflected back at the attacker. Press [Ability2] to counter attack. Reflected bullets do not trigger the counter attack.
+> Prepare to deflect all incoming ability and melee damage. On a successful deflection, briefly become invulnerable and gain the ability to dash to an enemy hero whose attack you deflected. Hitting them deals Spirit Damage, knocks them back, applies Slow and prevents stamina usage. While deflecting, bullets are reflected back at the attacker. Press [Ability2] to counter attack. Reflected bullets do not trigger the counter attack.
 
 - T2: +100 Damage +1.25s Debuff Duration
 - T3: Gain 75% Bullet, Spirit &amp; Melee Lifesteal against the Riposte target for 13s

@@ -16,6 +16,32 @@ def tier(*bonuses):
 
 
 class DescriptionTests(unittest.TestCase):
+    def test_adjacent_quotes_and_escaped_text_in_localization(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "labels.txt"
+            path.write_text('  "first""A \\"name\\""\n"second" "Two"\n"first" "Later"\n',
+                            encoding="utf-8-sig")
+            records = study.localization(path)
+            self.assertEqual(study.clean(records["first"]), 'A "name"')
+            self.assertEqual(records["second"], "Two")
+
+    def test_tooltip_sections_preserve_order_without_duplicates_or_tier_notes(self):
+        keys = ["#bolt_passive", "#bolt_desc", "bolt_desc", "#bolt_t3_note", "#absent"]
+        sections = [{"m_strLocString": key} for key in keys] + [{}]
+        data = {"m_AbilityTooltipDetails": {"m_vecAbilityInfoSections": sections}}
+        labels = {"bolt_passive": "Build {g:citadel_inline_attribute:'SpiritDPS'}.",
+                  "bolt_desc": "Release", "bolt_t3_note": "Only at tier three"}
+        self.assertEqual(study.descriptions("bolt", data, labels), ["Build Spirit DPS.", "Release"])
+        self.assertEqual(study.descriptions("bolt", {}, labels), ["Release"])
+        self.assertEqual(study.descriptions("other", {}, labels), [])
+
+    def test_rake_keeps_damage_and_passive(self):
+        ident = "ability_vampirebat_steallife"
+        label = "Active: Slash with your parasol, dealing Spirit Damage. Passive: Float."
+        expected = "Active: Slash enemies, dealing Spirit Damage. Passive: Float."
+        self.assertEqual(study.descriptions(ident, {}, {ident + "_desc": label}), [expected])
+        self.assertEqual(study.descriptions("other", {}, {"other_desc": label}), [label])
+
     def test_charge_unlock_uses_the_existing_recharge_interval(self):
         props = {"AbilityCooldownBetweenCharge": {"m_strValue": "14"}}
         text = "{s:AbilityCharges} charges, {s:AbilityCooldownBetweenCharge}s recharge"
@@ -73,6 +99,7 @@ class DescriptionTests(unittest.TestCase):
         text = "{s:Range}m/s {s:Delay}s {s:Amount}% {s:Word}meters"
         values = {"Range": "24m", "Delay": "0.2s", "Amount": "50%", "Word": "10"}
         self.assertEqual(study.substitute(text, values, ""), "24m/s 0.2s 50% 10meters")
+        self.assertEqual(study.substitute("{s:Range} m/s", values, ""), "24 m/s")
 
 
 if __name__ == "__main__":

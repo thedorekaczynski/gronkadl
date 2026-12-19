@@ -62,6 +62,10 @@ Modifiers:
 - `modifier_base` (m_SleepModifier.m_PostSleepBulletShredModifier)
 
 <!-- study:ability_sleep_dagger -->
+**Recorded releases.** All 237 observed uses had an ability bullet in
+the same tick, each with a reported maximum range of 8192 units. A use
+event and the beginning of the windup are different time references.
+
 **The dagger** is an ability bullet (3500 u/s, gravity 0.2, radius 24.5 against units), aimed when its
 0.2 s cast delay completes. On a hit it deals the `Damage` view unchanged (65 + 2.2 x spirit power) as
 spirit damage, then applies the sleep. ExplosionRadius is 0 at base and no upgrade raises it.

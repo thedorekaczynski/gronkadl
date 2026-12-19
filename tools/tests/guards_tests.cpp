@@ -28,7 +28,7 @@ bool no_speed(void* ctx, const char* name, float& out) {
 }
 } // namespace
 
-GK_TEST(111, "guards: record observed protection, discard interruptions and partial windows") {
+GK_SIM_TEST(111, "guards: record observed protection, discard interruptions and partial windows") {
     gd::ProtectionRun run;
     auto sample = [&](int frame, bool on, bool known = true, uint32_t pawn = 7) {
         return run.observe(pawn, 10 + frame / 64.f, 1.f / 64, known, on);
@@ -44,7 +44,7 @@ GK_TEST(111, "guards: record observed protection, discard interruptions and part
     check(!sample(11, true) && !sample(12, false, true, 8), "different hero cannot complete a previous run");
 }
 
-GK_TEST(111, "guards: Dust Devil covers its trip, Stone Form its flight, each by what it grants") {
+GK_SIM_TEST(111, "guards: Dust Devil covers its trip, Stone Form its flight, each by what it grants") {
     const gd::Guard* devil = gd::find("mirage_tornado");
     const gd::Guard* stone = gd::find("citadel_ability_tengu_stone_form");
     check(devil && stone && gd::count() == 7, "all seven entries");
@@ -118,7 +118,7 @@ GK_TEST(111, "guards: Dust Devil covers its trip, Stone Form its flight, each by
     check(co::decide(&x, 1, cover, .08f, co::Against::Everything) == 0, "invulnerable: yes");
 }
 
-GK_TEST(111, "guards: every defensive window has a hard beginning and end") {
+GK_SIM_TEST(111, "guards: every defensive window has a hard beginning and end") {
     const auto inputs = [](void* ctx, const char* name, float& value) {
         if (devil_values(ctx, name, value)) return true;
         if (strcmp(name, "AbilityDuration") && strcmp(name, "AbilityChannelTime")) return false;
@@ -146,7 +146,7 @@ GK_TEST(111, "guards: every defensive window has a hard beginning and end") {
     }
 }
 
-GK_TEST(111, "guards: Quantum Entanglement and Stone Form coverage boundaries") {
+GK_SIM_TEST(111, "guards: Quantum Entanglement and Stone Form coverage boundaries") {
     constexpr float tick = 1 / 64.f;
     const auto duration = [](void* ctx, const char* key, float& out) {
         if (!ctx || strcmp(key, "AbilityDuration")) return false;

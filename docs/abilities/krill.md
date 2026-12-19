@@ -46,13 +46,15 @@ Modifiers:
 - `modifier_intimidate_debuff` (m_DebuffModifier)
 
 <!-- study:ability_intimidate -->
-_Not studied yet._
+**Scorn** applies once around the caster after 0.2 s. Facing does not
+change the circle. Its base radius is 9 m and tier 2 adds 1 m. Healing
+uses separate multipliers for heroes and other units.
 
 <!-- /study -->
 
 ### 2. Burrow (`ability_burrow`)
 
-> Burrow underground, moving faster, and gaining spirit and bullet armor. Damage from enemy heroes will reduce the speed bonus. When you jump out, deal {g:citadel_inline_attribute:'SpiritDamage'}, {g:citadel_inline_attribute:'Slow'}, and {g:citadel_inline_attribute:'KnockUp'}.
+> Burrow underground, moving faster, and gaining spirit and bullet armor. Damage from enemy heroes will reduce the speed bonus. When you jump out, deal Spirit Damage, Slow, and Knock Up.
 
 - T1: +45 Spin DPS
 - T2: +4s Burrow time and +2m radius

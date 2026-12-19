@@ -20,7 +20,7 @@ namespace {
 bool about(float a, float b, float tol = .01f) { return std::fabs(a - b) <= tol; }
 }
 
-GK_TEST(105, "threats: one row for every kit ability, each id the engine's token of its name") {
+GK_SIM_TEST(105, "threats: one row for every kit ability, each id the engine's token of its name") {
     int count = 0;
     const th::Threat* t = th::all(count);
     check(count > 100, "the table is there", "%d rows", count);
@@ -43,7 +43,7 @@ GK_TEST(105, "threats: one row for every kit ability, each id the engine's token
     check(!th::by_id("not_an_ability") && !th::by_token(0), "an unknown name or token finds nothing");
 }
 
-GK_TEST(105, "threats: the rows read as the game's data says") {
+GK_SIM_TEST(105, "threats: the rows read as the game's data says") {
     // Wraith's Telekinesis: on the hero picked as the cast starts, when its
     // 0.45 s delay ends (the server's code; its data's tracking projectile is
     // the trail), 10 m, a stun; invulnerability stops it.

@@ -150,6 +150,11 @@ def heroes(heroes_vdata: str) -> list[tuple[str, str]]:
     return out
 
 
+# NONE describes the targeting UI. These casts apply to nearby enemies
+# around the caster, while other NONE casts follow a direction.
+CASTER_CIRCLES = frozenset({"ability_intimidate", "synth_affliction"})
+
+
 def build_kit(heroes_vdata: str, abilities_vdata: str, hero_names: dict, ability_names: dict):
     abilities = roots(abilities_vdata)
     with_icon = {k for k, b in abilities.items() if image_path(scalar(b, "m_strAbilityImage"))}
@@ -169,10 +174,10 @@ def build_kit(heroes_vdata: str, abilities_vdata: str, hero_names: dict, ability
             aim = "Unit"
         elif loc in ("GROUND", "MINIMAP_GROUND"):
             aim = "Ground"
-        elif loc == "NONE":
+        elif loc == "NONE" and a not in CASTER_CIRCLES:
             aim = "Direction"
         else:
-            aim = "Self"     # SELF, DEPLOYED_OBJECT, CUSTOM, or not stated
+            aim = "Self"     # Caster area, deployed object, custom or not stated
         flags = [f for f, on in (("Channelled", "CHANNELLED" in bits), ("Toggle", "TOGGLE" in act),
                                  ("Movement", "MOVEMENT" in bits), ("Place", act == "PRESS")) if on]
         return dict(id=a, slot=slot, form=form, name=ability_names.get(a, ""), aim=aim, flags=flags,

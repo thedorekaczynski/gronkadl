@@ -9,15 +9,8 @@ namespace {
 bool finite(V3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
 int samples_for(double seconds, float tick) {
-    const int n = (int)std::ceil(seconds / tick) + 1;
-    return std::clamp(n, 2, Track::kMax);
-}
-
-// A straight line at constant velocity.
-void straight(V3 p, V3 v, double seconds, float tick, Track& out) {
-    out.dt = tick;
-    out.n = samples_for(seconds, tick);
-    for (int i = 0; i < out.n; ++i) out.p[i] = p + v * (tick * i);
+    if (!(seconds > 0 && tick > 0) || !std::isfinite(seconds) || !std::isfinite(tick)) return 0;
+    return int(std::clamp(std::ceil(seconds / tick), 1., double(Track::kMax - 1))) + 1;
 }
 
 } // namespace
@@ -34,7 +27,9 @@ game::motion::Rules live_rules() {
 
 bool forecast(const game::Hero& h, V3 point, double seconds, const game::motion::Rules& r, Track& out) {
     out = {};
-    if (!finite(h.velocity) || !finite(point) || !(seconds > 0)) return false;
+    const int n = samples_for(seconds, r.tick);
+    if (!n || !finite(h.origin) || !finite(h.velocity) || !finite(point) ||
+        (h.has_floor && !std::isfinite(h.floor)) || !std::isfinite(h.gravity_scale)) return false;
     game::motion::Pawn p;
     p.pos = h.origin;
     p.vel = h.velocity;
@@ -49,25 +44,32 @@ bool forecast(const game::Hero& h, V3 point, double seconds, const game::motion:
     }
     const V3 lift = point - h.origin;
     out.dt = r.tick;
-    out.n = samples_for(seconds, r.tick);
     out.p[0] = point;
-    for (int i = 1; i < out.n; ++i) {
+    for (int i = 1; i < n; ++i) {
         game::motion::step(p, r);
         out.p[i] = p.pos + lift;
+        if (!finite(out.p[i])) { out = {}; return false; }
     }
+    out.n = n;
     return true;
 }
 
 bool forecast(const game::World& w, const Target& t, double seconds, const game::motion::Rules& r, Track& out) {
     out = {};
     if (t.kind == Kind::Hero) {
-        if (t.index < 0 || t.index >= w.heroes) return false;
+        if (t.index < 0 || t.index >= w.heroes || t.index >= game::kMaxHeroes) return false;
         return forecast(w.hero[t.index], t.point, seconds, r, out);
     }
-    if (t.index < 0 || t.index >= w.units) return false;
+    if (t.index < 0 || t.index >= w.units || t.index >= game::kMaxUnits) return false;
+    const int n = samples_for(seconds, r.tick);
     const V3 v = t.kind == Kind::Trooper ? w.unit[t.index].velocity : V3{};
-    if (!finite(v)) return false;
-    straight(t.point, v, seconds, r.tick, out);
+    if (!n || !finite(t.point) || !finite(v)) return false;
+    out.dt = r.tick;
+    for (int i = 0; i < n; ++i) {
+        out.p[i] = t.point + v * (r.tick * i);
+        if (!finite(out.p[i])) { out = {}; return false; }
+    }
+    out.n = n;
     return true;
 }
 

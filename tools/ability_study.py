@@ -46,17 +46,22 @@ def localization(path: Path) -> dict[str, str]:
     """"key" "text" pairs, with escaped quotes inside the text; first one wins."""
     out: dict[str, str] = {}
     text = path.read_text(encoding="utf-8-sig")
-    for k, v in re.findall(r'^\s*"([^"\n]+)"\s+"((?:[^"\\\n]|\\.)*)"', text, re.M):
+    for k, v in re.findall(r'^[ \t]*"([^"\n]+)"[ \t]*"((?:[^"\\\n]|\\.)*)"', text, re.M):
         out.setdefault(k, v)
     return out
 
 
 def clean(s: str) -> str:
+    def attribute(match):
+        name = match[1].removesuffix("Icon")
+        return " " + re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name) + " "
+
     s = re.sub(r"<br\s*/?>", " ", s)
     s = re.sub(r"<[^>]+>", "", s)
     s = re.sub(r"\{g:citadel_binding:'(\w+)'\}", r" [\1] ", s)
+    s = re.sub(r"\{g:citadel_inline_attribute:'(\w+)'\}", attribute, s)
     s = s.replace('\\"', '"')
-    return re.sub(r"\s+", " ", s).strip()
+    return re.sub(r"\s+([,.!?)])", r"\1", re.sub(r"\s+", " ", s)).strip()
 
 
 def substitute(text: str, values: dict[str, str], hero: str) -> str:
@@ -67,7 +72,7 @@ def substitute(text: str, values: dict[str, str], hero: str) -> str:
         if not value:
             return f"`{name}?`"
         # The localization may supply the same unit as the data, e.g. 13m + m.
-        unit = re.match(r"(m|s|%)(?![A-Za-z])", text[m.end():])
+        unit = re.match(r" *(m|s|%)(?![A-Za-z])", text[m.end():])
         if unit and value.endswith(unit[1]):
             value = value[:-1]
         return value
@@ -196,13 +201,31 @@ def motion(b: dict) -> list[tuple[str, str]]:
     return out
 
 
+def descriptions(ident: str, record: dict, loc: dict) -> list[str]:
+    """Follow the tooltip's ordered sections, including alternate casts and forms."""
+    tooltip = record.get("m_AbilityTooltipDetails") or {}
+    keys = []
+    for section in tooltip.get("m_vecAbilityInfoSections") or []:
+        key = (section.get("m_strLocString") or "").removeprefix("#")
+        if key and key in loc and not re.search(r"_t\d+_", key):
+            keys.append(key)
+    default = ident + "_desc"
+    if default not in keys and default in loc:
+        keys.insert(0, default)
+    sections = [clean(loc[key]) for key in keys if loc[key]]
+    if ident == "ability_vampirebat_steallife":
+        # Keep Rake's action and scaling without the cosmetic weapon name.
+        sections = [re.sub(r"\bSlash with your \w+, dealing\b", "Slash enemies, dealing", s)
+                    for s in sections]
+    return list(dict.fromkeys(sections))
+
+
 def sheet(a: dict, b: dict, loc: dict, hero: str) -> str:
     props = b.get("m_mapAbilityProperties", {}) or {}
     lines = [f"### {a['slot'] + 1}. {a['name']} (`{a['id']}`)" + (f", form {a['form']}" if a["form"] else ""), ""]
 
-    desc = loc.get(a["id"] + "_desc", "")
-    if desc:
-        lines += ["> " + fill(clean(desc), props, hero), ""]
+    for desc in descriptions(a["id"], b, loc):
+        lines += ["> " + fill(desc, props, hero), ""]
     tiers = b.get("m_vecAbilityUpgrades") or []
     for t in range(1, max(3, len(tiers)) + 1):
         d = loc.get(f"{a['id']}_t{t}_desc")
@@ -322,6 +345,16 @@ def export(game: Path) -> None:
         (DATA / name).write_bytes((game / rel).read_bytes())
 
 
+def read_data():
+    """Use the same roster, forms, identifiers and source values for every report."""
+    abilities_text = (DATA / "abilities.vdata").read_text(encoding="utf-8-sig")
+    heroes_text = (DATA / "heroes.vdata").read_text(encoding="utf-8-sig")
+    loc = localization(DATA / "citadel_heroes_english.txt")
+    hero_names = game_art.tokens(DATA / "citadel_gc_hero_names_english.txt")
+    kit = game_art.build_kit(heroes_text, abilities_text, hero_names, loc)
+    return kit, KV3.parse(abilities_text), loc
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--game", default=None, help="the Deadlock folder (default: found through Steam)")
@@ -330,12 +363,7 @@ def main() -> int:
     a = ap.parse_args()
     if a.export:
         export(source2.game_arg(a.game))
-    abilities_text = (DATA / "abilities.vdata").read_text(encoding="utf-8-sig")
-    heroes_text = (DATA / "heroes.vdata").read_text(encoding="utf-8-sig")
-    loc = localization(DATA / "citadel_heroes_english.txt")
-    hero_names = game_art.tokens(DATA / "citadel_gc_hero_names_english.txt")
-    kit = game_art.build_kit(heroes_text, abilities_text, hero_names, loc)
-    abilities = KV3.parse(abilities_text)
+    kit, abilities, loc = read_data()
     n = write(kit, abilities, loc, check=a.check)
     print(f"{len(kit)} heroes, {n} abilities -> {OUT.relative_to(ROOT)}")
     return 0

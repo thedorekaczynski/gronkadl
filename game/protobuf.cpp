@@ -118,7 +118,8 @@ bool vec(const Field& f, V3& out) {
     Reader r(f.data, f.size);
     Field c;
     while (r.next(c)) {
-        if (c.wire != Wire::I32) continue;
+        if (c.number > 3) continue;
+        if (c.wire != Wire::I32) return false;
         if (c.number == 1) v.x = c.f32();
         else if (c.number == 2) v.y = c.f32();
         else if (c.number == 3) v.z = c.f32();

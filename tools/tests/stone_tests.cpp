@@ -107,7 +107,7 @@ Flight fly(const Model& model, V3 start, V3 tv, float yaw, float seconds, float 
 
 } // namespace
 
-GK_TEST(88, "stone form: lands on a standing target, under every flight model") {
+GK_SIM_TEST(88, "stone form: lands on a standing target, under every flight model") {
     for (const Model& m : kModels) {
         const Flight still = fly(m, {300, 0, 0}, {}, 0, 2.5f);
         check(still.ok && still.end < 10, "a standing target 300 u away: over them by the end", "%s: %.1f u away", m.name,
@@ -119,7 +119,7 @@ GK_TEST(88, "stone form: lands on a standing target, under every flight model") 
     }
 }
 
-GK_TEST(88, "stone form: stays on runners") {
+GK_SIM_TEST(88, "stone form: stays on runners") {
     // Her speed is 315 u/s; a hero runs at about 250 u/s (6.3 m/s).
     for (const Model& m : kModels) {
         // Read late, she trails a runner by about what the delay hides.
@@ -150,14 +150,14 @@ GK_TEST(88, "stone form: stays on runners") {
     }
 }
 
-GK_TEST(88, "stone form: the camera's facing doesn't change where she goes") {
+GK_SIM_TEST(88, "stone form: the camera's facing doesn't change where she goes") {
     for (float yaw : {0.f, 90.f, 180.f, -135.f, 300.f}) {
         const Flight f = fly(kModels[1], {250, 100, 0}, {0, 250, 0}, yaw, 3.5f);
         check(f.ok && f.end < 10, "facing anywhere, she lands", "yaw %.0f: %.1f u away", yaw, f.end);
     }
 }
 
-GK_TEST(88, "stone form: her response to the stick is measured") {
+GK_SIM_TEST(88, "stone form: her response to the stick is measured") {
     // At once she gets all of what she's asked; accelerating at 1600 u/s²
     // from rest toward 315 u/s, 25 u/s a tick of 315: about 0.08.
     for (int i = 0; i < 2; ++i) {
@@ -174,7 +174,7 @@ GK_TEST(88, "stone form: her response to the stick is measured") {
     }
 }
 
-GK_TEST(88, "stone form: the intercept is where they meet") {
+GK_SIM_TEST(88, "stone form: the intercept is where they meet") {
     const float t = intercept_time(300, 0, 0, 0, 300);
     check(std::fabs(t - 1) < 1e-4f, "standing 300 u away at 300 u/s: one second", "%.4f", t);
     const float u = intercept_time(250, 100, 0, 250, 315);
@@ -184,7 +184,7 @@ GK_TEST(88, "stone form: the intercept is where they meet") {
     check(intercept_time(100, 0, 400, 0, 300) < 0, "one faster and running away can't be met");
 }
 
-GK_TEST(88, "stone form: the move stays within its speed") {
+GK_SIM_TEST(88, "stone form: the move stays within its speed") {
     StoneMove m;
     StoneTrack tr;
     const bool ok = stone_move({}, {}, {5000, 5000, 0}, {}, 37, kStoneSpeedBase, .25f, .65f, tr, m);

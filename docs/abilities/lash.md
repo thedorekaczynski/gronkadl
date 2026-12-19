@@ -115,7 +115,7 @@ _Not studied yet._
 
 ### 3. Flog (`ability_lash_flog`)
 
-> Strike enemies in front of you with your whip, {g:citadel_inline_attribute:'Healing'} for a portion of the damage dealt.
+> Strike enemies in front of you with your whip, Healing for a portion of the damage dealt.
 
 - T1: Apply -28% Move speed for 3s
 - T2: Apply -30% Fire Rate -16.0s Cooldown
@@ -223,6 +223,37 @@ Modifiers:
 - `modifier_lash_grapple_target` (m_TargetModifier)
 
 <!-- study:citadel_ability_lash_ultimate -->
+**Stages.** Death Slam contains the search, lock, lift, throw and landing.
+Grapple, Ground Strike and Flog are separate casts. The 20 m search checks
+horizontal range and scales with ability radius. Tier 3 adds 6 m. The
+14 m throw distance and 6 m landing radius have their own scaling.
+The caster can end the search early. A candidate can also leave sight or
+range before the grab. The 0.7 s lock time is the time to build a stack,
+not a promise that every target will be lifted at that instant.
+
+**Recorded timing.** In four replays at 64 ticks per second, all 29 cast
+delay sounds preceded the channel sound by 20 ticks. The ability-use
+message coincided with the channel sound. Treat that tick as the start of
+the search. Adding the cast delay to that message would count it twice.
+
+| From | To | Paired casts | Elapsed ticks, min / median / max |
+|---|---|---:|---:|
+| Search | Grab | 23 | 45 / 59 / 100 |
+| Grab | Throw | 22 | 64 / 64 / 64 |
+| Throw | First impact on a victim identified at grab | 21 | 14 / 41 / 82 |
+
+Five casts had a miss sound. One had neither a grab nor a miss sound.
+One grab had no recorded throw. A grab is a caster event and can cover
+several victims. The recordings contained no separate per-victim lock
+sound. An impact sound matched 34 of 38 damage reports by victim and tick.
+The landing can also damage someone who was never lifted.
+
+**Protection.** The [Counterspell reference](https://deadlock.wiki/Counter_spell)
+describes blocking the pull. The 55 ticks between the earliest and latest
+observed grabs exceed the item's 0.8 s base window. No Counterspell proc
+coincided with a grab in this sample. These measurements do not establish
+a reliable parry time or a successful ordinary melee parry.
+
 **Cast check.** `CCitadel_Ability_Lash_Ultimate` refuses it while rooted (IMMOBILIZED), then runs the common check.
 
 <!-- /study -->

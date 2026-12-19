@@ -10,6 +10,7 @@
 #include "platform/events.h"
 #include "platform/probe.h"
 #include <cmath>
+#include <limits>
 #include <mutex>
 
 namespace gk::game::net {
@@ -18,10 +19,24 @@ Clock from(const Sample* s, int n, double window) {
     Clock c;
     if (!s || n <= 0) { c.why = "no commands yet"; return c; }
     const Sample& last = s[n - 1];
+    if (!(window >= 0 && last.at >= 0) || !std::isfinite(window) || !std::isfinite(last.at) ||
+        last.tick <= 0 || !last.number) {
+        c.why = "invalid command clock";
+        return c;
+    }
+    // Rate, lead and acknowledgements must belong to the same sequence.
+    // A restart can leave older entries in the ring until it fills again.
+    int first = n - 1;
+    while (first > 0) {
+        const Sample& prev = s[first - 1];
+        if (!(prev.at >= 0 && prev.at <= s[first].at) || last.at - prev.at > window ||
+            !prev.number || prev.number > s[first].number || prev.tick <= 0 || prev.tick > s[first].tick) break;
+        --first;
+    }
     c.tick = last.tick;
     // The tick length: simulation time over the tick base, a whole rate.
     int rate = 0;
-    for (int i = n - 1; i >= 0 && !rate; --i)
+    for (int i = n - 1; i >= first && !rate; --i)
         if (s[i].tick_base > 0 && s[i].sim > 0 && std::isfinite(s[i].sim)) {
             const double r = std::round(s[i].tick_base / (double)s[i].sim);
             if (r >= 10 && r <= 256 && std::fabs(s[i].tick_base / (double)s[i].sim - r) < .05) rate = (int)r;
@@ -29,18 +44,18 @@ Clock from(const Sample* s, int n, double window) {
     if (!rate) { c.why = "the tick length can't be read"; return c; }
     c.interval = 1.f / rate;
     int lead = -1, flight = -1;
-    for (int i = n - 1; i >= 0; --i) {
-        if (last.at - s[i].at > window) break;
+    for (int i = n - 1; i >= first; --i) {
         if (s[i].tick_base > 0 && s[i].tick > 0) {
             const int d = s[i].tick_base - s[i].tick;
             if (d >= 0 && d <= rate) lead = d > lead ? d : lead;
         }
         if (s[i].acked && s[i].number >= s[i].acked) {
-            const int d = (int)(s[i].number - s[i].acked);
-            if (d <= rate) flight = d > flight ? d : flight;
+            const uint32_t d = s[i].number - s[i].acked;
+            if (d <= uint32_t(rate) && int(d) > flight) flight = int(d);
         }
     }
     if (lead < 0) { c.why = "the tick base can't be read"; return c; }
+    if (c.tick > std::numeric_limits<int>::max() - lead) { c.why = "command tick overflow"; return c; }
     if (flight < 0) { c.why = "the server's newest command can't be read"; return c; }
     c.lead = lead;
     c.in_flight = flight;

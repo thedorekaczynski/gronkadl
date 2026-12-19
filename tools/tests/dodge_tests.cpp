@@ -5,6 +5,7 @@
 #include "features/combat/threats.h"
 #include "features/combat/sidestep.h"
 #include "features/combat/sweep.h"
+#include "game/kit.h"
 #include "tools/tests/test.h"
 #include <cmath>
 
@@ -15,7 +16,7 @@ namespace co = gk::combat::counter;
 namespace T = gk::game::threats;
 
 namespace {
-GK_TEST(110, "dodge: grazing contact and a stationary segment") {
+GK_SIM_TEST(110, "dodge: grazing contact and a stationary segment") {
     combat::incoming::Body body{};
     body.radius = 16;
     body.high = 72;
@@ -58,7 +59,7 @@ const T::Threat& row(const char* id) {
 bool about(float a, float b, float tol) { return std::fabs(a - b) <= tol; }
 } // namespace
 
-GK_TEST(106, "threats: tracked items follow a strafing target without a tracking timeout") {
+GK_SIM_TEST(106, "threats: tracked items follow a strafing target without a tracking timeout") {
     const char* ids[] = {"upgrade_glitch", "upgrade_withering_whip", "upgrade_greater_withering_whip",
                          "upgrade_containment", "upgrade_focus_lens", "upgrade_rupture", "upgrade_spirit_sap"};
     for (const char* id : ids) {
@@ -100,7 +101,7 @@ GK_TEST(106, "threats: tracked items follow a strafing target without a tracking
     }
 }
 
-GK_TEST(106, "threats: continuous contact and finite tracking") {
+GK_SIM_TEST(106, "threats: continuous contact and finite tracking") {
     const auto& t = row("ability_sleep_dagger");
     th::Danger d;
     th::Flying f;
@@ -127,7 +128,7 @@ GK_TEST(106, "threats: continuous contact and finite tracking") {
     check(th::from_projectile(nullptr, f, crossing, d) && !d.line, "longer tracking reaches the moving target");
 }
 
-GK_TEST(106, "threats: Telekinesis lifts the hero Wraith picked, as its delay ends") {
+GK_SIM_TEST(106, "threats: Telekinesis lifts the hero Wraith picked, as its delay ends") {
     const T::Threat& lift = row("citadel_ability_psychic_lift");
     check(lift.delivery == T::Delivery::Unit, "the row is there");
     th::Danger d;
@@ -162,14 +163,14 @@ GK_TEST(106, "threats: Telekinesis lifts the hero Wraith picked, as its delay en
     check(!th::from_cast(lift, caster(), {.45f, 1.25f}, victim({600, 0, 0}), d), "out of reach: nothing");
 }
 
-GK_TEST(106, "threats: Knockdown's stun lands 2 s after the cast") {
+GK_SIM_TEST(106, "threats: Knockdown's stun lands 2 s after the cast") {
     const T::Threat& knock = row("upgrade_target_stun");
     th::Danger d;
     check(th::from_cast(knock, caster(), {.1f, 0}, victim({1200, 0, 0}), d), "picked within 45 m");
     check(about(d.earliest, 2.1f, .001f), "the cast delay, then its stun delay", "%.3f s", d.earliest);
 }
 
-GK_TEST(106, "threats: a straight shot misses a hero strafing out of its line") {
+GK_SIM_TEST(106, "threats: a straight shot misses a hero strafing out of its line") {
     T::Threat shot = row("citadel_ability_hook");
     shot.delivery = T::Delivery::Projectile;
     shot.speed = 1200;
@@ -181,7 +182,7 @@ GK_TEST(106, "threats: a straight shot misses a hero strafing out of its line") 
     check(!th::from_cast(shot, caster(), {.2f, 0}, victim({900, 0, 0}, {0, 350, 0}), d), "strafing at 350 u/s: miss");
 }
 
-GK_TEST(106, "threats: Death Slam locks after its lock time, and keeps trying for its channel") {
+GK_SIM_TEST(106, "threats: Death Slam locks after its lock time, and keeps trying for its channel") {
     const T::Threat& slam = row("citadel_ability_lash_ultimate");
     th::Danger d;
     check(th::from_cast(slam, caster(), {.3f, 2.3f}, victim({500, 100, 0}), d), "in front within 20 m");
@@ -190,7 +191,42 @@ GK_TEST(106, "threats: Death Slam locks after its lock time, and keeps trying fo
     check(!th::from_cast(slam, caster({-1, 0, 0}), {.3f, 2.3f}, victim({500, 0, 0}), d), "behind Lash: no lock");
 }
 
-GK_TEST(106, "threats: Seismic Impact around Abrams, Bullet Dance through invulnerability") {
+GK_SIM_TEST(106, "threats: Scorn and Affliction pulse around the caster at the end of their own delays") {
+    constexpr float metre = 39.37f;
+    const struct { const char* id; float delay; } effects[] = {
+        {"ability_intimidate", .2f}, {"synth_affliction", .6f},
+    };
+    for (const auto& effect : effects) {
+        const auto& t = row(effect.id);
+        const auto* kit = game::kit::ability(effect.id);
+        check(kit && kit->aim == game::kit::Aim::Self && t.delivery == T::Delivery::Around,
+              "self-centred, no directional selection", "%s", effect.id);
+        check(about(t.radius, 9 * metre, .1f) && about(t.delay, effect.delay, .0001f) &&
+              t.after == 0 && t.channel == 0, "one application, distinct from subsequent ticks", "%s", effect.id);
+        auto c = caster();
+        c.feet = {215, -387, 42};
+        c.eye = c.feet + V3{0, 0, 64};
+        th::Danger d;
+        auto contact = [&](float x, float y, float speed = 0) {
+            const auto v = victim(c.feet + V3{x * metre, y * metre, 0}, {speed * metre, 0, 0});
+            return th::from_cast(t, c, {t.delay, t.channel}, v, d);
+        };
+        int failures = 0;
+        for (int i = 0; i < 16; ++i) {
+            const float angle = i * .3926990817f;
+            c.aim = {std::cos(angle), std::sin(angle), 0};
+            if (!contact(-8, 0) || !contact(0, -8) || !contact(0, 8) || !contact(8, 0) ||
+                !about(d.earliest, effect.delay, .0001f) || d.earliest != d.latest ||
+                contact(8, 7) || contact(0, 10) || contact(-10, 0)) ++failures;
+        }
+        check(failures == 0, "turning leaves the circular footprint unchanged", "%s", effect.id);
+        const bool longer = effect.delay > .4f;
+        check(contact(7.9f, 0, 4) == !longer, "walking out during the longer windup", "%s", effect.id);
+        check(contact(10.9f, 0, -4) == longer, "walking in during the longer windup", "%s", effect.id);
+    }
+}
+
+GK_SIM_TEST(106, "threats: Seismic Impact around Abrams, Bullet Dance through invulnerability") {
     const T::Threat& leap = row("citadel_ability_bull_leap");
     th::Danger d;
     check(th::from_cast(leap, caster(), {.1f, 0}, victim({0, 300, 0}), d), "within its radius");
@@ -200,7 +236,7 @@ GK_TEST(106, "threats: Seismic Impact around Abrams, Bullet Dance through invuln
           "Bullet Dance lands, and invulnerability doesn't stop it");
 }
 
-GK_TEST(106, "threats: a projectile already flying, straight and homing") {
+GK_SIM_TEST(106, "threats: a projectile already flying, straight and homing") {
     th::Flying f;
     f.at = {0, 0, 40};
     f.velocity = {1500, 0, 0};
@@ -218,7 +254,7 @@ GK_TEST(106, "threats: a projectile already flying, straight and homing") {
           "homing: follows the strafe");
 }
 
-GK_TEST(106, "threats: an ability bullet the server said was fired, aged from when it arrived") {
+GK_SIM_TEST(106, "threats: an ability bullet the server said was fired, aged from when it arrived") {
     const T::Threat* dagger = T::by_id("ability_sleep_dagger");
     if (!dagger) return skip("the table lacks Sleep Dagger");
     game::fired::Shot s;
@@ -254,7 +290,7 @@ GK_TEST(106, "threats: an ability bullet the server said was fired, aged from wh
     check(!th::from_shot(dagger, s, 0, victim({1000, 0, 0}), d), "a gun's bullet: not an ability's");
 }
 
-GK_TEST(106, "counter: the rule, then each one set apart from it") {
+GK_SIM_TEST(106, "counter: the rule, then each one set apart from it") {
     const T::Threat* dagger = T::by_id("ability_sleep_dagger");
     const T::Threat* sap = T::by_id("upgrade_spirit_sap");
     const T::Threat* dance = T::by_id("ability_bullet_flurry");
@@ -273,7 +309,7 @@ GK_TEST(106, "counter: the rule, then each one set apart from it") {
     check(co::stoppable(*sap) && !co::stoppable(*dance), "what invulnerability can stop");
 }
 
-GK_TEST(106, "counter: Stone Form's cover goes up just before the hit, never after") {
+GK_SIM_TEST(106, "counter: Stone Form's cover goes up just before the hit, never after") {
     const T::Threat* lift = T::by_id("citadel_ability_psychic_lift");
     const T::Threat* dance = T::by_id("ability_bullet_flurry");
     const T::Threat* slam = T::by_id("citadel_ability_lash_ultimate");

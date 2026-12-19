@@ -216,7 +216,7 @@ icon flips it, and Reset goes back to that.
 
 ### 4. Air Drop (`citadel_ability_tengu_airlift`)
 
-> Grab an ally and take flight with them. Drop your ally to cause an explosion, dealing {g:citadel_inline_attribute:'SpiritDamage'}. You and your ally gain increased Outgoing Damage when flying ends. Cooldown reduced by 30% when used on allies. Taking damage briefly disables using the ability. While lifted, your ally cannot attack and deals -20% damage.
+> Grab an ally and take flight with them. Drop your ally to cause an explosion, dealing Spirit Damage. You and your ally gain increased Outgoing Damage when flying ends. Cooldown reduced by 30% when used on allies. Taking damage briefly disables using the ability. While lifted, your ally cannot attack and deals -20% damage.
 
 - T1: +32% Slow for 3s on enemies hit
 - T2: On Fly End : 300 Barrier to Ivy and ally that scales with Spirit

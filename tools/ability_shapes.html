@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ability reference</title>
+<style>
+:root { color-scheme:light dark; font:14px/1.5 var(--font-sans, system-ui, sans-serif);
+  color:var(--foreground, CanvasText); --line:var(--border,light-dark(#d9dee5,#393f48));
+  --sub:var(--muted-foreground,light-dark(#555f6d,#b2bac6));
+  --mark:var(--chart-2,light-dark(#08665b,#80e3cc));
+  --tint:color-mix(in srgb,var(--mark) 10%,transparent); --round:var(--radius,10px) }
+* { box-sizing:border-box }
+body { margin:0 }
+main { max-width:970px; margin:auto }
+label,summary,.eyebrow { font-weight:600 }
+.controls { display:grid; gap:12px; grid-template-columns:1fr 1.4fr }
+select,button,input { font:inherit; color:inherit; padding:8px 10px; border:1px solid var(--line);
+  border-radius:8px; background:transparent; min-width:0 }
+label { display:grid; gap:5px; min-width:0; color:var(--sub); font-size:12px }
+select,input { color:var(--foreground, CanvasText); font-size:14px; font-weight:500; width:100% }
+option { color:CanvasText; background:Canvas }
+button,select,summary { cursor:pointer }
+button:hover,summary:hover { color:var(--mark) }
+button[aria-pressed=true] { background:var(--tint); color:var(--mark); border-color:var(--mark);font-weight:650 }
+button { padding:5px 11px; font-size:13px; min-width:40px }
+button:focus-visible,summary:focus-visible,select:focus-visible,input:focus-visible { outline:2px solid var(--mark); outline-offset:2px }
+.head { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;
+  margin:21px 0 10px; border-top:1px solid var(--line); padding-top:17px }
+.eyebrow { color:var(--mark); font-size:12px; letter-spacing:.025em }
+h1 { font-size:23px; line-height:1.25; margin:2px 0 0; letter-spacing:-.025em }
+.tiers,.stages { display:flex; align-items:center; flex-wrap:wrap; gap:5px }
+.stages { margin:16px 0 12px; gap:9px; padding:12px 14px; border-radius:var(--round); background:var(--tint);
+  color:var(--mark); font-weight:600; font-size:13px }
+.stages span:not(:last-child)::after { content:'›'; font-weight:400; margin-left:9px; opacity:.7 }
+.sub,p,footer { color:var(--sub); font-size:13px; margin:8px 0 12px }
+.sub { margin:2px 0 12px }
+footer { padding:12px 0; border-top:1px solid var(--line) }
+table { width:100%; border-collapse:collapse; font-size:13px; table-layout:fixed }
+td,th { text-align:left; vertical-align:top; padding:9px 8px 9px 0; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
+td:last-child,th:last-child { padding-right:0; width:40%; color:var(--sub) }
+th { font-weight:550; color:var(--sub); font-size:12px }
+th:first-child { width:39% }
+td:nth-child(2) { font-variant-numeric:tabular-nums; font-weight:600 }
+.changed { color:var(--mark) }
+small { display:block; color:var(--sub); font-size:11px; font-weight:400 }
+details { margin:12px 0 }
+summary { padding:5px 0; font-size:13px }
+details label { margin:6px 0 }
+.travel th:first-child { width:62% }
+.travel td:last-child { color:inherit }
+#recorded,#probes { padding:14px 16px; border:1px solid var(--line); border-radius:var(--round); margin:15px 0 }
+#recorded p,#probes p { margin:7px 0 0; font-size:12px }
+#probes .diff td { color:var(--warning-foreground,light-dark(#944500,#edbc74));font-weight:600 }
+#probes th:first-child { width:40% }
+#probes th:last-child,#probes td:last-child { width:32% }
+.pair { display:grid; grid-template-columns:1fr 1.3fr 125px; gap:10px; align-items:center; margin:9px 0; font-size:13px }
+.pair b { text-align:right; font-weight:550; font-variant-numeric:tabular-nums }
+.track { position:relative; height:6px; background:var(--line);border-radius:6px }
+.track i,.track span { position:absolute; height:6px; background:var(--mark); border-radius:6px }
+.track i { width:10px; height:10px; top:-2px; transform:translateX(-50%); box-shadow:0 0 0 2px var(--card,Canvas) }
+.track .range { left:0; background:color-mix(in srgb,var(--mark) 50%,transparent) }
+#items label { max-width:320px }
+#movement { margin:12px 0 20px }
+#movement .pair { grid-template-columns:1fr 1.1fr minmax(76px,auto) }
+#movement .pair b { min-width:78px }
+[hidden] { display:none!important }
+@media(max-width:480px) {
+  .controls { grid-template-columns:1fr; gap:8px }
+  h1 { font-size:21px }
+  .head { margin-top:14px; padding-top:12px }
+  .stages { gap:6px; font-size:12px }
+  td,th { font-size:12px; padding-top:8px; padding-bottom:8px }
+  td:last-child,th:last-child { width:36% }
+  .pair,#movement .pair { grid-template-columns:1fr auto; gap:4px }
+  .track { grid-row:2; grid-column:span 2 }
+}
+</style>
+</head>
+<body>
+<main>
+<div class="controls">
+  <label>Hero<select id="hero"></select></label>
+  <label>Ability<select id="ability"></select></label>
+</div>
+<div class="head">
+  <div aria-live="polite"><div class="eyebrow" id="shape"></div><h1 id="name"></h1></div>
+  <div class="tiers" role="group" aria-label="Upgrade tier" id="tiers"></div>
+</div>
+<div class="stages" id="stages" aria-label="Stages"></div>
+<p id="note"></p>
+<section id="recorded" hidden aria-label="Recorded intervals"></section>
+<section id="probes" hidden aria-label="Geometry samples"></section>
+<details id="movement" hidden>
+  <summary>Movement error after release</summary>
+  <div id="errors"></div>
+</details>
+<div id="key"></div>
+<details id="travel"><summary>Travel records</summary>
+  <p>Weapon and projectile records can describe separate effects. A value here does not confirm that it applies to every phase.</p>
+  <div id="motion"></div>
+</details>
+<details id="all"><summary id="count">All properties</summary>
+  <label>Filter properties<input type="search" id="query" autocomplete="off" placeholder="Range, duration, speed…"></label>
+  <div id="values"></div>
+</details>
+<details id="items">
+  <summary>Conditional item effects</summary>
+  <label>Item<select id="item"></select></label>
+  <p id="condition"></p>
+  <div id="modifiers"></div>
+</details>
+<details id="checks" hidden>
+  <summary>Simulation coverage</summary>
+  <div id="coverage"></div>
+</details>
+<footer id="footer"></footer>
+</main>
+<script id="data" type="application/json">/*ABILITY_DATA*/</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const {rows,items,clock,units} = JSON.parse(byId("data").textContent);
+const heroes = [...new Set(rows.map(r=>r.hero))];
+let tier = 0, current;
+function create(tag, text) {
+  const e = document.createElement(tag);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function label(value) {
+  const labels = {TimeToGainLockonStack:"Time to lock",LosingLockGraceTime:"Lock grace period",
+    DamageHealMult:"Healing multiplier vs heroes",DamageHealMultNonHero:"Healing multiplier vs other targets",
+    LockonConeAngle:"Lock cone angle",TechRangeMultiplierBuff:"Ability range",TechRadiusMultiplierBuff:"Ability radius",
+    BonusAbilityDurationPercent:"Bonus duration",AmmoReloadPercent:"Ammo restored",SpellParryDuration:"Spell parry window"};
+  return labels[value] || value.replace(/^Ability(?=[A-Z])/, "").replace(/([a-z0-9])([A-Z])/g,"$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g,"$1 $2").replace(/Lockon/g,"Lock-on").replace(/ Pct$/," (%)");
+}
+function scaleName(value) {
+  return value.replace(/^scales with /,"")
+    .replace(/\bE([A-Z]\w+)/g,(_,word)=>word.replace(/^Tech/,"Ability").replace(/([a-z])([A-Z])/g,"$1 $2"))
+    .replaceAll("_"," ").replace(/^tech /,"Ability ").replace(/^[a-z]/,s=>s.toUpperCase());
+}
+function table(headers, host, css="") {
+  const t = create("table"), head = t.createTHead().insertRow();
+  t.className = css;
+  for (const h of headers) head.append(create("th", h));
+  host.replaceChildren(t);
+  return t.createTBody();
+}
+function formatValue(k, s) {
+  if (s === null || s === "") return "Unknown";
+  if (k === "AbilityChannelTime" && Number(s) === 9999) return "Until stopped";
+  if (s.endsWith("m")) return s.slice(0,-1) + (/Speed|Velocity/.test(k) ? " m/s" : " m");
+  if (/Angle$/.test(k)) return s + "°";
+  if (Number(s) >= 0 && /Delay$|Duration$|Time$|Interval$|^AbilityCooldown$|^TimeTo(Gain|Lose)LockonStack$/.test(k)) return s + " s";
+  return s;
+}
+function properties(host, names, details=false, source=current.props, level=tier) {
+  if (!names.length) {
+    host.replaceChildren(create("p", details ? "No properties match." : "Open all properties for the source values."));
+    return;
+  }
+  const isItem=host.id==="modifiers";
+  const body = table(["Property",level ? "Tier "+level : "Base",isItem ? "Scaling and item upgrades" : "Scaling and upgrades"],host);
+  for (const k of names) {
+    const p = source[k], tr = body.insertRow();
+    const key = tr.insertCell(), val = tr.insertCell(), scaling = tr.insertCell();
+    key.textContent = label(k);
+    if (details && key.textContent !== k) key.append(create("small",k));
+    const s = p.tiers[level];
+    val.textContent = formatValue(k,s);
+    if (isItem && /MultiplierBuff$|Percent$|^BonusFireRate$/.test(k) && !s.endsWith("%"))
+      val.textContent += "%";
+    if (level && s !== p.tiers[0]) {
+      val.className = "changed";
+      val.append(create("small","Base "+formatValue(k,p.tiers[0])));
+    }
+    if (s === null && p.base) val.append(create("small","Source "+p.base));
+    scaling.textContent = scaleName(p.scaling);
+    for (const c of p.changes) {
+      const op = {EAddToBase:"", EAddToScale:"scale ", EMultiplyBase:"base factor ", EMultiplyScale:"scale factor "}[c.kind] ?? c.kind+" ";
+      const plus = c.kind.startsWith("EAdd") && !c.value.startsWith("-") ? "+" : "";
+      const change = create("div",(isItem ? "Upgrade" : "T"+c.tier)+" "+op+plus+c.value+(c.stat?" "+scaleName(c.stat):""));
+      if (level >= c.tier) change.className = "changed";
+      scaling.append(change);
+    }
+    if (!scaling.textContent) scaling.textContent = "No scale listed";
+  }
+}
+function filter() {
+  const q = byId("query").value.toLowerCase().replaceAll(" ","");
+  properties(byId("values"),Object.keys(current.props).filter(k=>k.toLowerCase().includes(q)),true);
+}
+function recorded(data,release) {
+  const box = byId("recorded");
+  box.hidden = !data && !release;
+  box.replaceChildren();
+  if (release) {
+    const r = release, seconds = ticks => (ticks/r.rate).toFixed(2)+" s";
+    const spread = (a,b,format) => a===b ? format(a) : format(a)+" to "+format(b);
+    const range = spread(r.minimum,r.maximum,x=>(x/units).toFixed(2)+" m");
+    box.append(create("strong",r.n+" recorded uses · "+r.bullets.toLocaleString("en-US")+" paired shots"));
+    box.append(create("p",r.instant+" uses had a shot on the same tick. Reported range was "+range+"."));
+    if (r.high) box.append(create("p","Time from use to first shot was "+spread(r.low,r.high,seconds)+
+      " (median "+seconds(r.mid)+"). The use message alone cannot establish the release time."));
+    if (r.extra) box.append(create("p",r.extra+" other shot groups had no paired use. Speed was not transmitted."));
+    if (r.separation.length) box.append(create("p","The widest separation per volley was "+
+      spread(...r.separation,x=>x.toFixed(1)+"°")+". This describes the shot directions. The damage boundary is unverified."));
+  }
+  if (!data) return;
+  box.append(create("strong",data.count+" recorded casts"));
+  const scale = Math.max(...data.ranges.map(d=>d.high)) * 1.05;
+  const seconds = t => (t / data.rate).toFixed(2);
+  for (const d of data.ranges) {
+    const row = create("div"), bar = create("div"), band = create("span"), dot = create("i");
+    row.className = "pair";
+    bar.className = "track";
+    const pos = t=>100*t/scale+"%";
+    band.style.left = pos(d.low);
+    band.style.width = pos(d.high-d.low);
+    dot.style.left = pos(d.mid);
+    bar.append(band,dot);
+    const text = d.high===d.low ? seconds(d.mid) : seconds(d.low)+" to "+seconds(d.high);
+    const name = create("span",d.label);
+    name.append(create("small",d.n+" pairs · median "+seconds(d.mid)+" s"));
+    row.append(name,bar,create("b",text+" s"));
+    box.append(row);
+  }
+  box.append(create("p","Dots mark medians. Bars show observed ranges at "+data.rate+" ticks/s. "+
+    data.misses+" misses, "+data.unknown+" unknown outcome. No confirmed Counterspell overlapped a grab."));
+}
+function probes(data) {
+  const box = byId("probes");
+  box.hidden = !data;
+  box.replaceChildren();
+  if (!data) return;
+  const comparable = data.filter(p=>p.reference[0]!==null);
+  const gaps = comparable.filter(p=>p.reference[0]!==p.model);
+  box.append(create("strong","Geometry · "+gaps.length+" differences in "+comparable.length+" comparable samples"));
+  box.append(create("p","Stationary samples on level ground with base values. Uncertain angles and overlaps with only the edge of the body are excluded."));
+  const more = create("details"), host = create("div");
+  more.append(create("summary","Inspect "+data.length+" samples"),host);
+  box.append(more);
+  const body = table(["Forward / left","Base model",tier ? "T"+tier+" shape" : "Base shape"],host);
+  const result = v=>v===null ? "Uncertain" : v ? "Inside" : "Outside";
+  for (const p of data) {
+    const tr = body.insertRow();
+    if (!tier && gaps.includes(p)) tr.className = "diff";
+    tr.insertCell().textContent = p.x+" m / "+p.y+" m";
+    tr.insertCell().textContent = result(p.model);
+    tr.insertCell().textContent = result(p.reference[tier]);
+  }
+}
+function errors(data) {
+  const host=byId("errors");
+  host.replaceChildren();
+  byId("movement").hidden=!data;
+  if (!data) return;
+  const names={still:"Standing",run:"Running",stop:"Stopping",reverse:"Reversing",dash:"Dashing",brake:"Braking dash"};
+  const max=Math.max(1,...data.map(d=>d.high))*1.05;
+  const metres=v=>(v/units).toFixed(2)+" m";
+  host.append(create("p","Sideways error measured "+metres(700)+" away. Each row covers seven movement change times around release and five observation ages. Dots show medians and bars reach the largest errors."));
+  for (const d of data) {
+    const line=create("div"), bar=create("div"), span=create("span"), dot=create("i");
+    line.className="pair";
+    bar.className="track";
+    bar.setAttribute("aria-hidden","true");
+    span.className="range";
+    span.style.width=(100*d.high/max)+"%";
+    dot.style.left=(100*d.mid/max)+"%";
+    bar.append(span,dot);
+    const name=create("span",names[d.motion]);
+    name.append(create("small",d.n+" trials · median "+metres(d.mid)));
+    line.append(name,bar,create("b",metres(d.high)));
+    host.append(line);
+  }
+  host.append(create("p","Synthetic motion with base weapon speeds. The result measures position error only. A change after the last observation can invalidate the forecast."));
+  if (current.id==="citadel_ability_shiv_dagger")
+    host.append(create("p","This test uses the weapon record for the knife. The separate entity speed is excluded."));
+}
+function coverage() {
+  if (!clock) return;
+  byId("checks").hidden=false;
+  const host=byId("coverage");
+  const checked=rows.filter(r=>r.probes);
+  const tests=rows.flatMap(r=>r.movement||[]).reduce((n,m)=>n+m.n,0);
+  host.append(create("p",clock.count+" packet and clock samples passed. "+clock.hits+" reached contact and "+
+    clock.passed+" were already past the test body. The movement tests covered "+tests+" cases."));
+  host.append(create("p","The base model ran at 12 locations per ability. Only "+checked.length+
+    " abilities have independent geometry checks. Select an ability below to inspect the comparison."));
+  const results=create("div");
+  host.append(results);
+  const body=table(["Ability","Compared","Differences"],results);
+  for (const entry of checked) {
+    const probes=entry.probes.filter(p=>p.reference[0]!==null);
+    const tr=body.insertRow(), b=create("button",entry.name);
+    b.addEventListener("click",()=>{
+      byId("hero").value=entry.hero;
+      tier=0;
+      choose(entry.id);
+      byId("checks").open=false;
+      byId("probes").querySelector("details").open=true;
+      byId("ability").focus();
+    });
+    tr.insertCell().append(b);
+    tr.insertCell().textContent=probes.length;
+    tr.insertCell().textContent=probes.filter(p=>p.reference[0]!==p.model).length;
+  }
+}
+function item() {
+  const selected=items[byId("item").selectedIndex];
+  byId("condition").textContent=selected.condition+" Item upgrades are independent of hero tiers. The report does not assume the effect is active.";
+  properties(byId("modifiers"),Object.keys(selected.props),false,selected.props,0);
+}
+function draw() {
+  for (const [i,b] of [...byId("tiers").children].entries()) b.setAttribute("aria-pressed", i===tier);
+  byId("shape").textContent = current.shape + (current.horizontal ? " · Horizontal range" : "");
+  byId("name").textContent = current.name;
+  byId("stages").hidden = !current.stages.length;
+  byId("stages").replaceChildren(...current.stages.map(s=>create("span",s)));
+  byId("note").textContent = current.note;
+  recorded(current.recordings,current.release);
+  probes(current.probes);
+  errors(current.movement);
+  properties(byId("key"),current.focus);
+  byId("count").textContent = "All properties ("+Object.keys(current.props).length+")";
+  filter();
+  byId("travel").hidden = !current.motion.length;
+  const body = table(["Source field","Value"],byId("motion"),"travel");
+  for (const [k,v] of current.motion) {
+    const tr = body.insertRow();
+    tr.insertCell().textContent = k;
+    tr.insertCell().textContent = v;
+  }
+}
+function pick() {
+  current = rows.find(r=>r.id===byId("ability").value);
+  byId("query").value = "";
+  byId("travel").open = byId("all").open = byId("movement").open = false;
+  draw();
+}
+function choose(id) {
+  const a = byId("ability");
+  a.replaceChildren();
+  for (const row of rows.filter(r=>r.hero===byId("hero").value))
+    a.add(new Option(row.slot+". "+row.name+(row.form ? " (form "+row.form+")" : ""),row.id));
+  if (id) a.value = id;
+  pick();
+}
+for (const h of heroes) byId("hero").add(new Option(h,h));
+for (const [i,text] of ["Base","T1","T2","T3"].entries()) {
+  const b = create("button",text);
+  b.addEventListener("click",()=>{tier=i;draw()});
+  byId("tiers").append(b);
+}
+byId("hero").addEventListener("change",()=>choose());
+byId("ability").addEventListener("change",pick);
+byId("query").addEventListener("input",filter);
+for (const entry of items) byId("item").add(new Option(entry.name));
+byId("item").addEventListener("change",item);
+item();
+coverage();
+byId("footer").textContent = heroes.length+" heroes · "+rows.length+" abilities · "+rows.filter(r=>r.stages.length).length+
+  " stage descriptions. Values include explicit base additions at the selected tier. Temporary buffs and stat scaling are excluded.";
+const initial = rows.find(r=>r.id===location.hash.slice(1)) || rows.find(r=>r.id==="citadel_ability_lash_ultimate") || rows[0];
+byId("hero").value = initial.hero;
+choose(initial.id);
+</script>
+</body>
+</html>

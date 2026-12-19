@@ -5,7 +5,7 @@
   "ability names": "bc5cbb0a7f96f7b51f3676e3213dced048aa8185624c0438ffb5277bc998b03c"
  },
  "atlas_sha256": "0da6754496c7124c0f50cd008bdcc99cfc76fd0386473ee379f9083f3eb1a3fa",
- "table_sha256": "693c0389ef09da67f5c0f225b2d36b5a5697ca7d7154ad3d7ae2edb663df6061",
+ "table_sha256": "4b02f0db9a532462abbf278d4c89757dcb7c7d8cb3d1f4af32bb9b2e503f34ce",
  "atlas": [
   1024,
   2032
@@ -192,7 +192,7 @@
   },
   "Mo & Krill": {
    "abilities": [
-    "Scorn (Direction)",
+    "Scorn (Self)",
     "Burrow (Self)",
     "Sand Blast (Direction)",
     "Combo (Unit)"
@@ -227,7 +227,7 @@
     "Barrage (Self)",
     "Flying Cloak (Projectile)",
     "Enchanter's Satchel (Direction)",
-    "Affliction (Direction)"
+    "Affliction (Self)"
    ]
   },
   "Rat King": {

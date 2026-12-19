@@ -1,6 +1,7 @@
 #include "features/abilities/cast_logic.h"
 #include "features/combat/targets.h"
 #include "game/angles.h"
+#include <cmath>
 
 namespace gk::abilities {
 
@@ -56,6 +57,13 @@ CastAct CastRequest::step(const CastIn& in) {
         stripping_ = in.key;
         return in.key ? CastAct::Hold : CastAct::Pass;
     };
+    // A discontinuity ends the old gesture. Never return a withheld key
+    // as a fresh press, or keep control of an already issued one.
+    const auto valid = [](double value) { return value >= 0 && std::isfinite(value); };
+    const bool timing = valid(in.now) && valid(in.delay) &&
+                        (in.hold_mode || phase_ == CastPhase::Casting || valid(in.timeout));
+    const bool backwards = phase_ != CastPhase::Idle && in.now < last_;
+    last_ = in.now;
     switch (phase_) {
     case CastPhase::Idle:
         if (!edge) {
@@ -66,10 +74,19 @@ CastAct CastRequest::step(const CastIn& in) {
             why_ = "pressed while it can't cast: left to the game";
             return CastAct::Pass;
         }
+        if (!timing) {
+            why_ = "invalid cast timing";
+            return CastAct::Pass;
+        }
         phase_ = CastPhase::Waiting;
         opened_ = in.now;
         [[fallthrough]];
     case CastPhase::Waiting:
+        if (!timing || backwards) {
+            phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
+            feedback_ = "Cast cancelled";
+            return held_back("invalid cast timing");
+        }
         if (in.hold_mode ? !in.key : in.now - opened_ > in.timeout) {
             phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
             feedback_ = in.hold_mode ? "Cast cancelled" : "Cast expired";
@@ -103,9 +120,9 @@ CastAct CastRequest::step(const CastIn& in) {
             why_ = "cast complete";
             return CastAct::Pass;
         }
-        if (in.lost) {
+        if (in.lost || !timing || backwards) {
             phase_ = in.key ? CastPhase::Spent : CastPhase::Idle;
-            why_ = "stopped tracking";
+            why_ = in.lost ? "stopped tracking" : "invalid cast timing";
             return CastAct::Pass;
         }
         if (!in.started && since > kNoSign) {

@@ -62,7 +62,7 @@ _Not studied yet._
 
 ### 2. Flying Slash (`citadel_ability_flying_strike`)
 
-> Throw a grappling hook to reel yourself towards an enemy, dealing{g:citadel_inline_attribute:'MeleeDamage'} and slowing the target when you arrive.
+> Throw a grappling hook to reel yourself towards an enemy, dealing Melee Damage and slowing the target when you arrive.
 
 - T2: Gain +35 Spirit Power for 6s
 - T3: Alt-Cast to Grapple allies +8m Cast Range Gains 1 extra charge

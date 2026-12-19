@@ -11,7 +11,7 @@
 using namespace gk;
 using namespace gk::test;
 
-GK_TEST(86, "properties: the VData's text values") {
+GK_SIM_TEST(86, "properties: the VData's text values") {
     float v = 0;
     // Each parsed before the check that prints v: a call's arguments may be
     // evaluated in any order.
@@ -26,7 +26,7 @@ GK_TEST(86, "properties: the VData's text values") {
     check(!game::properties::parse("", v) && !game::properties::parse("m", v), "nothing is refused");
 }
 
-GK_TEST(86, "camera: the steering step is bounded and arrives") {
+GK_SIM_TEST(86, "camera: the steering step is bounded and arrives") {
     game::camera::Steer how{.24f, 240};
     game::Angles at{0, 0};
     const game::Angles to{10, 90};
@@ -46,7 +46,7 @@ GK_TEST(86, "camera: the steering step is bounded and arrives") {
     check(wrap.yaw > 350 || wrap.yaw < 10, "turns the short way across 360", "%.2f", wrap.yaw);
 }
 
-GK_TEST(86, "lead: a cast delay meets the runner where it will be after the delay") {
+GK_SIM_TEST(86, "lead: a cast delay meets the runner where it will be after the delay") {
     game::World w;
     w.heroes = 1;
     game::Hero& h = w.hero[0];

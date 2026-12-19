@@ -159,6 +159,8 @@ _Not studied yet._
 
 > Channel an expanding storm cloud around you that damages all enemies within its radius. Enemies do not take damage when they are out of line-of-sight.
 
+> While channeling, press [Attack] to mark the targeted area to be struck with a powerful lightning bolt that knocks enemies away after a 0.25s delay. One use per cast.
+
 - T1: +55% Bullet Resist while channeling Storm Cloud
 - T2: +7s Channel Time +10m Final Radius +5m Initial Radius
 - T3: +65.0 DPS +4m Flight Speed

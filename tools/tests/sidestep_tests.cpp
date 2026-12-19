@@ -41,7 +41,7 @@ bool near(float a, float b, float eps = 1e-3f) { return std::fabs(a - b) <= eps;
 
 } // namespace
 
-GK_TEST(107, "sidestep: the eight ways, which one clears a hook, and when to press") {
+GK_SIM_TEST(107, "sidestep: the eight ways, which one clears a hook, and when to press") {
     ss::Way w[8];
     ss::ways(0, w);
     check(near(w[0].dir.x, 1) && near(w[0].dir.y, 0) && w[0].forward == 1 && w[0].left == 0, "yaw 0: forward is +x");
@@ -94,7 +94,7 @@ GK_TEST(107, "sidestep: the eight ways, which one clears a hook, and when to pre
     check(turned.clears && std::fabs(w[turned.way].dir.x) < .75f, "turned 37 degrees, still a way mostly sideways");
 }
 
-GK_TEST(108, "sidestep: two hooks at once, a dash a slow may shorten") {
+GK_SIM_TEST(108, "sidestep: two hooks at once, a dash a slow may shorten") {
     ss::Way w[8];
     ss::ways(0, w);
     const ss::Me me = standing();
@@ -133,7 +133,7 @@ GK_TEST(108, "sidestep: two hooks at once, a dash a slow may shorten") {
           "a deeper cut leaves no more room");
 }
 
-GK_TEST(109, "dash gate: the states that stop a dash, stamina and the one air dash") {
+GK_SIM_TEST(109, "dash gate: the states that stop a dash, stamina and the one air dash") {
     namespace gate = gk::dodge::gate;
     namespace st = gk::game::states;
     gate::Status s;

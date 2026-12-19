@@ -12,7 +12,7 @@ using namespace gk;
 using namespace gk::test;
 namespace items = gk::game::items;
 
-GK_TEST(104, "items: conditional bonuses keep their distinct units") {
+GK_SIM_TEST(104, "items: conditional bonuses keep their distinct units") {
     auto has = [](const char* name, const char* key, float expected) {
         const auto* item = items::by_name(name);
         float value = 0;
@@ -28,7 +28,7 @@ GK_TEST(104, "items: conditional bonuses keep their distinct units") {
           has("upgrade_quick_silver", "BonusFireRate", 10), "damage, reload and fire rate");
 }
 
-GK_TEST(104, "items: every row's id is the engine's token of its name") {
+GK_SIM_TEST(104, "items: every row's id is the engine's token of its name") {
     int rows = 0, wrong = 0, sold = 0;
     const char* first_wrong = "";
     std::set<uint32_t> ids;
@@ -46,7 +46,7 @@ GK_TEST(104, "items: every row's id is the engine's token of its name") {
     check(sold > 50, "items in the shop outside Street Brawl", "%d", sold);
 }
 
-GK_TEST(104, "items: by name and by id find the same row") {
+GK_SIM_TEST(104, "items: by name and by id find the same row") {
     const items::Item* a = items::by_name("upgrade_high_velocity_mag");
     check(a != nullptr, "High-Velocity Rounds by its name");
     if (!a) return;
@@ -62,7 +62,7 @@ GK_TEST(104, "items: by name and by id find the same row") {
     check(true, "every name in the table passes the name check");
 }
 
-GK_TEST(104, "items: each item's own numbers and the items it builds from") {
+GK_SIM_TEST(104, "items: each item's own numbers and the items it builds from") {
     const items::Item* a = items::by_name("upgrade_high_velocity_mag");
     float speed = 0;
     const bool has = a && items::property(*a, "BonusBulletSpeedPercent", speed);   // before the check, which prints it
@@ -93,7 +93,7 @@ GK_TEST(104, "items: each item's own numbers and the items it builds from") {
     check(dangling == 0, "every part is an item in the table", "%d not", dangling);
 }
 
-GK_TEST(104, "items: the name check lets only an internal name through") {
+GK_SIM_TEST(104, "items: the name check lets only an internal name through") {
     check(items::plausible_name("upgrade_sharpshooter"), "lowercase, digits, '_'");
     check(!items::plausible_name(""), "empty: no");
     check(!items::plausible_name("a;quit"), "a ';' (a second command): no");

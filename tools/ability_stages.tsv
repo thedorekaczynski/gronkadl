@@ -1,0 +1,180 @@
+id	shape	stages	focus	note
+citadel_ability_bull_heal	Drain aura	Activate | Drain | Heal	Radius	Only nearby enemies contribute to the drain.
+citadel_ability_bull_charge	Charge	Start | Carry | Wall collision	ChargeRadius SpeedInitial ChargeSpeedMax	Hitting a hero changes charge speed. The wall stun has a separate condition.
+citadel_ability_passive_beefy	Damage recovery	Take damage | Regenerate	RegenIncomingDamagePercent RegenIncomingDamageDuration RegenDamageInterval	Recovery is spread over time.
+citadel_ability_bull_leap	Landing area	Leap | Land | Stun	ImpactRadius StunDuration	The effect area is centered on the landing.
+ability_fencer_throwblade	Sphere	Place | Recoil | Burst	SigilRadius SlowDuration	The backward leap moves the caster away from the sigil.
+ability_fencer_riposte	Deflection	Guard | Deflect | Optional dash | Slash	AbilityCastRange DashSpeed DashRadius SlashConeAngle	The counterattack depends on a successful deflection.
+ability_fencer_lunge	Repeated lunges	Lunge | Stab | Repeat	DashSpeed DashRange AttackDashRange DashRadius	Travel and attack movement have separate ranges.
+ability_fencer_ultimate	Delayed slash	Charge | Slash | Restrict | Resolve	DashRange DashRadius DashSpeed	The restriction and its expiry are separate events.
+ability_baba_bubbling_brew	Guided trail	Draw | Burst along path | Steal spirit	AbilityCastRange ProjectileSpeed ExplodeRadius ExplodeTimeInterval	A single endpoint misses the path of the thread.
+ability_baba_bench_run	Movement form	Extend | Kick or pound | Return	Radius BonusMoveSpeed LightKickKnockbackDistance	Light and heavy melee have different follow-ups.
+ability_baba_hexing_brew	Thrown area	Brew | Select effect | Throw | Apply	BrewTime Radius BarrierDuration SilenceDuration	The active brew determines the effect.
+ability_baba_ultimate_2	Stacking lock	Search | Stack | Barrage | Hex	TimeToGainLockonStack LockonConeAngle MaxLockonStacks AbilityCastRange	Accumulated stacks affect the barrage and hex.
+citadel_ability_uppercut	Melee and landing	Strike | Launch | Land	MeleeHalfAngle MeleeAttackLength MeleeRadius OnLandDamageRadius	The landing affects a second area.
+citadel_ability_sticky_bomb	Attached explosive	Attach | Fuse | Burst	AbilityCastRange FuseTime Radius	The area follows the carrier until detonation.
+citadel_ability_hook	Hook	Launch | First contact | Pull	AbilityCastRange HookingSlowSpeedLimit RestrictionDuration	A character in front can intercept the hook.
+citadel_ability_bebop_laser_beam	Channeled beam	Windup | Beam | End	BeamLength BeamWidth BeamCloseRadius BeamEndRadius Interval	The beam has separate close and end radii.
+ability_punkgoat_ult	Melee and shockwave	Strike | Pull down | Shockwave	AbilityCastRange PlaceDistanceInFrontOfCaster ExplodeDelay	The initial strike and shockwave have different effects.
+ability_punkgoat_goatflip	Charge and lift	Charge | Hit | Rise	ChargeRadius ChargeMultiHitRadius ChargeSpeed GoingUpDistance	The target and caster rise together after contact.
+ability_punkgoat_blasted	Melee stacks	Melee hit | Refill | Debuff	DurationPerHeavyMelee DurationPerLightMelee MaxDuration	Light and heavy melee have separate duration values.
+ability_punkgoat_tether	Tether	Connect | Constrain | Release	AbilityCastRange RopeLength RopeSnapNoLOSDuration RopeSnapDistance	The chain has separate length and break conditions.
+ability_nano_clustergrenade	Cluster	Throw | Scatter | Detonate	Radius ArmingTime TimeBetweenGrenades GrenadeSpreadAngle	Several bombs can reach the same point.
+ability_nano_dash	Dash and circle	Dash | Slash | Heal on hero hit	AbilityCastRange DashSpeed DashRadius	The circular slash follows the dash.
+ability_nano_catform	Movement form	Transform | Accelerate | Return	SpeedBuildDuration BuffDuration EnemyDamageSpeedPenalty	Taking damage can change the speed bonus.
+ability_nano_shadow_pulse	Protected area	Enter shadows | Move | Return	AbilityChannelTime Radius BuffDuration	The protection and the damage area answer different questions.
+ability_unicorn_radiantblast	Cone	Windup | Sweep | Mark	AbilityCastRange TargetingConeAngle ExtraSweepRadius	The data lists a speed-dependent range scale. The angular convention, speed curve and exact sweep overlap remain unverified.
+ability_unicorn_prismaticguard	Barrier	Shield | Break | Area burst	ExplodeRadius MaxLifetime CombatBarrier	The burst depends on the barrier breaking. A projectile record alone cannot establish a moving hazard.
+ability_unicorn_luminousstrike	Ground area	Place | Form | Explode	AbilityCastRange PreExplosionDuration ExplosionRadius	The placement distance and explosion radius describe different centers.
+ability_unicorn_dazzlingorb	Bouncing orb	Windup | Flight | Contact | Search | Bounce	BounceRadius PriorityBounceRadius BounceLinger MaxBounces	The initial bullet and subsequent bounces have separate records. The channel value of 9999 is a sentinel.
+ability_deadpack_chargeblast	Line of mines	Launch | Lodge | Arm | Explode	AbilityCastRange ExplosionRadius MineArmTime MissileGroundDuration	Enemy detection can trigger a mine before its timeout.
+ability_deadpack_rocketeer	Flight	Fly | Heat | Overheat | Dive	OverheatStunDelayDuration OverheatLockoutDurationReductionOnPlayerHitPercent	The dive depends on heat.
+ability_deadpack_flamethrower	Spray and recoil	Spray | Build up | Blast	AbilityCastRange BeamWidth ChargeShotExplosionRadiusPercent	The backblast moves the caster.
+ability_deadpack_ultimate	Carry and slam	Grab | Ascend | Crash	AbilityCastRange DamagePerMeter StunDuration StunDurationSelf	The caster and victim have distinct stun values.
+drifter_blood_blast	Cone	Swipe | Close hit bonus	AbilityCastRange TargetingConeAngle ExtraSweepRange RangeForBonusDamage	The close-range bonus covers only part of the swipe.
+drifter_shadow_mark	Mark	Launch | Bleed | Optional teleport	AbilityDuration SlowDuration TeleportDamage	The follow-up depends on the existing mark.
+ability_drifter_hunger	Isolation passive	Detect isolation | Follow trail | Gain damage on nearby death	IsolationRange TrailDuration AmpDamagePercent WeaponDmgPerIsolationKill	A moving isolated hero leaves a trail. The permanent bonus depends on a nearby isolated death.
+drifter_darkness	Vision restriction	Select nearby heroes | Limit vision | Reveal	AbilityCastRange SmallVisionDistance DrifterNearbyRangeCheck	Selection range differs from the victim's reduced vision.
+citadel_ability_stomp	Ground wave	Windup | Travel | Knock up	StompRange DistanceAboveGround	The wave follows the ground. Terrain and height changes matter.
+citadel_ability_void_sphere	Teleport	Depart | Protected travel | Return	AbilityCastRange AbilityDuration AllyDistance	Ally pickup and destination use separate distances. The protection duration scales with ability duration.
+citadel_ability_nikuman	Healing aura	Activate | Heal | Linger	ShareWithFriendsRadius AuraLingerDuration NoChannel	The channel requirement can change with upgrades.
+citadel_ability_self_vacuum	Radial pull	Windup | Pull | Release	VacuumRadius AbilityChannelTime TickRate	The pull radius and channel duration have independent upgrades.
+ability_necro_hauntingskull	Summon	Collect | Throw | Spawn | Search	SpawnRadius TargetSearchRadius TargetSearchDelayMin TargetSearchDelayMax	The summon searches around its own position.
+ability_necro_zombiewall	Line and rift	Raise line | Spawn | Linger	AbilityCastRange ZombieWallLength AuraRadius	Placement range and line length are independent.
+ability_necro_fear	Weapon passive	Hit | Steal | Decay	MaxStolenAttackDamage ShootDurationForMax DelayBeforeLoss	The amount stolen is capped per target.
+ability_necro_gravestone	Placed summon	Place gravestone | Summon repeatedly | Approach | Explode	AbilityCastRange SummonInitialDelay SummonFrequency SummonSearchRadius ExplosionRadius	Ghouls move away from the gravestone. Their explosion has a separate center.
+ability_charged_shot	Piercing shot	Charge | Hold | Release | Pierce	AbilityChannelTime TechCleaveExpireTime	The release time depends on how long the shot is held.
+ability_power_jump	Airborne weapon buff	Launch | Glide | Fire	JumpSpeed AltJumpSpeed FallSpeedMax	The caster's movement changes during the weapon buff.
+ability_immobilize_trap	Trap	Throw | Arm | Trigger | Tether	ArmTime TripTime Radius TetherRadius	The trap needs to arm before it can trigger.
+ability_guided_arrow	Controlled projectile	Windup | Fly | Explode	AbilityCastDelay ExplosionRadius StunDuration	The flight direction can change after launch.
+ability_sleep_dagger	Ballistic projectile	Windup | Flight | Sleep | Wake	SleepDuration MinimumSleepTime SleepWakeUpDelay	Gravity affects the flight. The unit collision radius differs from the world collision radius.
+ability_smoke_bomb	Concealment	Fade | Hidden | Reveal	InvisFadeToDuration SpottedRadius FullInvisDistance	Visibility distances describe detection.
+ability_stacking_damage	Passive stacks	Hit | Stack | Proc	MaxStacks HeadshotStacks ProcDamageStackCount	The trigger is a hit on the same target.
+ability_bullet_flurry	Radial target selection	Windup | Select | Fire repeatedly	Radius RadiusMin TargetsPerTick OverrideBulletRadius	The data specifies nearby targets per tick. Each bullet has its own radius. A forward-only cone is unconfirmed.
+ability_explosive_barrel	Barrel	Throw | Roll | Detonate	Radius TossSpeed BurnDuration	Damage to the barrel can detonate it early.
+ability_bounce_pad	Launch pad	Place | Launch | Land	PlaceDistance MinAirTimeForStomp Radius	The landing burst depends on time spent airborne.
+ability_crackshot	Headshot passive	Headshot | Slow | Cooldown	DebuffDuration BulletResistReductionDuration	The bonus is cooldown limited.
+ability_gravity_lasso	Lasso	Launch | Connect | Pull	AbilityCastRange BouncePadExtendDuration ExtraTargetConeAngle	A bounce pad can extend the effect.
+ability_incendiary_projectile	Spray	Spray | Coat | Slow	AbilityCastRange InitialWidth DebuffDuration	Coverage and the coating duration are separate.
+ability_flame_dash	Dash trail	Dash | Leave flames | Linger	DashSpeed DashAirSpeed FlameAuraRadius GroundFlameDuration	Air and ground movement have distinct speeds.
+ability_afterburn	Burn buildup	Build | Ignite | Refresh	BuildUpDuration BurnDurationBase RefillDuration RefillDurationCrit	Weapon and ability hits refresh the burn differently.
+ability_fire_bomb	Delayed area	Start | Delay | Burst	ExplodeDelay StunDuration Radius	The blast follows the caster during the delay.
+citadel_ability_tengu_urn	Lingering area	Throw | Land | Damage | Entangle	Radius AbilityDuration TimeToEntangle	The patch remains at the landing point.
+citadel_ability_tangotether	Ally link	Connect | Share | Expire	AbilityCastRange AbilityDuration	The link connects allies.
+citadel_ability_tengu_stone_form	Landing area	Transform | Travel | Land | Stun	Radius StunDuration	Landing ends the flight. A nominal duration cannot establish the exact protected interval on uneven terrain.
+citadel_ability_tengu_airlift	Carry and drop	Pick up | Fly | Drop | Land	AbilityCastRange OnLandDamageRadiusStart OnLandDamageRadius	Pickup range and landing area apply at different times.
+ability_ice_grenade	Thrown area	Throw | Burst | Slow or heal	Radius SlowDuration HealAmount	The effect depends on the affected team.
+ability_icepath	Ice trail	Create path | Travel | Linger	IcePathInterval IcePathAuraDuration ModifierRadius IcePathEdgeWidth	The trail continues along the caster's movement.
+ability_icebeam	Beam	Channel | Contact | Build slow	PathLength PathWidth MaxSlowTime	Time in the beam changes the slow.
+ability_ice_dome	Dome	Choose center | Grow | Hold	AbilityCastRange Radius GrowTime	The selected hero determines the center.
+ability_blood_bomb	Delayed area	Launch | Arm | Blast	Radius ArmingDuration BloodSpillDuration	The explosion follows a separate arming period.
+ability_life_drain	Tether	Connect | Drain | Break	AbilityCastRange MaxRange MoveSpeedReduction	Sight and range constrain the active tether.
+ability_blood_shards	Shard spread	Launch | Hit | Stack	SpreadAngleDegrees VulnerabilityPerStack DebuffDuration	The spread creates multiple paths.
+ability_health_swap	Health exchange	Select | Exchange | Recover	AbilityCastRange PostCastHoldTime SelfBuffDuration	The exchange has health limits for both participants.
+citadel_ability_lash_down_strike	Ground wave	Dive if airborne | Land | Strike forward	Radius StompDamagePrimaryRange MinAimAngle	A separate cast after Death Slam. Starting height changes the dive.
+citadel_ability_lash	Grapple	Select | Pull self | Reset air movement	AbilityCastRange MinDistance	The caster moves toward the selected target.
+ability_lash_flog	Cone	Windup | Sweep | Heal	AbilityCastRange TargetingConeAngle	A separate cast that can hit multiple targets in front.
+citadel_ability_lash_ultimate	Lock and throw	Search | Lock | Lift | Throw | Impact	AbilityCastRange LockonConeAngle TimeToGainLockonStack LosingLockGraceTime LiftHeight BoostTime ThrowDistance ImpactRadius	The search uses horizontal range and can end early. A recorded grab does not identify a prior individual lock.
+citadel_ability_shieldedsentry	Turret	Deploy | Acquire | Fire	TurretDeployTime TurretAttackRange TrackingSpeed AttackConeAngle	The deployed turret has its own attack range.
+citadel_ability_mobile_resupply	Healing area	Place | Heal repeatedly | Expire	AbilityCastRange HealRadius HealInterval	The healing pulse originates at the deployed spirit.
+citadel_ability_fissure_wall	Moving wall	Travel | Erupt | Block | Break or expire	AbilityCastRange MinRange WallImpactRange TimeToMaxDistance	The wall can erupt early and can be destroyed by melee attacks.
+citadel_ability_rocket_barrage	Rocket volley	Select area | Launch | Track | Detonate	AbilityCastRange TrackingTime TrackSpeedNear TrackSpeedFar ExplosionRadius	Each rocket tracks a location before exploding.
+ability_vampirebat_steallife	Cone selection	Select | Slash | Heal on kill	AbilityCastRange TargetingConeAngle AbilityUnitTargetLimit TimeBetweenAttacks MissingHealthDamagePercentage	Missing health changes the damage. The order of hits across several targets is unverified.
+ability_vampirebat_batblink	Movement and recast	Disperse | Travel | Optional recast	AbilityCastRange BuffDuration BonusMoveSpeed	The recast window and the travel distance are separate.
+ability_vampirebat_lovebites	Damage buildup	Hit | Build | Bite	MagicDamagePerBullet BuildUpDuration BonusDamage	Ability damage builds toward the bite.
+ability_vampirebat_batswarm	Seeking swarm	Search | Release | Seek | Silence	AbilityCastRange LockonConeAngle TimeToGainLockonStack BatSpawnRadius	Love Bites can increase the number of bats during a match.
+mirage_fire_beetles	Projectile spread	Launch | Infest | Steal life	SpreadAngleDegrees StealDuration MaxStacks	The outgoing damage penalty applies to the infested enemy.
+mirage_tornado	Moving whirlwind	Transform | Travel | Lift | Emerge	AbilityCastRange Radius TornadoSpeed EnemyLiftDuration WhirlwindDuration	The lift affects enemies along the path.
+mirage_sand_phantom	Marks	Apply | Stack | Consume	ProcMaxRange VictimStackDuration MaxStacks DMarkMultiplierPerStack	The active effect consumes existing marks.
+mirage_teleport	Map teleport	Choose destination | Wait | Teleport	TeleportCompletedTime SearchRadius ImmunityDuration UninterruptibleByDamage	Interruption during the wait can prevent arrival.
+ability_intimidate	Circle around caster	Brief delay | Damage | Heal	Radius AbilityCastDelay DamageHealMult DamageHealMultNonHero	The pulse reaches in every direction. Healing depends on the type of enemy hit.
+ability_burrow	Emergence area	Burrow | Move | Emerge | Knock up	Radius SpinDuration TossDuration SpeedLostDuration	The area is centered on the point of emergence.
+ability_throw_sand	Forward spray	Spray | Disarm	AbilityCastRange InitialWidth	The initial width alone does not establish the full spread.
+ability_ult_combo	Selected unit	Select | Hold | Release	AbilityCastRange AbilityChannelTime	The hold lasts during the channel. The health reward has its own condition.
+ability_nurse_leech_therapy	Thrown swarm	Throw | Land | Crawl | Attach	Radius LeechCrawlRadius LeechMoveSpeed LeechLungeSpeed	Leeches can move after the initial impact.
+ability_nurse_adrenaline_rush	Ally buff	Select | Rush | Crash	AbilityCastRange DeferredDamagePercent RushTimeScaleBonusPercent CrashDuration	Rush and crash change time scale in different ways.
+ability_nurse_healing_needles	Weapon swap	Load | Heal allies | Restore charges	SwapInDelay SwapEndDelay BuffDuration	The syringes replace the regular weapon temporarily.
+ability_nurse_fear	Gaze cone	Channel | Build terror | Flee	AbilityCastRange ConeAngle ExtraSweepRange BuildupTime BuildupLookAngle	Victim facing matters for terror buildup as well as damage.
+ability_bookworm_dragonfire	Moving trail	Summon | Fly | Burn	StartupDelay DragonSearchRadius DragonTravelRange GroundFlameDuration	The burning path persists after the dragon passes.
+ability_bookworm_knightbarrier	Ally barrier	Select | Shield | Break or expire	AbilityCastRange BaseAttackDamagePercent	The weapon bonus depends on the barrier holding.
+ability_bookworm_aoemagic	Delayed area	Place | Slow | Detonate | Immobilize	AbilityCastRange Radius DetonationDelay ImmobilizeDuration	The initial slow precedes the immobilization.
+ability_bookworm_knightcharge	Traveling wave	Channel | Charge | Heal or damage	KnightChargeWidth TargetFindingDelay MaxAmpDistance AllyRadius	Distance traveled affects the strength of the wave.
+citadel_ability_chrono_pulse_grenade	Expanding area	Throw | Land | Pulse | Expand	Radius RadiusIncreasePerPulse PulseInterval	Each pulse has a different radius.
+citadel_ability_chrono_time_wall	Wall	Place | Intercept | Expire	TimeWallWidth TimeWallHeight TimeWallDepth	Wall width, height and depth are distinct.
+citadel_ability_chrono_kinetic_carbine	Charged shot	Charge | Fire | Time stop	TimeWarpRadius BulletRadiusOverride	The charged round and its effect area have separate radii.
+citadel_ability_chrono_swap	Projectile and exchange	Windup | Flight | Contact | Swap	AbilityCastRange InitialFreezeTime SwapTime	The swap starts after contact. Recorded range varies by cast.
+synth_barrage	Projectile barrage	Channel | Fire repeatedly | Burst	ProjectileAmount Radius SlowDuration	Each projectile has an impact area.
+synth_plasma_flux	Traveling cloak	Launch | Travel | Optional teleport	Radius WeaponDamageBonusDuration	A recast moves the caster to the cloak.
+synth_pulse	Protected area	Enter | Exit | Burst	AbilityChannelTime Radius	Another action can end the channel early.
+synth_affliction	Circle around caster	Windup | Apply | Deal periodic damage | Expire	Radius AbilityCastDelay DamageInterval DebuffDuration	The circle applies the debuff at the end of the windup. Subsequent damage ticks belong to the debuff.
+ability_ratking_scrap_grenade	Bouncing explosive	Throw | Bounce | Scatter | Final blast	ShrapnelSphereRadius BigExplosionRadius FirstBounceDetonateTimer AdditionalBounceDetonateTimer	A melee hit can change the path between detonations.
+ability_ratking_ratnibble	Swarm	Summon | Leap | Bite repeatedly	AbilityCastRange Radius ThrowSpeed BiteInterval	Each bite can further reduce bullet resistance.
+ability_ratking_ratarmor	Reflecting barrier	Equip | Chance to deflect | Break or expire	MaxDamagePerHit BulletDamageReflectedPct	Deflection depends on an active barrier.
+ability_ratking_standard_bearer	Banner aura	Charge | Slam | Release rats | Buff nearby allies	Radius FlagDuration TossDuration BonusMoveSpeed AllyDamageReduction	The eruption affects nearby enemies. Allies need to stay near the banner for protection.
+ability_familiar_ability02	Thrown knockback	Throw | Contact | Knock back	AbilityCastRange Radius TossDuration	Landing a hit can reduce other cooldowns.
+ability_familiar_attach	Ally attachment	Jump | Attach | Heal | Detach	AbilityCastRange HopOutLockoutDuration HealthRegenDuration	The initial heal depends on missing health.
+ability_familiar_helpinghands	Summon	Assign | Travel | Complete task	AbilityCastRange AuraRadius HelperChoreCooldownDuration HelperDowntimeDuration	An assigned task can occupy the helper.
+ability_familiar_ability01	Piercing gaze	Channel | Restrict movement | Sleep | Wake	AbilityCastRange Radius SleepDuration MinSleepTime SleepDamageThreshold	The gaze can reach through floors and walls. Sleep starts when the channel ends.
+citadel_ability_lightning_ball	Moving area	Launch | Travel | Shock	ShockRadius MinShockDuration ExpireDamageDuration	Damaging a target can slow the ball.
+citadel_ability_static_charge	Attached area	Select | Wait | Shock	AbilityCastRange ShockRadius ShockDelay StunDuration	The blast is centered on the charged unit.
+ability_power_surge	Chain buff	Activate | Hit | Chain	ChainRadius DamagePerChain DebuffDuration	The chain searches near the target of the shot.
+citadel_ability_storm_cloud	Expanding area	Channel | Expand | Pulse | Optional lightning strike	InitialRadius Radius ExpandTime DamageInterval LightningStrikeDelay LightningStrikeRadius	The storm requires line of sight. A separate strike can hit a marked area once per cast.
+citadel_ability_shiv_dagger	Knife and bleed	Throw | Contact | Bleed | Refresh	AbilityCharges BleedTickRate BleedDuration FullRageCurrentHealthDamagePct	Full rage adds impact damage and slow. The weapon and entity records list different speeds.
+citadel_ability_shiv_dash	Swept dash	Dash | Path contact | Optional echo	DashRange DashRadius DashSpeed	At full rage an echo retraces the path after a delay. A single endpoint misses both paths.
+citadel_ability_shiv_defer_damage	Deferred damage	Receive | Defer | Clear	DamagePctDeferred DeferredDamageDuration DeferClearPct	The active part depends on pending damage.
+citadel_ability_shiv_killing_blow	Directional leap	Leap | First hero contact | Check health | Optional recast	AbilityCastRange MoveSpeedToTarget SlashRange EnemyHealthPercent RecastWindow FailedExecuteCooldownPenalty	An execution allows a recast. Missing every hero increases the cooldown.
+ability_werewolf_unloadgun	Weapon buff	Reload | Fire limited shots | Expire	BulletRadiusOverride CurrentHealthDamagePercentage MaxStacks	The bonus depends on the target's health.
+ability_werewolf_kickflip	Dash and mark	Dash | Kick first enemy | Rebound | Consume mark on shot	AbilityCastRange LeapRadius MarkDuration BonusDamage	The follow-up shot consumes the mark.
+ability_werewolf_netshot	Thrown restraint	Throw | Contact | Restrict movement	RootDuration DebuffDuration RicochetRange	Movement restrictions apply on contact.
+ability_werewolf_transformation	Transformation	Build bloodlust | Transform | Return	RagePerDamage ReadyDuration BonusDurationOnHeavyMelee KillDurationBonus	The transformation replaces the weapon and other abilities.
+ability_werewolf_frenzy	Melee cone	Strike | Heal	AbilityCastRange TargetingConeAngle MissingHealthDamagePercentage	Healing depends on the damage dealt.
+ability_werewolf_maulingleap	Leap	Leap | First contact | Maul | Bleed	AbilityCastRange LeapRadius LeapMultiHitRadius WorldImpactRadius DebuffDuration	The first unit hit and a world collision have different radii.
+ability_werewolf_cripplingslash	Radial slash	Strike | Disarm | Slow	SlashRadius DisarmDuration SlowDuration	Disarm and slow have separate durations.
+ability_magician_magicbolt	Bolt	Launch | Travel | Hit	AbilityCastRange Radius MinDamage MaxDamage CloneDamagePercentage	Damage increases with travel. An assistant can produce a second bolt.
+ability_magician_cloneturret	Summon	Place | Mirror shots | Expire	AbilityCastRange TurretBulletTargetAngle TurretBulletTargetRadius LeashRadius	The assistant fires from a separate position.
+ability_magician_animalhexarea	Transformation area	Place | Transform | Restore	AbilityCastRange Radius HexMoveSpeedLimit	The selection point determines which enemies transform.
+ability_magician_copyult	Copied ability	Select | Copy | Optional recast	AbilityCastRange	The copied ultimate determines the geometry of the recast.
+ability_chessmaster_throwbishop	Persistent piece	Place | Move | Activate diagonals | Recall	AbilityCastRange MoveDistance ImpactRadius GroundAuraLingerDuration	The travel path and the delayed squares are separate effects.
+ability_chessmaster_knightbuff	Unit movement	Promote | Move | Land	AbilityCastRange MoveDistance SelfMoveDistance BuffDuration	Self-cast changes the barrier and movement distance.
+ability_chessmaster_forkpiece	Paired projectiles	Launch | Travel | Reflect | Immobilize on hit	MoveDistance TossDuration DebuffDuration	Contact with a wall can redirect the pair.
+ability_chessmaster_queen	Landing and lines	Summon | Land | Emit lines | Move or recall	AbilityCastRange MoveDistance TileSteps StunDuration CheckmateThreshold	The landing and delayed squares can repeat when the queen moves.
+ability_doorman_bomb	Delayed explosive	Throw | Impact | Burst	Radius ImpactDamage ExplosionDamage TossDuration	The impact and explosion deal damage separately.
+ability_doorman_doorway	Linked portals	Place pair | Transfer | Close	AbilityCastRange DoorwayDistance BarrierDuration	Players and most projectiles can pass between the doors.
+ability_doorman_luggage_cart	Moving pull	Launch | Carry | Collide	AbilityCastRange StunDuration WallImpactDamage	A wall collision has a separate effect.
+ability_doorman_hotel	Selected unit	Select | Send away | Exit or time out | Return	AbilityCastRange HotelTimeScale LateCheckoutDamage	A late return costs extra damage.
+ability_priest_flashbang	Bouncing grenade	Launch | Bounce | Detonate | Burn	Radius BounceGrenadeSpeed BurnRadius BurnDuration	The initial explosion and the burn use separate radii.
+ability_priest_knockback	Knockback cone	Fire | Push | Check wall	AbilityCastRange TargetingConeAngle KnockbackSpeed BonusKnockbackDistance StunDuration	The stun and extra damage depend on proximity to a wall.
+ability_priest_beartrap	Trap	Kick | Arm | First contact | Immobilize	ArmTime Radius ImmobilizeDuration TetherRadius TetherDuration	Only the first enemy to touch the armed trap triggers it.
+ability_priest_weaponswap	Weapon swap	Load | Fire stakes | Resolve final shot	ExplodeRadius MissingHealthDamagePercentage SwapEndDelay	Only the final stake has the execute effect.
+ability_frank_shocktarget2	Bolt spread	Take damage | Charge | Release bolts	StoredDamageHealthPercentRequired AbilityCastRange SpreadAngle BonusShocksDelay	The stored damage threshold governs activation.
+ability_frank_selfzap	Self buff	Spend health | Recover | Decay	CurrentHealthPercentDamage BonusMoveSpeed	The recovery and speed bonus decay over time.
+ability_frank_painaura	Damage aura	Channel | Ramp up | End	Radius Damage SelfDamagePercentage	The aura affects the caster and nearby enemies.
+ability_frank_revive	Revival area	Lethal hit | Slow wave | Channel | Revive and stun	InitialDelay RespawnDelay Radius SlowDuration StunDuration	The slow precedes the stun at revival.
+citadel_ability_hornet_chain	Anchored tether	Throw | Land | Capture | Restrain	CaptureRadius ChainLength ChainDuration EnemyDragSpeed	The landing point is the anchor. Capture distance and tether length differ.
+citadel_ability_hornet_leap	Flight	Leap | Fly | Land	FlyingItemCastRange MaxFallSpeed AirSpeedBonus	Flight can change the range of items.
+citadel_ability_hornet_sting	Projectile and bleed	Launch | Hit | Bleed	ImpactDamage DebuffDuration TargetBounceRange	Bleed damage depends on the target's current health.
+citadel_ability_hornet_snipe	Charged shot	Scope | Charge | Fire	Range ShotRadius TimeToFullCharge MinChargeDamagePercent	An early shot deals partial damage.
+ability_artist_homingbrush	Guided shots or wall	Select mode | Empower shots or draw barrier | Hit or break	MaxShots Radius MaxDrawDistance DrawDuration	The alternate cast draws a solid obstacle. The main cast creates steerable shots.
+ability_artist_rollingprojectile	Moving trail	Draw | Travel | Optional flick	GroundAuraRadius GroundAuraDuration ExplosionRadius MaxDamageTime	A recast ends the trail early and produces a separate effect.
+ability_artist_tether	Gaze tether	Select | Maintain gaze | Complete sketch | Collect	AbilityCastRange TargetingConeAngle TetherBreakRange SuccessDuration StunDuration	Completing the sketch depends on maintaining sight of the subject.
+ability_artist_bamboogrove	Circular area	Create | Reveal | Trigger on exit	GroveRadius GroundAuraRadius SilenceDuration AuraLingerDuration	Leaving the ink triggers damage and silence.
+viscous_goo_grenade	Bouncing area	Throw | Hit | Leave puddles	Radius PuddleDuration SecondHitDamagePercentage	Puddles can slow enemies after the ball passes.
+viscous_restorative_goo	Ally protection	Select | Encase | Release	AbilityCastRange BreakoutTime PushBackRadius PostCubeBuffDuration	Protection restricts actions while the target is enclosed.
+viscous_telepunch	Placed melee	Place | Punch | Launch	AbilityCastRange Radius TossSpeed TossSpeedWall	The surface changes the launch direction.
+viscous_goo_bowling_ball	Rolling collision	Transform | Roll | Stun on contact | Return	BallRadius BallHitRadius MoveSpeedMax StunDuration	The ball and the contact test have separate radii.
+ability_viper_debuffdagger	Stacking dagger	Throw | Hit | Stack	SlowDuration StackDuration DamagePerStack MaxStacks	Repeated hits on the same target increase damage and slow.
+ability_viper_venom	Delayed damage	Select | Inject | Wait | Trigger	AbilityCastRange VenomDuration VenomMinDamage VenomMaxDamage	Missing health affects the damage when venom triggers.
+ability_viper_snakedash	Movement passive	Slide | Turn	BuffDuration	The passive changes slide distance and uphill movement.
+ability_viper_petrifybola	Explosive projectile	Throw | Hit or explode | Petrify or slow	Radius PetrifyDuration SlowDuration PetrifyDamageBreakThreshold	Direct hits petrify. Other enemies in the blast are slowed.
+ability_warden_crowd_control	Thrown area	Throw | Hit | Debuff	Radius SlowDuration DebuffDuration	Targets lose movement speed and weapon damage.
+ability_warden_high_alert	Barrier	Activate | Gain speed | Expire	MoveSpeedBonusPct ApplyToTeammatesInRadius	The barrier and movement bonus apply together.
+ability_warden_lock_down	Escape check	Select | Mark position | Wait | Check displacement	AbilityCastRange EscapeRange EscapeTime ImmobilizeDuration	The target must move far enough from its marked position before time runs out.
+ability_warden_riot_protocol	Channeled pulses	Charge | Pulse | Heal	Radius ConeAngle PulseInterval DurationPerKill	Each pulse heals based on the damage dealt.
+citadel_ability_card_toss	Guided projectile	Throw | Guide | Burst	AbilityCastRange Radius	The flight changes direction before impact.
+citadel_ability_projectmind	Teleport	Choose destination | Travel | Arrive	AbilityCastRange	This moves the caster.
+citadel_ability_wraith_rapidfire	Weapon buff	Activate | Buff | Expire	AbilityDuration BonusFireRate	The effect modifies subsequent attacks.
+citadel_ability_psychic_lift	Selected unit	Select | Windup | Lift | Toss | Land	AbilityCastRange LiftHeight LiftDuration TossDistance	The selected victim matters. The trail does not identify a free-flying attack.
+citadel_ability_power_slash	Charged slash	Charge | Release | Strike	SlashLength SlashRadius SlashCollisionRadius ShortChargeDamagePct	An early release changes the damage.
+citadel_ability_flying_strike	Grapple	Hook | Travel | Strike on arrival	AbilityCastRange SlowDuration	The caster travels to the selected enemy.
+citadel_ability_healing_slash	Forward slash	Strike | Slow fire rate | Heal on hero hit	Radius DebuffDuration	Healing requires a hero hit.
+citadel_ability_infinity_slash	Transformation	Transform | Refresh abilities | Extend on kill | Return	AbilityChannelTime AbilitySpeedPct ShadowFormDurationOnKill	Initial invincibility and the later resistance bonus are distinct.

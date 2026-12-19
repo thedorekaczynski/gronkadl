@@ -5,7 +5,7 @@
 // and main.cpp runs them by order (then name). The order keeps cases that
 // share the log file (log, crash, events) apart; pure ones go after.
 //
-//   gk_tests.exe <scratch folder> [filter]
+//   gk_tests.exe <scratch folder> [--simulation] [filter]
 //
 // A filter runs only the cases whose name contains it ("projection").
 #pragma once
@@ -21,8 +21,9 @@ struct Case {
     const char* name;
     int order;
     Fn fn;
+    bool simulation;
     Case* next;
-    Case(const char* name, int order, Fn fn);
+    Case(const char* name, int order, Fn fn, bool simulation);
 };
 Case* cases();
 
@@ -54,7 +55,12 @@ bool exists(const std::string& path);
 
 #define GK_TEST_CAT2(a, b) a##b
 #define GK_TEST_CAT(a, b) GK_TEST_CAT2(a, b)
-#define GK_TEST(order, name)                                                                        \
+#define GK_REGISTER_TEST(order, name, simulation)                                                   \
     static void GK_TEST_CAT(gk_test_, __LINE__)();                                                  \
-    static ::gk::test::Case GK_TEST_CAT(gk_case_, __LINE__){name, order, GK_TEST_CAT(gk_test_, __LINE__)}; \
+    static ::gk::test::Case GK_TEST_CAT(gk_case_, __LINE__){                                        \
+        name, order, GK_TEST_CAT(gk_test_, __LINE__), simulation};                                  \
     static void GK_TEST_CAT(gk_test_, __LINE__)()
+
+#define GK_TEST(order, name) GK_REGISTER_TEST(order, name, false)
+// Synthetic inputs and recorded fixtures only. Also included in full QA.
+#define GK_SIM_TEST(order, name) GK_REGISTER_TEST(order, name, true)

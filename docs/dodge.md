@@ -115,9 +115,11 @@ question from the initial grab.
 | Dash dodge | Only considers straight projectiles and bullets. Death Slam is a lock, so it stays out of the dash list. |
 | Hero defensive abilities | The threat model considers the first possible lock and possible reacquisition. The guard test covers a protection window long enough for the remaining channel and a shorter one that leaves another chance to lock. |
 
-What the client is sent of Death Slam in a match hosted elsewhere (the
-lock, the lift, the slam) hasn't been read from a match yet, so no
-response above times itself against those phases there.
+The [recorded stages](abilities/lash.md#4-death-slam-citadel_ability_lash_ultimate)
+separate the channel, grab, throw and landing. The recordings show no
+individual lock sound. They cannot establish which events an individual
+client receives in time to act. The response above does not infer a grab
+deadline from the channel sound.
 
 ## Targeted attacks in the installed table
 

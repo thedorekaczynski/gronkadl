@@ -4,6 +4,7 @@
 #include "platform/event.h"
 #include <windows.h>
 #include <atomic>
+#include <cmath>
 
 namespace gk::game::fired {
 namespace {
@@ -68,15 +69,37 @@ RemoveNumbers remove_numbers(const pb::File& f) {
 }
 
 bool decode(const uint8_t* data, size_t size, const Numbers& k, Shot& out) {
+    out = {};
+    if (!data || !size || !k.ok()) return false;
     Shot s;
+    bool origin = false, angles = false;
+    const auto read_vector = [](const pb::Field& field, V3& v) {
+        return pb::vec(field, v) && std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+    };
     pb::Reader r(data, size);
     pb::Field f;
     while (r.next(f)) {
         const uint32_t n = f.number;
         if (!n) continue;
-        if (n == k.origin) pb::vec(f, s.origin);
-        else if (n == k.angles) pb::vec(f, s.angles);
-        else if (n == k.shooter) s.shooter = f.i32();
+        if (n == k.origin) {
+            if (!read_vector(f, s.origin)) return false;
+            origin = true;
+            continue;
+        }
+        if (n == k.angles) {
+            if (!read_vector(f, s.angles)) return false;
+            angles = true;
+            continue;
+        }
+        if (n == k.spread || n == k.range || n == k.radius || n == k.speed || n == k.gravity) {
+            if (f.wire != pb::Wire::I32 || !std::isfinite(f.f32())) return false;
+            if ((n == k.speed || n == k.radius || n == k.range) && f.f32() < 0) return false;
+        }
+        if ((n == k.shooter || n == k.ability || n == k.as_bullet || n == k.from_gun ||
+             n == k.bullets || n == k.shot_id || n == k.subclass) &&
+            f.wire != pb::Wire::Varint) return false;
+        if (n == k.weapon_info && f.wire != pb::Wire::Varint && f.wire != pb::Wire::I32) return false;
+        if (n == k.shooter) s.shooter = f.i32();
         else if (n == k.ability) s.ability = f.i32();
         else if (n == k.spread) s.spread = f.f32();
         else if (n == k.from_gun) s.from_gun = f.on();
@@ -90,7 +113,7 @@ bool decode(const uint8_t* data, size_t size, const Numbers& k, Shot& out) {
         else if (n == k.as_bullet) s.as_bullet = f.on();
         else if (n == k.weapon_info) s.weapon_info = f.u32();
     }
-    if (r.bad()) return false;
+    if (r.bad() || !origin || !angles || s.shooter < 0) return false;
     out = s;
     return true;
 }
@@ -117,11 +140,12 @@ void clear() {
 }
 
 int recent(Shot* out, int max, double t, double within) {
+    if (!out || max <= 0 || !std::isfinite(t) || !(within >= 0) || !std::isfinite(within)) return 0;
     int n = 0;
     AcquireSRWLockShared(&g_lock);
     for (int i = 1; i <= g_count && n < max; ++i) {
         const Shot& s = g_ring[(g_next - i + kKept) % kKept];
-        if (t - s.time > within) break;
+        if (!(s.time <= t && t - s.time <= within)) continue;
         out[n++] = s;
     }
     ReleaseSRWLockShared(&g_lock);

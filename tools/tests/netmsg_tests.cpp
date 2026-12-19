@@ -11,6 +11,7 @@
 #include "game/sounds.h"
 #include "tools/tests/image.h"
 #include "tools/tests/test.h"
+#include "tools/tests/simulation_inputs.h"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -43,34 +44,9 @@ std::string mangled_int(int v) {
     return "$0" + h + "@";
 }
 
-// Writers for hand-built messages.
-void put_varint(std::vector<uint8_t>& b, uint64_t v) {
-    do {
-        uint8_t c = v & 0x7F;
-        v >>= 7;
-        b.push_back(c | (v ? 0x80 : 0));
-    } while (v);
-}
-void put_tag(std::vector<uint8_t>& b, uint32_t n, int wire) { put_varint(b, (uint64_t)n << 3 | wire); }
-void put_float(std::vector<uint8_t>& b, uint32_t n, float f) {
-    put_tag(b, n, 5);
-    uint8_t x[4];
-    memcpy(x, &f, 4);
-    b.insert(b.end(), x, x + 4);
-}
-void put_vec(std::vector<uint8_t>& b, uint32_t n, float x, float y, float z) {
-    std::vector<uint8_t> v;
-    put_float(v, 1, x);
-    put_float(v, 2, y);
-    put_float(v, 3, z);
-    put_tag(b, n, 2);
-    put_varint(b, v.size());
-    b.insert(b.end(), v.begin(), v.end());
-}
-
 } // namespace
 
-GK_TEST(113, "protobuf: a message read in a match, field by field") {
+GK_SIM_TEST(113, "protobuf: a message read in a match, field by field") {
     // k_EUserMsg_TriggerDamageFlash as the client received it.
     const auto b = hex("08dd1510a31718ffffffffffffffffff01200728003a0f0d0000000015000000001d00000000");
     pb::Reader r(b.data(), b.size());
@@ -95,7 +71,7 @@ GK_TEST(113, "protobuf: a message read in a match, field by field") {
     check(pb::find(twice.data(), twice.size(), 4, f) && f.value == 3 && f.zigzag() == -2, "the last one wins; zigzag");
 }
 
-GK_TEST(113, "protobuf: reject malformed fields without returning partial data") {
+GK_SIM_TEST(113, "protobuf: reject malformed fields without returning partial data") {
     pb::Field f;
     for (const char* bytes : {"00", "0e", "0980", "0d8080", "0a030102", "0880",
                               "08ffffffffffffffffff02", "0a80808080808080808002"}) {

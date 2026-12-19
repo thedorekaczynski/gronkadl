@@ -68,7 +68,7 @@ V3 lead_dir(const game::Hero& h, V3 from, const bal::Flight& f, double delay, V3
 
 } // namespace
 
-GK_TEST(59, "sure hit: the core a shot must touch") {
+GK_SIM_TEST(59, "sure hit: the core a shot must touch") {
     const cb::Core c = cb::core_of(hero({0, 0, 0}));
     check(std::fabs(c.bottom - 12) < .01f && std::fabs(c.top - 68) < .01f, "the middle 70 % of its height", "%.1f to %.1f",
           c.bottom, c.top);
@@ -77,7 +77,7 @@ GK_TEST(59, "sure hit: the core a shot must touch") {
     check(cb::core_of(none).radius == 0, "no box: nothing to touch");
 }
 
-GK_TEST(59, "sure hit: close and instant is sure, far is not") {
+GK_SIM_TEST(59, "sure hit: close and instant is sure, far is not") {
     const game::motion::Rules r;
     const V3 eye{0, 0, 64};
     const bal::Flight f = dagger();
@@ -106,7 +106,7 @@ GK_TEST(59, "sure hit: close and instant is sure, far is not") {
     check(s.clearance < 0, "a miss shows as a negative clearance", "%.1f", s.clearance);
 }
 
-GK_TEST(59, "sure hit: the aim on how they move now meets that way") {
+GK_SIM_TEST(59, "sure hit: the aim on how they move now meets that way") {
     const game::motion::Rules r;
     const V3 eye{0, 0, 64};
     const bal::Flight f = dagger();
@@ -129,7 +129,7 @@ GK_TEST(59, "sure hit: the aim on how they move now meets that way") {
           where.miss);
 }
 
-GK_TEST(59, "sure hit: a target that can't get far enough") {
+GK_SIM_TEST(59, "sure hit: a target that can't get far enough") {
     const game::motion::Rules r;
     const V3 eye{0, 0, 64};
     bal::Flight f = dagger();
@@ -153,7 +153,7 @@ GK_TEST(59, "sure hit: a target that can't get far enough") {
     check(!cb::sure_hit(h, cb::core_of(h), eye, {1, 0, 0}, f, 0, slow, r, s) && !s.sure(), "no flight: not sure");
 }
 
-GK_TEST(59, "sure hit: a jump is a way out of a low shot") {
+GK_SIM_TEST(59, "sure hit: a jump is a way out of a low shot") {
     const game::motion::Rules r;
     const V3 eye{0, 0, 30};
     bal::Flight f = dagger();

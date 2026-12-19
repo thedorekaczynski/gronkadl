@@ -4,7 +4,7 @@
 
 using namespace gk::test;
 
-GK_TEST(30, "worker: pace from the start and always yield after a stall") {
+GK_SIM_TEST(30, "worker: pace from the start and always yield after a stall") {
     gk::app::WorkerPace pace;
     for (int us = 0; us <= 1000; us += 100) {
         const double busy = us * 1e-6;

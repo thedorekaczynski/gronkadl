@@ -28,6 +28,37 @@ python tools\build_watch.py [--force|--watch N]   # on a new game build, every c
 python tools\anchors.py [--check|--fix|--record]  # each code pattern as recorded; a broken one found again by structure
 ```
 
+## Offline ability tests
+
+The simulation suite uses synthetic commands, movement and message buffers
+plus recorded timing fixtures. It runs without a game installation. Run
+from the repository root.
+
+```powershell
+powershell -File build.ps1 -Target gk_tests
+build\gk_tests.exe build\sim --simulation
+python -m unittest discover -s tools -p "test_ability*.py"
+```
+
+The interactive reference uses the same ability data as the hero sheets.
+With the data exported, run `python tools/ability_shapes.py --simulate`
+to run the suite and generate `build/abilities/index.html`. Open it locally. Add
+`--export` to refresh the data from the installed game. To reuse the CSV
+files from the run above, replace `--simulate` with `--traces build/sim`.
+`--check` verifies an existing report without rewriting it.
+
+The stage list distinguishes cast delay, travel, application and subsequent
+effects. Recorded intervals are measured in ticks from the named event.
+Movement errors are distances in a synthetic crossing. The geometry view
+compares the base model to separate shape calculations on level ground.
+It lists uncertain boundaries separately. Disagreement is a diagnostic
+result and does not indicate a measured hit rate.
+
+`GK_REPLAY_SHOTS` can point to a local file of recorded bullet events for
+an extra decoder check. Each frame starts with a four-byte little-endian
+payload length followed by a serialized `CMsgFireBullets` using the recorded
+schema in `tools/tests/replay_tests.cpp`. Raw recordings stay outside the tree.
+
 ## Use
 
 `build\gk_loader.exe` is the loader: a small window that starts Deadlock

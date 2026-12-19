@@ -3,6 +3,7 @@
 // mapped as an image (not run).
 #include "game/command.h"
 #include "game/layout.h"
+#include "features/combat/sidestep.h"
 #include "tools/tests/test.h"
 #include <windows.h>
 #include <cmath>
@@ -153,7 +154,46 @@ GK_TEST(87, "command: holding the attack back takes it out of every plane and su
     check(!c.hold_attack(), "nothing is written once writing is stopped");
 }
 
-GK_TEST(87, "command: moving the player holds the keys for the move") {
+GK_SIM_TEST(87, "command: opposing input during simulated movement returns to the current physical keys") {
+    // A fresh fake command on each tick. The simulated interval is supplied
+    // by the test, so this checks key replacement and release in isolation.
+    combat::sidestep::Way ways[8];
+    combat::sidestep::ways(0, ways);
+    constexpr uint64_t other = 1;
+    for (int end : {1, 3, 6, 8}) {
+        for (int release : {0, 2, 5, 10}) {
+            FakeCommand f;
+            int bad = -1;
+            for (int i = 0; i < 10; ++i) {
+                const uint64_t held = other | (i < release ? L::kForwardKey : 0);
+                const size_t native = size_t(i) * L::kCommandStride + L::kCommandNativeButtons;
+                f.number(i, 500 + i);
+                f.wire(i);
+                put(f.buttons, L::kButtonWords, held);
+                put(f.ring, native, held);
+                put(f.base, L::kBaseForward, i < release ? 1.f : 0.f);
+                Command c;
+                const bool override_move = i < end;
+                const bool ok = command::bind(f.entry(i), c) &&
+                                (!override_move || c.set_move(ways[4].forward, ways[4].left));
+                uint64_t a = 0, b = 0;
+                memcpy(&a, &f.buttons[L::kButtonWords], sizeof a);
+                memcpy(&b, &f.ring[native], sizeof b);
+                const auto expected = override_move ? other | L::kBackKey : held;
+                const float forward = override_move ? -1.f : (i < release ? 1.f : 0.f);
+                if (!ok || a != expected || b != expected || c.forward != forward ||
+                    c.left != 0 || c.moved != override_move) {
+                    bad = i;
+                    break;
+                }
+            }
+            check(bad < 0, "no opposing directions, no replay of a released key",
+                  "end %d, physical release %d, first mismatch %d", end, release, bad);
+        }
+    }
+}
+
+GK_SIM_TEST(87, "command: moving the player holds the keys for the move") {
     FakeCommand f;
     f.number(5, 321);
     f.wire(5);

@@ -10,6 +10,8 @@
 #include "game/motion.h"
 #include "tools/tests/test.h"
 #include <cmath>
+#include <cstring>
+#include <fstream>
 
 using namespace gk;
 using namespace gk::test;
@@ -44,7 +46,66 @@ combat::Track line(V3 p, V3 v, int n = 129) {
 
 } // namespace
 
-GK_TEST(58, "ballistics: Harrow's two magazines") {
+GK_SIM_TEST(58, "forecast: malformed samples clear the path for every kind of mover") {
+    static game::World w;
+    w.heroes = w.units = 1;
+    combat::Target t{};
+    t.index = 0;
+    t.point = {100, 0, 40};
+    combat::Track track;
+    game::motion::Rules rules;
+    auto rejected = [&](double seconds) {
+        track.n = 3;
+        return !combat::forecast(w, t, seconds, rules, track) && !track.n;
+    };
+    for (auto kind : {combat::Kind::Hero, combat::Kind::Trooper, combat::Kind::Orb}) {
+        t.kind = kind;
+        for (float bad : {0.f, -kTick, NAN, INFINITY}) {
+            check(rejected(bad), "reject malformed duration", "kind %d, value %g", int(kind), bad);
+            rules.tick = bad;
+            check(rejected(1), "reject malformed tick", "kind %d, value %g", int(kind), bad);
+            rules.tick = kTick;
+        }
+        t.point.x = NAN;
+        check(rejected(1), "reject a nonfinite sample");
+        t.point.x = 100;
+        check(combat::forecast(w, t, 1e30, rules, track) && track.n == combat::Track::kMax,
+              "cap a long finite span before converting it to ticks");
+    }
+    t.kind = combat::Kind::Hero;
+    auto& h = w.hero[0];
+    h.has_floor = true;
+    for (float* field : {&h.origin.x, &h.velocity.y, &h.floor, &h.gravity_scale, &rules.gravity}) {
+        const float saved = *field;
+        *field = NAN;
+        check(rejected(1), "nonfinite air sample leaves no partial track");
+        *field = saved;
+    }
+    h.has_floor = false;
+    h.floor = NAN;
+    check(combat::forecast(w, t, 1, rules, track) && track.n == 65, "ignore an absent floor and recover");
+}
+
+GK_SIM_TEST(58, "forecast: interpolation is bounded before integer conversion") {
+    auto tr = line({100, 0, 0}, {0, 64, 0}, 3);
+    check(tr.at(-1e100).x == 100 && tr.at(1e100).y == 2 && tr.at(kTick * .5).y == .5f,
+          "the sampled span clamps the query");
+    check(tr.at(NAN).x == 0 && tr.at(INFINITY).x == 0, "invalid time never indexes a sample");
+    bal::Flight f;
+    f.speed = 4000;
+    check(!bal::alive(f, NAN) && !bal::alive(f, INFINITY) && !bal::alive(f, -INFINITY) && bal::alive(f, 0),
+          "an unlimited flight still requires a finite time");
+    combat::Shot s;
+    for (float dt : {0.f, -kTick, NAN, INFINITY}) {
+        tr.dt = dt;
+        check(tr.at(.1).x == 0 && !combat::intercept({}, f, tr, s), "invalid time base rejected");
+    }
+    tr.dt = kTick;
+    tr.n = combat::Track::kMax + 1;
+    check(tr.at(10).x == 0 && !combat::intercept({}, f, tr, s), "invalid sample count rejected");
+}
+
+GK_SIM_TEST(58, "ballistics: Harrow's two magazines") {
     game::weapon::Bullet b;
     b.speed = 14000; b.radius = 10; b.range = 7000; b.lifetime = 2;
     bal::Flight f;
@@ -62,7 +123,7 @@ GK_TEST(58, "ballistics: Harrow's two magazines") {
     check(game::weapon::flight(b, f) && f.radius == 10, "the next normal magazine recovers");
 }
 
-GK_TEST(58, "ballistics: the drop is the game's tick by tick") {
+GK_SIM_TEST(58, "ballistics: the drop is the game's tick by tick") {
     bal::Flight f;
     f.speed = 3500;
     f.gravity = 800 * .2f;   // Sleep Dagger: sv_gravity x 0.2
@@ -83,7 +144,7 @@ GK_TEST(58, "ballistics: the drop is the game's tick by tick") {
     check(std::fabs(bal::drop(flat, t) - .5 * 160 * t * t) < 1e-9, "continuous gravity is g t^2 / 2");
 }
 
-GK_TEST(58, "intercept: a still target is hit through the drop") {
+GK_SIM_TEST(58, "intercept: a still target is hit through the drop") {
     bal::Flight f;
     f.speed = 3500;
     f.gravity = 160;
@@ -100,7 +161,7 @@ GK_TEST(58, "intercept: a still target is hit through the drop") {
     check(s.aim.z > target.z + 5, "the aim is raised above the target for the drop", "%.1f u", s.aim.z - target.z);
 }
 
-GK_TEST(58, "intercept: moving targets, fast and slow projectiles") {
+GK_SIM_TEST(58, "intercept: moving targets, fast and slow projectiles") {
     struct Case { float speed, gravity, ahead; V3 at, v; };
     const Case cases[] = {
         {22500, 800 * .8f, 0, {1500, 0, 0}, {0, 300, 0}},       // a fast gun, a strafing hero
@@ -133,7 +194,7 @@ GK_TEST(58, "intercept: moving targets, fast and slow projectiles") {
     }
 }
 
-GK_TEST(58, "intercept: out of range and the lifetime") {
+GK_SIM_TEST(58, "intercept: out of range and the lifetime") {
     bal::Flight f;
     f.speed = 3000;
     f.tick = kTick;
@@ -149,7 +210,7 @@ GK_TEST(58, "intercept: out of range and the lifetime") {
           "a target running away faster than the bullet is never met");
 }
 
-GK_TEST(58, "motion: the game's ground and air steps") {
+GK_SIM_TEST(58, "motion: the game's ground and air steps") {
     game::motion::Rules r;
     game::motion::Pawn p;
     p.ground = true;
@@ -181,7 +242,7 @@ GK_TEST(58, "motion: the game's ground and air steps") {
     check(p.ground && p.pos.z == 0, "and lands on the floor");
 }
 
-GK_TEST(58, "forecast: a jumping hero is met in the air") {
+GK_SIM_TEST(58, "forecast: a jumping hero is met in the air") {
     game::Hero h;
     h.origin = {1000, 0, 0};
     h.velocity = {0, 250, 300};   // a jump while strafing
@@ -207,7 +268,7 @@ GK_TEST(58, "forecast: a jumping hero is met in the air") {
     check(off < .5f, "on the arc, not where it stood", "%.3f u apart; it moved %.0f u", off, distance(tr.at(s.time), chest));
 }
 
-GK_TEST(58, "flight: Shining Wonder and Paradoxical Swap first impact") {
+GK_SIM_TEST(58, "flight: Shining Wonder and Paradoxical Swap first impact") {
     for (const char* id : {"ability_unicorn_dazzlingorb", "citadel_ability_chrono_swap"}) {
         const auto* row = game::threats::by_id(id);
         check(row && row->delivery == game::threats::Delivery::Bullet && row->speed > 0, "bullet data", "%s", id);
@@ -226,7 +287,7 @@ GK_TEST(58, "flight: Shining Wonder and Paradoxical Swap first impact") {
     }
 }
 
-GK_TEST(58, "forecast: Sleep Dagger refreshes a lead for a stop or turn") {
+GK_SIM_TEST(58, "forecast: Sleep Dagger refreshes a lead for a stop or turn") {
     const auto* row = game::threats::by_id("ability_sleep_dagger");
     check(row && row->speed == 3500 && row->size == 24.5f && std::fabs(row->delay - .2f) < .001f, "installed dagger data");
     if (!row) return;
@@ -256,7 +317,7 @@ GK_TEST(58, "forecast: Sleep Dagger refreshes a lead for a stop or turn") {
     check(predict(-300, 0) && ld.meet.y < -110, "reversed");
 }
 
-GK_TEST(58, "forecast: movement samples before, during and after a dash") {
+GK_SIM_TEST(58, "forecast: movement samples before, during and after a dash") {
     // Synthetic movement. A dash that starts after the observation cannot
     // be inferred from a standing sample. Replay it and check the error.
     static game::World w;
@@ -297,4 +358,70 @@ GK_TEST(58, "forecast: movement samples before, during and after a dash") {
         check(!combat::lead(w, t, eye, f, sample, -kTick) && sample.time == 0,
               "bad clock discards the previous result", "%s", id);
     }
+}
+
+GK_SIM_TEST(58, "forecast: release, a change of direction and the age of the last observation") {
+    // The observation and the independent reference path share only a
+    // clock. Sample at the release plane, then compare with where a mover
+    // actually arrived. These are position errors, not hit probabilities.
+    struct Change { const char* name; float initial, during, after; int ticks; };
+    const Change changes[] = {
+        {"still", 0, 0, 0, 0}, {"run", 240, 240, 240, 0}, {"stop", 240, 0, 0, 0},
+        {"reverse", 240, -240, -240, 0}, {"dash", 0, 960, 0, 8}, {"brake", 240, -960, 0, 8},
+    };
+    std::ofstream log(folder() + "/movement.csv");
+    log << "ability,motion,change_tick,observation_age_ticks,release_time_s,flight_speed,plane_time_s,"
+           "forecast_y,actual_y,error_units\n";
+    const game::motion::Rules rules;
+    for (const char* id : {"ability_sleep_dagger", "ability_unicorn_dazzlingorb", "citadel_ability_chrono_swap",
+                           "citadel_ability_shiv_dagger"}) {
+        const auto* row = game::threats::by_id(id);
+        if (!row || row->speed <= 0) {
+            check(false, "missing timing", "%s", id);
+            continue;
+        }
+        // The knife's entity record and weapon record disagree. Exercise
+        // the weapon hypothesis separately. The report checks the speed
+        // against the export. No choice is made for an actual cast.
+        const bool knife = !std::strcmp(id, "citadel_ability_shiv_dagger");
+        const double speed = knife ? 4500. : row->speed;
+        const double plane = row->delay + 700. / speed;
+        for (const auto& m : changes) {
+            int total = 0, bad = 0, changed = 0;
+            for (int delta : {-8, -2, -1, 0, 1, 2, 8}) {
+                const double begin = row->delay + delta * double(kTick);
+                const double end = begin + m.ticks * double(kTick);
+                const auto position = [&](double t) {
+                    return m.initial * std::fmin(t, begin) + m.during * std::fmax(0., std::fmin(t, end) - begin)
+                         + m.after * std::fmax(0., t - end);
+                };
+                for (int age : {0, 1, 2, 4, 8}) {
+                    ++total;
+                    const double observed = row->delay - age * double(kTick);
+                    game::Hero h;
+                    h.ground = true;
+                    h.origin = {700, float(position(observed)), 0};
+                    h.velocity.y = observed < begin ? m.initial : (observed < end ? m.during : m.after);
+                    combat::Track tr;
+                    const double span = plane - observed;
+                    const bool ok = combat::forecast(h, h.origin, span, rules, tr);
+                    const double predicted = tr.at(span).y;
+                    const double actual = position(plane);
+                    const double error = std::abs(predicted - actual);
+                    const double constant = position(observed) + h.velocity.y * span;
+                    if (!ok || !std::isfinite(error) || std::abs(predicted - constant) > .01 ||
+                        (observed >= end && error > .01)) ++bad;
+                    changed += error > .01;
+                    log << id << ',' << m.name << ',' << delta << ',' << age << ',' << row->delay << ','
+                        << speed << ',' << plane << ','
+                        << predicted << ',' << actual << ',' << error << '\n';
+                }
+            }
+            const bool steady = m.initial == m.during && m.during == m.after;
+            check(!bad && (steady ? changed == 0 : changed > 0), "prediction uses only the observed movement",
+                  "%s, %s, %d samples, %d diverged after input changed, %d errors", id, m.name, total, changed, bad);
+        }
+    }
+    log.close();
+    check(bool(log), "wrote the motion trace");
 }

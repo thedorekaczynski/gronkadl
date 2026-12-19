@@ -27,7 +27,7 @@ V3 at(const Flight& f, V3 from, V3 dir, double t) {
 }
 
 bool alive(const Flight& f, double t) {
-    if (t < 0) return false;
+    if (t < 0 || !std::isfinite(t)) return false;
     if (f.lifetime > 0 && t > f.lifetime) return false;
     if (f.range > 0 && f.speed * t > f.range) return false;
     return true;

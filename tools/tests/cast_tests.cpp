@@ -64,7 +64,126 @@ auto never() { return [](int) { return false; }; }
 
 } // namespace
 
-GK_TEST(86, "cast: a press with a target goes out in the same command, aimed until it completes") {
+GK_SIM_TEST(86, "cast: broken time cannot revive a request or keep a completed gesture active") {
+    for (bool issued : {false, true}) {
+        for (double bad : {double(NAN), double(INFINITY), -1., 10. + kDt / 2}) {
+            CastRequest r;
+            CastIn in;
+            in.now = 10;
+            in.key = true;
+            in.target = issued;
+            in.delay = .5;
+            r.step(in);
+            in.now += kDt;
+            r.step(in);
+            in.now = bad;
+            in.target = true;
+            const auto act = r.step(in);
+            check(act == (issued ? CastAct::Pass : CastAct::Hold) && !r.can_steer() &&
+                  r.phase() == CastPhase::Spent, "bad time ends the gesture", "issued %d, clock %g", issued, bad);
+            in.now = 10 + 2 * kDt;
+            check(r.step(in) == (issued ? CastAct::Pass : CastAct::Hold) && !r.feedback(),
+                  "a normal timestamp cannot revive it");
+            in.key = false;
+            r.step(in);
+            check(r.phase() == CastPhase::Idle && !r.held(), "release clears it");
+        }
+    }
+    for (double bad : {double(NAN), double(INFINITY), -kDt}) {
+        for (int field = 0; field < 3; ++field) {
+            CastRequest r;
+            CastIn in;
+            in.key = in.target = true;
+            if (field == 0) in.now = bad;
+            if (field == 1) in.delay = bad;
+            if (field == 2) in.timeout = bad;
+            check(r.step(in) == CastAct::Pass && r.phase() == CastPhase::Idle && !r.can_steer(),
+                  "invalid initial timing leaves the gesture manual", "field %d, value %g", field, bad);
+            in.now = in.timeout = in.delay = 1;
+            check(r.step(in) == CastAct::Pass, "a held manual input stays manual");
+        }
+    }
+}
+
+GK_SIM_TEST(86, "cast: cancellation wins on the exact command that would otherwise qualify") {
+    // Supply all combinations of qualification, readiness and alignment
+    // at the interruption, including a cancel just as the wait expires.
+    for (bool hold : {false, true}) {
+        for (int cause = 0; cause < 5; ++cause) {
+            int cases = 0, bad = 0;
+            for (int at_tick : {1, 2, 15, 31, 32}) {
+                for (int mask = 0; mask < 8; ++mask) {
+                    ++cases;
+                    CastRequest request;
+                    CastIn in;
+                    in.hold_mode = hold;
+                    in.key = true;
+                    in.timeout = .5;
+                    Wire wire;
+                    bool valid = true;
+                    for (int tick = 0; tick <= at_tick + 4; ++tick) {
+                        in.now = 100 + tick * kDt;
+                        in.target = in.aligned = tick > at_tick;
+                        in.ready = true;
+                        in.cancel = in.lost = false;
+                        if (tick == at_tick) {
+                            in.target = (mask & 1) != 0;
+                            in.ready = (mask & 2) != 0;
+                            in.aligned = (mask & 4) != 0;
+                            in.lost = cause == 0;
+                            in.cancel = cause == 1;
+                            if (cause == 2) in.now = NAN;
+                            if (cause == 3) in.delay = INFINITY;
+                            if (cause == 4) {
+                                if (hold) in.key = false;
+                                else in.now = 100 + in.timeout + kDt;
+                            }
+                        } else in.delay = 0;
+                        const auto action = request.step(in);
+                        wire.see(tick, in.key, action);
+                        valid &= (action == (in.key ? CastAct::Hold : CastAct::Pass)) &&
+                                 request.can_steer() == (tick < at_tick) &&
+                                 bool(request.feedback()) == (tick == at_tick);
+                    }
+                    in.key = false;
+                    in.now = 101;
+                    const auto up = request.step(in);
+                    if (!valid || wire.presses || up != CastAct::Pass || request.phase() != CastPhase::Idle) ++bad;
+                }
+            }
+            const char* names[] = {"lost", "pull away", "bad clock", "bad delay", hold ? "release" : "expired"};
+            check(!bad, "no late input after cancellation", "%s, %s, %d traces, %d failed",
+                  hold ? "hold" : "press", names[cause], cases, bad);
+        }
+    }
+}
+
+GK_SIM_TEST(86, "cast: duplicate samples, exact deadlines and independent slots") {
+    CastRequest a, b;
+    CastIn in;
+    in.now = 4;
+    in.key = true;
+    in.timeout = .5;
+    check(a.step(in) == CastAct::Hold && b.step(in) == CastAct::Hold, "both requests wait independently");
+    in.cancel = true;
+    check(a.step(in) == CastAct::Hold && !a.can_steer(), "one slot is cancelled at the same timestamp");
+    in.cancel = false;
+    in.now += in.timeout;
+    in.target = true;
+    check(a.step(in) == CastAct::Hold && b.step(in) == CastAct::Press,
+          "at the inclusive deadline only the unexpired slot can proceed");
+    check(b.step(in) == CastAct::Aim, "the same sample cannot issue a second press");
+    in.complete = in.lost = true;
+    in.now = NAN;
+    check(b.step(in) == CastAct::Pass && !b.feedback() && !b.can_steer() &&
+          !std::strcmp(b.why(), "cast complete"), "completion still takes precedence over simultaneous loss");
+    a.reset();
+    b.reset();
+    check(!a.held() && !b.held() && !a.feedback() && !b.feedback() &&
+          a.opened() == 0 && b.pressed() == 0, "reset removes old input and timestamps");
+}
+
+GK_SIM_TEST(86, "cast: a press with a target goes out in the same command, aimed until it completes") {
     CastIn base;
     base.delay = .2;
     // The key from command 10 to 20; the target all along; the game starts
@@ -79,7 +198,7 @@ GK_TEST(86, "cast: a press with a target goes out in the same command, aimed unt
     check(r.acts[24] == CastAct::Pass && r.acts[40] == CastAct::Pass, "after completion, nothing is touched");
 }
 
-GK_TEST(86, "cast: a queued test request waits until a target qualifies") {
+GK_SIM_TEST(86, "cast: a queued test request waits until a target qualifies") {
     CastIn base;
     base.timeout = 1.2;
     // A tap: down for 3 commands; a target appears at command 40.
@@ -90,7 +209,7 @@ GK_TEST(86, "cast: a queued test request waits until a target qualifies") {
           "%d presses, first %d", r.wire.presses, r.wire.first_press);
 }
 
-GK_TEST(86, "cast: a Press request that times out never casts, even with the key still held") {
+GK_SIM_TEST(86, "cast: a Press request that times out never casts, even with the key still held") {
     CastIn base;
     base.timeout = .5;
     // The key held for 2 s with no target, then the target shows up while
@@ -100,7 +219,7 @@ GK_TEST(86, "cast: a Press request that times out never casts, even with the key
           r.wire.first_press);
 }
 
-GK_TEST(86, "cast: Hold mode lasts while the key is down") {
+GK_SIM_TEST(86, "cast: Hold mode lasts while the key is down") {
     CastIn base;
     base.hold_mode = true;
     base.timeout = .1;   // ignored in Hold mode
@@ -111,7 +230,7 @@ GK_TEST(86, "cast: Hold mode lasts while the key is down") {
     check(let_go.wire.presses == 0, "let go before a target: nothing", "%d presses", let_go.wire.presses);
 }
 
-GK_TEST(86, "cast: pulling away drops the request, and the held key never comes back as a press") {
+GK_SIM_TEST(86, "cast: pulling away drops the request, and the held key never comes back as a press") {
     CastIn base;
     CastRequest r;
     Wire w;
@@ -128,7 +247,7 @@ GK_TEST(86, "cast: pulling away drops the request, and the held key never comes 
     check(r.phase() == CastPhase::Idle, "idle again once the key is up");
 }
 
-GK_TEST(86, "cast: a press the game refuses ends the request") {
+GK_SIM_TEST(86, "cast: a press the game refuses ends the request") {
     CastIn base;
     base.delay = .5;
     const Run r = replay(60, base, at(10, 12), at(0), never(), never());
@@ -139,7 +258,7 @@ GK_TEST(86, "cast: a press the game refuses ends the request") {
           "%d commands", aimed);
 }
 
-GK_TEST(86, "cast: released requests stop steering and a refused tap can be retried immediately") {
+GK_SIM_TEST(86, "cast: released requests stop steering and a refused tap can be retried immediately") {
     CastRequest r;
     CastIn in;
     in.key = in.target = in.hold_mode = true;
@@ -165,7 +284,7 @@ GK_TEST(86, "cast: released requests stop steering and a refused tap can be retr
           !std::strcmp(r.why(), "cast complete"), "no stale turn or false failure on completion");
 }
 
-GK_TEST(86, "cast: a press while it can't cast is left to the game") {
+GK_SIM_TEST(86, "cast: a press while it can't cast is left to the game") {
     CastIn base;
     base.ready = false;
     const Run r = replay(40, base, at(10, 15), at(0), never(), never());
@@ -174,7 +293,7 @@ GK_TEST(86, "cast: a press while it can't cast is left to the game") {
     check(untouched && r.wire.presses == 1, "every command passes as built");
 }
 
-GK_TEST(86, "cast: ability binds belong to the active hero") {
+GK_SIM_TEST(86, "cast: ability binds belong to the active hero") {
     using namespace gk;
     check(bind_applies("abilities.citadel_ability_tengu_stone_form.on", "Ivy"), "Ivy can hold Stone Form");
     check(!bind_applies("abilities.citadel_ability_tengu_stone_form.on", "Haze"), "not on Haze");
@@ -197,7 +316,7 @@ GK_TEST(86, "cast: ability binds belong to the active hero") {
     binds::step(b, false, true);
 }
 
-GK_TEST(86, "cast: the first press belongs to the player unless aimed at a hero") {
+GK_SIM_TEST(86, "cast: the first press belongs to the player unless aimed at a hero") {
     using namespace gk;
     static game::World world;
     combat::Target heroes[2]{};
@@ -235,7 +354,7 @@ GK_TEST(86, "cast: the first press belongs to the player unless aimed at a hero"
     check(r.step(in) == CastAct::Pass, "the next manual press goes straight through");
 }
 
-GK_TEST(86, "cast: manual input, cover, release and fresh requests") {
+GK_SIM_TEST(86, "cast: manual input, cover, release and fresh requests") {
     CastRequest r;
     CastIn in;
     in.key = in.manual = true;
@@ -262,7 +381,7 @@ GK_TEST(86, "cast: manual input, cover, release and fresh requests") {
     check(r.step(in) == CastAct::Pass, "no stale aim after target loss");
 }
 
-GK_TEST(86, "cast: moving troopers and movement during a command turn") {
+GK_SIM_TEST(86, "cast: moving troopers and movement during a command turn") {
     using namespace gk;
     auto blocked = [](float x, float y, float speed) {
         return crosses_unit({0, 0, 40}, {700, 0, 40}, 24.5f, {x, y, 0},

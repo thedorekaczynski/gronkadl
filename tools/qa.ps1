@@ -16,8 +16,8 @@ Set-Location $root
 Remove-Item -Recurse -Force $Out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $Out | Out-Null
 
-$steps = if ($Quick) { @("build", "tests", "design", "copy", "public") }
-         else { @("build", "tests", "host", "harness", "standin", "copy", "public") }
+$steps = if ($Quick) { @("build", "tests", "ability", "design", "copy", "public") }
+         else { @("build", "tests", "ability", "host", "harness", "standin", "copy", "public") }
 $failed = @()
 $summary = @()
 
@@ -33,6 +33,7 @@ function Run-Step([string]$name) {
     switch ($name) {
         "build"   { return Run "powershell -NoProfile -File build.ps1" $log }
         "tests"   { return Run "build\gk_tests.exe `"$(Join-Path $Out 'tests-scratch')`"" $log }
+        "ability" { return Run "python -m unittest discover -s tools -p test_ability*.py" $log }
         "host"    { return Run "build\gk_host.exe `"$(Join-Path $Out 'host')`"" $log }
         "harness" { return Run "build\gk_harness.exe `"$(Join-Path $Out 'shots')`"" $log }
         "design"  { return Run "build\gk_harness.exe `"$(Join-Path $Out 'design')`" design" $log }

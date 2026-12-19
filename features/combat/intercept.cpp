@@ -38,8 +38,10 @@ double first_root(double a, double b, double c, double h) {
 } // namespace
 
 V3 Track::at(double t) const {
-    if (n <= 0) return {};
+    if (n <= 0 || n > kMax || !std::isfinite(t)) return {};
     if (n == 1 || t <= 0) return p[0];
+    if (!(dt > 0) || !std::isfinite(dt)) return {};
+    if (t >= span()) return p[n - 1];
     const double k = t / dt;
     const int i = (int)std::floor(k);
     if (i >= n - 1) return p[n - 1];
@@ -49,7 +51,8 @@ V3 Track::at(double t) const {
 
 bool intercept(V3 from, const game::ballistics::Flight& f, const Track& target, Shot& out) {
     out = {};
-    if (!f.valid() || target.n < 2 || !(target.dt > 0)) return false;
+    if (!f.valid() || target.n < 2 || target.n > Track::kMax ||
+        !(target.dt > 0) || !std::isfinite(target.dt)) return false;
     double horizon = target.span();
     if (f.lifetime > 0) horizon = std::min(horizon, (double)f.lifetime);
     if (f.range > 0) horizon = std::min(horizon, (double)f.range / f.speed);

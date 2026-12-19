@@ -10,8 +10,10 @@
 #include "game/lagcomp.h"
 #include "game/net.h"
 #include "tools/tests/test.h"
+#include "tools/tests/simulation_inputs.h"
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 using namespace gk;
 using namespace gk::test;
@@ -25,23 +27,45 @@ namespace oc = gk::dodge::outcome;
 
 namespace {
 
-// A second of commands at 64 a second: each read either after prediction
-// (tick base 7 ahead, the newest acked one behind) or just after a snapshot
-// (tick base at the client tick, 7 commands in flight).
-int commands(net::Sample* s, int n, int lead = 7, int flight = 7) {
-    for (int i = 0; i < n; ++i) {
-        s[i].at = i / 64.;
-        s[i].number = 1000 + i;
-        s[i].tick = 5000 + i;
-        const bool snapshot = i % 4 == 0;
-        s[i].tick_base = snapshot ? s[i].tick : s[i].tick + lead;
-        s[i].acked = snapshot ? s[i].number - flight : s[i].number - 1;
-        s[i].sim = s[i].tick_base / 64.f;
+GK_SIM_TEST(104, "net: clock estimates stay inside one continuous sampling window") {
+    net::Sample s[8];
+    commands(s, 8);
+    for (int i = 1; i < 8; ++i) s[i].sim = 0;
+    check(net::from(s, 8, 7 / 64.).known, "the oldest in-window tick is included");
+    check(!net::from(s, 8, 6 / 64.).known, "a stale rate alone cannot establish a clock");
+    for (double bad : {double(NAN), double(INFINITY), -1.}) {
+        commands(s, 8);
+        check(!net::from(s, 8, bad).known, "invalid clock window");
+        s[7].at = bad;
+        check(!net::from(s, 8).known, "unusable latest timestamp");
     }
-    return n;
+    commands(s, 8);
+    s[7].tick = 0;
+    check(!net::from(s, 8).known, "no latest tick");
+    commands(s, 8);
+    s[7].at = 0;
+    s[7].acked = 0;
+    check(!net::from(s, 8).known, "a clock reset cuts off old acknowledgements");
+    commands(s, 8);
+    s[7].number = 1;
+    s[7].acked = 0;
+    check(!net::from(s, 8).known, "a new sequence cannot borrow the previous round trip");
+    commands(s, 8);
+    s[7].acked = 0;
+    s[6].at = NAN;
+    check(!net::from(s, 8).known, "a corrupt timestamp breaks continuity");
+    commands(s, 8);
+    s[7].number = 0xffffffffu;
+    s[7].acked = 1;
+    check(!net::from(s + 7, 1).known, "a very large command gap cannot look like a short trip");
+    commands(s, 8);
+    s[7].tick = std::numeric_limits<int>::max();
+    check(!net::from(s, 8).known, "command lead must fit in the game tick type");
+    commands(s, 8);
+    check(net::from(s, 8).known, "a clean window recovers");
 }
 
-GK_TEST(104, "net: the clock from the client's own readings") {
+GK_SIM_TEST(104, "net: the clock from the client's own readings") {
     net::Sample s[64];
     const int n = commands(s, 64);
     const net::Clock c = net::from(s, n);
@@ -68,7 +92,7 @@ GK_TEST(104, "net: the clock from the client's own readings") {
     check(!net::from(nullptr, 0).known, "nothing: unknown");
 }
 
-GK_TEST(104, "lagcomp: the lerp the server works out, and the rules from the client") {
+GK_SIM_TEST(104, "lagcomp: the lerp the server works out, and the rules from the client") {
     check(lc::lerp_from(false, 2, 1, 2, 64, 10, 64) == 0, "no interpolation: no lerp");
     check(std::fabs(lc::lerp_from(true, 0, 1, 2, 0, 10, 64) - 1 / 10.f) < 1e-6f,
           "settings not sent: the least ratio over the least rate");
@@ -87,7 +111,7 @@ GK_TEST(104, "lagcomp: the lerp the server works out, and the rules from the cli
     check(!lc::from_client(5000, 5000, 20, 1 / 64.f, .2f, 1, 0).known, "lead past the window: unknown");
 }
 
-GK_TEST(111, "counter: what unstoppable refuses, by the server's prevent check") {
+GK_SIM_TEST(111, "counter: what unstoppable refuses, by the server's prevent check") {
     const T::Threat* relic = T::by_id("upgrade_glitch");
     const T::Threat* lift = T::by_id("citadel_ability_psychic_lift");
     const T::Threat* hex = T::by_id("ability_magician_animalhexarea");
@@ -105,7 +129,7 @@ GK_TEST(111, "counter: what unstoppable refuses, by the server's prevent check")
     check(co::stops(*relic, qe->grants) && co::stops(*hex, qe->grants), "and stops both");
 }
 
-GK_TEST(111, "threats: a homing projectile's heading names its victim") {
+GK_SIM_TEST(111, "threats: a homing projectile's heading names its victim") {
     const float on_you[] = {2, 3, 1.5f, 40, 2.5f};      // one glitched sample
     const float mate_far[] = {30, 31, 29, 60, 30};
     const float mate_near[] = {5, 6, 4, 50, 5};
@@ -120,7 +144,7 @@ GK_TEST(111, "threats: a homing projectile's heading names its victim") {
     check(!th::heading_on(unread, none, 4), "two read samples of four: too few");
 }
 
-GK_TEST(111, "threats: a projectile seen late is flown forward by its age") {
+GK_SIM_TEST(111, "threats: a projectile seen late is flown forward by its age") {
     th::Victim v;
     v.handle = 7;
     v.body.radius = 16;
@@ -143,7 +167,7 @@ GK_TEST(111, "threats: a projectile seen late is flown forward by its age") {
     check(!th::from_projectile(nullptr, f, v, gone) || gone.earliest <= .01f, "older than its flight: landing now or past");
 }
 
-GK_TEST(111, "dodge: the ledger keeps one answer per danger") {
+GK_SIM_TEST(111, "dodge: the ledger keeps one answer per danger") {
     dodge::Ledger l;
     th::Danger d{};
     d.attacker = 0x55;
@@ -164,7 +188,7 @@ GK_TEST(111, "dodge: the ledger keeps one answer per danger") {
     check(!l.taken(d, 1, 20.1), "a press that didn't happen: taken back");
 }
 
-GK_TEST(111, "dodge: a press's result from reports and states") {
+GK_SIM_TEST(111, "dodge: a press's result from reports and states") {
     th::Danger d{};
     d.threat = T::by_id("ability_punkgoat_tether");
     if (!d.threat) return skip("no Chain Gang in the table");
@@ -198,7 +222,7 @@ GK_TEST(111, "dodge: a press's result from reports and states") {
     check(strstr(line, "hit, stunned") != nullptr, "stunned in its window: hit", "%s", line);
 }
 
-GK_TEST(104, "command: a shot held back gets its press back when the hold ends") {
+GK_SIM_TEST(104, "command: a shot held back gets its press back when the hold ends") {
     namespace cm = gk::game::command;
     bool held = false;
     check(!cm::press_after_hold(held, false, true), "no hold: the game's own press stands");

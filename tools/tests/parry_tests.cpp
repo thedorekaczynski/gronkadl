@@ -3,9 +3,12 @@
 #include "features/combat/incoming.h"
 #include "features/parry/logic.h"
 #include "features/parry/lunge.h"
+#include "game/items.h"
 #include "tools/tests/test.h"
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <fstream>
 
 using namespace gk;
 using namespace gk::test;
@@ -13,7 +16,47 @@ namespace inc = gk::combat::incoming;
 namespace M = gk::game::melee;
 using gk::parry::Act;
 
-GK_TEST(106, "parry: Death Slam is a channel, outside the single-impact responses") {
+GK_SIM_TEST(106, "parry: Death Slam replays keep channel, grab, throw and impact separate") {
+    // Caster sounds and first matching victim impact in four recordings.
+    // Ticks from the channel sound. A missing observation is -1.
+    std::ifstream casts(GK_SOURCE_DIR "/tools/tests/death_slam.csv");
+    std::string line;
+    if (!std::getline(casts, line)) return check(false, "recorded intervals available");
+    const auto* slam = game::threats::by_id("citadel_ability_lash_ultimate");
+    const auto* item = game::items::by_name("upgrade_counterspell");
+    float duration = 0;
+    const bool found = slam && item && game::items::property(*item, "SpellParryDuration", duration);
+    check(found, "ability and item timing available");
+    if (!found) return;
+    int first = 1000, last = 0, grabs = 0, throws = 0, impacts = 0, outside = 0, misses = 0, total = 0;
+    while (std::getline(casts, line)) {
+        int grab, release, impact, end, miss, victims, damage;
+        ++total;
+        if (std::sscanf(line.c_str(), "%d,%d,%d,%d,%d,%d,%d", &grab, &release, &impact, &end,
+                        &miss, &victims, &damage) != 7)
+            return check(false, "valid timing row", "cast %d", total);
+        if (grab < 0) {
+            misses += miss >= 0;
+            if (release >= 0 || impact >= 0 || end >= 0 || victims || damage) ++outside;
+            continue;
+        }
+        ++grabs;
+        if (grab < first) first = grab;
+        if (grab > last) last = grab;
+        if (grab < std::ceil(slam->lock * 64) || grab > std::ceil(slam->channel * 64) || miss >= 0) ++outside;
+        if (release < 0) continue;
+        throws += release - grab == 64;
+        impacts += impact > release && end >= impact && victims > 0 && damage > 0;
+    }
+    check(total == 29 && grabs == 23 && misses == 5, "missing outcomes are distinct from confirmed misses");
+    check(!outside && first == 45 && last == 100, "grab times span the channel after the minimum lock");
+    check(throws == 22 && impacts == 21, "a throw and a landing need their own observations");
+    check(last - first > duration * 64, "one fixed window cannot cover all recorded grabs");
+    check(std::ceil(64 * slam->delay) == 20 && std::ceil(64 * slam->channel) == 148,
+          "cast delay precedes the channel and the full search ends separately");
+}
+
+GK_SIM_TEST(106, "parry: Death Slam is a channel, outside the single-impact responses") {
     combat::threats::Danger d{};
     d.threat = game::threats::by_id("citadel_ability_lash_ultimate");
     d.stage = combat::threats::Stage::Casting;
@@ -23,7 +66,7 @@ GK_TEST(106, "parry: Death Slam is a channel, outside the single-impact response
     check(parry::spell_pick(&d, 1, 1.f / 64, .8f) < 0, "a Death Slam lock does not trigger Counterspell");
 }
 
-GK_TEST(106, "parry: Counterspell uses confirmed single impacts inside the window") {
+GK_SIM_TEST(106, "parry: Counterspell uses confirmed single impacts inside the window") {
     using State = parry::SpellState;
     auto state = [](bool owned, bool cooling, bool disabled, bool immune, bool ready, float end, float start = 0) {
         return parry::spell_state(owned, cooling, disabled, immune, ready, 10, start, end, .8f, .3f, 1.f/64);
@@ -123,7 +166,7 @@ inc::Body me() {
 bool near(float a, float b, float eps = .02f) { return std::fabs(a - b) <= eps; }
 } // namespace
 
-GK_TEST(103, "incoming: a cone reaches what's in front, within its length and angle") {
+GK_SIM_TEST(103, "incoming: a cone reaches what's in front, within its length and angle") {
     const V3 eye{0, 0, 64}, fwd{1, 0, 0};
     check(inc::reaches(eye, fwd, 197, 30, {150, 0, 16}, {150, 0, 56}, 16), "straight ahead, in reach");
     check(!inc::reaches(eye, fwd, 197, 30, {-150, 0, 16}, {-150, 0, 56}, 16), "behind: no");
@@ -138,7 +181,7 @@ GK_TEST(103, "incoming: a cone reaches what's in front, within its length and an
     check(inc::reaches(eye, fwd, 197, 30, edge, edge, 16), "34 degrees off: within the angle and our radius");
 }
 
-GK_TEST(103, "incoming: a hit queued on us is sure, with the server's deadline") {
+GK_SIM_TEST(103, "incoming: a hit queued on us is sure, with the server's deadline") {
     inc::Swing c = dash(.35f, {500, 0, 0});
     c.swing.phase = M::Phase::Attacking;
     c.swing.pending = 2;
@@ -153,7 +196,7 @@ GK_TEST(103, "incoming: a hit queued on us is sure, with the server's deadline")
     check(!inc::assess(c, me()).coming(), "queued on someone else: nothing for us");
 }
 
-GK_TEST(103, "incoming: a dash triggers at its timeout and catches us in front") {
+GK_SIM_TEST(103, "incoming: a dash triggers at its timeout and catches us in front") {
     const inc::Danger d = inc::assess(dash(.1f, {150, 0, 0}), me());
     check(d.from == inc::From::Dash && !d.sure, "a predicted dash", "%s", inc::from_name(d.from));
     check(near(d.earliest, .2f) && near(d.latest, .36f), "triggers 0.2 s from now, dealt by 0.16 s after", "%.3f %.3f",
@@ -165,7 +208,7 @@ GK_TEST(103, "incoming: a dash triggers at its timeout and catches us in front")
     check(!inc::assess(charge, me()).coming(), "a charge alone: nothing");
 }
 
-GK_TEST(103, "incoming: contact triggers a dash early") {
+GK_SIM_TEST(103, "incoming: contact triggers a dash early") {
     // He closes at 500 u/s from 200 u: within 50 + our 16 after 0.268 s; his
     // timeout (0.3 s after the start) would be later.
     const inc::Danger d = inc::assess(dash(0, {200, 0, 0}, {500, 0, 0}), me());
@@ -178,7 +221,7 @@ GK_TEST(103, "incoming: contact triggers a dash early") {
     check(near(e.earliest, .1f, kTick), "already in contact: at the minimum dash time", "%.3f", e.earliest);
 }
 
-GK_TEST(103, "incoming: what can't be parried, and an air dash waiting for the ground") {
+GK_SIM_TEST(103, "incoming: what can't be parried, and an air dash waiting for the ground") {
     inc::Swing c = dash(.1f, {150, 0, 0});
     c.swing.attack.parryable = false;
     const inc::Danger d = inc::assess(c, me());
@@ -190,7 +233,7 @@ GK_TEST(103, "incoming: what can't be parried, and an air dash waiting for the g
     check(a.coming() && near(a.earliest, 1.2f, kTick), "waits for the landing", "%.3f", a.earliest);
 }
 
-GK_TEST(103, "incoming: Puddle Punch from its windup, where it comes out") {
+GK_SIM_TEST(103, "incoming: Puddle Punch from its windup, where it comes out") {
     M::Punch p;
     p.known = true;
     p.pawn = kHim;
@@ -210,7 +253,7 @@ GK_TEST(103, "incoming: Puddle Punch from its windup, where it comes out") {
     check(p.coming() && !inc::assess(p, line({0, 0, 0}, {}), me()).coming(), "a telegraph opens no window yet");
 }
 
-GK_TEST(103, "parry: pressed in time, held while it can't reach, never twice") {
+GK_SIM_TEST(103, "parry: pressed in time, held while it can't reach, never twice") {
     gk::parry::Own own{true, 50, .75f, 90};
     inc::Danger d;
     d.from = inc::From::Dash;
@@ -242,7 +285,7 @@ GK_TEST(103, "parry: pressed in time, held while it can't reach, never twice") {
     check(gk::parry::decide(&d, 1, gk::parry::Own{}, 100, kTick, -1, .12f).act == Act::Unknown, "our parry unread: nothing");
 }
 
-GK_TEST(106, "parry: a heavy heard by its sounds is parried just before its lunge") {
+GK_SIM_TEST(106, "parry: a heavy heard by its sounds is parried just before its lunge") {
     float e = 0, l = 0;
     // The charge heard now, a 100 ms round trip: the lunge reaches the server
     // 0.25 s after a press sent now would.
@@ -281,7 +324,7 @@ GK_TEST(106, "parry: a heavy heard by its sounds is parried just before its lung
           "pressed %.3f s after the charge, up %.3f to %.3f, needs %.3f to %.3f", pressed, up, up + active, lunge, last);
 }
 
-GK_TEST(106, "parry: the heavy lunge as the server moves it") {
+GK_SIM_TEST(106, "parry: the heavy lunge as the server moves it") {
     namespace L = parry::lunge;
     // The curve covers 268 u in its 0.4 s.
     float d = 0;
@@ -342,7 +385,7 @@ GK_TEST(106, "parry: the heavy lunge as the server moves it") {
           "trigger %.3f", v.trigger);
 }
 
-GK_TEST(106, "parry: the press leads the soonest hit by half the parry's spare room") {
+GK_SIM_TEST(106, "parry: the press leads the soonest hit by half the parry's spare room") {
     const float tick = 1.f / 64;
     // Adjacent: caught at once, dealt by the lunge's end plus the delay
     // (0.56 s). 0.75 s leaves 0.17 s spare: lead by half of it.

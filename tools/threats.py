@@ -22,7 +22,8 @@ From scripts/abilities.vdata:
                        or PROJECTILE with only a bullet record)
              Unit      on a unit picked at the cast (USE_INSTANT_CAST_UNIT_TARGET_UI)
              Ground    at a point on the ground (GROUND, MINIMAP_GROUND)
-             Around    around the caster (SELF, CUSTOM, DEPLOYED_OBJECT)
+             Around    around the caster (SELF, CUSTOM, DEPLOYED_OBJECT,
+                       or an explicit caster circle with no targeting UI)
              Aimed     along or in front of the caster's aim: a line, cone or
                        sphere (the rest: NONE, or UNIT with NO_TARGET)
              Movement is a flag on any of these: the caster moves (MOVEMENT).
@@ -222,7 +223,7 @@ def row(a: dict, b: dict) -> dict:
         delivery = "Unit"
     elif loc in ("GROUND", "MINIMAP_GROUND"):
         delivery = "Ground"
-    elif loc in ("SELF", "CUSTOM", "DEPLOYED_OBJECT"):
+    elif loc in ("SELF", "CUSTOM", "DEPLOYED_OBJECT") or (loc == "NONE" and a["id"] in game_art.CASTER_CIRCLES):
         delivery = "Around"
     else:
         delivery = "Aimed"

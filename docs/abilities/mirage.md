@@ -140,6 +140,8 @@ carries him 20 m the way he faces; the dodge doesn't turn him first.
 
 ### 3. Djinn's Mark (`mirage_sand_phantom`)
 
+> Passive: Your shots apply a Djinn Mark on the target. When the mark expires or is consumed, it deals Spirit Damage and the target is briefly revealed on the map. Each added mark doubles the current damage. There is a per target Cooldown for applying additional marks
+
 > Active: Consume all Djinn Marks to deal their damage now.
 
 - T1: On Proc: Apply a fading 48% Slow for 0.8s

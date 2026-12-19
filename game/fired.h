@@ -45,7 +45,8 @@ struct Numbers {
     bool ok() const { return origin && angles && shooter; }
 };
 Numbers numbers(const pb::File& gameevents);
-// One message's bytes into a Shot (time left 0). Pure.
+// One message's bytes into a Shot (time left 0). Missing geometry or
+// malformed overrides clear the output and return false. Pure.
 bool decode(const uint8_t* data, size_t size, const Numbers& k, Shot& out);
 
 // CMsgRemoveBullet's: shooter_entindex, shot_id.
