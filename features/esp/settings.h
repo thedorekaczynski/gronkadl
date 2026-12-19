@@ -80,6 +80,8 @@ inline cfg::Bool troopers{"esp.troopers", "Troopers", false};
 inline cfg::Color trooper_color{"esp.color.trooper", "Trooper colour", rgb(0x4d9bf0)};
 inline cfg::Bool orbs{"esp.orbs", "Air orbs", false, "The soul orbs that float up: shoot one to secure or deny it."};
 inline cfg::Color orb_color{"esp.color.orb", "Air orb colour", rgb(0x8be9ff)};
+inline cfg::Bool soul_drops{"esp.soul_drops", "Dropped souls", false, "Show the soul count on bags dropped by players on either team."};
+inline cfg::Color drop_color{"esp.color.soul_drop", "Dropped souls colour", rgb(0x83efd4)};
 inline cfg::Bool ground_orbs{"esp.ground_orbs", "Ground orbs", false,
                              "The souls a trooper leaves on the ground: its team collects them by walking close."};
 inline cfg::Bool own_ground{"esp.ground_orbs.own", "Our team only", true, "Hide enemy and unassigned ground orbs."};

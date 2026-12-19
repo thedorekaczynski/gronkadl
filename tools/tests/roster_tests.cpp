@@ -20,6 +20,25 @@ bool none(const char* cls) {
 }
 } // namespace
 
+GK_TEST(90, "world: player bags are separate from trooper orbs") {
+    Unit bag;
+    bag.kind = UnitKind::SoulDrop;
+    check(!available_soul_drop(bag), "unknown reward hidden");
+    bag.drop_value = 425;
+    for (int team : {0, 2, 3}) {
+        bag.team = team;
+        check(available_soul_drop(bag), "reward does not depend on team");
+    }
+    bag.dormant = true;
+    check(!available_soul_drop(bag), "stale bag hidden");
+    bag.dormant = false;
+    bag.alive = false;
+    check(!available_soul_drop(bag), "collected bag hidden");
+    bag.alive = true;
+    bag.kind = UnitKind::GroundOrb;
+    check(!available_soul_drop(bag), "trooper reward stays on its own switch");
+}
+
 GK_TEST(90, "world: ground pickup ownership and observed parry cooldown") {
     using melee::observed_cooldown;
     check(observed_cooldown(100, 99, 103, 0, false) == 103, "remote cooldown without a local active duration or flag");
@@ -69,8 +88,8 @@ GK_TEST(90, "roster: classes") {
     check(is("CItemXP", roster::Kind::Orb), "the air orb is CItemXP");
     check(is("C_Citadel_Pickup_AssignedCurrencies", roster::Kind::GroundOrb),
           "the ground orb is the missed bounty under a dead trooper");
-    check(none("C_Citadel_Pickup_Gold") && none("C_Citadel_Pickup_Health") && none("C_Citadel_PickupItemSpawner") &&
-              none("C_Citadel_Pickup_SoulBag"),
+    check(is("C_Citadel_Pickup_SoulBag", roster::Kind::SoulDrop), "a player drop has its own reward");
+    check(none("C_Citadel_Pickup_Gold") && none("C_Citadel_Pickup_Health") && none("C_Citadel_PickupItemSpawner"),
           "no other pickup");
     check(is("C_Citadel_Projectile_Guided_Arrow", roster::Kind::Owl), "Grey Talon's owl in flight");
     check(none("C_Citadel_Projectile_Archer_ChargedShot") && none("C_CitadelProjectile"), "not his other projectiles");

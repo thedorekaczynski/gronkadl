@@ -53,8 +53,6 @@ void general() {
 
     ui::card("Overlay");
     ui::toggle_color(show_fov, fov_color, ui::Icon::circle);
-    ui::toggle(show_target, ui::Icon::crosshair_dot);
-    ui::toggle(show_line, ui::Icon::arrow_up_right);
     ui::toggle_color(show_correction, correction_color, ui::Icon::wave);
     ui::column(-1);
 }

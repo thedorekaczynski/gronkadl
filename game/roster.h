@@ -12,8 +12,8 @@
 
 namespace gk::game::roster {
 
-enum class Kind : uint8_t { Hero, Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile };
-constexpr int kKinds = 8;
+enum class Kind : uint8_t { Hero, Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile, SoulDrop, Count };
+constexpr int kKinds = static_cast<int>(Kind::Count);
 
 // Crate variants, and a Sinner's Sacrifice in a hideout.
 enum Variant : uint8_t { kPlain = 0, kHideout = 1, kParade = 2, kTroll = 3 };
@@ -60,6 +60,7 @@ inline constexpr const char* kClasses[] = {"C_CitadelPlayerPawn",
                                            "C_NPC_TrooperBoss",
                                            "CItemXP",
                                            "C_Citadel_Pickup_AssignedCurrencies",
+                                           "C_Citadel_Pickup_SoulBag",
                                            "C_Citadel_BreakableProp",
                                            "C_NPC_Neutral_SinnersSacrifice",
                                            "C_Citadel_Projectile_Guided_Arrow"};
@@ -73,7 +74,7 @@ void tick(uintptr_t local_pawn);
 std::span<const Entry> entries();
 void forget();
 
-struct Stats { int walked, heroes, troopers, orbs, ground_orbs, crates, sinners, owls, projectiles; float ms; };
+struct Stats { int walked, heroes, troopers, orbs, ground_orbs, crates, sinners, owls, projectiles, drops; float ms; };
 Stats stats();
 
 } // namespace gk::game::roster

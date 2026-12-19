@@ -52,8 +52,6 @@ inline cfg::Float fov{"aim.fov", "Field of view", 20, {.lo = .1f, .hi = 180, .fm
 // ---- overlay ----
 inline cfg::Bool show_fov{"aim.overlay.fov", "FOV circle", true};
 inline cfg::Color fov_color{"aim.overlay.fov_color", "Circle colour", rgb(0xffffff, .35f)};
-inline cfg::Bool show_target{"aim.overlay.target", "Target marker", false, "The predicted point aim is steering to."};
-inline cfg::Bool show_line{"aim.overlay.line", "Line from crosshair", false};
 inline cfg::Bool show_correction{"aim.overlay.correction", "Correction trail", false,
                                  "Draws the last corrections as short strokes from the crosshair: "
                                  "how far and which way each shot was turned, fading out."};

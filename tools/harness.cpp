@@ -415,36 +415,6 @@ void aim_engaged() {
     aim::live.publish();
 }
 
-// The cast assist going out at the scene's Haze, its prediction marker on:
-// with Sure hits only off, sure, or not sure with its way out.
-void cast_engaged(bool sure_on, bool sure, const char* miss) {
-    static game::World w;
-    scene::build(w);
-    abilities::CastLive L;
-    L.time = now();
-    L.state = "waiting";
-    L.open = true;
-    snprintf(L.ability, sizeof L.ability, "Sleep Dagger");
-    L.cone = 20;
-    L.circle = true;
-    L.color = rgb(0xffffff, .35f);
-    L.prediction = true;
-    for (int i = 0; i < w.heroes; ++i) {
-        if (std::strcmp(w.hero[i].name, "Haze") != 0) continue;
-        L.has_point = L.led = true;
-        L.target_point = w.hero[i].pelvis;
-        L.meet = w.hero[i].pelvis + V3{0, 70, 0};   // where she will be: she is strafing
-        L.point = L.meet + V3{0, 0, 6};
-    }
-    L.sure_on = sure_on;
-    L.sure = sure;
-    L.ways = 22;
-    L.hits = sure ? 22 : 9;
-    L.miss = miss;
-    abilities::cast_live.back() = L;
-    abilities::cast_live.publish();
-}
-
 // The hero cards' marks over the scene's enemies: one each kind, and a
 // stack of two.
 void marks_engaged() {
@@ -1146,6 +1116,11 @@ int main(int argc, char** argv) {
                 B.shot(hero);
                 if (ui::content_overflow() > .5f) ++failures;
             }
+            if (cfg::Var::find("abilities.ability_sleep_dagger.prediction") ||
+                cfg::Var::find("aim.overlay.target") || cfg::Var::find("aim.overlay.line")) {
+                ++failures;
+                fprintf(stderr, "  ! aim point controls still registered\n");
+            }
             // An aimed ability's secondary aiming, behind the gear on its switch.
             open_hero("Haze");
             if (cfg::Var::find("abilities.ability_sleep_dagger.ready") ||
@@ -1640,12 +1615,19 @@ int main(int argc, char** argv) {
         {"esp", [] {
             esp_scene(true);
             for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::unspent, &esp::distance,
-                                 &esp::troopers, &esp::orbs, &esp::ground_orbs, &esp::owl,
+                                 &esp::troopers, &esp::orbs, &esp::ground_orbs, &esp::soul_drops, &esp::owl,
                                  &esp::portrait, &esp::abilities})
                 b->set(true);
             esp::enemies_only.set(false);   // Dynamo too: an ally's cooldowns are all known
             ui::show_menu(false); B.frames(20);
             const auto own = B.shot("esp-world");
+            esp::soul_drops.set(false);
+            B.frames(2);
+            if (B.shot("esp-no-soul-bags") == own) {
+                fprintf(stderr, "  ! soul bag switch did not change the scene\n");
+                ++failures;
+            }
+            esp::soul_drops.set(true);
             esp::own_ground.set(false);
             B.frames(2);
             const auto both = B.shot("esp-ground-both-teams");
@@ -1664,14 +1646,14 @@ int main(int argc, char** argv) {
             go("Visuals", "Players", "ESP");
             B.shot("esp-menu");
             for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::unspent, &esp::distance, &esp::troopers,
-                                 &esp::orbs, &esp::ground_orbs, &esp::owl, &esp::portrait,
+                                 &esp::orbs, &esp::ground_orbs, &esp::soul_drops, &esp::owl, &esp::portrait,
                                  &esp::abilities, &esp::enemies_only})
                 b->reset();
             esp_scene(false);
         }},
         {"aim-overlay", [] {
             esp_scene(true);
-            for (cfg::Bool* b : {&aim::show_fov, &aim::show_target, &aim::show_line, &aim::show_correction})
+            for (cfg::Bool* b : {&aim::show_fov, &aim::show_correction})
                 b->set(true);
             aim::fov.set(40);
             ui::show_menu(false);
@@ -1681,20 +1663,10 @@ int main(int argc, char** argv) {
             B.shot("aim-overlay");
             esp_scene(false);
         }},
-        // The cast assist's marker: Sure hits only off, then sure, then not.
-        {"cast-marker", [] {
+        {"cast-feedback", [] {
             esp_scene(true);
             ui::show_menu(false);
             B.frames(20);
-            cast_engaged(false, false, "");
-            B.frames(2);
-            B.shot("cast-marker");
-            cast_engaged(true, true, "");
-            B.frames(2);
-            B.shot("cast-marker-sure");
-            cast_engaged(true, false, "if they run left");
-            B.frames(2);
-            B.shot("cast-marker-not-sure");
             auto& failed = abilities::cast_live.back();
             failed = {};
             failed.time = now();

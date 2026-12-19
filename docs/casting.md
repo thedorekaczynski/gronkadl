@@ -85,5 +85,4 @@ The Sleep Dagger gear keeps targeting and display separate.
   shot. It can reject a clear shot if the target could stop, jump or turn
   away. Leave it off for ordinary prediction. A pending press waits for
   a safer shot within its 1.2 seconds, then expires.
-- **Show aim point** draws a ring during a cast. Hiding the ring leaves
-  the cast decision alone. Sleep Dagger has no ready mark.
+- **Cone circle** shows the tracking area. Sleep Dagger has no aim point or ready mark.

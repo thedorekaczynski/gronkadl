@@ -148,6 +148,10 @@ struct LocalPlayer {
     }
 };
 
+inline bool available_soul_drop(const Unit& u) {
+    return u.kind == UnitKind::SoulDrop && u.alive && !u.dormant && u.drop_value > 0;
+}
+
 inline bool own_ground_orb(const Unit& u, const LocalPlayer& local) {
     return u.kind == UnitKind::GroundOrb && local.valid && local.team > 0 && local.team == u.team;
 }

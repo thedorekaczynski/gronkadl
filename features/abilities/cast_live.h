@@ -12,21 +12,9 @@ struct CastLive {
     const char* state = "";       // string literals only
     const char* feedback = "";
     bool open = false;            // a request waits or is going out
-    char ability[32]{};
     float cone = 0;               // degrees around the crosshair
     bool circle = false;
     Color color{};
-    bool prediction = false;      // draw the marker
-    bool has_point = false;       // a target
-    bool led = false;             // `meet` is where its projectile meets them
-    V3 point{};                   // aimed straight at
-    V3 meet{};
-    V3 target_point{};            // the target's point now
-    // Sure hits only: whether this one is, and the first way out when not.
-    bool sure_on = false;
-    bool sure = false;
-    int ways = 0, hits = 0;
-    const char* miss = "";        // string literals only
 };
 
 inline Triple<CastLive> cast_live;

@@ -36,14 +36,13 @@ enum StoneTarget : int { StoneClosest, StoneCrosshair };
 struct Aimed {
     explicit Aimed(const game::kit::Ability& a);
     // The paths first: the settings keep pointers to them.
-    std::string p_visible, p_cone, p_point, p_circle, p_color, p_prediction, p_sure, p_request, p_timeout, p_cancel,
+    std::string p_visible, p_cone, p_point, p_circle, p_color, p_sure, p_request, p_timeout, p_cancel,
         p_response, p_speed, p_alignment, p_yaw, p_ready, p_ready_kills;
     cfg::Bool visible_only;   // only what line of sight confirms (combat/sight, Refuse)
     cfg::Float cone;          // degrees around the crosshair a target may be in
     cfg::Choice point;        // AimPoint: where on the hero it goes
     cfg::Bool circle;         // the cone drawn while its cast waits or goes out
     cfg::Color color;
-    cfg::Bool prediction;     // where its projectile meets the target
     cfg::Bool sure;           // a projectile: cast only when nothing the target does takes it out (combat/sure)
     cfg::Choice request;      // Request: Press and queue, or Hold
     cfg::Int timeout;         // ms a Press request waits for a target

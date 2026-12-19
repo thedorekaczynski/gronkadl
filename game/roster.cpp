@@ -29,6 +29,7 @@ bool classify(const char* cls, Kind& kind, uint8_t* variant) {
     bool ok = true;
     if (!strcmp(cls, "C_CitadelPlayerPawn")) kind = Kind::Hero;
     else if (!strcmp(cls, "C_NPC_Trooper") || !strcmp(cls, "C_NPC_TrooperBoss")) kind = Kind::Trooper;
+    else if (!strcmp(cls, "C_Citadel_Pickup_SoulBag")) kind = Kind::SoulDrop;
     else if (!strcmp(cls, "CItemXP")) kind = Kind::Orb;
     else if (!strcmp(cls, "C_Citadel_Pickup_AssignedCurrencies")) kind = Kind::GroundOrb;
     else if (!strcmp(cls, "C_Citadel_Projectile_Guided_Arrow")) kind = Kind::Owl;
@@ -60,7 +61,7 @@ void tick(uintptr_t local_pawn) {
     // Orbs, ground orbs and the owl have no health: looking for any of them
     // costs the RTTI walk on everything.
     const bool healthless = want_kind[(int)Kind::Orb] || want_kind[(int)Kind::GroundOrb] || want_kind[(int)Kind::Owl] ||
-                            want_kind[(int)Kind::Projectile];
+                            want_kind[(int)Kind::Projectile] || want_kind[(int)Kind::SoulDrop];
     Entry heroes[kMaxHeroes], units[kMaxUnits];
     int nh = 0, nu = 0;
     Stats s{};
@@ -95,6 +96,7 @@ void tick(uintptr_t local_pawn) {
         switch (units[i].kind) {
         case Kind::Trooper: ++s.troopers; break;
         case Kind::Orb: ++s.orbs; break;
+        case Kind::SoulDrop: ++s.drops; break;
         case Kind::GroundOrb: ++s.ground_orbs; break;
         case Kind::Crate: ++s.crates; break;
         case Kind::Sinner: ++s.sinners; break;
@@ -104,9 +106,9 @@ void tick(uintptr_t local_pawn) {
         }
     s.ms = (float)((now() - t) * 1000);
     g_stats = s;
-    p_roster.set("%d heroes, %d troopers, %d air orbs, %d ground orbs, %d crates, %d sinners, %d owls, %d projectiles; walk "
+    p_roster.set("%d heroes, %d troopers, %d air orbs, %d ground orbs, %d bags, %d crates, %d sinners, %d owls, %d projectiles; walk "
                  "%.2f ms over %d slots",
-                 s.heroes, s.troopers, s.orbs, s.ground_orbs, s.crates, s.sinners, s.owls, s.projectiles, s.ms, s.walked);
+                 s.heroes, s.troopers, s.orbs, s.ground_orbs, s.drops, s.crates, s.sinners, s.owls, s.projectiles, s.ms, s.walked);
 }
 
 std::span<const Entry> entries() { return {g_entries, (size_t)g_n}; }

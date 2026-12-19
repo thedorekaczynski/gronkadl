@@ -23,8 +23,7 @@
 //     shot meets them whatever they do from now on (features/combat/sure),
 //     so the press waits for that.
 //
-// The overlay (cast_overlay.cpp) draws the cone and the prediction marker
-// from what this publishes.
+// The overlay shows the optional tracking cone and cast feedback.
 #include "core/clock.h"
 #include "core/log.h"
 #include "core/mem.h"
@@ -425,22 +424,6 @@ void on_command(game::Command& c) {
             L.cone = m.cone;
             L.circle = m.circle;
             L.color = m.color;
-            L.prediction = m.prediction;
-            snprintf(L.ability, sizeof L.ability, "%s", a->name);
-            L.has_point = aim.ok;
-            if (aim.ok) {
-                auto marked = aim.angles;
-                if (yaw_only) marked.pitch = cam.pitch;
-                L.point = c.eye + game::forward(marked) * distance(c.eye, aim.point);
-                L.meet = aim.meet;
-                L.target_point = tg.point;
-                L.led = aim.flight >= 0;
-            }
-            L.sure_on = gate;
-            L.sure = sure_checked ? sure.sure() : st.req.phase() == CastPhase::Casting;
-            L.ways = sure.ways;
-            L.hits = sure.hits;
-            L.miss = sure_why[0] ? "can't tell" : sure.miss;
             state = st.req.why();
         }
     }

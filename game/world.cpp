@@ -349,6 +349,17 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     u.handle = r.handle;
     switch (r.kind) {
     case roster::Kind::Orb: u.kind = UnitKind::Orb; break;
+    case roster::Kind::SoulDrop: {
+        namespace pickup = f::pickup;
+        uint8_t active = 0;
+        uint32_t target = 0;
+        if (!pickup::active.usable() || !pickup::reward.usable() || !pickup::vacuum_target.usable() ||
+            !mem::read(e + pickup::active, &active, sizeof active) || active != 1 ||
+            !mem::read(e + pickup::vacuum_target, &target, sizeof target) || ents::from_handle(target) ||
+            !mem::read(e + pickup::reward, &u.drop_value, sizeof u.drop_value) || u.drop_value <= 0) return false;
+        u.kind = UnitKind::SoulDrop;
+        break;
+    }
     case roster::Kind::GroundOrb: u.kind = UnitKind::GroundOrb; break;
     case roster::Kind::Owl: u.kind = UnitKind::Owl; break;
     case roster::Kind::Projectile: u.kind = UnitKind::Projectile; break;

@@ -25,6 +25,7 @@ namespace {
 void interest(const ev::Tick&) {
     if (troopers) game::roster::want(game::roster::Kind::Trooper);
     if (orbs) game::roster::want(game::roster::Kind::Orb);
+    if (soul_drops) game::roster::want(game::roster::Kind::SoulDrop);
     if (ground_orbs) game::roster::want(game::roster::Kind::GroundOrb);
     if (owl) game::roster::want(game::roster::Kind::Owl);
 }
@@ -62,7 +63,7 @@ void ability_mark(gfx::Renderer& r, Rect b, const game::kit::Ability* kit, float
     }
 }
 
-struct Counts { int troopers = 0, orbs = 0, ground_orbs = 0, owls = 0; };
+struct Counts { int troopers = 0, orbs = 0, ground_orbs = 0, drops = 0, owls = 0; };
 
 void draw_units(gfx::Renderer& r, const game::Frame& f, Counts& n) {
     const game::World& w = *f.world;
@@ -87,13 +88,13 @@ void draw_units(gfx::Renderer& r, const game::Frame& f, Counts& n) {
             break;
         }
         case game::UnitKind::SoulDrop: {
-            if (!ground_orbs || u.dormant || !u.alive || u.drop_value <= 0 ||
+            if (!soul_drops || !game::available_soul_drop(u) ||
                 game::range_to(w, u.origin) > orb_range || !game::unit_rect(f, u, b)) continue;
             char label[32];
             snprintf(label, sizeof label, "%d soul%s", u.drop_value, u.drop_value == 1 ? "" : "s");
-            mark::orb(r, b, ground_orb_color, orb_style);
-            mark::label(r, b.center().x, b.b() + 3, label, ground_orb_color, ui::F_Caption);
-            ++n.ground_orbs;
+            mark::orb(r, b, drop_color, orb_style);
+            mark::label(r, b.center().x, b.b() + 3, label, drop_color, ui::F_Caption);
+            ++n.drops;
             break;
         }
         case game::UnitKind::GroundOrb:
@@ -118,6 +119,7 @@ void draw_units(gfx::Renderer& r, const game::Frame& f, Counts& n) {
 // Developer / Probes: how many of each ESP drew, four times a second.
 Probe p_troopers{"ESP", "Troopers"};
 Probe p_orbs{"ESP", "Air orbs"};
+Probe p_drops{"ESP", "Dropped souls"};
 Probe p_ground_orbs{"ESP", "Ground orbs"};
 Probe p_owls{"ESP", "Guided Owl"};
 double g_next_probe = 0;
@@ -134,6 +136,7 @@ void counted(bool view, const Counts& n) {
     g_next_probe = t + .25;
     count(p_troopers, troopers, view, "%d enemy troopers drawn", n.troopers);
     count(p_orbs, orbs, view, "%d in range drawn", n.orbs);
+    count(p_drops, soul_drops, view, "%d bags drawn", n.drops);
     count(p_ground_orbs, ground_orbs, view, "%d in range drawn", n.ground_orbs);
     count(p_owls, owl, view, "%d enemy owls drawn", n.owls);
 }
@@ -141,7 +144,7 @@ void counted(bool view, const Counts& n) {
 void draw(gfx::Renderer& r) {
     const game::Frame& f = game::frame();
     Counts n;
-    if ((troopers || orbs || ground_orbs || owl) && f.view) draw_units(r, f, n);
+    if ((troopers || orbs || ground_orbs || soul_drops || owl) && f.view) draw_units(r, f, n);
     counted(f.view, n);
 }
 GK_SUBSCRIBE(ev::draw_world, draw, ev::order::combat);

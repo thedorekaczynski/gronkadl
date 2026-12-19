@@ -1,7 +1,4 @@
-// features/abilities/cast_overlay.cpp - what the cast assist draws: the
-// ability's cone around the crosshair while its cast waits or goes out, and
-// the prediction marker (where to aim the cast, joined to
-// where they are now). Render thread, from the frame and cast_live.
+// The optional tracking cone and cast feedback.
 #include "core/clock.h"
 #include "features/abilities/cast_live.h"
 #include "features/abilities/settings.h"
@@ -31,26 +28,6 @@ void draw(gfx::Renderer& r) {
     if (L.circle) {
         const float radius = game::cone_radius(f.matrix, f.screen, L.cone);
         if (radius > 1 && radius < f.screen.w * 2) r.circle(mid, radius, L.color, 1.5f);
-    }
-    if (L.prediction && L.has_point) {
-        Point meet, now_at;
-        const bool m = game::to_screen(f, L.point, meet);
-        if (m && L.led && game::to_screen(f, L.target_point, now_at)) r.line(now_at, meet, rgb(0xffffff, .45f), 1.f);
-        if (m) {
-            // Strict prediction: green when every tested path is covered, amber with the
-            // way out while it isn't.
-            const Color ring = !L.sure_on ? rgb(0x7fd4ff) : L.sure ? rgb(0x5ad68c) : rgb(0xffb44a);
-            r.circle(meet, 6, alpha(rgb(0x000000), .5f), 3.f);
-            r.circle(meet, 6, ring, 1.5f);
-            if (L.sure_on && !L.sure) {
-                char text[64];
-                snprintf(text, sizeof text, "%s", L.miss && *L.miss ? L.miss : "Uncertain path");
-                const float w = r.text_width(text, ui::F_Small);
-                const Point at{std::round(meet.x - w * .5f), std::round(meet.y + 10)};
-                r.text(at + Point{1, 1}, text, rgb(0x000000, .7f), ui::F_Small);
-                r.text(at, text, ring, ui::F_Small);
-            }
-        }
     }
 }
 GK_SUBSCRIBE(ev::draw_world, draw, ev::order::last);

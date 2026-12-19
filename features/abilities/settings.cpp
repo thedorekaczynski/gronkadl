@@ -120,7 +120,7 @@ std::string path_of(const kit::Ability& a, const char* leaf) { return std::strin
 
 Aimed::Aimed(const kit::Ability& a)
     : p_visible(path_of(a, "visible_only")), p_cone(path_of(a, "cone")), p_point(path_of(a, "point")),
-      p_circle(path_of(a, "circle")), p_color(path_of(a, "circle_color")), p_prediction(path_of(a, "prediction")),
+      p_circle(path_of(a, "circle")), p_color(path_of(a, "circle_color")),
       p_sure(path_of(a, "sure")), p_request(path_of(a, "request")), p_timeout(path_of(a, "timeout_ms")), p_cancel(path_of(a, "cancel_deg")),
       p_response(path_of(a, "response_ms")), p_speed(path_of(a, "speed")), p_alignment(path_of(a, "alignment")),
       p_yaw(path_of(a, "yaw_only")), p_ready(path_of(a, "ready")), p_ready_kills(path_of(a, "ready_kills")),
@@ -133,7 +133,6 @@ Aimed::Aimed(const kit::Ability& a)
       circle(p_circle.c_str(), "Cone circle", true, "The target cone, drawn around the crosshair while the cast waits "
                                                     "or goes out."),
       color(p_color.c_str(), "Circle colour", rgb(0xffffff, .35f)),
-      prediction(p_prediction.c_str(), "Show aim point", true, "Draw a small ring while casting. This only changes the display."),
       sure(p_sure.c_str(), "Check escape paths", false,
            "Only cast at a hero if the shot covers every movement path tested. "
            "Leave off to use their predicted path. Manual throws are unaffected."),

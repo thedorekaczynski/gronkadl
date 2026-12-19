@@ -135,7 +135,6 @@ void aimed_gear(const kit::Ability& a, Aimed& m, int mode) {
     if (a.aim == kit::Aim::Projectile) ui::toggle(m.sure, ui::Icon::target);
     if (mode != Wait) ui::toggle(m.yaw_only, ui::Icon::arrow_up_right);
     ui::heading("Display");
-    if (a.aim == kit::Aim::Projectile) ui::toggle(m.prediction, ui::Icon::map_pin);
     ui::toggle_color(m.circle, m.color, ui::Icon::circle);
     ui::end_gear();
 }

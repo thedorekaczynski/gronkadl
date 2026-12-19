@@ -1,5 +1,5 @@
-// features/aim/overlay.cpp - what aim draws over the game: the FOV circle,
-// the target marker and its line, and the correction trail. Render thread,
+// features/aim/overlay.cpp - what aim draws over the game: the FOV circle
+// and the correction trail. Render thread,
 // from the frame (game/frame.h) and what silent aim published (live.h).
 //
 // The circle is exact for any game FOV and resolution: its radius is where a
@@ -43,18 +43,6 @@ void draw(gfx::Renderer& r) {
     const Live& L = live.acquire();
     const double t = now();
     if (t - L.time > .5) return;   // nothing from the game's thread lately
-
-    if ((show_target || show_line) && L.has_point) {
-        Point p;
-        if (game::to_screen(f, L.point, p)) {
-            const Color c = L.locked ? correction_color.get() : rgb(0xffffff, .7f);
-            if (show_line) r.line(mid, p, alpha(c, .6f), 1.f);
-            if (show_target) {
-                r.circle(p, 5, alpha(rgb(0x000000), .5f), 3.f);
-                r.circle(p, 5, c, 1.5f);
-            }
-        }
-    }
 
     if (show_correction) {
         // The focal length in pixels: a direction d degrees off lands

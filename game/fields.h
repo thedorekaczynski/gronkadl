@@ -243,6 +243,8 @@ inline Offset attackable_end{"CItemXP", "m_flEndAttackableTime", 0xC18};
 
 // A pickup (the ground orb): once taken, it flies to m_hVacuumTarget.
 namespace pickup {
+inline Offset active{"C_Citadel_Pickup", "m_bActive", 0xDFC};
+inline Offset reward{"C_Citadel_Pickup_SoulBag", "m_iGoldReward", 0xF30};
 inline Offset vacuum_target{"C_Citadel_Pickup", "m_hVacuumTarget", 0xE18};
 } // namespace pickup
 

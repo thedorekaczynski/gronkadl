@@ -152,8 +152,11 @@ void build(game::World& w) {
     w.unit[w.units - 3].until = 103.5f;
     // Souls a trooper left on the ground, and an enemy Grey Talon's owl overhead.
     auto& drop = w.unit[w.units++];
-    drop = unit(game::UnitKind::SoulDrop, {540, -245, 9}, false, 0);
+    drop = unit(game::UnitKind::SoulDrop, {540, -245, 9}, true, 0);
     drop.drop_value = 425;
+    auto& friendly = w.unit[w.units++];
+    friendly = unit(game::UnitKind::SoulDrop, {500, 210, 9}, false, 0);
+    friendly.drop_value = 180;
     const V3 ground[] = {{700, -340, 6}, {735, -310, 6}};
     for (const V3& o : ground) w.unit[w.units++] = unit(game::UnitKind::GroundOrb, o, false, 0);
     w.unit[w.units++] = unit(game::UnitKind::GroundOrb, {700, 190, 6}, true, 0);

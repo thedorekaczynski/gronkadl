@@ -72,7 +72,8 @@ void world() {
     ui::begin_disabled(!ground_orbs);
     ui::toggle(own_ground, ui::Icon::users);
     ui::end_disabled();
-    ui::begin_disabled(!orbs && !ground_orbs);
+    ui::toggle_color(soul_drops, drop_color, ui::Icon::soul_bag);
+    ui::begin_disabled(!orbs && !ground_orbs && !soul_drops);
     ui::choice(orb_style, ui::Icon::crosshair_dot);
     ui::slider(orb_range, ui::Icon::ruler);
     ui::end_disabled();
