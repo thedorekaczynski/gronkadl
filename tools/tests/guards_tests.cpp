@@ -145,3 +145,48 @@ GK_TEST(111, "guards: every defensive window has a hard beginning and end") {
         check(co::decide(d, 2, c, .2f, co::Against::TrackedItems) == 1, "second threat covered", "%s", guard.name);
     }
 }
+
+GK_TEST(111, "guards: Quantum Entanglement and Stone Form coverage boundaries") {
+    constexpr float tick = 1 / 64.f;
+    const auto duration = [](void* ctx, const char* key, float& out) {
+        if (!ctx || strcmp(key, "AbilityDuration")) return false;
+        out = *static_cast<float*>(ctx);
+        return true;
+    };
+    for (const char* id : {"citadel_ability_void_sphere", "citadel_ability_tengu_stone_form"}) {
+        const auto* guard = gd::find(id);
+        check(guard != nullptr, "guard exists", "%s", id);
+        if (!guard) continue;
+        const bool quantum = !strcmp(id, "citadel_ability_void_sphere");
+        co::Cover cover{};
+        if (quantum) {
+            check(!guard->cover(duration, nullptr, cover), "missing duration stays unknown");
+            for (float invalid : {-1.f, 0.f, tick, 2 * tick, 9999.f})
+                check(!guard->cover(duration, &invalid, cover), "invalid or empty protection interval");
+        }
+        for (float seconds : {1.4f, 1.61f}) {
+            if (!guard->cover(duration, &seconds, cover)) {
+                check(false, "read duration", "%s", guard->name);
+                continue;
+            }
+            const float start = quantum ? tick : 2 * tick;
+            const float end = quantum ? seconds - tick : start + 1.8f;
+            check(std::fabs(cover.starts - start) < 1e-5f &&
+                  std::fabs(cover.starts + cover.lasts - end) < 1e-5f, "protected interval", "%s", guard->name);
+            th::Danger d{};
+            d.stoppable = true;
+            auto covered = [&](float first, float last) {
+                d.earliest = first;
+                d.latest = last;
+                return co::decide(&d, 1, cover, .125f, co::Against::Everything) == 0;
+            };
+            check(!covered(start - tick, start), "one tick too early");
+            check(covered(start, start), "first protected tick");
+            check(covered(start, end - tick), "uncertainty inside coverage");
+            check(!covered(start, end + tick), "uncertainty crosses expiry");
+            check(!covered(start + tick, start), "reversed interval");
+            d.stoppable = false;
+            check(!covered(start, start), "unpreventable effect");
+        }
+    }
+}

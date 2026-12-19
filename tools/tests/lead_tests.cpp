@@ -255,3 +255,46 @@ GK_TEST(58, "forecast: Sleep Dagger refreshes a lead for a stop or turn") {
     check(predict(0, .01) && std::fabs(ld.meet.y) < .1, "stopped");
     check(predict(-300, 0) && ld.meet.y < -110, "reversed");
 }
+
+GK_TEST(58, "forecast: movement samples before, during and after a dash") {
+    // Synthetic movement. A dash that starts after the observation cannot
+    // be inferred from a standing sample. Replay it and check the error.
+    static game::World w;
+    w.heroes = 1;
+    auto& h = w.hero[0];
+    h.ground = true;
+    h.origin = {700, 0, 0};
+    combat::Target t{};
+    t.kind = combat::Kind::Hero;
+    t.index = 0;
+    t.point = h.origin + V3{0, 0, 40};
+    for (const char* id : {"ability_sleep_dagger", "citadel_ability_chrono_swap", "ability_unicorn_dazzlingorb"}) {
+        const auto* row = game::threats::by_id(id);
+        check(row && row->delay > 0 && row->speed > 0, "projectile sample", "%s", id);
+        if (!row || row->speed <= 0) continue;
+        bal::Flight f;
+        f.speed = row->speed;
+        f.range = row->range;
+        f.tick = kTick;
+        f.radius = row->size;
+        const V3 eye{0, 0, 40};
+        combat::Lead sample;
+        h.velocity = {};
+        check(combat::lead(w, t, eye, f, sample, row->delay) && std::fabs(sample.meet.y) < .01f,
+              "standing snapshot", "%s", id);
+        const double impact = row->delay + sample.time;
+        for (int offset : {-1, 0, 1}) {
+            const double begins = row->delay + offset * kTick;
+            const double lateral = 960 * std::fmin(.125, std::fmax(0., impact - begins));
+            check(lateral > row->size, "an unseen dash can invalidate the original prediction", "%s, offset %d", id, offset);
+        }
+        h.velocity = {0, 960, 0};
+        check(combat::lead(w, t, eye, f, sample, 0) && sample.meet.y > 0, "observed dash", "%s", id);
+        h.velocity = {0, -240, 0};
+        check(combat::lead(w, t, eye, f, sample, 0) && sample.meet.y < 0, "direction change", "%s", id);
+        h.velocity = {};
+        check(combat::lead(w, t, eye, f, sample, 0) && std::fabs(sample.meet.y) < .01f, "stop", "%s", id);
+        check(!combat::lead(w, t, eye, f, sample, -kTick) && sample.time == 0,
+              "bad clock discards the previous result", "%s", id);
+    }
+}
