@@ -13,8 +13,7 @@
 //   - along the crosshair (trigger, and anything that fires where you look):
 //     the point where the ray enters the target;
 //   - Unknown is never Visible. When line of sight isn't available at all,
-//     available() says so and each feature decides: aim falls back to what
-//     the server sends, trigger doesn't fire.
+//     available() says so and each feature decides how to handle it.
 #pragma once
 #include "features/combat/targets.h"
 #include "game/los.h"
@@ -26,7 +25,7 @@ bool available(const char** why = nullptr);
 
 // Each feature's rule, from its own "Visible only" setting.
 enum class Without : uint8_t {
-    Allow,    // line of sight unavailable: whatever the server sends counts (aim)
+    Allow,    // line of sight unavailable: whatever the server sends counts
     Refuse,   // line of sight unavailable: nothing counts (trigger, ability casts)
 };
 struct Rule {
@@ -47,6 +46,11 @@ bool see(const game::World& w, Target& t, Point chosen, bool allow_head = true);
 
 // Keeps the candidates that can be seen, in order (points moved as above).
 int keep_visible(const game::World& w, Target* t, int n, Point chosen);
+
+// Fresh checks after prediction. A third-person camera can look past a
+// corner while the player is behind it. The pawn eye is a second origin,
+// not a measured muzzle attachment.
+game::los::Seen shot_path(V3 camera, V3 player_eye, V3 impact, uint32_t target);
 
 // The point a shot along `dir` from `eye` reaches on `t`, `distance` along
 // the ray (where it enters the target): visible, hidden, or not known yet.

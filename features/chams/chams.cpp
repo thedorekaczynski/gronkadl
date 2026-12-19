@@ -117,6 +117,7 @@ void tick(const ev::Tick& t) {
         const game::World& w = game::world::for_worker();
         for (int i = 0; i < w.heroes && v.n < game::kMaxHeroes; ++i) {
             const game::Hero& h = w.hero[i];
+            if (!w.local.valid || h.handle == w.local.pawn || !player_relation(w.local.team, h.team, h.enemy)) continue;
             const uintptr_t pawn = h.handle ? game::ents::from_handle(h.handle) : 0;
             if (!pawn) continue;
             Hero& e = v.hero[v.n++];

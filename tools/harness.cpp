@@ -34,6 +34,7 @@
 #include "tools/scene.h"
 #include "ui/internal.h"
 #include "ui/menu.h"
+#include "ui/window.h"
 #include "ui/pages.h"
 #include "ui/prefs.h"
 #include "ui/profile.h"
@@ -115,10 +116,10 @@ struct Bench {
         }
     }
 
-    void frame() {
+    void frame(bool raster = true) {
         if (g_script_steps) script::step(now());
         const float clear[4] = {0, 0, 0, 1};
-        ctx->ClearRenderTargetView(rtv.Get(), clear);
+        if (raster) ctx->ClearRenderTargetView(rtv.Get(), clear);
         // As app/render.cpp does it: the frame, the world, then HUD and menu on top.
         ev::frame.emit({(float)W, (float)H, t});
         if (ui::font_generation() != world_fonts) {
@@ -126,18 +127,26 @@ struct Bench {
             world_fonts = ui::font_generation();
         }
         world.begin((float)W, (float)H, 1);
-        backdrop();
+        if (raster) backdrop();
         world.set_layer(0);
         ev::draw_world.emit(world);
         ui::begin(r, in, t, (float)W, (float)H);
         ev::draw_hud.emit(r);
         ui::draw_menu();
         ui::end();
-        world.render(rtv.Get());
-        r.render(rtv.Get());
+        if (raster) {
+            world.render(rtv.Get());
+            r.render(rtv.Get());
+            ui::profile::rendered(r.stats(), world.stats().batches);
+        }
         t += 1.0 / 60;
     }
-    void frames(int n) { for (int i = 0; i < n; ++i) frame(); }
+    // Advance every input, layout and animation step. Only the last image
+    // survives a sequence. Direct frame() calls still submit every draw.
+    void frames(int n) {
+        static const bool all = getenv("GK_RASTER_ALL") != nullptr;
+        for (int i = 0; i < n; ++i) frame(all || i + 1 == n);
+    }
 
     // ---- input, in logical units ----
     LPARAM at(Point p) const {
@@ -221,22 +230,30 @@ struct Bench {
             };
             for (int i = 0; i < ui::detail::g.npop; ++i) include(ui::detail::g.pops[i].rect);
             include(ui::detail::g.tip_rect);
+            for (const auto& it : ui::detail::g.items)
+                if (it.kind == 'w') include(it.rect);
             crop = m.empty() ? Rect{0, 0, r.width(), r.height()} : expand(m, 40);
             crop = intersect(crop, {0, 0, r.width(), r.height()});
         }
         const float s = ui::scale();
         const int x0 = (int)(crop.x * s), y0 = (int)(crop.y * s);
         const int cw = std::min(W - x0, (int)(crop.w * s)), ch = std::min(H - y0, (int)(crop.h * s));
-        ctx->CopyResource(staging.Get(), target.Get());
+        if (x0 < 0 || y0 < 0 || cw <= 0 || ch <= 0) {
+            ++failures;
+            fprintf(stderr, "  ! invalid crop for %s\n", name);
+            return {};
+        }
+        const D3D11_BOX region{(UINT)x0, (UINT)y0, 0, (UINT)(x0 + cw), (UINT)(y0 + ch), 1};
+        ctx->CopySubresourceRegion(staging.Get(), 0, 0, 0, 0, target.Get(), 0, &region);
         D3D11_MAPPED_SUBRESOURCE map{};
-        if (cw <= 0 || ch <= 0 || FAILED(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map))) {
+        if (FAILED(ctx->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &map))) {
             ++failures;
             fprintf(stderr, "  ! could not capture %s\n", name);
             return {};
         }
         std::vector<uint8_t> bgr((size_t)cw * ch * 3);
         for (int y = 0; y < ch; ++y) {
-            const uint8_t* row = (const uint8_t*)map.pData + (size_t)(y + y0) * map.RowPitch + (size_t)x0 * 4;
+            const uint8_t* row = (const uint8_t*)map.pData + (size_t)y * map.RowPitch;
             for (int x = 0; x < cw; ++x) memcpy(&bgr[((size_t)y * cw + x) * 3], row + x * 4, 3);
         }
         ctx->Unmap(staging.Get(), 0);
@@ -544,6 +561,15 @@ void seed_script_data(const std::filesystem::path& dir) {
          {"to", "4,182,771,093,560,214 more birds"}, {"why", "after a match"}, {"ok", true}},
     });
     std::string log;
+    for (int i = 0; i < 8; ++i) {
+        json row = names[0];
+        row["at"] = t - (14 - i) * day;
+        row["from"] = "Finch" + std::to_string(i);
+        row["to"] = "Finch" + std::to_string(i + 1);
+        row["style"] = "My list";
+        row["account"] = i < 6 ? me : alt;
+        log += row.dump() + "\n";
+    }
     for (const auto& row : names) log += row.dump() + "\n";
     std::error_code ec;
     std::string error;
@@ -586,6 +612,34 @@ void scripts_on(bool on) {
     for (const auto& v : list) script::turn_on(v->file);
     // Crypto's four requests go out one a second.
     run_for(5);
+}
+
+// Same scene, with and without a window. Warm up before taking samples.
+void window_cost(const char* state, bool expected) {
+    B.move({4, 4}, 10);
+    ui::profile::reset();
+    size_t calls = 0, floating = 0;
+    constexpr int frames = 30;
+    for (int i = 0; i < frames; ++i) {
+        B.frame();
+        const auto& d = ui::profile::draws();
+        size_t extra = 0;
+        for (const auto& w : d.windows) extra += w.calls;
+        if (d.total != d.world + d.hud + d.menu + d.overlays + extra || (extra > 0) != expected) {
+            ++failures;
+            fprintf(stderr, "  ! draw attribution: %s\n", state);
+            return;
+        }
+        calls += d.total;
+        floating += extra;
+    }
+    const auto total = ui::profile::menu();
+    double window_us = 0;
+    for (const auto& row : ui::profile::rows())
+        if (row.card.empty() && row.page.starts_with("Window / ")) window_us += row.avg_us;
+    if (expected && window_us <= 0) ++failures;
+    fprintf(stderr, "  %s: menu %.3f ms, windows %.3f ms, %.1f draws (%.1f windows), %d frames\n",
+            state, total.avg_us / 1000, window_us / 1000, (double)calls / frames, (double)floating / frames, frames);
 }
 
 void scripts_off() {
@@ -1406,12 +1460,32 @@ int main(int argc, char** argv) {
              B.shot("developer-combat");
          }},
         {"developer-log", [] {
-            dev("Log");
+            // Exercise the saved-tab case even when this scenario runs alone.
+            dev("Log", "Totals");
+            dev("Log", "Recent");
             B.shot("developer-log");
             for (int i = 0; i < 40; ++i) GK_INFO("[preview] Sample %d", i);
             GK_WARN("[preview] Message after the burst");
             B.frames(15);
             B.shot("developer-log-burst");
+            const Rect bar = B.item("Log scroll", 'w');
+            B.wheel(bar.center(), -1);
+            B.frames(3);
+            if (B.item("Log scroll", 'w').y <= bar.y) ++failures;
+            B.wheel(bar.center(), 1);
+            B.frames(3);
+            B.drag(bar.center(), bar.center() + Point{0, 110});
+            if (B.item("Log scroll", 'w').y <= bar.y) ++failures;
+            if (ui::content_overflow() > .5f) { ++failures; fprintf(stderr, "  ! log scrolls the page too\n"); }
+            B.shot("developer-log-scrolled");
+            B.click(B.center("Pop out", 'w'));
+            B.frames(10);
+            B.shot("developer-log-window");
+            dev("Menu", "Draw calls");
+            B.shot("developer-draw-calls");
+            B.click(B.center("Close", 'w'));
+            dev("Log", "Totals");
+            B.shot("developer-log-totals");
         }},
         {"notices", [] {
             using notice::Kind;
@@ -1565,7 +1639,7 @@ int main(int argc, char** argv) {
         // ESP over the made-up match (tools/scene): what the game would show.
         {"esp", [] {
             esp_scene(true);
-            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::distance,
+            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::unspent, &esp::distance,
                                  &esp::troopers, &esp::orbs, &esp::ground_orbs, &esp::owl,
                                  &esp::portrait, &esp::abilities})
                 b->set(true);
@@ -1589,7 +1663,7 @@ int main(int argc, char** argv) {
             ui::show_menu(true); B.frames(30);
             go("Visuals", "Players", "ESP");
             B.shot("esp-menu");
-            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::distance, &esp::troopers,
+            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::unspent, &esp::distance, &esp::troopers,
                                  &esp::orbs, &esp::ground_orbs, &esp::owl, &esp::portrait,
                                  &esp::abilities, &esp::enemies_only})
                 b->reset();
@@ -1736,6 +1810,58 @@ int main(int argc, char** argv) {
             B.shot("scripts-page-met");
             go("Scripts", "More Birds");
             B.shot("scripts-page-birds");
+            const Rect style = B.item("Style", 'c');
+            B.click({style.r() - 20, style.center().y});
+            B.frames(20);
+            B.shot("scripts-name-styles");
+            B.wheel({style.r() - 40, style.b() + 54}, -6);
+            B.frames(40);
+            B.shot("scripts-name-styles-end");
+            B.click({4, 4});
+            B.frames(15);
+            if (auto v = script_view("more-birds.lua"); v && v->box) {
+                auto* w = v->box->find("style");
+                if (w && w->var) {
+                    w->var->parse("MD5 style");
+                    run_for(.5);
+                    B.shot("scripts-name-hash");
+                    w->var->parse("Barcode");
+                    run_for(.5);
+                    B.shot("scripts-name-barcode");
+                    w->var->reset();
+                }
+            }
+            window_cost("History closed", false);
+            B.click(B.center("Show history", 'u'));
+            run_for(.5);
+            B.move({4, 4}, 12);
+            window_cost("History open", true);
+            B.shot("scripts-name-history");
+            const Rect filter = B.item("Filter", 'x');
+            B.click({filter.r() - 32, filter.center().y});
+            B.type("owl_two");
+            B.frames(5);
+            B.shot("scripts-name-history-filter");
+            B.key('A', true);
+            B.key(VK_BACK);
+            const Point grip = B.center("Resize window", 'w');
+            B.drag(grip, grip + Point{36, -52});
+            B.frames(5);
+            if (B.center("Resize window", 'w').y >= grip.y) ++failures;
+            const Point title = B.center("Move window", 'w');
+            B.drag(title, title - Point{240, 24});
+            B.frames(5);
+            B.shot("scripts-name-history-moved");
+            if (B.center("Move window", 'w').x >= title.x) ++failures;
+            B.click(B.center("Minimize", 'w'));
+            B.frames(5);
+            window_cost("History minimized", true);
+            B.shot("scripts-name-history-minimized");
+            B.click(B.center("Restore", 'w'));
+            B.frames(5);
+            B.click(B.center("Close", 'w'));
+            B.frames(5);
+            if (ui::window_covers(title)) ++failures;
             // A key on a script's button: right-click it, the Key chip, a key.
             go("Scripts", "Chat presets");
             {
@@ -1848,7 +1974,9 @@ int main(int argc, char** argv) {
         printf("%s\n", s.name);
         fflush(stdout);
         reset();
+        const double start = now();
         s.run();
+        printf("  duration %.3f s\n", now() - start);
     }
     crash::uninstall();
     log::close();

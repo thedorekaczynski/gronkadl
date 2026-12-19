@@ -25,6 +25,7 @@
 #include "app/app.h"
 #include "app/hooks.h"
 #include "app/outside.h"
+#include "app/worker_pace.h"
 #include "core/build.h"
 #include "core/clock.h"
 #include "core/crash.h"
@@ -51,6 +52,7 @@ namespace {
 HANDLE g_single = nullptr;          // one gronkadl per process
 HANDLE g_unload_event = nullptr;
 Probe p_worker{"App", "Worker"};
+Probe p_pacing{"App", "Worker pacing"};
 
 // One copy per process: two would hook Present twice and fight over the
 // window procedure. Per process, not per session: the test host loads its
@@ -81,25 +83,62 @@ bool unload_signalled() {
     return false;
 }
 
+class WorkerWait {
+    HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                          TIMER_MODIFY_STATE | SYNCHRONIZE);
+    int priority = THREAD_PRIORITY_NORMAL;
+    bool failed = false;
+public:
+    ~WorkerWait() { if (timer) CloseHandle(timer); }
+    void set_normal(bool normal) {
+        const int wanted = normal ? THREAD_PRIORITY_NORMAL : THREAD_PRIORITY_BELOW_NORMAL;
+        if (priority == wanted || failed) return;
+        if (SetThreadPriority(GetCurrentThread(), wanted)) priority = wanted;
+        else {
+            failed = true;
+            GK_WARN("[app] worker priority change failed (%lu)", GetLastError());
+        }
+    }
+    const char* mode() const { return priority == THREAD_PRIORITY_NORMAL ? "normal" : "background"; }
+    void pause(double seconds) {
+        if (timer && seconds < .050) {
+            LARGE_INTEGER due{};
+            due.QuadPart = -static_cast<LONGLONG>(seconds * 1e7);
+            if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE) &&
+                WaitForSingleObject(timer, INFINITE) == WAIT_OBJECT_0) return;
+            CloseHandle(timer);
+            timer = nullptr;
+        }
+        Sleep(seconds >= .050 ? 50 : 4);
+    }
+};
+
 void worker() {
-    // Leave scheduling headroom for voice capture when the CPU is busy.
-    if (!SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL))
-        GK_WARN("[app] couldn't lower worker priority (%lu)", GetLastError());
-    else
-        GK_INFO("[app] worker priority below normal");
+    WorkerWait wait;
+    WorkerPace pace;
+    wait.set_normal(false);
+    double expected = 0, worst_gap = 0, worst_late = 0, worst_work = 0;
     ev::Tick t{};
     double last = now(), next_render_try = 0, next_probe = 0;
     bool started = false;
     float busy_ms = 0;
     while (!unload_signalled()) {
         const double t0 = now();
+        const char* mode = wait.mode();
+        if (expected && t.in_match) {
+            worst_gap = std::max(worst_gap, t0 - last);
+            worst_late = std::max(worst_late, t0 - expected);
+        }
         if (!render_installed() && t0 >= next_render_try) {
+            wait.set_normal(false);
             render_install();
             next_render_try = t0 + .5;
         }
         if (!started) { ev::startup.emit(); started = true; }
         // Evaluate hero-scoped holds against the pawn from this update.
         game::tick();
+        // Maintenance, file I/O and event subscribers stay below normal.
+        wait.set_normal(false);
         binds::tick(ui::menu_visible() && ui::typing(), [](const char* path) {
             return abilities::bind_applies(path, game::world::for_worker());
         });
@@ -118,14 +157,24 @@ void worker() {
         t.in_match = game::in_match();
         last = t0;
         ev::tick.emit(t);
-        const float ms = (float)((now() - t0) * 1000);
+        const double work = now() - t0;
+        worst_work = std::max(worst_work, work);
+        const float ms = (float)(work * 1000);
         busy_ms = busy_ms ? busy_ms * .98f + ms * .02f : ms;
         if (t0 >= next_probe) {
             next_probe = t0 + .25;
             p_worker.set("tick %lld, %.2f ms busy, %s", t.n, busy_ms, t.in_match ? "in a match" : "no match");
+            p_pacing.set("%s, max gap %.2f ms, late %.2f ms, work %.2f ms", mode,
+                         worst_gap * 1000, worst_late * 1000, worst_work * 1000);
+            worst_gap = worst_late = worst_work = 0;
         }
-        Sleep(t.in_match ? 4 : 50);
+        const double end = now();
+        const double delay = pace.delay(end, end - t0, t.in_match);
+        wait.set_normal(pace.normal(end, t.in_match));
+        expected = now() + delay;
+        wait.pause(delay);
     }
+    wait.set_normal(false);
 }
 
 // Waits up to `ms` for `done`, on the worker.

@@ -31,9 +31,8 @@ inline cfg::Bool skip_invulnerable{"aim.skip_invulnerable", "Skip what bullets c
                                    "Leaves out a hero your bullets can't hurt right now: invulnerable, immune to "
                                    "bullets or out of the game."};
 inline cfg::Bool visible_only{"aim.visible_only", "Visible only", true,
-                              "Skips targets behind cover, using the game's own line-of-sight trace to the head, "
-                              "chest and pelvis. If the aim point is covered but another of those is visible, it "
-                              "aims there instead."};
+                              "Checks for a visible body part, then checks the predicted hit from both the camera "
+                              "and your hero. A blocked or unconfirmed path leaves the shot to you."};
 inline cfg::Bool backtrack{"aim.backtrack", "Backtrack", false,
                            "A hero who has just gone out of sight is shot where they were still in sight, up to "
                            "about a tenth of a second ago (less at a higher ping), and the server judges the shot "

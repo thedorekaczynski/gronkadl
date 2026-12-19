@@ -28,7 +28,7 @@ namespace gk::gfx {
 
 // Drawn in order. The UI's use: 0 the game overlay (ESP), 1 the menu, 2..5
 // popovers by depth, 6 tooltips, 7 anything that must be on top.
-enum : int { kLayers = 8, kLayerTop = kLayers - 1 };
+enum : int { kLayers = 16, kLayerTop = kLayers - 1 };
 enum class Channel : uint8_t { Back = 0, Front = 1 };
 
 // ---- fonts ----------------------------------------------------------------------
@@ -153,7 +153,7 @@ public:
     Point icon_size(uint32_t codepoint, FontId f) const;
 
     // Draw-call statistics of the last render, for the Developer page.
-    struct Stats { size_t vertices, batches; };
+    struct Stats { size_t vertices, batches; size_t draws[kLayers]{}; };
     Stats stats() const;
 
 private:

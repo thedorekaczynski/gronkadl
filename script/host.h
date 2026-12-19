@@ -20,6 +20,7 @@
 #include "core/base.h"
 #include "platform/settings.h"
 #include "script/header.h"
+#include "ui/window.h"
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -116,11 +117,15 @@ struct Frame {
 // ---- what a loaded script shows -------------------------------------------------------
 
 struct Widget {
-    enum Kind : uint8_t { Card, Setting, Button, Stat, Note } kind = Setting;
+    enum Kind : uint8_t { Card, Setting, Button, Stat, Note, Window, Log } kind = Setting;
     std::string key, label, help, text;      // text: a Card's title, a Note's words, a Stat's initial value
     std::unique_ptr<cfg::Var> var;           // Setting
     std::vector<std::string> names;          // a Choice's options (var points at them)
     std::vector<const char*> name_ptrs;
+    int owner = -1;                         // containing window, or the main page
+    std::unique_ptr<ui::Window> window;
+    std::unique_ptr<ui::LogView> viewer;
+    ui::LogLines lines; // under Box::mu
     int button = -1;                         // Button: the Lua function's slot
 };
 

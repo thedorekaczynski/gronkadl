@@ -166,6 +166,7 @@ bool select_core(uint64_t id, Rect box, int* v, const char* const* names, int co
     // Keyboard: arrows move the highlight, Enter picks it.
     const uint64_t hk = id ^ 0x6869;
     int hi = (int)std::lround(held(hk, (float)*v));
+    const bool navigating = In().key_pressed(VK_DOWN) || In().key_pressed(VK_UP);
     if (In().key_pressed(VK_DOWN)) { hi = std::min(count - 1, hi + 1); In().consume_key(VK_DOWN); }
     if (In().key_pressed(VK_UP)) { hi = std::max(0, hi - 1); In().consume_key(VK_UP); }
     const float ih = m.item_h;
@@ -179,8 +180,11 @@ bool select_core(uint64_t id, Rect box, int* v, const char* const* names, int co
         float target = held(sk ^ 1, -1);
         if (target < 0) target = std::clamp((*v - 4.f) * ih, 0.f, full - maxh);   // first frame: show the selection
         if (mouse_in(area) && In().wheel != 0) { target -= In().wheel * ih * 3; In().wheel = 0; }
-        if (hi * ih < target) target = hi * ih;
-        if ((hi + 1) * ih > target + maxh) target = (hi + 1) * ih - maxh;
+        // Only arrow navigation should pull the list back to the highlight.
+        if (navigating) {
+            if (hi * ih < target) target = hi * ih;
+            if ((hi + 1) * ih > target + maxh) target = (hi + 1) * ih - maxh;
+        }
         target = std::clamp(target, 0.f, full - maxh);
         snap(sk ^ 1, target);
         scroll = spring(sk, target, .12f);

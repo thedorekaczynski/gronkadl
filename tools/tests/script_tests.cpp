@@ -1167,6 +1167,22 @@ GK_TEST(99, "script host: More Birds changes once at postgame") {
     script::steam::fake(fake);
     write(dir / "phase.lua", R"(--@name Phase
 --@permission game.players
+ui.window("sample", "Sample", function()
+    ui.card("Controls")
+    ui.toggle("enabled", "Enabled", true)
+    ui.log("messages")
+    assert(not pcall(ui.window, "inner", "Nested", function() end))
+end)
+assert(ui.get("enabled") and not ui.get("sample"))
+ui.set("messages", {"first", "second"})
+assert(ui.get("messages") == 2)
+assert(not pcall(ui.set, "messages", {string.rep("x", 481)}))
+assert(not pcall(ui.set, "messages", table.create(257, "x")))
+assert(ui.get("messages") == 2)
+ui.set("sample", true)
+assert(ui.get("sample"))
+ui.set("sample", false)
+assert(not ui.get("sample"))
 timer.every(0.2, function()
     local m = game.match()
     if not m then assert(game.phase() == nil) return end
@@ -1188,6 +1204,24 @@ end)
     run_host(.2);
     script::turn_on("birds.lua");
     script::turn_on("phase.lua");
+    run_host(.4);
+    auto history = [&](size_t count, const char* expected) {
+        auto view = view_of("birds.lua");
+        if (!view || !view->box) return false;
+        auto box = view->box;
+        auto* window = box->find("history");
+        auto* log = box->find("entries");
+        if (!window || !window->window || !log || !log->viewer || log->owner < 0 ||
+            box->widgets[log->owner].get() != window) return false;
+        window->window->show(false);
+        for (size_t i = 0; i < box->widgets.size(); ++i)
+            if (box->widgets[i]->label == "Show history") script::click(box, (int)i);
+        run_host(.3);
+        std::lock_guard lock(box->mu);
+        return window->window->open && log->lines && log->lines->size() == count &&
+               (!count || log->lines->back().find(expected) != std::string::npos);
+    };
+    check(history(0, ""), "Show history opens a window before the first rename");
     const char* phases[] = {"postgame", "playing", "abandoned", "postgame", "playing", nullptr, "postgame", "highlight"};
     for (const char* phase : phases) {
         snap.match = {phase, phase && !strcmp(phase, "postgame") ? 2 : 0, phase && !strcmp(phase, "playing") ? 1 : 0};
@@ -1227,17 +1261,68 @@ end)
         set("sep", "false");
         set("format", "{n} birds");
         run_host(.2);
-        std::string next;
-        {
+        auto preview = [&]() -> std::string {
             std::lock_guard lk(v->box->mu);
             for (size_t i = 0; i < v->box->widgets.size(); ++i)
-                if (v->box->widgets[i]->key == "next") next = v->box->stats[i];
-        }
+                if (v->box->widgets[i]->key == "next") return v->box->stats[i];
+            return {};
+        };
+        std::string next = preview();
         bool six = next.size() == 12 && next.compare(6, 6, " birds") == 0;
         for (size_t i = 0; i < 6 && six; ++i) six &= next[i] >= '0' && next[i] <= '9';
         check(six, "the name settings shape the preview", "%s", next.c_str());
+        int skip = -1;
+        for (size_t i = 0; i < v->box->widgets.size(); ++i)
+            if (v->box->widgets[i]->label == "Try another") skip = (int)i;
+        auto* picker = v->box->find("style");
+        check(skip >= 0 && picker && picker->names.size() == 24, "all name styles and skip are available");
+        set("list", "Finch,Robin,Swift,Wren,Jay");
+        if (picker && skip >= 0) for (const auto& style : picker->names) {
+            set("style", style.c_str());
+            run_host(.25);
+            bool ok = true;
+            std::string examples;
+            for (int sample = 0; sample < 5; ++sample) {
+                if (sample) {
+                    script::click(v->box, skip);
+                    run_host(.15);
+                }
+                const auto name = preview();
+                ok &= valid_name(name) && name.size() <= 32 && name != "Check the bird format" && name != "Add a different name";
+                if (style == "Ethereum") ok &= name.starts_with("0x") && name.size() == 32;
+                if (style == "SHA style") ok &= name.starts_with("sha256:") && name.size() == 32;
+                if (style == "MD5 style") ok &= name.size() == 32 && name.find_first_not_of("0123456789abcdef") == std::string::npos;
+                if (style == "Barcode") ok &= name.size() == 32 && name.find_first_not_of("Il|") == std::string::npos;
+                if (sample) examples += "  ";
+                examples += name;
+            }
+            check(ok, "five valid previews", "%s = %s", style.c_str(), examples.c_str());
+        }
+        set("style", "My list");
+        set("list", " , Old Name, Finch , Robin, ");
+        run_host(.25);
+        check(preview() == "Finch", "list skips blanks and current name");
+        if (skip >= 0) script::click(v->box, skip);
+        run_host(.25);
+        check(preview() == "Robin" && changes == 2, "skip only changes the preview");
+        auto match = [&] {
+            snap.match = {"playing", 0, 1};
+            run_host(.3);
+            snap.match = {"postgame", 2, 0};
+            run_host(.3);
+        };
+        script::steam::fake(fake);
+        set("auto", "false");
+        match();
+        set("auto", "true");
+        run_host(.3);
+        check(changes == 2, "enabling after results does not replay a match");
+        match();
+        check(saved == "Robin" && changes == 3 && preview() == "Old Name", "next match sends preview and wraps list");
+
     }
 
+    check(history(3, "Old Name  ->  Robin"), "history reopens with the newest transition");
     // Turning them off flushes the store: a record per account and one log
     // line per change.
     script::turn_off("phase.lua");
@@ -1247,16 +1332,17 @@ end)
     std::string error;
     const bool loaded = s.load(error);
     const nlohmann::json* rec = s.get("account:76561190000000001");
-    check(loaded && rec && (*rec)["original"] == "Old Name" && (*rec)["changes"] == 2 &&
-              (*rec)["name"] == "Old Name" && s.get("last_account") && *s.get("last_account") == "76561190000000001",
+    check(loaded && rec && (*rec)["original"] == "Old Name" && (*rec)["changes"] == 3 &&
+              (*rec)["name"] == "Robin" && s.get("last_account") && *s.get("last_account") == "76561190000000001",
           "the account keeps its original, change count and newest name", "%s", error.c_str());
     std::vector<nlohmann::json> rows;
     const bool tailed = s.tail("names", 5, rows, error);
     const std::string bird = rows.size() > 0 ? rows[0]["to"].get<std::string>() : std::string();
-    check(tailed && rows.size() == 2 && rows[0]["account"] == "76561190000000001" && rows[0]["from"] == "Old Name" &&
+    check(tailed && rows.size() == 3 && rows[2]["style"] == "My list" && rows[2]["to"] == "Robin" &&
+              rows[0]["account"] == "76561190000000001" && rows[0]["from"] == "Old Name" &&
               rows[0]["why"] == "after a match" && rows[0]["ok"] == true && bird.size() == 32 &&
               rows[1]["to"] == "Old Name" && rows[1]["from"] == bird && rows[1]["why"] == "put back",
-          "the log has the match change and the put back", "%zu", rows.size());
+          "the log has both match changes and the put back", "%zu", rows.size());
 
     script::steam::fake(nullptr);
     game::players::fake(nullptr);

@@ -82,6 +82,24 @@ GK_TEST(86, "combat sight: covered points move to a visible part") {
     game::los::reset();
 }
 
+GK_TEST(86, "combat sight: a camera peek does not clear the shot") {
+    const Match m;
+    const V3 point{1000, 300, 55}, eye{0, 0, 62};
+    using game::los::Seen;
+    check(sight::shot_path(kEye, eye, point, 7) == Seen::Visible, "both origins clear in the open");
+    fake::wall({90, 10, 0}, {110, 45, 75});
+    check(game::los::check(7, game::los::Part::Chest, point) == Seen::Visible &&
+              sight::shot_path(kEye, eye, point, 7) == Seen::Hidden, "camera sees over cover but player cannot shoot");
+    check(sight::shot_path(kEye, kEye, {1000, -20, 55}, 7) == Seen::Hidden,
+          "lead behind the corner is checked separately from the visible chest");
+    fake::wall({90, 10, 80}, {110, 45, 125});
+    check(sight::shot_path(kEye, {0, 110, 62}, point, 7) == Seen::Hidden,
+          "player side clear but camera now blocked despite cached visibility");
+    fake::world.nonsense = true;
+    check(sight::shot_path(kEye, eye, point, 7) == Seen::Unknown, "a bad trace cannot clear a shot");
+    game::los::reset();
+}
+
 GK_TEST(86, "combat sight: each feature's rule") {
     const Match m;
     combat::Target t[16];
@@ -92,7 +110,7 @@ GK_TEST(86, "combat sight: each feature's rule") {
     game::los::reset();   // line of sight gone
     const char* note = nullptr;
     n = sight::filter(*m.w, t, m.gather(t, AimAt::Head), AimAt::Head, {true, sight::Without::Allow}, &note);
-    check(n == 3 && note, "unavailable, aim's rule: whatever the server sends counts, and it says so", "%s",
+    check(n == 3 && note, "unavailable, permissive rule: whatever the server sends counts, and it says so", "%s",
           note ? note : "");
     note = nullptr;
     n = sight::filter(*m.w, t, m.gather(t, AimAt::Head), AimAt::Head, {true, sight::Without::Refuse}, &note);

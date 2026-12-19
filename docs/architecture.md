@@ -73,7 +73,7 @@ Each layer uses only the layers above it.
 | `hud` | keybind list, spectator list, notices |
 | `scripts` | the Scripts pages (the Library, where each script is turned on once what it asks for is allowed, and a page per script that is on), and the replay of each script's panels and world marks |
 | `scoreboard` | every player's avatar, hero, K/D/A, souls, damage, healing and objective damage, a card per team, and a button to their Steam profile |
-| `developer` | status, probes, events, log, the menu's cost (Menu: the whole frame, each page, the slowest cards), the live tests (movement, fire, backtrack, lead, cast, console, shop); the rewind's ticks, settings and each enemy's history against the server's own positions (Game / Rewind); each hero's top speed from the stat calculator next to the fastest you ran (Movement); the messages the client receives (Net: each id's count a second, the bullets fired lately, the last of each message read in its descriptor's own names) |
+| `developer` | status, probes, events, log, the menu's cost (Menu: the whole frame, each page, the slowest cards, floating windows and submitted draw calls by layer), the live tests (movement, fire, backtrack, lead, cast, console, shop); the rewind's ticks, settings and each enemy's history against the server's own positions (Game / Rewind); each hero's top speed from the stat calculator next to the fastest you ran (Movement); the messages the client receives (Net: each id's count a second, the bullets fired lately, the last of each message read in its descriptor's own names) |
 | `settings` | menu look, config profiles, unload |
 | `chams` | [Model and Outline fill](chams.md). The scene pass draws covered enemy surfaces first and visible surfaces with normal depth. The outline path supports health fill and opacity. |
 | `minimap` | enemy heroes on the game's own minimap, its icons and death markers: an enemy the client has networked and alive is shown where it is now; one dead by its player's data is marked dead, not revealed; one the client isn't sent stays the game's (`logic` is the pure rule). What it did in the last update: Developer, probes, Minimap |
@@ -85,6 +85,11 @@ Each layer uses only the layers above it.
 - **worker**: reads the game and decides. Each tick `game::tick()` runs the
   roster (a full entity walk ten times a second) and builds the `World`, then
   `ev::tick` runs. Features declare what they need (`roster::want`).
+  Short updates aim for a 4 ms start interval using a private waitable timer.
+  Only snapshot collection can run at normal priority. A tick lasting at
+  least 1 ms keeps the worker below normal for the next 250 ms. Maintenance
+  stays below normal and missed updates never run back to back. The Worker
+  pacing probe separates peak start interval, wake lateness and work time.
 - **render** (Present): `ev::frame` refreshes `game::frame()`, the newest world
   plus the view matrix read now, so drawing follows the camera exactly. Then
   `ev::draw_world` (pixels), `ev::draw_hud` and the menu (logical units).
@@ -273,7 +278,7 @@ value. A switch edit made during a hold takes effect on release.
 Loading a profile releases previous holds before applying the profile.
 The menu and keybind display read copies of the current bindings.
 
-Developer / Log shows messages from the current session. When the log
+Developer / Log shows messages from the current session. The feed holds up to 256 recent messages. The arrow beside the filter opens a floating copy. When the log
 file is open, the list and file use the same rate limits and collapse
 consecutive duplicates. The Dropped messages total counts discarded entries.
 The breakdown separates per-source limits, the overall limit and a full

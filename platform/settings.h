@@ -147,7 +147,7 @@ public:
 
 class Choice : public Value<int, Type::Choice> {
 public:
-    static constexpr int kMax = 16;
+    static constexpr int kMax = 24;
     Choice(const char* path, const char* label, int def, std::initializer_list<const char*> names,
            const char* help = nullptr, uint8_t flags = 0);
     // The names from an array, for settings made from data (one per ability).

@@ -238,11 +238,21 @@ static void stat_impl(const char* label, Color ink, const char* value) {
     if (vw > g.lay.w * .6f) {
         const float line = font_h(F_Value);
         s.stacked = true;
-        s.height = M().row_h + line + 4;
+        // Split long unbroken values at a glyph boundary, keeping both lines readable.
+        std::string_view tail(value);
+        std::string_view first;
+        if (vw - 2 > g.lay.w) {
+            const size_t split = R().text_fit_count(tail, F_Value, std::min(vw * .5f, g.lay.w - 8));
+            first = tail.substr(0, split);
+            tail.remove_prefix(split);
+        }
+        const float extra = first.empty() ? 0.f : line + 2;
+        s.height = M().row_h + line + 4 + extra;
         RowOut o;
         if (!row(s, o)) return;
         const float y = o.row.b() - line - 6;
-        const bool cut = R().text_fit({o.row.x, y}, value, A(ink), F_Value, o.row.w);
+        if (!first.empty()) R().text({o.row.x, y - extra}, first, A(ink), F_Value);
+        const bool cut = R().text_fit({o.row.x, y}, tail, A(ink), F_Value, o.row.w);
         if (cut && o.hovered && !g.tip_set) {
             snprintf(g.tip, sizeof g.tip, "%s", value);
             g.tip_owner = o.id; g.tip_anchor = o.row; g.tip_set = true;

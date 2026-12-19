@@ -21,6 +21,7 @@ void players() {
         ui::color(box_team, ui::Icon::users);
         ui::end_disabled();
         ui::slider(hide_text_below, ui::Icon::font);
+        ui::toggle(unspent, ui::Icon::circle_dot);
         ui::end_gear();
     }
 

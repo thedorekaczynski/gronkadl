@@ -12,6 +12,11 @@ inline bool same_owner(uint32_t scene, uint32_t hero) {
     return scene && scene != 0xffffffffu && scene == hero;
 }
 
+// Reject neutral actors and inconsistent snapshots during a team change.
+inline bool player_relation(int local, int other, bool enemy) {
+    return (local == 2 || local == 3) && (other == 2 || other == 3) && enemy == (local != other);
+}
+
 struct Paint {
     uintptr_t visible = 0, hidden = 0;
 };

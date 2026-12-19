@@ -315,7 +315,7 @@ ui::Page p_library{"Scripts", "Library", "Scripts", library, ui::Icon::book, ui:
 
 // ---- a script's own page ------------------------------------------------------------------------
 
-void declared(const View& view);
+void declared(const View& view, int owner = -1);
 
 // Only what the script declared: its settings and its panels. How it is
 // doing, what it may do and what it printed are under its row in the
@@ -332,7 +332,20 @@ void draw_script_page() {
 
 // Its settings, as it laid them out (its own cards, or one "Settings" card),
 // then the switches for its panels.
-void declared(const View& v) {
+void windows(gfx::Renderer&) {
+    for (const auto& v : g_views) {
+        if (!v->box || v->state != State::Running) continue;
+        const auto& widgets = v->box->widgets;
+        for (size_t i = 0; i < widgets.size(); ++i) {
+            auto& w = *widgets[i];
+            if (w.window && w.window->open)
+                ui::window(*w.window, v->header.name.c_str(), w.label.c_str(), [v, i] { declared(*v, (int)i); });
+        }
+    }
+}
+GK_SUBSCRIBE(ev::draw_hud, windows, 3);
+
+void declared(const View& v, int owner) {
     script::Box& box = *v.box;
     bool open = false;
     auto ensure_card = [&] {
@@ -341,8 +354,21 @@ void declared(const View& v) {
     };
     for (size_t i = 0; i < box.widgets.size(); ++i) {
         script::Widget& w = *box.widgets[i];
+        if (w.owner != owner) continue;
         ui::push_id((int)i);
         switch (w.kind) {
+        case script::Widget::Window: break;
+        case script::Widget::Log: {
+            if (!w.viewer) break;
+            ensure_card();
+            ui::LogLines lines;
+            {
+                std::lock_guard lock(box.mu);
+                lines = w.lines;
+            }
+            ui::log_view(*w.viewer, lines, w.text.c_str());
+            break;
+        }
         case script::Widget::Card:
             ui::card(w.text.c_str());
             open = true;
@@ -372,6 +398,7 @@ void declared(const View& v) {
             break;
         case script::Widget::Setting: {
             ensure_card();
+            if (!w.var) break;
             cfg::Var& s = *w.var;
             switch (s.type()) {
             case cfg::Type::Bool: ui::toggle((cfg::Bool&)s); break;
@@ -388,7 +415,7 @@ void declared(const View& v) {
         ui::pop_id();
     }
 
-    if (!box.panels.empty() && ui::card("On screen")) {
+    if (owner < 0 && !box.panels.empty() && ui::card("On screen")) {
         for (size_t i = 0; i < box.panels.size(); ++i) {
             ui::push_id((int)i + 1000);
             ui::toggle(*box.panels[i]->shown, (ui::Icon)box.panels[i]->icon);

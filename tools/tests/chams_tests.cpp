@@ -14,6 +14,9 @@ using namespace gk::test;
 namespace ol = gk::game::outline;
 
 GK_TEST(114, "chams: model batches preserve originals and separate covered surfaces") {
+    check(chams::player_relation(2, 3, true) && chams::player_relation(3, 3, false) &&
+          !chams::player_relation(2, 2, true) && !chams::player_relation(3, 4, true) &&
+          !chams::player_relation(0, 2, false), "reject mixed team snapshots and neutral owners");
     check(chams::same_owner(0x8002, 0x8002) && !chams::same_owner(0x10002, 0x8002) &&
           !chams::same_owner(2, 0x8002) && !chams::same_owner(0, 0), "a reused index cannot inherit a hero colour");
     using game::scene::Mesh;

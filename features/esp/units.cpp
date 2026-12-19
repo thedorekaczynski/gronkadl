@@ -86,6 +86,16 @@ void draw_units(gfx::Renderer& r, const game::Frame& f, Counts& n) {
             ++n.orbs;
             break;
         }
+        case game::UnitKind::SoulDrop: {
+            if (!ground_orbs || u.dormant || !u.alive || u.drop_value <= 0 ||
+                game::range_to(w, u.origin) > orb_range || !game::unit_rect(f, u, b)) continue;
+            char label[32];
+            snprintf(label, sizeof label, "%d soul%s", u.drop_value, u.drop_value == 1 ? "" : "s");
+            mark::orb(r, b, ground_orb_color, orb_style);
+            mark::label(r, b.center().x, b.b() + 3, label, ground_orb_color, ui::F_Caption);
+            ++n.ground_orbs;
+            break;
+        }
         case game::UnitKind::GroundOrb:
             if (own_ground && !game::own_ground_orb(u, w.local)) continue;
             if (!ground_orbs || game::range_to(w, u.origin) > orb_range || !game::unit_rect(f, u, b)) continue;

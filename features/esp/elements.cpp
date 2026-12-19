@@ -23,6 +23,10 @@ void metres_text(float m, char (&out)[16]) {
     else snprintf(out, sizeof out, "%.0f m", m);
 }
 
+void soul_text(char (&buf)[32], int value) {
+    snprintf(buf, sizeof buf, "%d soul%s", value, value == 1 ? "" : "s");
+}
+
 bool parry_text(const game::Hero& h, float clock, char (&out)[32]) {
     const float left = game::parry_remaining(h, clock);
     if (left <= 0) return false;
@@ -109,6 +113,13 @@ void items_for(gfx::Renderer& r, const game::Hero& h, Rect b, float metres, floa
     ab.across = {row.x, row.y};
     ab.along = {column.x, column.y};
 
+    auto& balance = out[L::Unspent];
+    balance.on = text && unspent && h.unspent >= 0;
+    if (balance.on) {
+        char buf[32];
+        soul_text(buf, h.unspent);
+        balance.across = balance.along = {r.text_width(buf, ui::F_Caption), r.font_height(ui::F_Caption)};
+    }
     L::Item& far = out[L::Distance];
     far.on = text && distance && metres >= 0;
     if (far.on) {
@@ -155,6 +166,12 @@ void draw_elements(gfx::Renderer& r, const game::Hero& h, Rect b, Color frame, f
     if (p.shown[L::Abilities]) {
         const Rect a = p.rect[L::Abilities];
         mark::abilities(r, {a.x, a.y}, tile_size(b), h, clock, p.vertical[L::Abilities], upgrades);
+    }
+    if (p.shown[L::Unspent]) {
+        const Rect t = p.rect[L::Unspent];
+        char buf[32];
+        soul_text(buf, h.unspent);
+        mark::label(r, t.center().x, t.y, buf, rgb(0x83efd4), ui::F_Caption);
     }
     if (p.shown[L::Distance]) {
         const Rect t = p.rect[L::Distance];

@@ -12,6 +12,22 @@ using namespace gk;
 using namespace gk::test;
 namespace items = gk::game::items;
 
+GK_TEST(104, "items: conditional bonuses keep their distinct units") {
+    auto has = [](const char* name, const char* key, float expected) {
+        const auto* item = items::by_name(name);
+        float value = 0;
+        return item && items::property(*item, key, value) && value == expected;
+    };
+    check(has("upgrade_arcane_surge", "TechRadiusMultiplierBuff", 12) &&
+          has("upgrade_arcane_surge", "TechRangeMultiplierBuff", 12) &&
+          has("upgrade_arcane_surge", "BonusAbilityDurationPercent", 15), "range, radius and duration");
+    check(has("upgrade_kinetic_sash", "BonusFireRate", 25) &&
+          has("upgrade_kinetic_sash", "BonusClipSize", 6), "fire rate and clip size");
+    check(has("upgrade_quick_silver", "Damage", 44) &&
+          has("upgrade_quick_silver", "AmmoReloadPercent", 100) &&
+          has("upgrade_quick_silver", "BonusFireRate", 10), "damage, reload and fire rate");
+}
+
 GK_TEST(104, "items: every row's id is the engine's token of its name") {
     int rows = 0, wrong = 0, sold = 0;
     const char* first_wrong = "";

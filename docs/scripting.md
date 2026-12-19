@@ -171,11 +171,13 @@ A key is 1 to 40 letters, digits, `_`, `-` or `.`, and unique in the script.
 
 | Call | Shows | Returns / `ui.get` gives |
 |---|---|---|
+| `ui.window(key, title, build)` | Declares a floating window. Its `build` function declares cards and controls once during loading. | whether open |
+| `ui.log(key, empty?)` | A searchable log. Pass an array of strings in chronological order to `ui.set`. | entry count |
 | `ui.card(title)` | Starts a card; what follows goes in it. | |
 | `ui.note(text)` | A paragraph of text. | |
 | `ui.toggle(key, label, default, help?)` | A switch. | `true` / `false` |
 | `ui.slider(key, label, default, opts)` | A slider. `opts`: `min` (0), `max` (100), `step`, `format` (`"%.0f s"`: one number, `f`, `e` or `g`), `log`, `help`. | a number |
-| `ui.choice(key, label, options, default, help?)` | A dropdown of `options` (strings). `default`: an option, or its index. | the chosen option's text |
+| `ui.choice(key, label, options, default, help?)` | A dropdown of 1 to 24 options (strings). `default`: an option, or its index. | the chosen option's text |
 | `ui.color(key, label, "#rrggbb", help?)` | A colour picker. | `"#rrggbbaa"` |
 | `ui.input(key, label, default?, help?)` | A text field. | the text |
 | `ui.key(key, label, default?, help?)` | A key you bind (`"F6"`, `"Mouse 4"`, `"K"`). It calls `on_key(key)` when pressed in game. | the key's name, or `nil` |
@@ -201,6 +203,40 @@ function on_tick()
     ui.set("status", "Up to date")
 end
 ```
+
+### Floating windows and logs
+
+Declare each window at the top level. The build function runs once and
+accepts the same cards, settings, buttons and readouts as the main page.
+All keys belong to the script, including those inside windows. Declare
+windows separately, without nesting them.
+
+```lua
+ui.window("history", "History", function()
+    ui.card("Recent entries")
+    ui.log("rows", "No entries yet.")
+    ui.button("Clear view", function() ui.set("rows", {}) end)
+end)
+
+ui.card("Activity")
+ui.button("Show history", function()
+    ui.set("rows", {"First entry", "Second entry"})
+    ui.set("history", true)
+end)
+```
+
+Use `ui.set(key, true)` to open, restore or bring a window forward.
+`ui.set(key, false)` closes it. `ui.get(key)` stays true while minimized.
+Drag the title to move, double-click it to minimize or restore, and drag
+the bottom right corner to resize. The window stays with you across pages
+and hides with the menu. Its position and size last until the script reloads.
+Up to eight windows can be open together. Opening another closes the one
+furthest back.
+
+A log accepts up to 256 strings of up to 480 bytes each, oldest first.
+`ui.set` replaces the displayed list. The viewer shows newest first and
+filters by text. Scroll with the wheel or drag the scrollbar. New entries appear at the top. The viewer has no file access. To keep a history
+on disk use `store.append` and read it with `store.tail`.
 
 ## On the game screen: `hud`
 
@@ -794,7 +830,7 @@ Each is a worked example; each is off until you turn it on.
 | File | Shows how to |
 |---|---|
 | `clock.lua` | The smallest useful script: a setting, a key with `on_key`, a panel, `hud.visible`, centring with `hud.font_height`. Start here. |
-| `more-birds.lua` | Change your Steam name after a match you played (any match, a win or a loss), with the format, digits and wait as settings and **Rename now** and **Put the old name back** as buttons. A `store` record per Steam account keeps its original name and count; `store.append` logs each change and **Show history** prints the newest with `store.tail`. |
+| `more-birds.lua` | Rotate your Steam name once per match or use **Rename now**. Pick a style such as Barcode, Lookalikes or Gamertag, shuffle built-in styles, or cycle through a comma-separated list. **Try another** skips a preview. Hash and wallet styles are random display text. Each account keeps its original name for restore, latest name, change count and timestamps. The shared store remembers the last account and logs attempts with the names, style and result. **Show history** opens a floating window with the last 100 attempts, newest first. |
 | `chat-presets.lua` | `chat.say` and `chat.team`: four lines, each with a key and who it goes to, built in a loop of cards; a button per line; `ui.stat` for what happened. |
 | `crypto.lua` | Fetch JSON from an API on a schedule with back-off; a resizable panel whose layout is measured with `hud.text_width` and follows its size; graphs with times; a full readout on hover, its rows built once per answer instead of every draw. |
 | `met-before.lua` | Record people across matches and accounts in the store; a log line per match; combine several finds into one notice; a list panel that pulses; keep a match across a reload with `on_unload`. |

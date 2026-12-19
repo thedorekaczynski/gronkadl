@@ -2,19 +2,57 @@
 // log has written, dropped and folded.
 #include "core/log.h"
 #include "ui/ui.h"
+#include "ui/window.h"
+#include "platform/events.h"
+#include <cstdio>
 
 namespace gk::developer {
 namespace {
 
-ui::Tone tone_of(log::Level l) {
-    switch (l) {
-    case log::Level::Warn: return ui::Tone::Warn;
-    case log::Level::Error: return ui::Tone::Bad;
-    default: return ui::Tone::Neutral;
+ui::Window log_window;
+
+// Both views share one formatted snapshot, but have independent scroll and search.
+ui::LogLines snapshot() {
+    static uint64_t revision = 0;
+    static log::Line recent[256];
+    static ui::LogLines cached;
+    const int n = log::recent(recent, 256, &revision);
+    if (n < 0) return cached;
+    auto lines = std::make_shared<std::vector<std::string>>();
+    lines->reserve(n);
+    for (int i = 0; i < n; ++i) {
+        const auto& l = recent[i];
+        const int sec = (int)l.time;
+        const char* level = l.level == log::Level::Error ? "Error  " : l.level == log::Level::Warn ? "Warning  " :
+                            l.level == log::Level::Debug ? "Debug  " : "";
+        char line[256];
+        snprintf(line, sizeof line, "%s%02d:%02d  %s", level, sec / 60 % 60, sec % 60, l.text);
+        lines->emplace_back(line);
     }
+    cached = lines;
+    return cached;
 }
 
+void feed(ui::LogView& viewer, ui::Window* pop_out) {
+    ui::card("Session messages");
+    ui::log_view(viewer, snapshot(), "Nothing logged yet.", pop_out);
+}
+
+void draw_log(gfx::Renderer&) {
+    if (!log_window.open) return;
+    ui::window(log_window, "Developer", "Log", [] {
+        static ui::LogView viewer;
+        feed(viewer, nullptr);
+    });
+}
+GK_SUBSCRIBE(ev::draw_hud, draw_log, 3);
+
 void page() {
+    static ui::LogView viewer;
+    feed(viewer, &log_window);
+}
+
+void totals() {
     const log::Stats s = log::stats();
     ui::card("Totals");
     ui::stat("File", "%s", log::path()[0] ? log::path() : "not open: lines stay in memory");
@@ -31,22 +69,10 @@ void page() {
         if (s.top_drops) ui::stat("Most limited source", "%s (%llu)", s.top_source, s.top_drops);
         if (*s.last_source) ui::stat("Last limited source", "%s", s.last_source);
     }
-
-    static log::Line lines[40];
-    const int n = log::recent(lines, 40);
-    ui::card("Newest lines");
-    if (!n) { ui::note("Nothing logged yet."); return; }
-    for (int i = n - 1; i >= 0; --i) {
-        const log::Line& l = lines[i];
-        const int sec = (int)l.time;
-        ui::push_id(i);
-        ui::stat_tone("", tone_of(l.level), "%02d:%02d  %s", sec / 60 % 60, sec % 60, l.text);
-        ui::tooltip("%s", l.text);
-        ui::pop_id();
-    }
 }
 
 ui::Page p{"Developer", "Log", "Recent", page, ui::Icon::terminal, ui::Wide, 20};
+ui::Page counters{"Developer", "Log", "Totals", totals, ui::Icon::terminal, ui::Wide, 21};
 
 } // namespace
 } // namespace gk::developer

@@ -22,6 +22,7 @@
 #include "platform/notice.h"
 #include "platform/probe.h"
 #include "ui/menu.h"
+#include "ui/profile.h"
 #include "ui/prefs.h"
 #include "ui/theme.h"
 #include <d3d11.h>
@@ -171,6 +172,7 @@ void draw_frame() {
     if (b.world_ok) b.world->render(b.rtv.Get());
     b.menu->render(b.rtv.Get());
     b.gpu.end(b.ctx.Get());
+    ui::profile::rendered(b.menu->stats(), b.world_ok ? b.world->stats().batches : 0);
 }
 
 // Handles error-severity exceptions (access violations, C++ exceptions);

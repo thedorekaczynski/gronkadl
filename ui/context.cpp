@@ -33,7 +33,7 @@ bool icontains(const char* hay, const char* needle) {
 
 // ---- interaction ---------------------------------------------------------------------------
 bool blocked() {
-    if (g.disabled > 0) return true;
+    if (g.disabled > 0 || (g.pointer_blocked && !g.depth)) return true;
     // A popover owns the pixels it covered last frame against everything drawn
     // beneath it: the page under the first, the first under the second.
     for (int i = g.depth; i < g.npop; ++i) if (g.pops[i].prev.contains(g.in->mouse)) return true;

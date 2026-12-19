@@ -345,6 +345,7 @@ Widget& declare(lua_State* L, Widget::Kind kind, const char* fn) {
     r.box->widgets.push_back(std::make_unique<Widget>());
     Widget& w = *r.box->widgets.back();
     w.kind = kind;
+    w.owner = r.window;
     return w;
 }
 
@@ -391,6 +392,34 @@ void push_var(lua_State* L, const cfg::Var& v) {
     }
     default: lua_pushnil(L); return;
     }
+}
+
+int l_ui_window(lua_State* L) {
+    Runner& r = runner_of(L);
+    if (r.window >= 0) luaL_error(L, "ui.window: declare windows separately");
+    luaL_checktype(L, 3, LUA_TFUNCTION);
+    Widget& w = declare(L, Widget::Window, "ui.window");
+    w.key = check_key(L, 1, "ui.window");
+    check_unique(L, r, w.key, "ui.window");
+    w.label = str_arg(L, 2, 80);
+    w.window = std::make_unique<ui::Window>();
+    r.window = (int)r.box->widgets.size() - 1;
+    lua_pushvalue(L, 3);
+    const int status = lua_pcall(L, 0, 0, 0);
+    r.window = -1;
+    if (status != LUA_OK) lua_error(L);
+    return 0;
+}
+
+int l_ui_log(lua_State* L) {
+    Runner& r = runner_of(L);
+    Widget& w = declare(L, Widget::Log, "ui.log");
+    w.key = check_key(L, 1, "ui.log");
+    check_unique(L, r, w.key, "ui.log");
+    w.text = opt_str_arg(L, 2, 120);
+    if (w.text.empty()) w.text = "No entries yet.";
+    w.viewer = std::make_unique<ui::LogView>();
+    return 0;
 }
 
 int l_ui_card(lua_State* L) {
@@ -582,6 +611,17 @@ int l_ui_get(lua_State* L) {
         lua_pushlstring(L, s.data(), s.size());
         return 1;
     }
+    if (w->window) { lua_pushboolean(L, w->window->open.load()); return 1; }
+    if (w->viewer) {
+        int count;
+        {
+            std::lock_guard lock(r.box->mu);
+            count = w->lines ? (int)w->lines->size() : 0;
+        }
+        lua_pushinteger(L, count);
+        return 1;
+    }
+    if (!w->var) luaL_error(L, "ui.get: incomplete declaration");
     push_var(L, *w->var);
     return 1;
 }
@@ -602,6 +642,29 @@ int l_ui_set(lua_State* L) {
         r.box->stats[k] = text;
         return 0;
     }
+    if (w->window) {
+        luaL_checktype(L, 2, LUA_TBOOLEAN);
+        w->window->show(lua_toboolean(L, 2) != 0);
+        return 0;
+    }
+    if (w->viewer) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        const int n = lua_objlen(L, 2);
+        if (n > 256) luaL_error(L, "ui.set: a log holds up to 256 entries");
+        auto lines = std::make_shared<std::vector<std::string>>();
+        for (int i = 1; i <= n; ++i) {
+            lua_rawgeti(L, 2, i);
+            size_t len = 0;
+            const char* line = luaL_checklstring(L, -1, &len);
+            if (len > 480) luaL_error(L, "ui.set: a log entry holds up to 480 bytes");
+            lines->emplace_back(line, len);
+            lua_pop(L, 1);
+        }
+        std::lock_guard lock(r.box->mu);
+        w->lines = std::move(lines);
+        return 0;
+    }
+    if (!w->var) luaL_error(L, "ui.set: incomplete declaration");
     cfg::Var& v = *w->var;
     switch (v.type()) {
     case cfg::Type::Bool: ((cfg::Bool&)v).set(lua_toboolean(L, 2) != 0); break;
@@ -1762,7 +1825,7 @@ void install_api(Runner& r) {
     lib(L, "fmt", {{"number", l_fmt_number}, {"compact", l_fmt_compact}, {"percent", l_fmt_percent},
                    {"ago", l_fmt_ago}, {"duration", l_fmt_duration}, {"distance", l_fmt_distance}});
     lib(L, "json", {{"encode", l_json_encode}, {"decode", l_json_decode}});
-    lib(L, "ui", {{"card", l_ui_card}, {"note", l_ui_note}, {"toggle", l_ui_toggle}, {"slider", l_ui_slider},
+    lib(L, "ui", {{"window", l_ui_window}, {"log", l_ui_log}, {"card", l_ui_card}, {"note", l_ui_note}, {"toggle", l_ui_toggle}, {"slider", l_ui_slider},
                   {"choice", l_ui_choice}, {"color", l_ui_color}, {"input", l_ui_input}, {"key", l_ui_key},
                   {"button", l_ui_button}, {"stat", l_ui_stat}, {"get", l_ui_get}, {"set", l_ui_set}});
     lib(L, "timer", {{"after", l_timer_after}, {"every", l_timer_every}, {"cancel", l_timer_cancel}});

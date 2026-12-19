@@ -207,6 +207,25 @@ GK_TEST(58, "forecast: a jumping hero is met in the air") {
     check(off < .5f, "on the arc, not where it stood", "%.3f u apart; it moved %.0f u", off, distance(tr.at(s.time), chest));
 }
 
+GK_TEST(58, "flight: Shining Wonder and Paradoxical Swap first impact") {
+    for (const char* id : {"ability_unicorn_dazzlingorb", "citadel_ability_chrono_swap"}) {
+        const auto* row = game::threats::by_id(id);
+        check(row && row->delivery == game::threats::Delivery::Bullet && row->speed > 0, "bullet data", "%s", id);
+        if (!row || row->speed <= 0) continue;
+        bal::Flight f;
+        f.speed = row->speed;
+        f.range = row->range;
+        f.tick = kTick;
+        const double flight = 700. / f.speed;
+        const double elapsed = row->delay + flight;
+        check(std::abs(elapsed - (row->channel > 0 ? 1.10 : .35)) < .0001,
+              "first crossing excludes bounce and swap time", "%s", id);
+        check(bal::alive(f, flight) && std::abs(bal::at(f, {}, {1, 0, 0}, flight).x - 700) < .01,
+              "crosses the test plane", "%s", id);
+        if (f.range > 0) check(!bal::alive(f, (f.range + 10.) / f.speed), "base range applies");
+    }
+}
+
 GK_TEST(58, "forecast: Sleep Dagger refreshes a lead for a stop or turn") {
     const auto* row = game::threats::by_id("ability_sleep_dagger");
     check(row && row->speed == 3500 && row->size == 24.5f && std::fabs(row->delay - .2f) < .001f, "installed dagger data");

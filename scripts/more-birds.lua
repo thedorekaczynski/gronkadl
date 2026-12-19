@@ -1,15 +1,13 @@
 --@name        More Birds
---@version     2.0
+--@version     3.0
 --@icon        feather
---@about       Gives you a new bird count on Steam after each match.
---@about       Every change is kept, for every account, so an old name can come back.
+--@about       Rotate your Steam name after each match or pick a name by hand.
+--@about       Try a gamertag, a bird count, a random style or your own list.
 --@permission  game.players
 --@permission  steam.name
 --@permission  store
 
--- The name is a number followed by " more birds". With separators, a
--- 16-digit number takes 21 characters; with the suffix that is the 32 Steam
--- takes. The store, which is shared by every account on this PC, keeps:
+-- The store is shared by every account on this PC.
 --   account:<id>  what the name was before the first change (original),
 --                 the newest name set, how many changes, and when
 --   last_account  the newest account seen, for the menu outside a match
@@ -108,9 +106,8 @@ local function refresh()
             save_record(id, rec)
         end
     end
-    ui.set("account", id or "Not seen yet")
-    ui.set("here", rec and fmt.number(rec.changes or 0) or "0")
-    ui.set("last", rec and rec.at and fmt.ago(time.unix() - rec.at) or "Never")
+    ui.set("original", rec and rec.original or "Not seen yet")
+    ui.set("here", fmt.number(rec and rec.changes or 0))
     ui.set("lastname", rec and rec.name or "None yet")
     local accounts, total = 0, 0
     for _, k in ipairs(store.keys()) do
@@ -122,29 +119,156 @@ local function refresh()
             end
         end
     end
-    ui.set("accounts", fmt.number(accounts))
-    ui.set("total", fmt.number(total))
+    ui.set("total", fmt.number(total) .. " changes on " .. fmt.number(accounts) ..
+        (accounts == 1 and " account" or " accounts"))
 end
 
--- ---- the preview ---------------------------------------------------------------------------
+-- ---- styles --------------------------------------------------------------------------------
 
-local next_name, next_sig = nil, nil
+local function pick(t) return t[math.random(#t)] end
+local function random_text(chars, n)
+    local result = {}
+    for i = 1, n do
+        local k = math.random(#chars)
+        result[i] = chars:sub(k, k)
+    end
+    return table.concat(result)
+end
 
+local function hex(n) return random_text("0123456789abcdef", n) end
+local function letters(n) return random_text("ABCDEFGHIJKLMNOPQRSTUVWXYZ", n) end
+local function adjective()
+    return pick({"Frosty","Tiny","Silent","Lucky","Turbo","Velvet","Dusty","Cosmic","Neon","Lazy","Salty","Wild"})
+end
+local function noun()
+    return pick({"Otter","Raven","Toaster","Comet","Ghost","Badger","Falcon","Moose","Pilot","Panda","Gecko","Waffle"})
+end
+
+-- Short display patterns only. No wallet keys or digest inputs are involved.
+local styles = {"More Birds", "Gamertag", "My list", "Shuffle", "Barcode", "Lookalikes", "Numbers", "MD5 style", "SHA style",
+    "Ethereum", "Bitcoin", "Solana", "Call sign", "Arcade", "File name", "Robot", "License plate", "Binary",
+    "Zeroes", "Stitches", "Brackets", "Morse", "Slashes", "Static"}
+local generators = {
+    ["More Birds"] = function() return name_for(digit_string(tonumber(ui.get("digits")))) end,
+    Gamertag = function() return adjective() .. noun() .. digit_string(3) end,
+    Numbers = function()
+        local n = digit_string(tonumber(ui.get("digits")))
+        return ui.get("sep") and with_commas(n) or n
+    end,
+    ["MD5 style"] = function() return hex(32) end,
+    ["SHA style"] = function() return "sha256:" .. hex(25) end,
+    Ethereum = function() return "0x" .. hex(30) end,
+    Bitcoin = function() return "bc1q" .. random_text("023456789acdefghjklmnpqrstuvwxyz", 28) end,
+    Solana = function() return random_text("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz", 32) end,
+    ["Call sign"] = function() return pick({"Echo","Delta","Bravo","Tango","Zulu","Kilo"}) .. "-" .. digit_string(4) end,
+    Arcade = function() return "xX_" .. noun() .. digit_string(2) .. "_Xx" end,
+    ["File name"] = function() return noun():lower() .. "_" .. digit_string(4) .. pick({".wav",".zip",".png",".exe"}) end,
+    Robot = function() return "Unit " .. letters(2) .. "-" .. digit_string(5) end,
+    ["License plate"] = function() return letters(3) .. " " .. digit_string(4) end,
+    Barcode = function() return random_text("Il|", 32) end,
+    Lookalikes = function() return random_text("Il1|O0", 28) end,
+    Zeroes = function() return random_text("oO0", 24) end,
+    Stitches = function() return random_text("i!:;", 28) end,
+    Brackets = function() return random_text("[]{}()", 24) end,
+    Morse = function() return random_text(".-", 32) end,
+    Slashes = function() return random_text("/\\|", 26) end,
+    Static = function() return random_text("~^*+=?#%&", 22) end,
+    Binary = function() return random_text("01", 16) end,
+}
+
+local function valid(s)
+    return s and s:find("%S") and not s:find("%c") and #s <= 127 and (utf8.len(s) or 33) <= MAX_CHARS
+end
+
+local function from_list(previous, current)
+    local names, start = {}, 0
+    for item in ui.get("list"):gmatch("[^,]+") do
+        local name = item:match("^%s*(.-)%s*$")
+        if valid(name) then
+            table.insert(names, name)
+            if name == (previous or current) then start = #names end
+        end
+    end
+    for i = 1, #names do
+        local name = names[(start + i - 1) % #names + 1]
+        if name ~= current then return name end
+    end
+end
+
+local next_name, next_sig, next_style
 local function settings_sig()
-    return tostring(ui.get("digits")) .. "|" .. tostring(ui.get("sep")) .. "|" .. tostring(ui.get("format"))
+    local style = ui.get("style")
+    if style == "My list" then return style .. ui.get("list") end
+    if style == "More Birds" or style == "Numbers" or style == "Shuffle" then
+        return style .. ui.get("digits") .. tostring(ui.get("sep")) .. ui.get("format")
+    end
+    return style
 end
 
-local function preview()
-    local digits = math.floor(tonumber(ui.get("digits")) or 16)
-    next_name = name_for(digit_string(digits))
-    next_sig = settings_sig()
-    ui.set("next", next_name or "Longer than Steam takes")
+local function preview(skip, sent)
+    local current = sent or steam.name()
+    local previous = skip and next_sig == settings_sig() and next_name or nil
+    next_sig, next_name = settings_sig(), nil
+    local style = ui.get("style")
+    next_style = style
+    if style == "My list" then
+        next_name = from_list(previous, current)
+    else
+        for i = 1, 8 do
+            if style == "Shuffle" then
+                repeat next_style = pick(styles) until generators[next_style]
+            end
+            local candidate = generators[next_style]()
+            if valid(candidate) and candidate ~= current and candidate ~= previous then
+                next_name = candidate
+                break
+            end
+        end
+        if not next_name and previous and previous ~= current then next_name = previous end
+    end
+    ui.set("next", next_name or (style == "My list" and "Add a different name" or "Check the bird format"))
+end
+
+local history = {}
+local function history_line(e)
+    local who = tostring(e.account or "?"):sub(-4)
+    local result = e.ok == false and "Error  " or ""
+    local detail = e.ok == false and tostring(e.error or "Refused") or tostring(e.style or e.why or "Rename")
+    local before = e.from and e.from ~= "" and e.from or "(unknown)"
+    return string.format("%s%s    Account ending %s    %s\n%s  ->  %s",
+        result, time.date(e.at or 0, "%b %d %H:%M"), who, detail, before, e.to or "?")
+end
+
+local function show_history()
+    ui.set("history", true)
+    history = {}
+    local ok, rows = pcall(store.tail, LOG, 100)
+    if ok then
+        for _, entry in ipairs(rows) do
+            local readable, line = pcall(history_line, entry)
+            table.insert(history, readable and line or "Error  Unreadable history entry.")
+        end
+    else
+        table.insert(history, "Error  Could not read name history.")
+    end
+    ui.set("entries", history)
+end
+
+local function record_attempt(entry)
+    store.append(LOG, entry)
+    if not ui.get("history") then return end
+    if #history >= 100 then table.remove(history, 1) end
+    table.insert(history, history_line(entry))
+    ui.set("entries", history)
 end
 
 -- ---- changing it ---------------------------------------------------------------------------
 
 -- Sends one name for an account, records it, checks it after four seconds.
+local request = 0
 local function apply_name(id, name, why)
+    request += 1
+    local ticket = request
     local before = steam.name()
     if before == name then
         status("Steam already shows this name.")
@@ -153,27 +277,29 @@ local function apply_name(id, name, why)
     local rec = ensure_record(id, before)
     local sent, err = steam.set_name(name)
     local at = time.unix()
-    local entry = { at = at, account = id, from = before or "", to = name, why = why }
+    local entry = { at = at, account = id, from = before or "", to = name, why = why,
+        style = why == "put back" and "Original" or next_style }
     if not sent then
         entry.ok = false
         entry.error = tostring(err)
-        store.append(LOG, entry)
+        record_attempt(entry)
         status("Steam: " .. tostring(err))
         refresh()
         return
     end
     entry.ok = true
-    store.append(LOG, entry)
+    record_attempt(entry)
     rec.changes = (rec.changes or 0) + 1
     rec.name = name
     rec.at = at
     save_record(id, rec)
     status("Sent, checking Steam")
     print("Sent " .. name)
-    preview()
+    preview(false, name)
     refresh()
     -- Steam takes a moment: read it back and say what it shows.
     timer.after(4, function()
+        if ticket ~= request or account_id() ~= id then return end
         local current = steam.name()
         if current == name then
             status("Changed")
@@ -194,7 +320,7 @@ local function do_rename(why)
     if next_sig ~= settings_sig() or not next_name then preview() end
     local name = next_name
     if not name then
-        status("The name is longer than Steam takes (32 characters).")
+        status("Choose a different name up to 32 characters.")
         return
     end
     apply_name(id, name, why)
@@ -210,85 +336,55 @@ local function put_back()
     apply_name(id, rec.original, "put back")
 end
 
-local function show_history()
-    local rows = store.tail(LOG, 12)
-    if #rows == 0 then
-        print("No changes recorded yet.")
-        return
-    end
-    for _, e in ipairs(rows) do
-        local account = tostring(e.account or "?")
-        if #account > 9 then account = account:sub(1, 4) .. "..." .. account:sub(-4) end
-        local from = (e.from and e.from ~= "") and e.from or "(none)"
-        local tail = e.ok == false and ("  (" .. tostring(e.error or "refused") .. ")") or ""
-        print(string.format("%s  %s  %s -> %s%s", time.date(e.at or 0, "%b %d %H:%M"), account, from,
-            tostring(e.to or "?"), tail))
-    end
-    print("Every change is kept in logs/" .. LOG .. ".jsonl in the script's data folder.")
-end
-
 -- ---- the page ------------------------------------------------------------------------------
 
-ui.card("Rename")
-ui.toggle("auto", "After each match", true, "Changes the name once when a match you played ends.")
-ui.choice("when", "When", { "Any match", "A win", "A loss" }, "Any match", "Which results change the name.")
-ui.slider("wait", "Wait after the end", 5, {
-    min = 0, max = 30, step = 1, format = "%.0f s",
-    help = "Seconds to let the result settle before the name changes.",
-})
-ui.stat("state", "Last result", "Nothing yet", "What happened the last time the name was changed.")
+ui.card("Steam name")
+ui.toggle("auto", "After each match", true, "Rename once at the end of a match you played.")
+ui.choice("style", "Style", styles, "More Birds", "Shuffle picks a built-in style. Hash and wallet names are decorative.")
+ui.stat("next", "Next name", "", "Rename now sends this exact name.")
+ui.button("Try another", function() preview(true) end, "Skip this preview without changing Steam.")
+ui.button("Rename now", function() do_rename("by hand") end, "Send the preview to Steam.")
+ui.stat("state", "Last result", "Nothing yet")
 
-ui.card("The name")
-ui.stat("next", "Next name", "", "The name the next change will set.")
-ui.choice("digits", "Digits", { "6", "9", "12", "16" }, "16",
-    "How big the number is. Sixteen digits with commas is the longest Steam takes.")
-ui.toggle("sep", "Commas", true, "Write 1,234,567 instead of 1234567.")
-ui.input("format", "Name", "{n} more birds", "{n} becomes the number. 32 characters at most.")
+ui.card("My list")
+ui.input("list", "Names", "", "Separate names with commas. Each name can have up to 32 characters.")
+ui.note("Choose My list to use these names in order. Separate them with commas. Each name can have up to 32 characters.")
+
+ui.card("More Birds and numbers")
+ui.choice("digits", "Digits", { "6", "9", "12", "16" }, "16", "How many digits to generate.")
+ui.toggle("sep", "Commas", true, "Group digits in threes.")
+ui.input("format", "Bird format", "{n} more birds", "Use {n} for the number. The whole name fits in 32 characters.")
 
 ui.card("This account")
-ui.stat("account", "Account", "Not seen yet", "The Steam account this page is showing.")
-ui.stat("here", "Changes", "0", "How many times this script changed this account's name.")
-ui.stat("last", "Last change", "Never", "When this account's name was last changed.")
-ui.stat("lastname", "Last name", "None yet", "The newest name this script set for this account.")
-ui.button("Rename now", function() do_rename("by hand") end, "Changes the name at once.")
-ui.button("Put the old name back", put_back, "Sets the name this account had before the first change.")
+ui.stat("original", "Original", "Not seen yet")
+ui.stat("lastname", "Last name", "None yet")
+ui.button("Put the old name back", put_back, "Restore this account's original Steam name.")
 
-ui.card("Every account")
-ui.stat("accounts", "Accounts", "0", "How many Steam accounts have a record on this PC.")
-ui.stat("total", "Changes", "0", "Changes across every account on this PC.")
-ui.note("Every change is kept in the scripts folder, for each account played on this PC.")
-ui.button("Show history", show_history, "Prints the newest changes, and refusals, into this script's output.")
+ui.card("History")
+ui.stat("here", "This account", "0")
+ui.stat("total", "All accounts", "")
+ui.button("Show history", show_history, "Browse the last 100 name changes and refusals across accounts.")
+ui.window("history", "Name history", function()
+    ui.card("Recent attempts")
+    ui.log("entries", "No name changes recorded yet.")
+end)
 
 preview()
 refresh()
 
 -- ---- the match -----------------------------------------------------------------------------
 
-local armed, pending = false, false
-
-local function wanted(me)
-    local when = ui.get("when")
-    if when == "Any match" then return true end
-    local m = game.match()
-    local winner = m and m.winning_team
-    local team = me and me.team
-    if winner == nil or team == nil then
-        status("The winner was not known, so the name stayed.")
-        return false
-    end
-    local won = winner == team
-    if when == "A win" and not won then return false end
-    if when == "A loss" and won then return false end
-    return true
-end
-
+local armed, next_refresh, seen
 function on_tick()
     local me = game.me()
-    if me and me.steam_id and me.steam_id ~= "0" and store.get("last_account") ~= me.steam_id then
-        ensure_record(me.steam_id)
+    local id = me and me.steam_id
+    if id and id ~= "0" and id ~= seen then
+        seen = id
+        ensure_record(id)
+        preview()
+        refresh()
     end
     if next_sig ~= settings_sig() then preview() end
-
     local now = time.now()
     if now >= (next_refresh or 0) then
         next_refresh = now + 2
@@ -298,25 +394,12 @@ function on_tick()
     local phase = game.phase()
     if phase == nil then return end
     if phase == "playing" then
-        if me and me.playing then armed = true end
+        if me and me.playing then armed = seen end
         return
     end
-    if phase ~= "postgame" and phase ~= "highlight" then
-        armed = false
-        return
-    end
-    if not armed or pending or not ui.get("auto") then return end
-    armed = false
-    if not wanted(me) then return end
-    pending = true
-    local wait = tonumber(ui.get("wait")) or 0
-    if wait > 0 then
-        timer.after(wait, function()
-            pending = false
-            do_rename("after a match")
-        end)
-    else
-        pending = false
+    local played = armed
+    armed = nil
+    if played and played == seen and ui.get("auto") and (phase == "postgame" or phase == "highlight") then
         do_rename("after a match")
     end
 end

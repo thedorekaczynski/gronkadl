@@ -164,6 +164,7 @@ void update(double time, bool on) {
         for (int i = 0; i < w.heroes && s.n < game::kMaxHeroes; ++i) {
             const auto& h = w.hero[i];
             if (!h.handle || h.handle == w.local.pawn || !h.team || h.dormant || !h.alive) continue;
+            if (!player_relation(w.local.team, h.team, h.enemy)) continue;
             if (h.enemy || want.team) s.owners[s.n++] = {h.handle, h.enemy};
         }
     }

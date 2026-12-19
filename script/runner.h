@@ -22,6 +22,7 @@ struct Runner {
     nlohmann::json saved;              // settings.json as loaded: applied as settings are declared
     uint64_t net_owner = 0;            // net.h's key for this load
 
+    int window = -1;
     bool loading = false;              // the top level is running: declarations allowed
     double clock = 0;                  // now() of the call in progress
     bool has_tick = false, has_draw = false;

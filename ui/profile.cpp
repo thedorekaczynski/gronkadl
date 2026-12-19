@@ -1,5 +1,6 @@
 // ui/profile.cpp - the menu's build cost (profile.h).
 #include "ui/profile.h"
+#include "ui/internal.h"
 #include "core/clock.h"
 #include <algorithm>
 #include <cstdio>
@@ -22,6 +23,8 @@ struct Slot {
 
 std::unordered_map<std::string, Slot> g_rows;
 Total g_menu;
+Draws g_draws;
+std::string g_layers[gfx::kLayers];
 double g_menu_at = 0, g_page_at = 0, g_card_at = 0;
 std::string g_page;          // "Combat / Aim / General" while a page is built
 std::string g_card;          // the open card's title
@@ -55,6 +58,31 @@ std::vector<Row> rows() {
 }
 
 Total menu() { return g_menu; }
+
+void window_layer(int layer, const std::string& owner, const std::string& title) {
+    g_layers[layer].assign(owner).append(" / ").append(title);
+}
+
+void rendered(const gfx::Renderer::Stats& stats, size_t world) {
+    using namespace detail;
+    auto& d = g_draws;
+    d.world = world;
+    d.hud = stats.draws[kLayerHud];
+    d.menu = stats.draws[kLayerMenu];
+    d.total = stats.batches + world;
+    d.overlays = 0;
+    size_t count = 0;
+    for (int i = kLayerMenu + 1; i < kLayerPopover; ++i) {
+        if (!stats.draws[i]) continue;
+        if (count == d.windows.size()) d.windows.emplace_back();
+        d.windows[count].name = g_layers[i];
+        d.windows[count++].calls = stats.draws[i];
+    }
+    d.windows.resize(count);
+    for (int i = kLayerPopover; i < gfx::kLayers; ++i) d.overlays += stats.draws[i];
+}
+
+const Draws& draws() { return g_draws; }
 
 void reset() {
     g_rows.clear();

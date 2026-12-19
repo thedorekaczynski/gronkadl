@@ -5,6 +5,7 @@
 //
 // The menu's thread only (the render thread, or the harness's).
 #pragma once
+#include "gfx/renderer.h"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -29,6 +30,16 @@ std::vector<Row> rows();
 // The whole menu.
 Total menu();
 void reset();
+
+// Actual draw submissions, attributed after clipping and batching.
+struct Draws {
+    size_t world = 0, hud = 0, menu = 0, overlays = 0, total = 0;
+    struct Window { std::string name; size_t calls = 0; };
+    std::vector<Window> windows;
+};
+void window_layer(int layer, const std::string& owner, const std::string& title);
+void rendered(const gfx::Renderer::Stats& ui, size_t world);
+const Draws& draws();
 
 // ---- the layout's and the shell's hooks ----
 void begin_menu();

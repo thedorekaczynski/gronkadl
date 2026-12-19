@@ -54,7 +54,9 @@ void write_raw(const char* text, size_t n);
 
 // The most recent lines, oldest first, copied into `out`; returns how many.
 struct Line { Level level; double time; char text[200]; };
-int recent(Line* out, int cap);
+// A caller reusing the same buffer and cap can pass a revision (initially
+// zero). Returns -1 without copying if that snapshot is still current.
+int recent(Line* out, int cap, uint64_t* revision = nullptr);
 
 struct Stats {
     uint64_t lines;        // written to the file

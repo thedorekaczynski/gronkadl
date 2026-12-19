@@ -1,6 +1,7 @@
 // The menu window: rail, page column, header with breadcrumb and search, tabs,
 // the scrolling two-column content, moving and resizing.
 #include "ui/menu.h"
+#include "ui/window.h"
 #include "ui/internal.h"
 #include "ui/pages.h"
 #include "ui/prefs.h"
@@ -278,7 +279,7 @@ void draw_column(Rect win) {
     }
     const float max_scroll = std::max(0.f, list_h - area.h + 4);
     float target = held(sk ^ 1, 0);
-    if (max_scroll > 0 && In().wheel != 0 && area.contains(In().mouse) && !over_popover(In().mouse) && !any_popover()) {
+    if (!g.pointer_blocked && max_scroll > 0 && In().wheel != 0 && area.contains(In().mouse) && !over_popover(In().mouse) && !any_popover()) {
         target -= In().wheel * 60;
         g.anims[sk ^ 2] = {(float)g.time, 0, g.frame};
     }
@@ -427,7 +428,7 @@ void draw_content(Rect area, uint64_t view) {
     const float max_scroll = std::max(0.f, g_content_h - area.h);
     g_overflow = max_scroll;
     float target = held(sk ^ 1, 0);
-    if (In().wheel != 0 && area.contains(In().mouse) && !over_popover(In().mouse) && !any_popover()) {
+    if (!g.pointer_blocked && In().wheel != 0 && area.contains(In().mouse) && !over_popover(In().mouse) && !any_popover()) {
         target -= In().wheel * 72;
         g.anims[sk ^ 2] = {(float)g.time, 0, g.frame};
     }
@@ -542,8 +543,10 @@ void begin(gfx::Renderer& r, gfx::Input& in, double time, float width_px, float 
 
 void draw_menu() {
     const double since_hide = g.time - g_hidden_at;
-    if (!g_visible && since_hide > .12) return;
-    if (categories().empty()) return;
+    if ((!g_visible && since_hide > .12) || categories().empty()) {
+        draw_windows();
+        return;
+    }
     // Developer / Menu: what building it all costs, every return included.
     struct Timed {
         Timed() { profile::begin_menu(); }
@@ -562,9 +565,11 @@ void draw_menu() {
     const Metrics& m = M();
     Rect win = window_rect();
 
+    const bool covered = window_covers(In().mouse);
+    g.pointer_blocked = covered;
     // Moving and resizing come first: an edge press must not reach a widget.
     if (g_visible) {
-        const int edge = g_drag ? (g_drag & ~Move) : edge_at(win, In().mouse);
+        const int edge = g_drag ? (g_drag & ~Move) : covered ? 0 : edge_at(win, In().mouse);
         if (!g_drag && edge && In().pressed && !any_popover()) {
             g_drag = edge; g_drag_from = win; g_drag_at = In().press_at; In().pressed = false;
         }
@@ -659,7 +664,7 @@ void draw_menu() {
     // Dragging the window: a press that no control took, anywhere on it (the
     // page and its cards as much as the rail). Every
     // control claims its press through press(), which sets g.active first.
-    if (g_visible && !g_drag && In().pressed && !g.active && !any_popover() && win.contains(In().mouse)) {
+    if (g_visible && !covered && !g_drag && In().pressed && !g.active && !any_popover() && win.contains(In().mouse)) {
         g_drag = Move; g_drag_from = win; g_drag_at = In().press_at;
     }
     // Esc closes the menu when nothing else is using it.
@@ -668,7 +673,9 @@ void draw_menu() {
         In().consume_key(VK_ESCAPE);
     }
 
+    g.pointer_blocked = false;
     if (vis < 1) { r.scale_since(mark, win.center(), .975f + .025f * vis); r.fade_since(mark, vis); }
+    draw_windows();
 }
 
 void end() { end_frame(); }
@@ -689,7 +696,7 @@ void open_page(const char* where) {
     show_menu(true);
 }
 Rect menu_rect() { return g_drawn ? g_win : Rect{}; }
-bool menu_covers(Point p) { return (g_visible && g_win.contains(p)) || over_popover(p); }
+bool menu_covers(Point p) { return (g_visible && g_win.contains(p)) || window_covers(p) || over_popover(p); }
 float scale() { return g_scale; }
 float content_overflow() { return g_overflow; }
 const wchar_t* cursor() {

@@ -16,6 +16,7 @@ constexpr int kRing = 256;
 SRWLOCK g_lock = SRWLOCK_INIT;    // guards everything below except where noted
 Line g_ring[kRing];
 int g_head = 0, g_count = 0;
+uint64_t g_revision = 1;
 bool g_diag = false;
 
 // ---- the file ------------------------------------------------------------------------------
@@ -249,6 +250,7 @@ bool open(const char* folder, Limits limits) {
     for (auto& source : g_sources) source = {};
     g_top = nullptr;
     g_head = g_count = 0;
+    ++g_revision;
     SYSTEMTIME st; GetLocalTime(&st);
     char head[192];
     snprintf(head, sizeof head, "==== session %04d-%02d-%02d %02d:%02d:%02d, pid %lu, build %s ====", st.wYear, st.wMonth,
@@ -302,6 +304,7 @@ void vwrite(Level level, const char* fmt, va_list va) {
         line.level = level; line.time = t;
         const size_t keep = std::min(n, sizeof line.text - 1);
         memcpy(line.text, text, keep); line.text[keep] = 0;
+        ++g_revision;
         g_head = (g_head + 1) % kRing;
         if (g_count < kRing) ++g_count;
         wake = g_thread && (level == Level::Error || g_pending.size() > kWakeAt);
@@ -329,8 +332,13 @@ void write_raw(const char* text, size_t n) {
     FlushFileBuffers(h);
 }
 
-int recent(Line* out, int cap) {
+int recent(Line* out, int cap, uint64_t* revision) {
     AcquireSRWLockShared(&g_lock);
+    if (revision && *revision == g_revision) {
+        ReleaseSRWLockShared(&g_lock);
+        return -1;
+    }
+    if (revision) *revision = g_revision;
     const int n = std::min(g_count, cap);
     const int start = (g_head - n + kRing) % kRing;
     for (int i = 0; i < n; ++i) out[i] = g_ring[(start + i) % kRing];

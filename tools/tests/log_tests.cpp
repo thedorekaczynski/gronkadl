@@ -77,7 +77,13 @@ GK_TEST(11, "log: a repeated line is written once") {
     for (int i = 0; i < 10000; ++i) GK_WARN("config.json: unknown key \"menu.font\"");
     GK_INFO("done");
     log::Line recent[3];
+    uint64_t revision = 0;
+    check(log::recent(recent, 3, &revision) == 2 && log::recent(recent, 3, &revision) == -1,
+          "an unchanged log does not need another copy");
     check(log::recent(recent, 3) == 2 && !strcmp(recent[1].text, "done"), "the menu folds the same repeats");
+    GK_INFO("new message");
+    check(log::recent(recent, 3, &revision) == 3 && !strcmp(recent[2].text, "new message"),
+          "a new log message invalidates the snapshot");
     log::close();
     const std::string text = slurp(log_file(0));
     check(count(text, "unknown key") == 1, "a repeated line is written once", "%zu copies", count(text, "unknown key"));

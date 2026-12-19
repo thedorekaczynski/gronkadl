@@ -64,6 +64,7 @@ struct Hero {
     V3 chest{}, pelvis{};
     bool has_body = false;
     char name[24]{};                   // "Abrams"
+    int unspent = -1;                  // spendable souls, unknown until read
     char player[32]{};                 // the player's name
     bool takes_damage = true;          // m_bTakesDamage: false while nothing can hurt them
     modifiers::States states;          // silenced, invulnerable, scoped...: unknown when not read
@@ -86,7 +87,7 @@ struct Hero {
 // game/roster's kinds: Orb is the air orb, GroundOrb the ground orb, Owl
 // Grey Talon's Guided Owl in flight, Projectile any other ability's entity
 // projectile in flight (read while something asks: roster::want).
-enum class UnitKind : uint8_t { Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile };
+enum class UnitKind : uint8_t { Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile, SoulDrop };
 
 struct Unit {
     uint32_t handle = 0;
@@ -100,6 +101,7 @@ struct Unit {
     // dormant means out of the network's view, so the rest is as last seen.
     bool alive = true, dormant = false;
     int state = -1;                    // a Sinner's Sacrifice's m_iVaultState (values not named by the client); -1 otherwise
+    int drop_value = -1;               // confirmed pickup value only, independent of player balances
     int souls_per_hit = 0;             // a Sinner's Sacrifice's m_nGoldToGiveOnDamage
     V3 origin{}, mins{}, maxs{};
     V3 velocity{};                     // a trooper's, as the server sent it; a projectile's, from its motion; 0 for the rest

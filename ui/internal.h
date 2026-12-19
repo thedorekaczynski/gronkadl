@@ -57,7 +57,7 @@ float held(uint64_t key, float first);
 inline float out_cubic(float t) { t = clamp01(t); const float u = 1 - t; return 1 - u * u * u; }
 
 // ---- layers ----------------------------------------------------------------------------------
-enum : int { kLayerHud = 0, kLayerMenu = 1, kLayerPopover = 2, kLayerTooltip = 6 };
+enum : int { kLayerHud = 0, kLayerMenu = 1, kLayerPopover = 10, kLayerTooltip = 14 };
 
 // ---- popovers ----------------------------------------------------------------------------
 constexpr int kMaxPopovers = 4;
@@ -144,6 +144,7 @@ struct Ctx {
     uint64_t pending_focus = 0;   // a field pressed this frame; focused next frame, after the
                                   // field losing focus has had its press-away commit
     uint64_t capture = 0;         // a key chip listening
+    bool pointer_blocked = false;
     bool focus_seen = false, capture_seen = false;
     uint64_t last_id = 0; Rect last_rect{}; bool last_hovered = false;
 

@@ -313,6 +313,7 @@ void Renderer::render(ID3D11RenderTargetView* target) {
                 m.ctx->PSSetShaderResources(0, 1, &t);
                 m.ctx->Draw(b.count, base + b.start);
                 ++m.stats.batches;
+                ++m.stats.draws[&l - m.layers];
             }
             base += (UINT)s.mesh.size();
         }

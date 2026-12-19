@@ -192,6 +192,9 @@ void read_player(uintptr_t controller, Hero& h) {
     if (f::player_data::alive.usable() && mem::read(pd + f::player_data::alive, &alive, 1) && alive <= 1)
         h.living = (int8_t)alive;
     h.level = mem::rv<int>(pd + f::player_data::level);
+    int balance = -1;
+    if (f::player_data::unspent.usable() && mem::read(pd + f::player_data::unspent, &balance, sizeof balance) && balance >= 0)
+        h.unspent = balance;
     char name[32]{};
     if (mem::read(controller + f::controller::player_name, name, sizeof name)) {
         name[sizeof name - 1] = 0;

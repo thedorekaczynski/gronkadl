@@ -100,7 +100,7 @@ target_link_libraries(gk_script PUBLIC gk_platform gk_luau winhttp)
 
 add_library(gk_ui STATIC
   ui/theme.cpp ui/context.cpp ui/layout.cpp ui/controls.cpp ui/field.cpp
-  ui/popups.cpp ui/icons.cpp ui/shell.cpp ui/pages.cpp ui/hud.cpp ui/art.cpp ui/items.cpp ui/profile.cpp)
+  ui/popups.cpp ui/icons.cpp ui/shell.cpp ui/pages.cpp ui/hud.cpp ui/art.cpp ui/items.cpp ui/window.cpp ui/profile.cpp)
 target_link_libraries(gk_ui PUBLIC gk_gfx gk_platform user32)
 
 # Features register themselves from static constructors (pages, settings,

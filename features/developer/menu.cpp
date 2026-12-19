@@ -49,6 +49,24 @@ void page() {
     if (!shown) ui::note("Open a page and its cards show here.");
 }
 
+void calls() {
+    const auto& d = ui::profile::draws();
+    ui::card("Draw calls last frame");
+    ui::stat("Total", "%zu", d.total);
+    ui::stat("World", "%zu", d.world);
+    ui::stat("HUD", "%zu", d.hud);
+    ui::stat("Main menu", "%zu", d.menu);
+    ui::stat("Popovers, tips and cursor", "%zu", d.overlays);
+    ui::card("Floating windows");
+    if (d.windows.empty()) ui::note("No floating windows were drawn.");
+    for (size_t i = 0; i < d.windows.size(); ++i) {
+        ui::push_id((int)i);
+        ui::stat(d.windows[i].name.c_str(), "%zu", d.windows[i].calls);
+        ui::pop_id();
+    }
+}
+
+ui::Page counts{"Developer", "Menu", "Draw calls", calls, ui::Icon::stopwatch, ui::Wide, 31};
 ui::Page p{"Developer", "Menu", "Cost", page, ui::Icon::stopwatch, ui::Wide, 30};
 
 } // namespace

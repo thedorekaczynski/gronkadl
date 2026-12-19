@@ -61,6 +61,14 @@ int filter(const game::World& w, Target* t, int n, Point chosen, Rule rule, cons
     return k;
 }
 
+Seen shot_path(V3 camera, V3 player_eye, V3 impact, uint32_t target) {
+    const float view = distance(camera, impact), reach = distance(player_eye, impact);
+    if (!(view > 0 && reach > 0) || !std::isfinite(view) || !std::isfinite(reach)) return Seen::Unknown;
+    const Seen front = game::los::segment(player_eye, impact, target);
+    if (front != Seen::Visible || distance(camera, player_eye) == 0) return front;
+    return game::los::segment(camera, impact, target);
+}
+
 Seen along(const Target& t, V3 eye, V3 dir, float distance) {
     // Where the ray enters the target's whole box (the region trigger tests
     // is smaller and sits inside it), two units in: reaching that point

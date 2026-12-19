@@ -135,8 +135,8 @@ combat::Filter filter() {
 }
 
 // Visible only (combat/sight.h): a covered aim point moves onto a visible
-// body part; without line of sight, what the server sends counts.
-constexpr combat::sight::Without kWithout = combat::sight::Without::Allow;
+// body part. Only a fresh path to the final impact can authorize a correction.
+constexpr combat::sight::Without kWithout = combat::sight::Without::Refuse;
 
 Probe p_aim{"Aim", "State"};
 Probe p_lead{"Aim", "Lead"};
@@ -256,7 +256,7 @@ void on_command(game::Command& c) {
         }
     }
     if (visible_only && !combat::sight::available())
-        feature.set(Health::Degraded, "Visible only: line of sight isn't ready, so whatever the server sends counts");
+        feature.set(Health::Degraded, "Visible only: waiting for line of sight");
     else feature.set(Health::Ok);
 
     const char* gate = "";
@@ -298,7 +298,7 @@ void on_command(game::Command& c) {
     // Where the bullet meets it (combat/lead), always: the gun's own flight and
     // the target's path a tick at a time, jumps and falls included. The point
     // itself when either is unknown.
-    V3 aim_at = tg.point;
+    V3 aim_at = tg.point, impact = tg.point;
     V3 shift = shot.offset;
     float bias = 0, bullet_radius = 0;
     if (i >= 0) {
@@ -316,12 +316,24 @@ void on_command(game::Command& c) {
             L.lead_point = tg.point;
         } else if (gun.known && combat::lead(w, tg, c.eye, gun.flight, ld)) {
             aim_at = ld.aim;
+            impact = ld.meet;
             shift = ld.meet - tg.point;
             L.lead_time = (float)ld.time;
             L.lead_point = ld.meet;
         } else {
             L.lead_time = -1;
             if (gun.known) L.lead_why = "the bullet can't reach it";
+        }
+        if (visible_only) {
+            const auto path = w.local.valid ? combat::sight::shot_path(c.eye, w.local.eye, impact, tg.handle)
+                                            : game::los::Seen::Unknown;
+            if (path != game::los::Seen::Visible) {
+                // A settling correction would still steer the player's own shot.
+                g_hand.reset();
+                g_pick.reset();
+                L.state = path == game::los::Seen::Hidden ? "Cover blocks the shot" : "Shot path not confirmed";
+                return publish();
+            }
         }
         L.has_point = true;
         L.locked = active;
