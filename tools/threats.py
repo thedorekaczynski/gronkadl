@@ -138,6 +138,8 @@ DELIVERY_OVERRIDES = {
     "upgrade_rocket_booster": "None",
     # SELF with an ALL mask. Stealth, sprint and the upgraded dispel affect Haze.
     "ability_smoke_bomb": "None",
+    # Ava swaps form and builds speed. The self target does not emit a pulse.
+    "ability_nano_catform": "None",
 }
 
 # Admission is by hostile phase, independent of the target mask or the
@@ -390,6 +392,10 @@ def audit_line(owner: str, name: str, r: dict) -> str:
             reason = "Teleport without verified advance notice"
         elif r["id"] == "upgrade_target_stun":
             reason = "Counterspell only, from the victim's delayed stun timer"
+        elif r["id"] == "ability_nano_catform":
+            reason = "Cat form and movement speed only"
+        elif r["id"] == "ability_frank_revive":
+            reason = "Excluded by design. Death triggers a slow and a later revival stun"
         elif r["id"] in ("ability_smoke_bomb", "upgrade_rocket_booster", "upgrade_magic_carpet", "upgrade_warp_stone"):
             reason = "Self only"
         elif r["delivery"] == "None":

@@ -71,6 +71,12 @@ GK_SIM_TEST(106, "dodge: hostile effects require a prediction for the right phas
     const auto v = victim({200, 0, 0});
     check(smoke.delivery == T::Delivery::None && !smoke.predictable() && !combat::guards::find(smoke.id),
           "Smoke Bomb is neither an attack nor a guard");
+    const auto& ava = row("ability_nano_catform");
+    check(ava.token && ava.delivery == T::Delivery::None && !ava.predictable() && !combat::guards::find(ava.id),
+          "Ava changes form without an enemy impact");
+    const auto& revive = row("ability_frank_revive");
+    check(revive.does(T::Effect::Stun) && !revive.predictable() && !revive.dashable(),
+          "revival stun stays outside automatic responses");
     check(strike.does(T::Effect::Disarm) && !strike.predictable() && !strike.dashable() &&
           !th::from_cast(strike, caster(), {strike.delay, 0}, v, d), "a teleport cast delay is not a hit cue");
     int count = 0;
@@ -92,6 +98,62 @@ GK_SIM_TEST(106, "dodge: hostile effects require a prediction for the right phas
         check(t.placed() && !t.sidesteppable() && t.dashable() &&
               !th::from_projectile(&t, f, v, d) && !th::from_cast(t, caster(), {.1f, 0}, v, d),
               "neither aim nor carrier contact proves a landing", "%s", id);
+    }
+}
+
+GK_SIM_TEST(106, "dodge: every hero flight needs contact, enough room and a fresh source") {
+    int shots = 0;
+    for (const auto& a : game::kit::abilities()) {
+        const auto& t = row(a.id);
+        check(t.token != 0, "kit entry has a decision", "%s", a.name);
+        if (!t.sidesteppable()) continue;
+        ++shots;
+        th::Danger d;
+        th::Flying f;
+        f.at = {0, 0, 36};
+        f.velocity = {t.speed, 0, 0};
+        f.life = 1;
+        const auto hit = [&](float x, float y) {
+            if (t.delivery == T::Delivery::Projectile)
+                return th::from_projectile(&t, f, victim({x, y, 0}), d);
+            game::fired::Shot s;
+            s.as_bullet = true;
+            s.origin = f.at;
+            return th::from_shot(&t, s, f.age, victim({x, y, 0}), d);
+        };
+        const float x = t.speed * .2f + t.size + 16;
+        check(hit(x, 0) && d.line && about(d.earliest, .2f, .002f), "body contact time", "%s", a.name);
+        step::Me me{};
+        me.body = victim({}).body;
+        me.feet = {x, 0, 0};
+        check(step::best(d, me, {}, 8).clears, "clear route in open space", "%s", a.name);
+        check(!hit(x, t.size + 17), "near miss", "%s", a.name);
+        me.feet.x = t.size + 16 + t.speed * .01f;
+        check(hit(me.feet.x, 0) && !step::best(d, me, {}, 8).clears, "too late for movement", "%s", a.name);
+        f.age = .5f;
+        check(!hit(x, 0), "already passed", "%s", a.name);
+    }
+    check(shots > 0, "tested the direct flight set", "%d", shots);
+}
+
+GK_SIM_TEST(106, "dodge: blast and capture exits depend on the starting offset and shortened dash") {
+    for (const char* id : {"ability_blood_bomb", "citadel_ability_hornet_chain"}) {
+        const auto& t = row(id);
+        th::Danger d;
+        d.area = true;
+        d.earliest = d.latest = .75f;
+        d.radius = t.radius;
+        step::Me me{};
+        me.body = victim({}).body;
+        for (float duration : {.62f, .68f, .72f}) {
+            step::Dash dash{393.7f, duration, 2.f / 64, 0};
+            me.feet = {};
+            check(step::best(d, me, dash, 8).clears, "base dash can leave center", "%s %.2f", id, duration);
+            dash.cut = T::most_dash_cut() / 100;
+            check(!step::best(d, me, dash, 8).clears, "short dash fails at center", "%s %.2f", id, duration);
+            me.feet.x = t.radius - 100;
+            check(step::best(d, me, dash, 8).clears, "short dash clears near edge", "%s %.2f", id, duration);
+        }
     }
 }
 

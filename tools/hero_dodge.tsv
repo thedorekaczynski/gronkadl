@@ -1,0 +1,180 @@
+id	phase	decision
+citadel_ability_bull_heal	zone	Track proximity throughout the drain. A brief guard can cover only part of it.
+citadel_ability_bull_charge	path	Sweep the moving charge. Require a wall behind the victim for the stun.
+citadel_ability_passive_beefy	ignore	Health recovery on damage never launches an attack.
+citadel_ability_bull_leap	zone	Resolve landing time and center before testing the stun circle.
+ability_fencer_throwblade	zone	Locate the sigil ahead of Apollo. His recoil moves him away from it.
+ability_fencer_riposte	conditional	Require a successful deflection and the follow-up slash.
+ability_fencer_lunge	path	Each lunge needs its own start, heading and stab reach.
+ability_fencer_ultimate	release	Wait for the held slash to release. Action restriction can prevent answering the later damage.
+ability_baba_bubbling_brew	path	Follow the drawn thread and time each burst along it.
+ability_baba_bench_run	conditional	Only the follow-up kick or pound threatens a victim. Ignore the form switch.
+ability_baba_hexing_brew	zone	Resolve brew type and impact first. A healing throw needs no defense.
+ability_baba_ultimate_2	lock	Track stacks on the local hero through channel end and separate the barrage.
+citadel_ability_uppercut	multi	Separate melee contact from the landing splash around the launched unit.
+citadel_ability_sticky_bomb	timer	Track attachment and carrier. Leave another carrier's radius or test protection on yourself. Reacquire a dropped bomb.
+citadel_ability_hook	direct	Intercept the first body along the hook path. An intervening ally can absorb it.
+citadel_ability_bebop_laser_beam	channel	Leave the beam and its wider endpoint. One parry cannot cover the channel.
+ability_punkgoat_ult	multi	Separate melee range from the later ground shockwave.
+ability_punkgoat_goatflip	path	Sweep the charge to first contact before the lift.
+ability_punkgoat_blasted	conditional	A melee hit applies stacks. The weapon buff alone has no impact.
+ability_punkgoat_tether	lock	Confirm a chain to you before evaluating break distance and movement restrictions.
+ability_nano_clustergrenade	multi	Locate every scattered bomb and check the combined blast areas.
+ability_nano_dash	path	Resolve dash endpoint before the circular melee hit.
+ability_nano_catform	ignore	Ava changes Calico into a faster cat. No hostile area or immunity window.
+ability_nano_shadow_pulse	multi	Check both entry and return damage at the caster's position at each phase.
+ability_unicorn_radiantblast	release	Need facing and speed at the sweep. Avoid treating the mark as immediate damage.
+ability_unicorn_prismaticguard	conditional	Wait for barrier destruction and locate its owner. Shield creation is harmless.
+ability_unicorn_luminousstrike	zone	Pair each pending explosion time with its ground point. Reject missing or unmatched entries.
+ability_unicorn_dazzlingorb	multi	Track first impact and acquire a fresh target for each bounce.
+ability_deadpack_chargeblast	multi	Track each lodged missile and proximity trigger. Timeout alone is insufficient.
+ability_deadpack_rocketeer	zone	Require an actual dive and forecast landing. Flight can end early.
+ability_deadpack_flamethrower	channel	Leave the spray and check the charged blast separately.
+ability_deadpack_ultimate	lock	Confirm selected victim before grab. Follow the carried pair for crash damage.
+drifter_blood_blast	release	Test the forward cone at swipe time. Only the inner reach gets the melee bonus.
+drifter_shadow_mark	direct	Intersect the mark projectile. A later teleport requires a separate activation.
+ability_drifter_hunger	ignore	Isolation detection and kill bonuses do not create a separate attack.
+drifter_darkness	lock	Need local selection and application time. Vision loss alone is already too late.
+citadel_ability_stomp	path	Follow ground height and wave width. A straight airborne ray can miss the knockup.
+citadel_ability_void_sphere	ignore	Ally transport and temporary protection. No hostile hit on teleport.
+citadel_ability_nikuman	ignore	Allied healing pulses.
+citadel_ability_self_vacuum	channel	Check the moving pull volume before entry. Once stunned, movement may be unavailable.
+ability_necro_hauntingskull	multi	A jar landing spawns seekers. Track the summons individually.
+ability_necro_zombiewall	zone	Find the entire rift and its lifetime. Recheck any summoned ghoul separately.
+ability_necro_fear	ignore	Weapon theft follows ordinary hits without a separate cast deadline.
+ability_necro_gravestone	multi	Locate each approaching ghoul. The gravestone position cannot locate their explosions.
+ability_charged_shot	release	Require the fired round. A held charge can outlast any preemptive guard.
+ability_power_jump	ignore	Launch and weapon buff. Incoming arrows are distinct shots.
+ability_immobilize_trap	zone	Track an armed trap and actual entry. Throw time alone cannot predict activation.
+ability_guided_arrow	path	Update steering and impact radius until the owl collides. Initial heading can change.
+ability_sleep_dagger	direct	Check the outgoing dagger against the body. Gravity and terrain matter at range.
+ability_smoke_bomb	ignore	Stealth and sprint, including an upgraded self-dispel. No hostile impact.
+ability_stacking_damage	ignore	A stack proc depends on bullets already hitting the same victim.
+ability_bullet_flurry	channel	Leave target selection range. Each firing tick can choose a different victim.
+ability_explosive_barrel	zone	Track the rolling barrel. Damage can trigger an early explosion.
+ability_bounce_pad	zone	Check the launched hero's eventual landing and minimum airtime. Pad placement is safe.
+ability_crackshot	ignore	A headshot triggers the slow. The passive itself offers no earlier cue.
+ability_gravity_lasso	path	Require contact with the actual lasso. Bounce Pad modifies the subsequent hold.
+ability_incendiary_projectile	release	Need spray width downrange and direction. A tracking record does not confirm a lock.
+ability_flame_dash	path	Avoid both the moving dash and the lingering trail behind it.
+ability_afterburn	conditional	Check ignition buildup on the victim. Refreshed burn ticks do not identify a new cast.
+ability_fire_bomb	timer	Compare detonation time to projected distance from the moving caster. Recheck after either hero dashes.
+citadel_ability_tengu_urn	zone	Locate the landed patch. Track exposure time for entangle separately.
+citadel_ability_tangotether	ignore	Allied link and shared healing.
+citadel_ability_tengu_stone_form	zone	Predict ground contact from current height. Transformation starts before the stun.
+citadel_ability_tengu_airlift	zone	Use the dropped ally's landing point and time. Pickup range cannot locate the explosion.
+ability_ice_grenade	zone	Confirm an enemy grenade and trace ground contact before applying the slow radius.
+ability_icepath	ignore	The path aids movement. Its creation gives no confirmed incoming strike.
+ability_icebeam	channel	Check the beam segment repeatedly. Slow depends on exposure.
+ability_ice_dome	conditional	A growing dome changes available exits. Its placement is no proof of damage.
+ability_blood_bomb	blast	Require observed movement followed by rest. Test only the first explosion and ignore the later pool.
+ability_life_drain	lock	Confirm hostile tether, range and sight. Recheck breaks before each drain tick.
+ability_blood_shards	direct	Check individual shard directions. A center ray cannot represent the entire spread.
+ability_health_swap	lock	Need the selected enemy and exchange instant. A visual projectile may be misleading.
+citadel_ability_lash_down_strike	zone	Resolve dive height and the forward strike after landing.
+citadel_ability_lash	ignore	Grapple moves Lash. It gives no deadline for a follow-up Ground Strike.
+ability_lash_flog	release	Test sweep facing and reach at the hit. Healing is secondary.
+citadel_ability_lash_ultimate	lock	Require individual lock progress. Search, grab, throw and impact have different deadlines.
+citadel_ability_shieldedsentry	multi	Track the turret after deployment and each shot from its actual muzzle.
+citadel_ability_mobile_resupply	ignore	The placed specter heals allies.
+citadel_ability_fissure_wall	path	Check wall travel and early eruption separately. The moving slow precedes the burst.
+citadel_ability_rocket_barrage	multi	Re-evaluate each rocket's tracked destination and blast area.
+ability_vampirebat_steallife	lock	Resolve which victims the cone selects and the order of slashes.
+ability_vampirebat_batblink	ignore	Protected travel and optional recast move Mina.
+ability_vampirebat_lovebites	conditional	A bite requires buildup on that particular hero.
+ability_vampirebat_batswarm	lock	Require individual bat targets. One lock cannot describe the whole swarm.
+mirage_fire_beetles	multi	Track each scarab separately through infestation. Avoid assuming a single centerline.
+mirage_tornado	path	Sweep the moving whirlwind through lift range. Emergence grants evasion to Mirage.
+mirage_sand_phantom	conditional	Consumption can precede mark expiry. Do not schedule on expiry alone.
+mirage_teleport	ignore	Arrival and barrier are movement effects. A later attack needs its own signal.
+ability_intimidate	pulse	Test projected distance at the end of the cast. Skip if clear of the circle.
+ability_burrow	zone	Require emergence location and timing. The underground route can change.
+ability_throw_sand	release	Check spray width and facing when sand is released.
+ability_ult_combo	lock	Confirm the selected enemy before the hold. Channel length measures time already caught.
+ability_nurse_leech_therapy	multi	Follow leeches after the jar lands. Crawl and lunge can reach beyond the initial area.
+ability_nurse_adrenaline_rush	ignore	Allied time scaling can change movement and recovery. It gives no incoming enemy shot.
+ability_nurse_healing_needles	ignore	The replacement needles heal allies.
+ability_nurse_fear	channel	Track cone exposure and victim facing. Turning away can change fear buildup even while in range.
+ability_bookworm_dragonfire	path	Find the spawned dragon's path and account for the persistent burn.
+ability_bookworm_knightbarrier	ignore	Ally barrier and weapon bonus.
+ability_bookworm_aoemagic	zone	Locate the chosen ground point. Leave before immobilization while accounting for the initial slow.
+ability_bookworm_knightcharge	path	Need the wave front, travel direction and width. Damage changes with distance.
+citadel_ability_chrono_pulse_grenade	multi	Time each expanding pulse from landing. A single fixed radius misses later pulses.
+citadel_ability_chrono_time_wall	zone	Test actual crossing of the wall plane. It can also invalidate other shot forecasts.
+citadel_ability_chrono_kinetic_carbine	release	Require the empowered bullet and trace its contact. Charging alone gives no shot deadline.
+citadel_ability_chrono_swap	direct	Predict first contact on the fired path. Swap resolution happens later.
+synth_barrage	multi	Test each projectile's impact area individually throughout the barrage.
+synth_plasma_flux	path	Follow the moving cloak. A recast teleports Pocket rather than starting another flight.
+synth_pulse	zone	Track Pocket's current location and actual exit. The channel can end early.
+synth_affliction	pulse	Check for initial application nearby. Already active damage ticks are outside this defense.
+ability_ratking_scrap_grenade	multi	Recompute after every bounce or melee deflection and check the final blast separately.
+ability_ratking_ratnibble	multi	Follow individual rat leaps to their victims before repeated bites.
+ability_ratking_ratarmor	conditional	A barrier can reflect a fired round. Require an actual reflection.
+ability_ratking_standard_bearer	multi	Locate the banner slam first. The later rats move independently of the ally aura.
+ability_familiar_ability02	path	Need actual pillow contact and the knockback footprint before deciding clearance.
+ability_familiar_attach	ignore	Ally attachment and recovery.
+ability_familiar_helpinghands	ignore	Helpers assigned to allies or chores have no independent timed strike here.
+ability_familiar_ability01	channel	Track gaze through walls until release. Movement restrictions can precede sleep.
+citadel_ability_lightning_ball	path	Follow the volume and its changing speed. Damage can slow the ball.
+citadel_ability_static_charge	timer	Track the charged carrier and live radius. Walking away helps a bystander but cannot separate a carrier from their charge.
+ability_power_surge	conditional	A successful bullet hit seeds a chain. Proximity to the hit unit matters.
+citadel_ability_storm_cloud	channel	Check line of sight through the expanding storm and handle the optional marked bolt separately.
+citadel_ability_shiv_dagger	path	Resolve the conflicting entity and weapon speeds from the launched knife before testing contact.
+citadel_ability_shiv_dash	multi	Sweep the dash and, at full rage, the delayed echo along the same route.
+citadel_ability_shiv_defer_damage	ignore	The active clears Shiv's own deferred damage.
+citadel_ability_shiv_killing_blow	path	Need the first body along the leap. The execution threshold affects outcome, not advance notice.
+ability_werewolf_unloadgun	ignore	Reload and weapon enhancement only. Wait for the actual shots.
+ability_werewolf_kickflip	path	Track first kick contact before the rebound. A later shot can consume the mark.
+ability_werewolf_netshot	direct	Test first bola contact before movement is disabled. Secondary ricochets need separate paths.
+ability_werewolf_transformation	ignore	Form switch replaces the attacks. Track the active form's own casts.
+ability_werewolf_frenzy	release	Check the transformed melee cone against position and facing at release.
+ability_werewolf_maulingleap	path	Follow the leap until first contact or terrain impact.
+ability_werewolf_cripplingslash	release	Need the radial hit instant and caster center for the disarm.
+ability_magician_magicbolt	multi	Track the original and assistant bolts separately, including redirection.
+ability_magician_cloneturret	multi	The summon mirrors shots from a new position. Its placement is no shot deadline.
+ability_magician_animalhexarea	zone	Need the actual hex center and start of its detonation delay. Aiming at the victim is insufficient.
+ability_magician_copyult	conditional	Copying does not launch the copied attack. Resolve the recast's actual identity.
+ability_chessmaster_throwbishop	multi	Track piece movement followed by delayed diagonal tiles. A stationary bishop alone is safe.
+ability_chessmaster_knightbuff	ignore	Promotion grants protection and moves a friendly piece. No independent enemy strike established.
+ability_chessmaster_forkpiece	multi	Recompute both rook paths after wall reflections.
+ability_chessmaster_queen	multi	Check queen landing and delayed lines separately. Reacquire after another move.
+ability_doorman_bomb	multi	Separate the initial bell impact from the later burst and knockback.
+ability_doorman_doorway	conditional	Portal traversal redirects units and projectiles. Invalidate the old path at entry.
+ability_doorman_luggage_cart	direct	Check the moving cart's swept path. Friendly-target mode and wall impacts need separate validation.
+ability_doorman_hotel	lock	Confirm the selected guest before removal. Checkout damage depends on a late return.
+ability_priest_flashbang	multi	Trace bounces to detonation and check the separate burn area.
+ability_priest_knockback	release	Test cone overlap, then wall proximity for the additional stun.
+ability_priest_beartrap	zone	Require an armed trap and the first unit crossing it. A kick alone proves neither.
+ability_priest_weaponswap	conditional	Weapon swap loads stakes. Count the actual shots before testing the final execute.
+ability_frank_shocktarget2	multi	Require released bolts and their separate directions. Stored damage alone is insufficient.
+ability_frank_selfzap	ignore	Health expenditure, recovery and speed affect Victor.
+ability_frank_painaura	channel	Leave the ongoing aura. Damage ramps during continued exposure.
+ability_frank_revive	exclude	Deliberately excluded. Death sends a slow wave and the later revival stuns nearby enemies.
+citadel_ability_hornet_chain	stake	Trace the fired arc to a surface. Check capture radius at landing, independent of chain length.
+citadel_ability_hornet_leap	ignore	Personal flight and weapon buff. Item range may change separately.
+citadel_ability_hornet_sting	direct	Check first crow contact. Bleed and possible subsequent hits need separate evidence.
+citadel_ability_hornet_snipe	release	Require a shot and impact path. Scope duration predicts charge, not when the shot fires.
+ability_artist_homingbrush	multi	Distinguish the drawn barrier from guided bullets. Update each bullet's direction.
+ability_artist_rollingprojectile	path	Follow the trail and resolve any early flick separately.
+ability_artist_tether	channel	Require a selected subject and continuous gaze before predicting completion.
+ability_artist_bamboogrove	zone	Crossing out triggers the hostile effect. Automatically dashing out could cause the hit.
+viscous_goo_grenade	multi	Recompute after each bounce and account for lingering puddles.
+viscous_restorative_goo	ignore	Protects the selected ally or self. A friendly cast is no attack signal.
+viscous_telepunch	punch	Use the separate melee check at the placed surface. Verify which directions actually get blocked.
+viscous_goo_bowling_ball	path	Update ball steering and contact radius each tick. Ignore the transformation alone.
+ability_viper_debuffdagger	direct	Check the individual fired dagger. Previous stacks do not imply another hit.
+ability_viper_venom	timer	Require venom on the victim and verify whether protection at expiry affects damage already applied as a debuff.
+ability_viper_snakedash	ignore	Changes Vyper's own slide and turning.
+ability_viper_petrifybola	multi	Direct contact can petrify. A near miss can still overlap the slowing blast.
+ability_warden_crowd_control	zone	Require a confirmed flask impact center and debuff radius.
+ability_warden_high_alert	ignore	Speed and barrier affect the owner or allies.
+ability_warden_lock_down	escape	Measure displacement from the original mark. Check remaining distance, available movement and time before committing stamina.
+ability_warden_riot_protocol	channel	Recheck each forward pulse after charge. Kills can extend the effect.
+citadel_ability_card_toss	path	Follow steering and the final burst. The first heading is unreliable.
+citadel_ability_projectmind	ignore	A destination for Wraith gives no hostile impact.
+citadel_ability_wraith_rapidfire	ignore	Weapon enhancement only. The bullets are separate events.
+citadel_ability_psychic_lift	lift	Require the selected victim during the windup. Cover the lift separately from the later landing.
+citadel_ability_power_slash	release	Wait for the actual release and check the slash volume. An early release changes damage.
+citadel_ability_flying_strike	path	Forecast arrival of the grappling caster. Hook launch precedes the melee hit.
+citadel_ability_healing_slash	release	Check the forward slash at release. Healing follows a successful hit.
+citadel_ability_infinity_slash	ignore	Personal transformation and refresh. Subsequent offensive spells have their own cues.

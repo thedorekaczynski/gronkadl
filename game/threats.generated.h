@@ -29,7 +29,7 @@ constexpr Threat kThreats[] = {
     {"ability_punkgoat_tether", 0xE048B7A0u, Delivery::Projectile, uint8_t(Flag::Ultimate), 0.f, 0.f, 472.4f, 0.f, 1500.f, 50.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Pull)},
     {"ability_nano_clustergrenade", 0xF641F5DEu, Delivery::Projectile, uint8_t(0), 0.15f, 0.f, 0.f, 118.1f, 2500.f, 15.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_nano_dash", 0x5507B1ECu, Delivery::Aimed, uint8_t(Flag::Movement), 0.1f, 0.f, 354.3f, 157.5f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
-    {"ability_nano_catform", 0x3C249027u, Delivery::Around, uint8_t(Flag::Movement | Flag::Channelled), 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
+    {"ability_nano_catform", 0x3C249027u, Delivery::None, uint8_t(Flag::Movement | Flag::Channelled), 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_nano_shadow_pulse", 0x7A6FC2E6u, Delivery::Aimed, uint8_t(Flag::Movement | Flag::Channelled | Flag::Ultimate), 0.f, 3.f, 0.f, 295.3f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_unicorn_radiantblast", 0xCD40CBF8u, Delivery::Aimed, uint8_t(0), 0.3f, 0.f, 393.7f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_unicorn_prismaticguard", 0x7445EA05u, Delivery::Projectile, uint8_t(0), 0.f, 0.f, 0.f, 551.2f, 500.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Silence)},

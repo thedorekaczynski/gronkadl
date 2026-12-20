@@ -11,6 +11,20 @@ A particular response still needs a current observation and a viable exit
 or protection window. The dash and hero grids use the models below.
 [Knockdown](#knockdown) has a separate Counterspell check.
 
+For a detailed review run `python tools/hero_dodge.py --export`. The
+Markdown and JSON reports in `build/hero-dodge.*` join the kit stages,
+per-ability decisions, installed property values, class candidates and
+movement profiles. Run with `--export --check` to compare both outputs.
+The class names are leads for further investigation. A class in a client
+schema alone says nothing about when an opponent sees its fields.
+
+Ava changes Calico's form and speed. Victor's Shocking Reanimation has
+a slow and a later stun on revival. Both stay out of automatic responses.
+For an attached effect such as Seven's Static Charge, distinguish the
+carrier from a bystander before evaluating movement. The carrier takes
+the center along. Warden's Binding Word checks distance from the mark,
+so the relevant question is how much farther the marked hero must move.
+
 | Model | Required observation | Response |
 |---|---|---|
 | Direct | An identified shot or moving projectile on a collision course | Dash clear of the swept path or cover contact |

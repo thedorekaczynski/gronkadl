@@ -1,7 +1,7 @@
 """The loader's folder: the loader, and each build in its own folder with a
 manifest the loader checks it against.
 
-    python tools/package.py <folder> [--version 0.9.4] [--game-build 27334807]
+    python tools/package.py <folder> [--version 0.9.4] [--game-build 27334807] [--change "Release note"]
     python tools/package.py <folder> --check
 
 Takes build\\gk_loader.exe and build\\gronkadl.dll (run build.ps1 first) and
@@ -14,7 +14,8 @@ writes:
     <folder>\\current.ini                     the build the loader selects
 
 `changes` are the commit subjects since the newest build already in the
-folder (at most 20). `game_build` is Steam's build id of the installed game
+folder (at most 20). Repeat --change to supply the exact notes for a build
+that includes uncommitted work. `game_build` is Steam's build id of the installed game
 unless given. The version defaults to the short commit. A version already in
 the folder is refused, so a published build never changes under its name.
 Debug symbols are left out.
@@ -108,7 +109,7 @@ def write(path, text):
     os.replace(tmp, path)
 
 
-def package(folder, version, game_build):
+def package(folder, version, game_build, notes=None):
     loader, dll = BUILD / "gk_loader.exe", BUILD / "gronkadl.dll"
     for f in (loader, dll):
         if not f.exists():
@@ -134,6 +135,10 @@ def package(folder, version, game_build):
     # The subjects, as a changelog line each: without their conventional prefix.
     changes = [re.sub(r"^[a-z]+(\([^)]*\))?!?:\s*", "", s) for s in changes]
     changes = [s[:1].upper() + s[1:] for s in changes]
+    if notes is not None:
+        if not 1 <= len(notes) <= MAX_CHANGES or any(not n.strip() or len(n.splitlines()) != 1 for n in notes):
+            sys.exit(f"Provide 1 to {MAX_CHANGES} nonempty, single-line release notes")
+        changes = [n.strip() for n in notes]
 
     digest = sha256(dll)
     target.mkdir(parents=True)
@@ -199,12 +204,13 @@ def main():
     ap.add_argument("folder", type=Path)
     ap.add_argument("--version")
     ap.add_argument("--game-build")
+    ap.add_argument("--change", action="append", help="release note, repeat to replace the commit list")
     ap.add_argument("--check", action="store_true")
     a = ap.parse_args()
     a.folder.mkdir(parents=True, exist_ok=True)
     if a.check:
         return check(a.folder)
-    package(a.folder, a.version, a.game_build)
+    package(a.folder, a.version, a.game_build, a.change)
     return check(a.folder)
 
 
