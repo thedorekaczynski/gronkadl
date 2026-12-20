@@ -198,7 +198,6 @@ constexpr Threat kThreats[] = {
     {"upgrade_nullification_aura", 0xEB6CC1ACu, Delivery::Around, uint8_t(Flag::Item), 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::NoDash)},
     {"upgrade_phantom_strike", 0x51C2DF79u, Delivery::Unit, uint8_t(Flag::Movement | Flag::Item), 0.35f, 0.f, 984.2f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Disarm)},
     {"upgrade_prism_blast", 0x43819024u, Delivery::Around, uint8_t(Flag::Channelled | Flag::Item), 0.f, 0.f, 1181.f, 57.09f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Lift)},
-    {"upgrade_rocket_booster", 0x23C3CA48u, Delivery::Around, uint8_t(Flag::Movement | Flag::Item), 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"upgrade_rupture", 0xBB74B6CDu, Delivery::Homing, uint8_t(Flag::Item), 0.1f, 0.f, 787.4f, 0.f, 800.f, 15.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"upgrade_spirit_sap", 0x48AD7F4Cu, Delivery::Homing, uint8_t(Flag::Item), 0.1f, 0.f, 1378.f, 0.f, 2500.f, 15.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"upgrade_target_stun", 0x4ABFEA98u, Delivery::Unit, uint8_t(Flag::Item), 0.1f, 0.f, 1772.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 2.f, uint16_t(Effect::Stun)},

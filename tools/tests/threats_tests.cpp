@@ -1,6 +1,7 @@
 // game/threats: the table tools/threats.py writes, against the kit and the
 // engine's name token; and the RTTI base check the roster finds every
 // ability projectile by, over the installed client's own classes.
+#include "game/items.h"
 #include "game/kit.h"
 #include "game/properties.h"
 #include "game/roster.h"
@@ -41,6 +42,18 @@ GK_SIM_TEST(105, "threats: one row for every kit ability, each id the engine's t
     const th::Threat* lift = th::by_id("citadel_ability_psychic_lift");
     check(lift && th::by_token(lift->token) == lift, "by token finds the same row");
     check(!th::by_id("not_an_ability") && !th::by_token(0), "an unknown name or token finds nothing");
+}
+
+GK_SIM_TEST(105, "threats: owner movement stays in the shop and out of the dodge list") {
+    for (const char* id : {"upgrade_rocket_booster", "upgrade_magic_carpet", "upgrade_warp_stone"}) {
+        const auto* item = game::items::by_name(id);
+        check(item && item->active && item->sold && game::kit::ability(id), "shop and icon still available", "%s", id);
+        check(!th::by_id(id) && !th::by_token(game::properties::ability_id(id)),
+              "no threat by name or saved selection token", "%s", id);
+    }
+    const auto* strike = th::by_id("upgrade_phantom_strike");
+    check(strike && strike->delivery == th::Delivery::Unit && strike->has(th::Flag::Movement) &&
+          strike->does(th::Effect::Disarm), "Phantom Strike still disarms an enemy");
 }
 
 GK_SIM_TEST(105, "threats: the rows read as the game's data says") {

@@ -21,6 +21,7 @@
 #include "features/scripts/scripts.h"
 #include "game/angles.h"
 #include "game/frame.h"
+#include "game/properties.h"
 #include "game/world.h"
 #include "script/host.h"
 #include "script/net.h"
@@ -1070,6 +1071,23 @@ int main(int argc, char** argv) {
                 if (a[0] || b[0]) { ++failures; fprintf(stderr, "  ! reset failed\n"); }
                 B.move({4, 4});
                 B.shot("dodge-restored");
+
+                // An older profile can include Majestic Leap. Opening the
+                // grid drops it without discarding a valid item preference.
+                if (on && off) {
+                    char leap[16], strike[16];
+                    snprintf(leap, sizeof leap, "%08x", game::properties::ability_id("upgrade_rocket_booster"));
+                    snprintf(strike, sizeof strike, "%08x", game::properties::ability_id("upgrade_phantom_strike"));
+                    set("ivy.dodge.on", leap);
+                    set("ivy.dodge.off", (std::string(leap) + "," + strike).c_str());
+                    on->format(a, sizeof a);
+                    off->format(b, sizeof b);
+                    if (a[0] || strcmp(b, strike)) {
+                        ++failures;
+                        fprintf(stderr, "  ! movement item picks: on [%s] off [%s]\n", a, b);
+                    }
+                    set("ivy.dodge.off", "");
+                }
             }
             {
                 // Set for Dust Devil: the third, one past Stone Form.

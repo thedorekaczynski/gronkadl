@@ -12,7 +12,7 @@
   --tint:color-mix(in srgb,var(--mark) 10%,transparent); --round:var(--radius,10px) }
 * { box-sizing:border-box }
 body { margin:0 }
-main { max-width:970px; margin:auto }
+main { max-width:1002px; margin:auto; padding:16px }
 label,summary,.eyebrow { font-weight:600 }
 .controls { display:grid; gap:12px; grid-template-columns:1fr 1.4fr }
 select,button,input { font:inherit; color:inherit; padding:8px 10px; border:1px solid var(--line);
@@ -51,9 +51,33 @@ details label { margin:6px 0 }
 .travel td:last-child { color:inherit }
 #recorded,#probes { padding:14px 16px; border:1px solid var(--line); border-radius:var(--round); margin:15px 0 }
 #recorded p,#probes p { margin:7px 0 0; font-size:12px }
-#probes .diff td { color:var(--warning-foreground,light-dark(#944500,#edbc74));font-weight:600 }
+#probes { --gap:var(--warning-foreground,light-dark(#944500,#edbc74)) }
+#probes .diff td { color:var(--gap);font-weight:600 }
 #probes th:first-child { width:40% }
 #probes th:last-child,#probes td:last-child { width:32% }
+.plan { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(158px,1fr); gap:14px;
+  align-items:center; margin-top:12px; font-size:13px }
+.plan svg { display:block; width:100%; height:218px; background:color-mix(in srgb,var(--line) 16%,transparent);
+  border-radius:8px }
+.plan .grid { fill:none; stroke:var(--line); stroke-width:.11 }
+.plan .area { fill:var(--tint); stroke:var(--mark); stroke-width:.16; fill-rule:evenodd }
+.plan .point { stroke:var(--mark); stroke-width:.22; fill:var(--card,Canvas) }
+.plan .inside { fill:var(--mark) }
+.plan .uncertain { stroke:var(--sub); stroke-dasharray:.37 .23 }
+.plan .gap { fill:var(--gap); stroke:var(--card,Canvas); stroke-width:.12 }
+.plan .origin { fill:currentColor }
+.plan .legend { margin:7px 0 0; display:grid; grid-template-columns:14px 1fr; align-items:center;
+  gap:4px 5px; font-size:12px; color:var(--sub) }
+.legend i { width:9px; height:9px; margin:auto; border:1.5px solid var(--mark); border-radius:50% }
+.legend .inside { background:var(--mark) }
+.legend .uncertain { border:1.5px dashed var(--sub) }
+.legend .gap { border-radius:0; transform:rotate(45deg); background:var(--gap); border:none }
+.legend .origin { border-radius:0; border:none; background:var(--foreground,CanvasText) }
+@media(max-width:560px) {
+  .plan { grid-template-columns:1fr; gap:8px }
+  .plan svg { height:196px }
+  .plan .legend { grid-template-columns:14px 1fr 14px 1fr }
+}
 .pair { display:grid; grid-template-columns:1fr 1.3fr 125px; gap:10px; align-items:center; margin:9px 0; font-size:13px }
 .pair b { text-align:right; font-weight:550; font-variant-numeric:tabular-nums }
 .track { position:relative; height:6px; background:var(--line);border-radius:6px }
@@ -105,10 +129,11 @@ details label { margin:6px 0 }
   <div id="values"></div>
 </details>
 <details id="items">
-  <summary>Conditional item effects</summary>
+  <summary>Item effects and movement</summary>
   <label>Item<select id="item"></select></label>
   <p id="condition"></p>
   <div id="modifiers"></div>
+  <p>Item upgrades are independent of hero tiers. The report does not assume the effect is active.</p>
 </details>
 <details id="checks" hidden>
   <summary>Simulation coverage</summary>
@@ -132,7 +157,9 @@ function label(value) {
   const labels = {TimeToGainLockonStack:"Time to lock",LosingLockGraceTime:"Lock grace period",
     DamageHealMult:"Healing multiplier vs heroes",DamageHealMultNonHero:"Healing multiplier vs other targets",
     LockonConeAngle:"Lock cone angle",TechRangeMultiplierBuff:"Ability range",TechRadiusMultiplierBuff:"Ability radius",
-    BonusAbilityDurationPercent:"Bonus duration",AmmoReloadPercent:"Ammo restored",SpellParryDuration:"Spell parry window"};
+    BonusAbilityDurationPercent:"Bonus duration",AmmoReloadPercent:"Ammo restored",SpellParryDuration:"Spell parry window",
+    InterruptCooldown:"Lockout after taking a hit",BulletResist:"Bullet resistance",CasterBuffDuration:"Buff duration",
+    FlyMoveSpeed:"Flight speed",SlowPercent:"Movement slow"};
   return labels[value] || value.replace(/^Ability(?=[A-Z])/, "").replace(/([a-z0-9])([A-Z])/g,"$1 $2")
     .replace(/([A-Z]+)([A-Z][a-z])/g,"$1 $2").replace(/Lockon/g,"Lock-on").replace(/ Pct$/," (%)");
 }
@@ -148,12 +175,13 @@ function table(headers, host, css="") {
   host.replaceChildren(t);
   return t.createTBody();
 }
-function formatValue(k, s) {
+function formatValue(k, s, isItem=false) {
   if (s === null || s === "") return "Unknown";
   if (k === "AbilityChannelTime" && Number(s) === 9999) return "Until stopped";
   if (s.endsWith("m")) return s.slice(0,-1) + (/Speed|Velocity/.test(k) ? " m/s" : " m");
   if (/Angle$/.test(k)) return s + "°";
-  if (Number(s) >= 0 && /Delay$|Duration$|Time$|Interval$|^AbilityCooldown$|^TimeTo(Gain|Lose)LockonStack$/.test(k)) return s + " s";
+  if (isItem && /MultiplierBuff$|Percent$|^BonusFireRate$|^BulletResist$/.test(k) && !s.endsWith("%")) return s + "%";
+  if ((isItem || Number(s) >= 0) && /Delay$|Duration$|Time$|Interval$|Cooldown$|^TimeTo(Gain|Lose)LockonStack$/.test(k)) return s + " s";
   return s;
 }
 function properties(host, names, details=false, source=current.props, level=tier) {
@@ -169,9 +197,7 @@ function properties(host, names, details=false, source=current.props, level=tier
     key.textContent = label(k);
     if (details && key.textContent !== k) key.append(create("small",k));
     const s = p.tiers[level];
-    val.textContent = formatValue(k,s);
-    if (isItem && /MultiplierBuff$|Percent$|^BonusFireRate$/.test(k) && !s.endsWith("%"))
-      val.textContent += "%";
+    val.textContent = formatValue(k,s,isItem);
     if (level && s !== p.tiers[0]) {
       val.className = "changed";
       val.append(create("small","Base "+formatValue(k,p.tiers[0])));
@@ -181,7 +207,8 @@ function properties(host, names, details=false, source=current.props, level=tier
     for (const c of p.changes) {
       const op = {EAddToBase:"", EAddToScale:"scale ", EMultiplyBase:"base factor ", EMultiplyScale:"scale factor "}[c.kind] ?? c.kind+" ";
       const plus = c.kind.startsWith("EAdd") && !c.value.startsWith("-") ? "+" : "";
-      const change = create("div",(isItem ? "Upgrade" : "T"+c.tier)+" "+op+plus+c.value+(c.stat?" "+scaleName(c.stat):""));
+      const value = isItem && c.kind==="EAddToBase" ? formatValue(k,c.value,true) : c.value;
+      const change = create("div",(isItem ? "Upgrade" : "T"+c.tier)+" "+op+plus+value+(c.stat?" "+scaleName(c.stat):""));
       if (level >= c.tier) change.className = "changed";
       scaling.append(change);
     }
@@ -230,26 +257,107 @@ function recorded(data,release) {
   box.append(create("p","Dots mark medians. Bars show observed ranges at "+data.rate+" ticks/s. "+
     data.misses+" misses, "+data.unknown+" unknown outcome. No confirmed Counterspell overlapped a grab."));
 }
+function plan(box,shape,data,gaps) {
+  if (!shape) return;
+  const wrap=create("div"), caption=create("div"), legend=create("div");
+  wrap.className="plan";
+  legend.className="legend";
+  function svg(tag,attrs) {
+    const el=document.createElementNS("http://www.w3.org/2000/svg",tag);
+    for (const [k,v] of Object.entries(attrs)) el.setAttribute(k,v);
+    return el;
+  }
+  // Coordinates stay in metres. Keep the scale fixed between tiers and
+  // flip only the left axis to put the caster's left at the top.
+  const plot=svg("svg",{viewBox:"-18 -17 44 34",role:"img"});
+  const add=(tag,attrs)=>plot.appendChild(svg(tag,attrs));
+  let grid="";
+  for (let x=-15;x<=25;x+=5) grid+="M"+x+" -17v34";
+  for (let y=-15;y<=15;y+=5) grid+="M-18 "+y+"h44";
+  add("path",{class:"grid",d:grid});
+  let dimensions;
+  const {radius:r,reach:d}=shape;
+  if (shape.kind==="circle") {
+    const ring=n=>"M"+n+" 0a"+n+" "+n+" 0 1 0 "+(-2*n)+" 0a"+n+" "+n+" 0 1 0 "+(2*n)+" 0Z";
+    add("path",{class:"area",d:ring(r)+(shape.inner ? ring(shape.inner) : "")});
+    dimensions=(shape.inner ? shape.inner+" to " : "")+r+" m radius";
+  } else if (shape.kind==="sweep") {
+    add("rect",{class:"area",x:-r,y:-r,width:d+2*r,height:2*r,rx:r});
+    dimensions=d+" m path · "+r+" m radius";
+  } else {
+    const a=shape.angle*Math.PI/360, x=d*Math.cos(a), y=d*Math.sin(a);
+    add("path",{class:"area",d:"M0 0L"+x+" "+(-y)+"A"+d+" "+d+" 0 0 1 "+x+" "+y+"Z"});
+    dimensions=d+" m reach · "+shape.angle+"° cone";
+  }
+  const level=tier ? "T"+tier : "Base";
+  plot.setAttribute("aria-label",level+" shape, "+dimensions+". Each square is 5 m. Exact sample values follow.");
+  caption.append(create("strong",level+" · "+dimensions));
+  caption.append(create("p","Top view facing right. Each grid square is 5 m across."));
+  if (shape.kind==="cone") caption.append(create("p","The diagram uses the narrower angle interpretation and excludes extra sweep."));
+  if (shape.kind==="sweep") caption.append(create("p","The shaded area covers the path of the first dash. The echo is separate."));
+  add("rect",{class:"origin",x:-.52,y:-.52,width:1.04,height:1.04});
+  const keys=new Map([["origin","Caster"],["inside","Inside"],["outside","Outside"],
+                      ["uncertain","Uncertain"],["gap","Base mismatch"]]);
+  const used=new Set(["origin"]);
+  for (const p of data) {
+    const v=p.reference[tier], y=-p.y;
+    const state=!tier && gaps.includes(p) ? "gap" : v===null ? "uncertain" : v ? "inside" : "outside";
+    const mark=state==="gap"
+      ? add("rect",{class:state,x:p.x-.57,y:y-.57,width:1.14,height:1.14,transform:"rotate(45 "+p.x+" "+y+")"})
+      : add("circle",{class:"point "+state,cx:p.x,cy:y,r:.48});
+    const title=svg("title",{});
+    title.textContent=p.x+" m forward, "+p.y+" m left · "+keys.get(state);
+    mark.append(title);
+    used.add(state);
+  }
+  for (const [state,name] of keys) if (used.has(state)) {
+    const symbol=create("i");
+    symbol.className=state;
+    legend.append(symbol,create("span",name));
+  }
+  caption.append(legend);
+  wrap.append(plot,caption);
+  box.append(wrap);
+}
 function probes(data) {
   const box = byId("probes");
+  const expanded=box.querySelector("details")?.open && box.dataset.ability===current.id;
+  box.dataset.ability=current.id;
   box.hidden = !data;
   box.replaceChildren();
   if (!data) return;
   const comparable = data.filter(p=>p.reference[0]!==null);
   const gaps = comparable.filter(p=>p.reference[0]!==p.model);
-  box.append(create("strong","Geometry · "+gaps.length+" differences in "+comparable.length+" comparable samples"));
-  box.append(create("p","Stationary samples on level ground with base values. Uncertain angles and overlaps with only the edge of the body are excluded."));
+  box.append(create("strong","Base geometry · "+gaps.length+" differences in "+comparable.length+" comparable samples"));
+  plan(box,current.footprints[tier],data,gaps);
+  box.append(create("p",tier ? "The diagram shows the selected tier. The comparison uses base values only."
+    : "The base model is checked against stationary samples on level ground. Uncertain angles and partial body overlaps are excluded."));
   const more = create("details"), host = create("div");
+  more.open=!!expanded;
   more.append(create("summary","Inspect "+data.length+" samples"),host);
   box.append(more);
-  const body = table(["Forward / left","Base model",tier ? "T"+tier+" shape" : "Base shape"],host);
+  const body = table(["Forward / left",tier ? "Base shape" : "Base model",tier ? "T"+tier+" shape" : "Base shape"],host);
   const result = v=>v===null ? "Uncertain" : v ? "Inside" : "Outside";
   for (const p of data) {
     const tr = body.insertRow();
     if (!tier && gaps.includes(p)) tr.className = "diff";
     tr.insertCell().textContent = p.x+" m / "+p.y+" m";
-    tr.insertCell().textContent = result(p.model);
+    tr.insertCell().textContent = result(tier ? p.reference[0] : p.model);
     tr.insertCell().textContent = result(p.reference[tier]);
+  }
+  if (current.crossings) {
+    const {facings,paths}=current.crossings;
+    const delay=formatValue("AbilityCastDelay",current.props.AbilityCastDelay.tiers[0]);
+    const panel=create("div");
+    box.append(create("strong","Crossing the base radius"),panel);
+    const trials=table(["Movement","At cast","After "+delay],panel);
+    for (const p of paths) {
+      const tr=trials.insertRow();
+      tr.insertCell().textContent=(p.speed>0 ? "Out" : "In")+" at "+Math.abs(p.speed)+" m/s";
+      tr.insertCell().textContent=p.start+" m";
+      tr.insertCell().textContent=p.end+" m · "+(p.hit ? "Inside" : "Outside");
+    }
+    box.append(create("p","Both paths gave the same result across "+facings+" caster orientations. These trials use the base radius only."));
   }
 }
 function errors(data) {
@@ -310,7 +418,10 @@ function coverage() {
 }
 function item() {
   const selected=items[byId("item").selectedIndex];
-  byId("condition").textContent=selected.condition+" Item upgrades are independent of hero tiers. The report does not assume the effect is active.";
+  const text=byId("condition");
+  text.replaceChildren();
+  if (selected.movementTarget) text.append(create("strong",selected.movementTarget+" · "));
+  text.append(selected.condition);
   properties(byId("modifiers"),Object.keys(selected.props),false,selected.props,0);
 }
 function draw() {
@@ -357,8 +468,10 @@ for (const [i,text] of ["Base","T1","T2","T3"].entries()) {
 byId("hero").addEventListener("change",()=>choose());
 byId("ability").addEventListener("change",pick);
 byId("query").addEventListener("input",filter);
-for (const entry of items) byId("item").add(new Option(entry.name));
+for (const entry of items) byId("item").add(new Option(entry.name,entry.id));
 byId("item").addEventListener("change",item);
+const initialItem=items.find(r=>r.id===location.hash.slice(1));
+if (initialItem) byId("item").value=initialItem.id;
 item();
 coverage();
 byId("footer").textContent = heroes.length+" heroes · "+rows.length+" abilities · "+rows.filter(r=>r.stages.length).length+
@@ -366,6 +479,10 @@ byId("footer").textContent = heroes.length+" heroes · "+rows.length+" abilities
 const initial = rows.find(r=>r.id===location.hash.slice(1)) || rows.find(r=>r.id==="citadel_ability_lash_ultimate") || rows[0];
 byId("hero").value = initial.hero;
 choose(initial.id);
+if (initialItem) {
+  byId("items").open=true;
+  byId("items").scrollIntoView();
+}
 </script>
 </body>
 </html>

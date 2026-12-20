@@ -129,6 +129,17 @@ ITEMS = {
                              "AbilityChargeUpTime AmmoReloadPercent Damage BonusFireRate BuffDuration"),
     "upgrade_counterspell": ("Counterspell", "A charged parry can block an ability. A successful block grants a buff.",
                              "SpellParryDuration AbilityCooldown HealOnSuccess BuffDuration BonusMoveSpeed SpiritPower"),
+    "upgrade_rocket_booster": ("Majestic Leap", "Launch yourself and gain a barrier. Use it again in the air to descend faster. "
+                               "A hit from an enemy hero briefly blocks activation.",
+                               "CombatBarrier BarrierDuration InterruptCooldown AbilityCooldown"),
+    "upgrade_magic_carpet": ("Magic Carpet", "Summon the carpet to fly. You are immune to slows in flight. "
+                             "Taking an action ends the flight.",
+                             "SummonDuration AbilityDuration FlyMoveSpeed AbilityCooldown"),
+    "upgrade_warp_stone": ("Warp Stone", "Teleport forward and gain temporary bullet resistance.",
+                           "AbilityCastRange BulletResist CasterBuffDuration AbilityCooldown"),
+    "upgrade_phantom_strike": ("Phantom Strike", "Teleport to an enemy and pull them down. The impact damages, "
+                               "slows and disarms them.",
+                               "AbilityCastRange AbilityCastDelay ImpactDamage SlowPercent SlowDuration AbilityCooldown"),
 }
 
 
@@ -138,7 +149,10 @@ def item_records(data: dict) -> list:
         props = properties(data[ident])
         if any(key not in props or props[key]["tiers"][0] is None for key in fields.split()):
             raise ValueError(f"Missing item value for {ident}")
-        items.append(dict(name=name, condition=condition, props={k: props[k] for k in fields.split()}))
+        action = threats.row({"id": ident}, data[ident])
+        items.append(dict(id=ident, name=name, condition=condition, props={k: props[k] for k in fields.split()},
+                          movementTarget=("Self only" if action["delivery"] == "None" else "Affects an enemy")
+                          if action["movement"] else None))
     return items
 
 
@@ -165,6 +179,7 @@ def report(kit: list, data: dict, traces: Path | None) -> str:
     bundle = dict(rows=rows, items=item_records(data), units=study.UNITS_PER_METRE)
     if traces:
         ability_geometry.attach(rows, traces)
+        ability_geometry.crossings(rows, traces / "circles.csv")
         movement = replays.movement(traces / "movement.csv", data)
         bundle["clock"] = replays.contacts(traces / "contact.csv")
         for row in rows:

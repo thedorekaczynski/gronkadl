@@ -8,6 +8,7 @@
 #include "game/kit.h"
 #include "tools/tests/test.h"
 #include <cmath>
+#include <fstream>
 
 using namespace gk;
 using namespace gk::test;
@@ -193,6 +194,8 @@ GK_SIM_TEST(106, "threats: Death Slam locks after its lock time, and keeps tryin
 
 GK_SIM_TEST(106, "threats: Scorn and Affliction pulse around the caster at the end of their own delays") {
     constexpr float metre = 39.37f;
+    std::ofstream log(folder() + "/circles.csv");
+    log << "ability,facing_step,start_m,speed_mps,delay_s,contact_s\n";
     const struct { const char* id; float delay; } effects[] = {
         {"ability_intimidate", .2f}, {"synth_affliction", .6f},
     };
@@ -211,19 +214,33 @@ GK_SIM_TEST(106, "threats: Scorn and Affliction pulse around the caster at the e
             const auto v = victim(c.feet + V3{x * metre, y * metre, 0}, {speed * metre, 0, 0});
             return th::from_cast(t, c, {t.delay, t.channel}, v, d);
         };
-        int failures = 0;
+        int failures = 0, inward = 0, outward = 0;
         for (int i = 0; i < 16; ++i) {
             const float angle = i * .3926990817f;
             c.aim = {std::cos(angle), std::sin(angle), 0};
             if (!contact(-8, 0) || !contact(0, -8) || !contact(0, 8) || !contact(8, 0) ||
                 !about(d.earliest, effect.delay, .0001f) || d.earliest != d.latest ||
                 contact(8, 7) || contact(0, 10) || contact(-10, 0)) ++failures;
+            auto crossing = [&](float start, float speed) {
+                const bool hit = contact(start, 0, speed);
+                log << effect.id << ',' << i << ',' << start << ',' << speed << ',' << t.delay << ',';
+                if (hit) {
+                    if (!about(d.earliest, effect.delay, .0001f) || d.earliest != d.latest) ++failures;
+                    log << d.earliest;
+                }
+                log << '\n';
+                return hit;
+            };
+            outward += crossing(7.9f, 4);
+            inward += crossing(10.9f, -4);
         }
         check(failures == 0, "turning leaves the circular footprint unchanged", "%s", effect.id);
         const bool longer = effect.delay > .4f;
-        check(contact(7.9f, 0, 4) == !longer, "walking out during the longer windup", "%s", effect.id);
-        check(contact(10.9f, 0, -4) == longer, "walking in during the longer windup", "%s", effect.id);
+        check(outward == (longer ? 0 : 16), "walking out during the longer windup", "%s", effect.id);
+        check(inward == (longer ? 16 : 0), "walking in during the longer windup", "%s", effect.id);
     }
+    log.close();
+    check(bool(log), "wrote the circle crossing samples");
 }
 
 GK_SIM_TEST(106, "threats: Seismic Impact around Abrams, Bullet Dance through invulnerability") {

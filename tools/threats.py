@@ -7,13 +7,12 @@ Writes game/threats.generated.h, the table game/threats.cpp serves: for each
 ability in every hero's kit (game/kit.h), then each active item the shop
 sells that can reach an enemy hero, how it gets to its victim, its timing
 and size, what its modifiers do to whoever they land on, and what the game's
-targeting lets through invulnerability. Where the server's code shows a
-delivery the data doesn't (CODE below), the code wins.
+targeting lets through invulnerability. DELIVERY_OVERRIDES explains the
+cases where the targeting flags disagree with the action.
 
 From scripts/abilities.vdata:
 
-  delivery   None      passive, or never aimed at an enemy hero (its target
-                       types name no enemy hero)
+  delivery   None      passive, self-only, or unable to affect an enemy hero
              LockOn    a lock that fills while it sees you (TimeToGainLockonStack)
              Homing    an entity projectile that tracks its target
                        (m_mapProjectileInfos: m_flSpeed > 0, m_flTrackingEndTime > 0)
@@ -126,13 +125,15 @@ WIDTHS = ("BeamWidth", "PathWidth", "StompWidth", "KnightChargeWidth", "InitialW
 # Seconds between going off (or the hit) and when it lands: the largest it sets.
 AFTER = ("StunDelay", "ExplodeDelay", "DetonationDelay", "ShockDelay", "LiftInitialDelay", "LightningStrikeDelay")
 ENEMY_HEROES = {"HERO_ENEMY", "ALL_ENEMY", "HERO", "ALL"}
-# Where the server's code shows what the data doesn't: the delivery it really
-# has, and why.
-CODE = {
+DELIVERY_OVERRIDES = {
     # CCitadel_Ability_PsychicLift: the target is picked as the cast starts and
     # lifted when the cast delay ends, with no re-check; its projectile record
     # is only the trail drawn to the target, not something that can miss.
     "citadel_ability_psychic_lift": "Unit",
+    # Majestic Leap has ALL_ENEMY and unused landing fields. The active
+    # launches the owner and grants a barrier. The recast only descends.
+    # Other movement casts can affect enemies, including Phantom Strike.
+    "upgrade_rocket_booster": "None",
 }
 
 
@@ -228,7 +229,7 @@ def row(a: dict, b: dict) -> dict:
     else:
         delivery = "Aimed"
     if delivery != "None":
-        delivery = CODE.get(a["id"], delivery)
+        delivery = DELIVERY_OVERRIDES.get(a["id"], delivery)
     speed = radius = tracking = 0.0
     if delivery in ("Homing", "Projectile") and proj is not None:
         speed = number(proj.get("m_flSpeed")) or 0
