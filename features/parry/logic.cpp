@@ -4,6 +4,31 @@
 
 namespace gk::parry {
 
+Knockdown knockdown(uint32_t pawn, const game::modifiers::DelayedStun* timers, int n, float clock, float tick) {
+    static const auto* item = game::threats::by_id("upgrade_target_stun");
+    Knockdown next;
+    if (!pawn || !timers || !item || !(item->after > 0 && tick > 0 && clock > 0) ||
+        !std::isfinite(clock) || !std::isfinite(tick)) return next;
+    for (int i = 0; i < n; ++i) {
+        const auto& s = timers[i];
+        // The delay is non-reducible. A different duration needs its own
+        // timing evidence. Allow one tick for rounding at application.
+        if (!s.serial || s.serial == UINT32_MAX || s.ability != item->token ||
+            !(s.applied > 0 && s.applied <= clock && std::fabs(s.duration - item->after) <= tick)) continue;
+        const float left = s.duration - (clock - s.applied);
+        if (left >= tick && (!next.serial || left < next.left))
+            next = {pawn, s.serial, s.applied, left};
+    }
+    return next;
+}
+
+bool Knockdown::due(float tick, float window, const Knockdown& answered) const {
+    // Put expiry in the middle of the window. A late first observation
+    // still works if a full command tick remains.
+    return serial && tick > 0 && window > 2 * tick && window < 5 && left >= tick && left <= .5f * window &&
+           !(pawn == answered.pawn && serial == answered.serial && applied == answered.applied);
+}
+
 SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protected_now, bool castable,
                        float now, float start, float cooldown_end, float duration, float latest, float tick) {
     if (!equipped || cooling || disabled || protected_now || !(now > 0 && tick > 0 && duration > 2 * tick &&

@@ -129,7 +129,8 @@ each search against the installed `server.dll`.
 ## Counterspell and the cooldown display
 
 The optional [Counterspell check](dodge.md#counterspell) runs alongside
-melee parry. The candidate list records the effects that still need
+melee parry. [Knockdown](dodge.md#knockdown) uses the countdown on your
+hero, so it can work without seeing the enemy's cast. The candidate list records the effects that still need
 individual confirmation. Owning the item alone does not establish
 whether it can be used or what part of an effect it blocks.
 

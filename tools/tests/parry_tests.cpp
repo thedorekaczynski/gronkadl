@@ -66,6 +66,65 @@ GK_SIM_TEST(106, "parry: Death Slam is a channel, outside the single-impact resp
     check(parry::spell_pick(&d, 1, 1.f / 64, .8f) < 0, "a Death Slam lock does not trigger Counterspell");
 }
 
+GK_SIM_TEST(106, "parry: Counterspell follows the anvil on the victim until the drop") {
+    const auto* item = game::threats::by_id("upgrade_target_stun");
+    const auto* counter = game::items::by_name("upgrade_counterspell");
+    float window = 0;
+    if (!item || !counter || !game::items::property(*counter, "SpellParryDuration", window))
+        return check(false, "both item records available");
+    check(item->delay == .1f && item->after == 2 && window == .8f, "cast, delay and parry window are distinct");
+    combat::threats::Danger cast{};
+    cast.threat = item;
+    cast.selected = true;
+    cast.earliest = cast.latest = item->delay;
+    check(!item->dashable() && parry::spell_pick(&cast, 1, 1.f/64, window) < 0, "no response on the cast");
+    const game::modifiers::DelayedStun timer{42, item->token, 10, item->after};
+    for (int rate : {32, 64, 128}) {
+        const float tick = 1.f / rate;
+        parry::Knockdown answered{};
+        int presses = 0;
+        for (int i = 0; i <= 2 * rate; ++i) {
+            const float clock = 10 + i * tick;
+            const auto drop = parry::knockdown(1, &timer, 1, clock, tick);
+            if (!drop.due(tick, window, answered)) continue;
+            check(drop.left <= window / 2 && drop.left + tick > window / 2, "first tick inside midpoint");
+            check(parry::spell_state(true, false, false, false, true, clock, 0, 0, window, drop.left, tick) ==
+                  parry::SpellState::Ready, "a ready parry covers the drop");
+            answered = drop;
+            ++presses;
+        }
+        check(presses == 1, "one press per application despite repeated samples", "%d Hz", rate);
+    }
+}
+
+GK_SIM_TEST(106, "parry: Knockdown needs a current timer and enough time to act") {
+    const auto* item = game::threats::by_id("upgrade_target_stun");
+    if (!item) return check(false, "Knockdown available");
+    constexpr float tick = 1.f / 64;
+    game::modifiers::DelayedStun timers[] = {{21, item->token, 10.25f, 2}, {22, item->token, 10, 2}};
+    const auto next = [&](int n, float clock = 11.75f) { return parry::knockdown(1, timers, n, clock, tick); };
+    const auto first = next(2);
+    check(first.serial == 22 && first.left == .25f, "earliest of two anvils");
+    check(!first.due(tick, .4f, {}) && first.due(tick, .5f, {}), "use current window");
+    check(!first.due(tick, .8f, first), "no duplicate press");
+    check(!next(0).serial && !next(-1).serial, "dispel and missing list leave no pending press");
+    check(next(2, 12).serial == 21, "expired first anvil leaves the second");
+    check(next(2, 12 - tick).due(tick, .8f, {}), "one full tick left");
+    check(!next(2, 12 - tick / 2).due(tick, .4f, {}), "too late for the first and too early for the second");
+    check(!next(2, 9).serial && !next(2, NAN).serial && !next(2, 13).serial, "future, unknown and expired");
+    timers[0].ability = 0;
+    check(!next(1).serial, "another source cannot trigger a parry");
+    timers[0] = timers[1];
+    timers[0].duration = NAN;
+    check(!next(1).serial, "unreadable delay");
+    timers[0].duration = .5f;
+    check(!next(1, 10.25f).serial, "stun length is not the countdown");
+    timers[0].duration = 2;
+    timers[0].applied += tick;
+    check(next(1).due(tick, .8f, first), "reapplication has a new deadline");
+    check(!parry::knockdown(0, timers, 1, 11.75f, tick).serial, "missing victim");
+}
+
 GK_SIM_TEST(106, "parry: Counterspell uses confirmed single impacts inside the window") {
     using State = parry::SpellState;
     auto state = [](bool owned, bool cooling, bool disabled, bool immune, bool ready, float end, float start = 0) {

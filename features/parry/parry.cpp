@@ -24,6 +24,7 @@
 #include "game/entities.h"
 #include "game/fields.h"
 #include "game/items.h"
+#include "game/modifiers.h"
 #include "game/orders.h"
 #include "game/properties.h"
 #include "game/roster.h"
@@ -66,6 +67,13 @@ void say(const char* fmt, auto... args) {
 }
 
 Probe spell_status{"Parry", "Counterspell"};
+Knockdown g_answered;
+
+void reset_spell(const char*) {
+    g_answered = {};
+    g_pressed_at = -1;
+}
+GK_SUBSCRIBE(ev::session_reset, reset_spell, 0);
 
 void interest(const ev::Tick&) {
     if (enabled && spells) game::roster::want(game::roster::Kind::Projectile);
@@ -75,13 +83,13 @@ GK_SUBSCRIBE(ev::tick, interest, ev::order::world);
 void counterspell(game::Command& c) {
     namespace F = game::fields;
     namespace st = game::states;
-    namespace th = combat::threats;
     if (!enabled || !spells) return spell_status.set("off");
     if (c.defended) return spell_status.set("already defending");
     const auto& w = game::world::for_command();
     const auto& me = w.local;
-    if (!w.in_match || !me.valid || !me.entity || !game::server::ready() || now() - w.time > .1)
-        return spell_status.set("enemy casts aren't sent to your game in this match");
+    if (!w.in_match || !me.valid || !me.entity || me.health <= 0 || now() - w.time > .1 ||
+        !me.pawn || game::ents::from_handle(me.pawn) != me.entity || (c.pawn && c.pawn != me.pawn))
+        return spell_status.set("waiting for your hero");
     static const auto* item = game::items::by_name("upgrade_counterspell");
     if (!item || !F::weapon::subclass.usable() || !F::ability::cooling.usable() || !F::ability::cooldown_end.usable())
         return spell_status.set("item data unavailable");
@@ -99,27 +107,47 @@ void counterspell(game::Command& c) {
     uint8_t cooling = 0;
     float end = 0;
     if (!mem::read(e + F::ability::cooling, &cooling, sizeof cooling) || cooling > 1 ||
-        !mem::read(e + F::ability::cooldown_end, &end, sizeof end) || !std::isfinite(end) || !(w.clock > 0))
+        !mem::read(e + F::ability::cooldown_end, &end, sizeof end) || !std::isfinite(end))
         return spell_status.set("cooldown unknown");
-    const bool cooldown = cooling || end > w.clock;
+    // Modifier application, item cooldown and parry all use the ability
+    // clock. The command's predicted tick already includes its network lead.
+    const bool hosted = game::server::ready();
+    const auto net = game::net::clock();
+    const auto pause = game::rules::pause();
+    if (pause.paused) return spell_status.set("paused");
+    if (!hosted && (!pause.known || !net.known || net.tick != c.tick))
+        return spell_status.set("waiting for the command clock");
+    const float tick = hosted ? game::server::interval() : net.interval;
+    const float clock = hosted ? game::server::time() : (net.runs_at() - pause.total_ticks) * tick;
+    if (!(tick > 0 && tick < 1 && clock > 0) || !std::isfinite(clock))
+        return spell_status.set("clock unknown");
+    const bool cooldown = cooling || end > clock;
     const bool disabled = !me.states.known() || me.states.has(st::items_disabled);
     const bool protected_now = me.states.has(st::invulnerable);
     if (cooldown) return spell_status.set("item cooling down");
     if (disabled || protected_now) return spell_status.set("items unavailable or already protected");
     game::melee::Parry own;
-    const float clock = game::server::time(), tick = game::server::interval();
-    if (!held_key.usable() || !game::melee::parry(me.entity, own) || !std::isfinite(clock) ||
-        !std::isfinite(own.cooldown_end) || !(tick > 0)) return spell_status.set("parry unavailable");
+    if (!held_key.usable() || !game::melee::parry(me.entity, own) || !std::isfinite(own.cooldown_end))
+        return spell_status.set("parry unavailable");
     const auto duration = game::properties::get(e, "SpellParryDuration");
     if (!duration || !(duration.v > tick && duration.v < 5)) return spell_status.set("window unknown");
-    const auto scan = dodge::dangers(c, w);
+    game::modifiers::DelayedStun timers[16];
+    const int n = game::modifiers::delayed_stuns(me.entity, timers, 16);
+    const auto anvil = knockdown(me.pawn, timers, n, clock, tick);
+    const auto scan = hosted ? dodge::dangers(c, w) : dodge::Scan{};
     const int pick = spell_pick(scan.d, scan.n, tick, duration.v);
-    if (pick < 0) return spell_status.set(own.cooldown_end > clock ? "parry cooling down" : "equipped, watching");
-    const auto& d = scan.d[pick];
-    if (dodge::ledger().taken(d, dodge::kBySpell, now())) return spell_status.set("already answered");
+    const auto* d = pick >= 0 ? &scan.d[pick] : nullptr;
+    if (d && dodge::ledger().taken(*d, dodge::kBySpell, now())) d = nullptr;
+    const bool use_anvil = anvil.due(tick, duration.v, g_answered) && (!d || anvil.left <= d->earliest);
+    if (!use_anvil && !d) {
+        if (n < 0) return spell_status.set("modifier list unavailable");
+        if (anvil.serial) return spell_status.set("Knockdown in %.2f s", anvil.left);
+        return spell_status.set(own.cooldown_end > clock ? "parry cooling down" : "equipped, watching");
+    }
+    const float latest = use_anvil ? anvil.left : d->latest;
     const auto state = spell_state(e != 0, cooldown, disabled, protected_now,
                                    game::orders::check(own.entity) == game::orders::kSuccess,
-                                   clock, own.start, own.cooldown_end, duration.v, d.latest, tick);
+                                   clock, own.start, own.cooldown_end, duration.v, latest, tick);
     if (state == SpellState::Covered) {
         c.defended = true;
         return spell_status.set("inside parry window");
@@ -127,11 +155,17 @@ void counterspell(game::Command& c) {
     if (state != SpellState::Ready) return spell_status.set("parry unavailable");
     if (clock >= g_pressed_at && clock - g_pressed_at < kRetry) return;
     if (!c.press_key((uint64_t)held_key.wide())) return spell_status.set("press failed");
-    dodge::ledger().answer(d, dodge::kBySpell, now());
     g_pressed_at = clock;
     c.defended = true;
     ++g_presses;
-    spell_status.set("pressed for %s in %.2f s", d.kit ? d.kit->name : d.threat->id, d.earliest);
+    if (use_anvil) {
+        g_answered = anvil;
+        GK_INFO("[parry] Counterspell pressed for Knockdown, %.3f s left, %.3f s window", anvil.left, duration.v);
+        spell_status.set("pressed for Knockdown in %.2f s", anvil.left);
+    } else {
+        dodge::ledger().answer(*d, dodge::kBySpell, now());
+        spell_status.set("pressed for %s in %.2f s", d->kit ? d->kit->name : d->threat->id, d->earliest);
+    }
 }
 GK_SUBSCRIBE(game::on_command, counterspell, ev::order::combat + 3);
 

@@ -8,7 +8,8 @@ record, target mask or disarm flag alone cannot establish any of these.
 Run `python tools/threats.py --check --audit build/dodge.md` for each
 hero ability and regular shop active. The report records eligibility.
 A particular response still needs a current observation and a viable exit
-or protection window. Unsupported means the predictor lacks evidence.
+or protection window. The dash and hero grids use the models below.
+[Knockdown](#knockdown) has a separate Counterspell check.
 
 | Model | Required observation | Response |
 |---|---|---|
@@ -71,10 +72,13 @@ hosted elsewhere doesn't, and the client is sent less:
 | A tracked item's target | the server projectile's `m_hTarget` | judged from its heading (below) |
 | Damage on you, with attacker and ability | `k_EUserMsg_Damage` | the same |
 | Your own states | the client | the same |
+| Knockdown countdown | The delayed stun modifier on your hero | The same local modifier, when available |
 
 So elsewhere, the dodges answer what is already flying: projectiles, ability
 bullets and tracked items. Casts that land without a projectile (a unit
 target, an area around the caster, a lock-on) aren't seen before they land.
+For Knockdown the initial application starts a visible countdown before
+the stun. Counterspell can still act during that delay.
 
 ## Time
 
@@ -140,8 +144,9 @@ rest.
 
 ## Who answers
 
-Counterspell, dash and hero defenses share one scan per command, in that
-order. The ledger distinguishes attacks by caster, ability and source
+Counterspell, dash and hero defenses check incoming attacks in that order.
+They share one scan per command. Counterspell also reads Knockdown directly
+from the local hero. The ledger distinguishes attacks by caster, ability and source
 when available. A dash press that starts no dash in time gives its dangers
 back. The dash keeps its direction keys held even when an ability is
 pressed in the same command. Hero defenses use their own startup and
@@ -187,7 +192,7 @@ in this version.
 | Selection or effect | Examples | Decision |
 |---|---|---|
 | Tracked item | Cursed Relic, Disarming Hex, Rusted Barrel, Decay, Focus Lens, Slowing Hex, Spirit Sap | Predict contact after launch. Never dash. |
-| Selected unit | Telekinesis, Knockdown, Phantom Strike | Only Telekinesis has a supported victim and deadline. Knockdown's delayed stun needs an observation that persists until the stun. |
+| Selected unit | Telekinesis, Knockdown, Phantom Strike | Telekinesis uses the selected victim. Counterspell can time Knockdown from the victim's countdown. Phantom Strike has no verified advance warning. |
 | Lock builds over time | Death Slam, Nox Nostra | Individual lock progress is unknown. Leave both out. |
 | Unit selection with an ambiguous projectile | Vortex Web, Sticky Bomb, Rake, Audience Participation | Exclude from dash until the collision behavior is verified. |
 | Target or modifier can bypass invulnerability | Bullet Dance, Vexing Bolt, Eternal Night, Shining Wonder, Hotel Guest | Do not spend a guard on the assumption it stops every effect. |
@@ -243,6 +248,7 @@ The predicted interval must fit with one tick to spare at both ends.
 
 | Candidate | Evidence required before pressing | Still to establish in a match |
 |---|---|---|
+| Knockdown | Active delayed stun from Knockdown on your hero | Whether the scheduled parry prevents the stun at expiry |
 | Cursed Relic, Disarming Hex, Rusted Barrel | Tracked projectile locked to the local pawn | Which disable and damage components are blocked |
 | Decay, Focus Lens, Slowing Hex, Spirit Sap | Same selected victim and current flight | Initial application versus subsequent ticks |
 | Wraith Telekinesis | Confirmed victim during the delay | Lift and subsequent effects separately |
@@ -253,6 +259,25 @@ properties prove a complete block. The [Counterspell reference](https://deadlock
 describes exceptions and partial effects. Do not assume a later parry
 removes an existing debuff or cancels an entire multi-hit ability.
 Puddle Punch stays on the separate ordinary parry path.
+
+### Knockdown
+
+Knockdown has a 0.1 s cast and a separate 2 s countdown. The delay
+modifier cannot be shortened by debuff reduction. The target's height
+can change how long the resulting stun lasts. The countdown controls
+when to parry.
+
+Each command checks the local hero's current delayed stun modifiers for
+Knockdown's item ID. The deadline is the last application time plus the
+modifier duration. A missing or removed modifier leaves no scheduled
+press. The first reachable deadline wins if several anvils are pending.
+The decision uses the same pause-adjusted clock as parry and item cooldowns.
+
+The press aims for half the current spell window before expiry, about
+0.4 s at base duration. This leaves room for timing error on both sides.
+A later observation can still qualify with at least one tick left. A
+successful input write counts once per application. It does not confirm
+that the game accepted the parry or blocked the stun.
 
 ## Limits of the timing model
 

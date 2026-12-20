@@ -39,6 +39,17 @@ bool read(uintptr_t entity, States& out);
 // has no tracker. False when the list isn't readable. Any thread.
 bool barrier(uintptr_t entity, float& out);
 
+struct DelayedStun {
+    uint32_t serial = 0;
+    uint32_t ability = 0;   // ability subclass token
+    float applied = 0;      // last application, on the ability clock
+    float duration = 0;     // countdown, independent of the resulting stun
+};
+
+// Active delayed stun modifiers on this exact pawn. Multiple can coexist.
+// Returns -1 if the list or a timer can't be read in full.
+int delayed_stuns(uintptr_t entity, DelayedStun* out, int cap);
+
 // Every state that's on, by the game's name, comma-separated, for people
 // reading: "SCOPED, IN_FRIENDLY_BASE" ("#212" when the name isn't known).
 // "?" when unknown, "-" when none.

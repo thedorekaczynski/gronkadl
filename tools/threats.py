@@ -388,6 +388,8 @@ def audit_line(owner: str, name: str, r: dict) -> str:
     if not reason:
         if r["id"] == "upgrade_phantom_strike":
             reason = "Teleport without verified advance notice"
+        elif r["id"] == "upgrade_target_stun":
+            reason = "Counterspell only, from the victim's delayed stun timer"
         elif r["id"] in ("ability_smoke_bomb", "upgrade_rocket_booster", "upgrade_magic_carpet", "upgrade_warp_stone"):
             reason = "Self only"
         elif r["delivery"] == "None":

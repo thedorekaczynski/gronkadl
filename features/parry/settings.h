@@ -12,7 +12,8 @@ inline cfg::Bool enabled{"parry.enabled", "Auto parry", false,
                          "Parries a melee that will catch you. In a match your game hosts, every melee; in one hosted "
                          "elsewhere, heavy melees, heard by their charge and lunge."};
 inline cfg::Bool spells{"parry.counterspell", "Counterspell", false,
-                        "Use a ready Counterspell for tracked items, Telekinesis, Sleep Dagger and Grapple Arm."};
+                        "Time a parry for Knockdown's falling anvil, tracked items, Telekinesis, Sleep Dagger "
+                        "and Grapple Arm."};
 inline cfg::Bool puddle_punch{"parry.puddle_punch", "Puddle Punch", true,
                               "Parries Viscous's punch when you stand where it comes out. The game's code doesn't show "
                               "whether a parry stops it."};

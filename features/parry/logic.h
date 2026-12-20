@@ -9,6 +9,7 @@
 // the parry lasts.
 #include "features/combat/incoming.h"
 #include "features/combat/threats.h"
+#include "game/modifiers.h"
 
 namespace gk::parry {
 
@@ -18,6 +19,15 @@ SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protecte
 
 // First supported spell reaching us during one confirmed parry window.
 int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration);
+
+// A pending Knockdown belongs to the victim. Recompute it on each command
+// so a dispel, expired timer or new pawn cannot leave a scheduled press.
+struct Knockdown {
+    uint32_t pawn = 0, serial = 0;
+    float applied = 0, left = 0;
+    bool due(float tick, float window, const Knockdown& answered) const;
+};
+Knockdown knockdown(uint32_t pawn, const game::modifiers::DelayedStun* timers, int n, float clock, float tick);
 
 // Our parry, in server time.
 struct Own {

@@ -37,18 +37,48 @@ bool read(uintptr_t entity, States& out) {
     return true;
 }
 
-bool barrier(uintptr_t entity, float& out) {
-    out = 0;
-    if (!entity || !f::modifier_prop::modifiers.usable() || !f::barrier::current.usable()) return false;
+static bool list(uintptr_t entity, int& count, uintptr_t& data) {
+    if (!entity || !f::entity::modifier_prop.usable() || !f::modifier_prop::owner.usable() ||
+        !f::modifier_prop::modifiers.usable()) return false;
     const uintptr_t prop = mem::rv<uintptr_t>(entity + f::entity::modifier_prop);
     if (prop < 0x10000) return false;
     if (ents::from_handle(mem::rv<uint32_t>(prop + f::modifier_prop::owner)) != entity) return false;
     // CUtlVector: the count, then the pointer to the elements.
     const uintptr_t vec = prop + f::modifier_prop::modifiers;
+    if (!mem::read(vec, &count, sizeof count) || !mem::read(vec + 8, &data, sizeof data)) return false;
+    return count >= 0 && count <= 512 && (!count || data >= 0x10000);
+}
+
+int delayed_stuns(uintptr_t entity, DelayedStun* out, int cap) {
+    namespace m = f::modifier;
+    int count = 0, n = 0;
+    uintptr_t data = 0;
+    if (!out || cap <= 0 || !m::serial.usable() || !m::applied.usable() || !m::duration.usable() ||
+        !m::subclass.usable() || !m::disabled.usable() || !list(entity, count, data)) return -1;
+    for (int i = 0; i < count; ++i) {
+        uintptr_t p = 0;
+        if (!mem::read(data + i * sizeof p, &p, sizeof p)) return -1;
+        if (p < 0x10000) continue;
+        const char* name = mem::rtti_name(p);
+        if (!name || std::strcmp(name, "CCitadel_Modifier_Delayed_Stun") != 0) continue;
+        uint8_t disabled = 0;
+        if (!mem::read(p + m::disabled, &disabled, sizeof disabled)) return -1;
+        if (disabled) continue;
+        DelayedStun s;
+        if (n == cap || !mem::read(p + m::serial, &s.serial, sizeof s.serial) ||
+            !mem::read(p + m::subclass, &s.ability, sizeof s.ability) ||
+            !mem::read(p + m::applied, &s.applied, sizeof s.applied) ||
+            !mem::read(p + m::duration, &s.duration, sizeof s.duration)) return -1;
+        out[n++] = s;
+    }
+    return n;
+}
+
+bool barrier(uintptr_t entity, float& out) {
+    out = 0;
     int count = 0;
     uintptr_t data = 0;
-    if (!mem::read(vec, &count, sizeof count) || !mem::read(vec + 8, &data, sizeof data)) return false;
-    if (count < 0 || count > 512 || (count && data < 0x10000)) return false;
+    if (!f::barrier::current.usable() || !list(entity, count, data)) return false;
     for (int i = 0; i < count; ++i) {
         const uintptr_t m = mem::rv<uintptr_t>(data + (uintptr_t)i * 8);
         if (m < 0x10000) continue;

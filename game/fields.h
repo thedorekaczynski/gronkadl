@@ -69,6 +69,14 @@ inline Offset enabled{"CModifierProperty", "m_bvEnabledStateMask", 0x3FEC};
 inline Offset predicted{"CModifierProperty", "m_bvEnabledPredictedStateMask", 0x404C};
 } // namespace modifier_prop
 
+namespace modifier {
+inline Offset serial{"CBaseModifier", "m_nSerialNumber", 0x28};
+inline Offset applied{"CBaseModifier", "m_flLastAppliedTime", 0x2C};
+inline Offset duration{"CBaseModifier", "m_flDuration", 0x34};
+inline Offset subclass{"CBaseModifier", "m_nAbilitySubclassID", 0x5C};
+inline Offset disabled{"CBaseModifier", "m_bDisabled", 0x71};
+} // namespace modifier
+
 // A unit's barrier: the barrier tracker modifier keeps what is left of it.
 namespace barrier {
 inline Offset current{"CCitadel_Modifier_BarrierTracker", "m_flCurrentHealth", 0x144};
