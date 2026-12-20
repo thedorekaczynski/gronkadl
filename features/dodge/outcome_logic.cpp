@@ -8,9 +8,10 @@ namespace gk::dodge::outcome {
 namespace T = game::threats;
 
 Watch start(const combat::threats::Danger& d, int attacker_index, float clock, float delay, float hold, const char* by,
-            const char* what) {
+            const char* what, bool dash) {
     Watch w;
     w.used = true;
+    w.dash = dash;
     w.attacker = attacker_index;
     w.token = d.threat ? d.threat->token : 0;
     w.effects = d.threat ? d.threat->effects : 0;
@@ -34,7 +35,7 @@ bool damage(Watch& w, int attacker_index, uint32_t ability, int amount, float cl
 }
 
 void states(Watch& w, uint16_t effects, const char* first_name, bool cover, bool dashing, float clock) {
-    if (!w.used || clock < w.pressed) return;
+    if (!w.used || clock < w.pressed || clock > w.until) return;
     if (dashing && !w.went) {
         w.went = true;
         w.went_at = clock;
@@ -49,10 +50,13 @@ void states(Watch& w, uint16_t effects, const char* first_name, bool cover, bool
 }
 
 void verdict(const Watch& w, char* out, size_t n) {
+    if (!out || !n) return;
     size_t at = 0;
     const bool hit = w.hits || w.state[0];
-    at += snprintf(out + at, n - at, "%s against %s: %s", w.by, w.what, hit ? "hit" : "clear");
-    if (w.hits) at += snprintf(out + at, n - at, ", %d damage in %d report%s", w.damage, w.hits, w.hits == 1 ? "" : "s");
+    const bool observed = w.dash ? w.went && w.went_at <= w.lands :
+        w.cover_on >= 0 && w.cover_on <= w.lands && (w.cover_off < 0 || w.cover_off > w.lands);
+    at += snprintf(out + at, n - at, "%s against %s: %s", w.by, w.what, hit ? "hit" : observed ? "clear" : "unconfirmed");
+    if (w.hits && at < n) at += snprintf(out + at, n - at, ", %d damage in %d report%s", w.damage, w.hits, w.hits == 1 ? "" : "s");
     if (w.state[0] && at < n) at += snprintf(out + at, n - at, ", %s", w.state);
     if (hit && w.hit_at >= 0 && at < n)
         at += snprintf(out + at, n - at, " (%+.0f ms from the predicted landing)", (w.hit_at - w.lands) * 1000);

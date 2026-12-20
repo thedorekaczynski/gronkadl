@@ -1,8 +1,7 @@
 #pragma once
 // features/dodge/ledger - which dodge answered which danger, so one hit never
-// spends two of them: the dash leaves alone what an ability of yours took,
-// and the reverse. Keyed by the attacker and the ability (an enemy doesn't
-// cast the same one twice inside a second), held until the danger can no
+// spends two of them. Keyed by attacker, ability and source where known,
+// so distinct shots from the same cast stay separate until they can no
 // longer land. An answer that didn't happen (a dash press that started no
 // dash) is taken back, and the danger is anyone's again. Pure.
 #include "features/combat/threats.h"
@@ -12,6 +11,7 @@ namespace gk::dodge {
 
 // Who answered: the dash, or guard i (settings.h kGuardSets order).
 constexpr int kByDash = -1;
+constexpr int kBySpell = -2;
 
 class Ledger {
 public:
@@ -26,7 +26,7 @@ public:
             slot = &e_[0];
             for (Entry& e : e_) if (e.until < slot->until) slot = &e;
         }
-        *slot = {d.attacker, d.threat, by, now, now + (d.latest > 0 ? d.latest : 0) + margin};
+        *slot = {d.attacker, d.source, d.threat, by, now, now + (d.latest > 0 ? d.latest : 0) + margin};
     }
     // Whether someone other than `by` answered `d` and it still holds at
     // `now`; `who` gets who.
@@ -48,12 +48,14 @@ public:
 private:
     struct Entry {
         uint32_t attacker = 0;
+        uint32_t source = 0;
         const game::threats::Threat* threat = nullptr;
         int by = 0;
         double at = 0, until = 0;
     };
     static bool same(const Entry& e, const combat::threats::Danger& d) {
-        return e.threat && e.attacker == d.attacker && e.threat == d.threat;
+        return e.threat && e.attacker == d.attacker && e.threat == d.threat &&
+               (!e.source || !d.source || e.source == d.source);
     }
     Entry e_[16];
 };

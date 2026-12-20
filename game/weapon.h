@@ -44,6 +44,7 @@ uintptr_t active(uintptr_t pawn);
 
 // The record under `key` of `entity`'s VData (a weapon or an ability).
 bool bullet(uintptr_t entity, const char* key, Bullet& out);
+bool bullet_from_data(uintptr_t vd, const char* key, Bullet& out);
 
 // A gun's bullet as `shooter` (an entity handle) fires it: both ends of its
 // speed range through the game's resolver, so the override and the bullet

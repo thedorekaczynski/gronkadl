@@ -1,8 +1,7 @@
 // features/dodge/guard.cpp - an ability of yours that protects you for a
 // while (features/combat/guards: Ivy's Stone Form, Mirage's Dust Devil)
 // cast by itself just before an enemy ability or item lands on you that it
-// stops (its card, page.cpp: the switch, Cast early by, and the icons of
-// what it dodges).
+// stops. Each card selects the attacks to answer.
 //
 // Every command, for the guard you hold: the enemy abilities and items
 // coming at you (the command's shared scan, dodge.h: the server's casts when
@@ -138,6 +137,7 @@ void run(int i, game::Command& c, const game::World& w, const game::abilities::S
     int n = 0, taken = 0;
     const int casts = scan.casts;
     for (int k = 0; k < scan.n && n < 16; ++k) {
+        if (!scan.d[k].threat || !guard_list(i).can(*scan.d[k].threat)) continue;
         if (ledger().taken(scan.d[k], i, t)) { ++taken; continue; }
         d[n++] = scan.d[k];
     }
@@ -147,7 +147,11 @@ void run(int i, game::Command& c, const game::World& w, const game::abilities::S
         return p.set("%s isn't ready (%s); %d enemy casts, %d at you%s%s", g->name, reason, casts, n, n ? ": " : "", first);
 
     const Picks picks = dodge::picks(guard_list(i));
-    const int k = combat::counter::decide(d, n, cover, set.early.get() / 1000.f, picks.wants());
+    const float tick = game::net::interval();
+    if (!(tick > 0 && tick < .1f)) return p.set("protection timing unknown");
+    // Cover already accounts for startup. Allow one missed command and
+    // one tick of scheduling slack, still requiring the whole hit window.
+    const int k = combat::counter::decide(d, n, cover, 2 * tick, picks.wants());
     if (k < 0 || t - g_pressed < kRetry)
         return p.set("watching, covers %.2f s from %.2f s: %d enemy casts, %d at you%s%s%s", cover.lasts, cover.starts,
                      casts, n, taken ? " (more answered already)" : "", n ? "; the first " : "", first);

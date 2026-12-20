@@ -1,9 +1,62 @@
 # Predicting a defensive cast
 
-The attack grid and dash decision share `Threat::sidesteppable`. The
-installed ability data drives `tools/threats.py`. A tracked projectile can
-omit its tracking end time. The projectile class still identifies it.
-A unit selection flag also excludes doubtful straight shots from dash.
+The attack grid and command scan share `Threat::prediction`. Delivery
+describes the installed data. Prediction identifies the hostile phase,
+the evidence needed to locate it and the time of its effect. A projectile
+record, target mask or disarm flag alone cannot establish any of these.
+
+Run `python tools/threats.py --check --audit build/dodge.md` for each
+hero ability and regular shop active. The report records eligibility.
+A particular response still needs a current observation and a viable exit
+or protection window. Unsupported means the predictor lacks evidence.
+
+| Model | Required observation | Response |
+|---|---|---|
+| Direct | An identified shot or moving projectile on a collision course | Dash clear of the swept path or cover contact |
+| Tracked item | Projectile with a selected or inferred victim | Cover contact |
+| Selected lift | Telekinesis in its delay with a confirmed target | Cover the lift |
+| Pulse | Scorn or Affliction in its delay | Cover the pulse near the caster |
+| Armed blast | Essence Bomb moving and then stationary | Leave the area or cover the first explosion |
+| Stake | Fired bullet with a predicted surface impact | Leave the capture area or cover the initial tether |
+
+Haze's [Smoke Bomb](abilities/haze.md) is stealth and sprint with an
+upgraded self-dispel. It has no attack to dodge. Majestic Leap likewise
+moves its owner. Phantom Strike disarms an enemy, but the listed 0.35 s
+cast delay gives no verified interval between seeing the victim selected
+and the teleport applying its effect. All three stay out of both grids.
+Opening an enabled grid discards obsolete overrides for unsupported attacks.
+
+## Leaving an impact area
+
+[Essence Bomb](abilities/ghost.md) starts its fuse on contact. The first
+explosion has a base radius of 7 m and an arm time of 0.8 s. The tracker
+brackets the stop between distinct positions and requires two ticks at
+rest. A first sighting at rest, missing samples or a changed projectile
+invalidate the deadline. It does not predict the later damage pool.
+
+[Stake](abilities/hornet.md) uses a 9 m base capture radius. Its 1 unit
+bullet radius and 9 m chain length describe different things. The fire
+event supplies launch position and direction. The bullet model steps
+gravity and traces short chords to the first obstruction, subtracts shot
+age once and allows a tick on each side of the estimated impact. A missing
+trace, exhausted trace budget or removed shot gives no new prediction.
+
+Both models require the network clock and the caster's radius from the
+client formula, including known upgrades. A player already moving clear
+does not trigger a response. Contact must persist throughout the predicted
+time interval. The victim moves at current horizontal velocity. A shot
+trace is a point ray using the visibility filter. Terrain, other bodies,
+changes of direction, vertical motion and unseen modifiers can move the
+real boundary. Validate the stop time, trace and radius in a bot match.
+
+The dash planner compares eight directions at full length and the shortest
+length allowed by the worst ground slow in the data. It checks the entire
+relative flight for a straight shot and horizontal clearance during the
+impact interval for an area. It reserves eight units beyond the body and
+waits while a two-tick delay still leaves an exit. Before pressing it probes
+the centre and sides of the dash route for obstructions. These rays do not
+simulate a swept player hull, ledges or changes in elevation. The slow
+bound can reject a dash that would succeed at full speed.
 
 ## What the client can see
 
@@ -56,8 +109,9 @@ process is already in the server's time.
   during a pending delay for that pawn. Use the delay start and scaled
   delay (0.45 s base), independent of subsequent aim and distance. This
   needs the server in this process.
-- For other casts the sensor may infer victims from aim, range and movement.
-  It does not know ground placement. A flight prediction cannot guarantee
+- Other cast geometry remains available to offline tests. The command
+  scan never spends a response on a guessed target from aim alone.
+  A flight prediction cannot guarantee
   a collision. Damage immunity, stealth and status immunity alone do not
   establish full invulnerability. Existing debuffs may persist.
 
@@ -86,20 +140,22 @@ rest.
 
 ## Who answers
 
-The dash goes first each command, then each defensive ability, all from one
-scan of the dangers. What one of them answered is left alone by the others
-until it can no longer land (`features/dodge/ledger.h`), so a hit never
-spends both. A dash press that starts no dash in time gives its dangers
+Counterspell, dash and hero defenses share one scan per command, in that
+order. The ledger distinguishes attacks by caster, ability and source
+when available. A dash press that starts no dash in time gives its dangers
 back. The dash keeps its direction keys held even when an ability is
-pressed in the same command.
+pressed in the same command. Hero defenses use their own startup and
+duration with two ticks of scheduling slack. The entire predicted impact
+interval must fit inside protection.
 
 ## Results
 
-Every press is followed until what it answered can no longer land, then one
-`[dodge] result` line is logged: hit (a damage report on you from that
-attacker and ability, or a state it applies turning on in its landing
-window) or clear, with the dash seen going or the cover seen on you, how
-long after the press and for how long (`features/dodge/outcome.h`).
+Each dash or hero defense logs a `[dodge] result` for its lead attack.
+A matching damage report or a compatible state appearing in the window
+counts as a hit. Clear means the requested defense was observed in time
+and no hit was detected. An unseen or late defense with no detected hit
+is unconfirmed. Other attacks can cause the same state. Missing reports
+can hide hits. These labels alone cannot establish a success rate.
 
 ## Lash and Death Slam
 
@@ -112,8 +168,8 @@ question from the initial grab.
 |---|---|
 | Melee parry | Watches melee and Puddle Punch. Death Slam has no entry in that path. |
 | Counterspell | The single-impact picker excludes Death Slam. This is a limitation of the picker. Whether the item can stop any individual phase in the game remains unverified. |
-| Dash dodge | Only considers straight projectiles and bullets. Death Slam is a lock, so it stays out of the dash list. |
-| Hero defensive abilities | The threat model considers the first possible lock and possible reacquisition. The guard test covers a protection window long enough for the remaining channel and a shorter one that leaves another chance to lock. |
+| Dash dodge | The individual lock has no predicted exit. |
+| Hero defensive abilities | Offline tests model lock and reacquisition. The individual lock deadline is unknown, so the command scan excludes it. |
 
 The [recorded stages](abilities/lash.md#4-death-slam-citadel_ability_lash_ultimate)
 separate the channel, grab, throw and landing. The recordings show no
@@ -131,8 +187,8 @@ in this version.
 | Selection or effect | Examples | Decision |
 |---|---|---|
 | Tracked item | Cursed Relic, Disarming Hex, Rusted Barrel, Decay, Focus Lens, Slowing Hex, Spirit Sap | Predict contact after launch. Never dash. |
-| Selected unit | Telekinesis, Knockdown, Phantom Strike | Use the cast deadline plus any separate effect delay. Knockdown has a delayed stun. |
-| Lock builds over time | Death Slam, Nox Nostra | Predict lock completion. Protection must start before the lock completes. |
+| Selected unit | Telekinesis, Knockdown, Phantom Strike | Only Telekinesis has a supported victim and deadline. Knockdown's delayed stun needs an observation that persists until the stun. |
+| Lock builds over time | Death Slam, Nox Nostra | Individual lock progress is unknown. Leave both out. |
 | Unit selection with an ambiguous projectile | Vortex Web, Sticky Bomb, Rake, Audience Participation | Exclude from dash until the collision behavior is verified. |
 | Target or modifier can bypass invulnerability | Bullet Dance, Vexing Bolt, Eternal Night, Shining Wonder, Hotel Guest | Do not spend a guard on the assumption it stops every effect. |
 

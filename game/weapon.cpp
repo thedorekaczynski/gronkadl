@@ -64,8 +64,11 @@ uintptr_t active(uintptr_t pawn) {
 }
 
 bool bullet(uintptr_t entity, const char* key, Bullet& out) {
+    return bullet_from_data(vdata_of(entity), key, out);
+}
+
+bool bullet_from_data(uintptr_t vd, const char* key, Bullet& out) {
     out = {};
-    const uintptr_t vd = vdata_of(entity);
     const uintptr_t wi = vd ? info_of(vd, key) : 0;
     if (!wi) return false;
     namespace w = f::weapon_info;

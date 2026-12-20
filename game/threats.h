@@ -20,7 +20,7 @@ namespace gk::game::threats {
 enum class Delivery : uint8_t {
     None,        // passive, or never used on an enemy hero
     LockOn,      // a lock that fills while it sees you (Lash's Death Slam)
-    Homing,      // an entity projectile that follows its target (Telekinesis)
+    Homing,      // an entity projectile that follows its target (Rusted Barrel)
     Projectile,  // an entity projectile flying on its own
     Bullet,      // an ability bullet (Sleep Dagger)
     Unit,        // on a hero picked at the cast
@@ -28,6 +28,10 @@ enum class Delivery : uint8_t {
     Around,      // around the caster
     Aimed,       // along or in front of the caster's aim: a line, cone or sphere
 };
+
+// A delivery describes the game data. A prediction additionally needs a
+// specific observable event and a model for the hostile phase of that event.
+enum class Prediction : uint8_t { Unsupported, Direct, TrackedItem, SelectedLift, Pulse, ArmedBlast, Stake };
 
 namespace Flag {
 enum : uint8_t {
@@ -55,6 +59,7 @@ enum : uint16_t {
     NoDash = 1 << 9,
     Lift = 1 << 10,
     Pull = 1 << 11,
+    Tether = 1 << 12,
 };
 }
 
@@ -74,11 +79,16 @@ struct Threat {
     float cone;              // a lock-on's cone, degrees (LockonConeAngle)
     float after;             // seconds from going off (or the hit) to when it lands: StunDelay, DetonationDelay...
     uint16_t effects;        // Effect
+    Prediction prediction = Prediction::Unsupported;
     bool has(uint8_t f) const { return (flags & f) != 0; }
     bool sidesteppable() const {
-        return (delivery == Delivery::Projectile || delivery == Delivery::Bullet) &&
+        return prediction == Prediction::Direct &&
+               (delivery == Delivery::Projectile || delivery == Delivery::Bullet) &&
                !has(Flag::UnitPick) && tracking <= 0 && speed > 0 && after <= 0;
     }
+    bool placed() const { return prediction == Prediction::ArmedBlast || prediction == Prediction::Stake; }
+    bool dashable() const { return sidesteppable() || placed(); }
+    bool predictable() const { return prediction != Prediction::Unsupported; }
     bool does(uint16_t e) const { return (effects & e) != 0; }
     // Whether its hit lands on a hero that is invulnerable when it arrives.
     bool through_invulnerable() const { return (flags & (Flag::Through | Flag::Ignores)) != 0; }

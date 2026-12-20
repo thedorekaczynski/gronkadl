@@ -56,6 +56,9 @@ void refresh(const World& w, double now);
 // A ray along the view for the QA readout: what it hit and how far.
 struct Probe { bool ran = false; float distance = 0; uintptr_t entity = 0; };
 Probe probe(V3 dir, float range);
+// A point trace from an arbitrary origin under the same command budget.
+// Reserve some traces for visibility checks later in the command.
+bool fraction(V3 from, V3 to, float& out, int reserve = 0);
 Seen segment(V3 from, V3 to, uint32_t target);
 
 // ---- any thread ----

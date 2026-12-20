@@ -46,7 +46,7 @@ const char* delivery_name(Delivery d) {
 
 void effect_names(uint16_t effects, char* out, int size) {
     static constexpr const char* kNames[] = {"stun", "sleep", "silence", "disarm", "immobilize", "restrict",
-                                             "hex", "slow", "no movement abilities", "no dash", "lift", "pull"};
+                                             "hex", "slow", "no movement abilities", "no dash", "lift", "pull", "tether"};
     if (!out || size <= 0) return;
     out[0] = 0;
     int at = 0;

@@ -1,4 +1,10 @@
 #include "features/combat/threats.h"
+#include "features/combat/landing.h"
+#include "game/entities.h"
+#include "game/fields.h"
+#include "game/los.h"
+#include "game/properties.h"
+#include "game/weapon.h"
 #include "features/combat/sweep.h"
 #include "core/clock.h"
 #include "game/angles.h"
@@ -30,6 +36,42 @@ struct Heading {
     float you[kKeep]{}, mate[kKeep]{};
 };
 Heading g_heading[16];
+landing::Bomb g_bombs[16];
+
+landing::Bomb& bomb_of(uint32_t handle) {
+    auto* oldest = &g_bombs[0];
+    for (auto& b : g_bombs) {
+        if (b.handle == handle) return b;
+        if (b.last < oldest->last) oldest = &b;
+    }
+    return *oldest;
+}
+
+float radius_of(uint32_t owner, const T::Threat& t) {
+    namespace p = game::properties;
+    const auto pawn = game::ents::from_handle(owner);
+    if (!pawn || !game::fields::pawn::controller.usable()) return 0;
+    const auto controller = game::ents::from_handle(mem::rv<uint32_t>(pawn + game::fields::pawn::controller));
+    if (!controller || p::upgrade_tiers(controller, t.token) < 0) return 0;
+    const char* key = t.prediction == T::Prediction::Stake ? "CaptureRadius" : "Radius";
+    const auto value = p::formula(pawn, controller, t.token, key);
+    return value.source == p::Source::Formula && value.v > 0 ? value.v : 0;
+}
+
+bool stake_landing(const T::Threat& t, const game::fired::Shot& s, float age, float tick, landing::Contact& out) {
+    game::weapon::Bullet b;
+    if (!game::weapon::bullet_from_data(game::properties::vdata_by_id(t.token), "primary", b)) return false;
+    if (s.speed > 0) { b.speed = s.speed; b.speed_random = 0; }
+    if (s.gravity > 0) b.gravity_scale = s.gravity;
+    if (s.range > 0) b.range = s.range;
+    game::ballistics::Flight f;
+    if (!game::weapon::flight(b, f)) return false;
+    f.tick = tick;
+    f.ahead = 0;  // the fire event already supplies the launch position
+    return landing::stake(s, f, age, [](V3 a, V3 end, float& frac) {
+        return game::los::fraction(a, end, frac, game::los::kBudget / 2);
+    }, out);
+}
 
 Heading& heading_of(uint32_t handle) {
     Heading* oldest = &g_heading[0];
@@ -109,6 +151,7 @@ const char* stage_name(Stage s) {
     case Stage::Casting: return "casting";
     case Stage::Channelling: return "channelling";
     case Stage::Flying: return "flying";
+    case Stage::Impact: return "impact area";
     }
     return "?";
 }
@@ -122,7 +165,8 @@ bool touches(V3 p, float radius, V3 feet, const incoming::Body& b) {
 
 bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Victim& v, Danger& out) {
     out = {};
-    if (t.delivery == T::Delivery::None || t.delivery == T::Delivery::Ground || v.path.n < 1) return false;
+    if (t.delivery == T::Delivery::None || t.delivery == T::Delivery::Ground || t.placed() || v.path.n < 1) return false;
+    if (t.delivery == T::Delivery::Unit && t.has(T::Flag::Movement)) return false;
     // Tracked items require an observed projectile. The reworked lift
     // only exists as a pending cast with a selected victim.
     if (t.delivery == T::Delivery::Homing && t.has(T::Flag::Item)) return false;
@@ -221,7 +265,7 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
 bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Danger& out) {
     out = {};
     if (v.path.n < 1 || !(p.life > 0) || !std::isfinite(p.life)) return false;
-    if (t && t->delivery == T::Delivery::Unit) return false;
+    if (t && (t->delivery == T::Delivery::Unit || t->delivery == T::Delivery::None || t->placed())) return false;
     const bool item = t && t->delivery == T::Delivery::Homing && t->has(T::Flag::Item);
     if (item && !p.target) return false;
     float speed = length(p.velocity);
@@ -283,7 +327,7 @@ bool heading_on(const float* off_you, const float* off_mate, int n) {
 
 bool from_shot(const T::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out) {
     out = {};
-    if (!s.as_bullet || s.removed || age < 0) return false;
+    if (!s.as_bullet || s.removed || !(age >= 0) || !std::isfinite(age)) return false;
     const float speed = s.speed > 0 ? s.speed : (t ? t->speed : 0);
     if (speed <= 0) return false;
     const float range = s.range > 0 ? s.range : (t ? t->range : 0);
@@ -322,16 +366,19 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
     // Full invulnerability only. Damage immunity alone need not block a disable.
     const bool protected_now = lp.states.known() && lp.states.has(game::states::invulnerable);
     auto add = [&](const Danger& d) {
-        if (protected_now && d.stoppable) return;
+        if (!d.threat || !d.threat->predictable() || (protected_now && d.stoppable)) return;
         if (n < max) out[n++] = d;
+        else {
+            auto* last = std::max_element(out, out + n, [](const Danger& a, const Danger& b) {
+                return a.earliest < b.earliest;
+            });
+            if (d.earliest < last->earliest) *last = d;
+        }
     };
 
     // Ability bullets the server said enemy heroes fired: the shooter by its
     // entity index, the ability by its entity's index among the shooter's
     // slots.
-    struct Covered { uint32_t caster; const T::Threat* threat; };
-    Covered covered[16];
-    int ncov = 0;
     game::fired::Shot shots[48];
     const double t_now = now();
     const int ns = game::fired::recent(shots, 48, t_now, kAhead);
@@ -346,19 +393,29 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
         for (const auto& sl : h->slot)
             if (sl.handle && sl.kit && s.ability >= 0 && (int)(sl.handle & kIndexMask) == s.ability)
                 t = T::by_id(sl.kit->id);
-        if (t && ncov < (int)std::size(covered)) covered[ncov++] = {h->handle, t};
-        Danger d;
-        if (from_shot(t, s, (float)(t_now - s.time) + seen_age, me, d)) {
-            d.attacker = h->handle;
-            d.source = s.shot_id;
-            add(d);
+        // A hero may have a known kit but no client entity for the slot.
+        // Accept a matching subclass only for an ability the shooter holds.
+        if (!t && s.subclass) {
+            const auto* sub = T::by_token(s.subclass);
+            if (sub) {
+                for (const auto& sl : h->slot)
+                    if (sl.kit && !std::strcmp(sl.kit->id, sub->id)) t = sub;
+                for (int k = 0; k < h->items && k < game::Hero::kMaxItems; ++k)
+                    if (h->item[k] == s.subclass) t = sub;
+            }
         }
+        if (!t || !t->predictable() || t->delivery != T::Delivery::Bullet) continue;
+        Danger d;
+        const float elapsed = float(t_now - s.time) + seen_age;
+        if (t->prediction == T::Prediction::Stake) {
+            landing::Contact hit;
+            if (!clock.known || !stake_landing(*t, s, elapsed, clock.interval, hit) ||
+                !landing::predict(*t, hit, radius_of(h->handle, *t), me, d)) continue;
+        } else if (!from_shot(t, s, elapsed, me, d)) continue;
+        d.attacker = h->handle;
+        d.source = s.shot_id;
+        add(d);
     }
-    auto is_covered = [&](uint32_t caster, const T::Threat* t) {
-        for (int i = 0; i < ncov; ++i)
-            if (covered[i].caster == caster && covered[i].threat == t) return true;
-        return false;
-    };
 
     // Casts under way, from the server.
     game::casting::Cast cs[24];
@@ -368,22 +425,15 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
         if (!c.enemy || !c.kit) continue;
         if (casts) ++*casts;
         const T::Threat* t = T::by_id(c.kit->id);
-        if (!t) continue;
+        if (!t || !c.in_delay || !(c.delay_end() > c.now) ||
+            (t->prediction != T::Prediction::Pulse && t->prediction != T::Prediction::SelectedLift)) continue;
         const game::Hero* h = nullptr;
         for (int k = 0; k < w.heroes; ++k)
             if (w.hero[k].handle == c.pawn) h = &w.hero[k];
         if (!h) continue;
-        // An entity projectile out already is the projectile's to report.
-        const bool out_already = !c.in_delay && !c.channelling;
-        if (out_already && (t->delivery == T::Delivery::Projectile || t->delivery == T::Delivery::Homing)) continue;
-        // A bullet out already that the server's message describes.
-        if (out_already && t->delivery == T::Delivery::Bullet && is_covered(c.pawn, t)) continue;
-        // A tracked item can be aimed at a nearby teammate. Wait for the
-        // projectile with its confirmed victim instead of spending a guard on aim.
-        if (t->has(T::Flag::Item) && t->delivery == T::Delivery::Homing) continue;
         Caster k;
-        if (!std::strcmp(t->id, "citadel_ability_psychic_lift")) {
-            if (!c.in_delay || c.delay_end() <= c.now || !game::server::lift_targets(c.handle, me.handle)) continue;
+        if (t->prediction == T::Prediction::SelectedLift) {
+            if (!game::server::lift_targets(c.handle, me.handle)) continue;
             k.picked = me.handle;
         }
         k.handle = c.pawn;
@@ -391,12 +441,7 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
         const float eye = h->has_head ? std::max(32.f, h->head.z - h->origin.z) : 64.f;
         k.eye = k.feet + V3{0, 0, eye};
         k.aim = game::forward({c.facing.x, c.facing.y});
-        Timing tm;
-        if (c.in_delay) tm.goes_off = std::max(0.f, c.delay_end() >= 0 ? c.delay_end() - c.now : 0.f);
-        else if (out_already) tm.goes_off = -(c.now - c.completed);
-        const float channel = c.channel >= 9000 ? kAhead : std::max(0.f, c.channel);
-        if (c.channelling) tm.channel = std::max(0.f, c.channel_start + channel - c.now);
-        else if (c.in_delay) tm.channel = channel;
+        const Timing tm{c.delay_end() - c.now, 0};
         Danger d;
         if (from_cast(*t, k, tm, me, d)) {
             d.source = c.handle;
@@ -409,8 +454,18 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
         const game::Unit& u = w.unit[i];
         if ((u.kind != game::UnitKind::Projectile && u.kind != game::UnitKind::Owl) || !u.enemy) continue;
         const T::Threat* t = T::by_token(u.ability);
-        // Telekinesis' visual trail cannot cause a second hit.
-        if (t && t->delivery == T::Delivery::Unit) continue;
+        if (!t || !t->predictable() || u.dormant) continue;
+        if (t->prediction == T::Prediction::ArmedBlast) {
+            landing::Contact hit;
+            Danger d;
+            if (!clock.known || !bomb_of(u.handle).observe(u, w.clock, clock.interval, seen_age, hit) ||
+                hit.first + t->after <= 0 || !landing::predict(*t, hit, radius_of(u.owner, *t), me, d)) continue;
+            d.attacker = u.owner;
+            d.source = u.handle;
+            add(d);
+            continue;
+        }
+        if (t->delivery != T::Delivery::Projectile && t->delivery != T::Delivery::Homing) continue;
         Flying f;
         bool inferred = false;
         if (t && t->delivery == T::Delivery::Homing && t->has(T::Flag::Item)) {

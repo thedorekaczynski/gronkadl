@@ -14,6 +14,7 @@
 #include "core/clock.h"
 #include "core/log.h"
 #include "features/combat/incoming.h"
+#include "features/dodge/dodge.h"
 #include "features/parry/heard.h"
 #include "features/parry/lunge.h"
 #include "features/parry/logic.h"
@@ -111,11 +112,11 @@ void counterspell(game::Command& c) {
         !std::isfinite(own.cooldown_end) || !(tick > 0)) return spell_status.set("parry unavailable");
     const auto duration = game::properties::get(e, "SpellParryDuration");
     if (!duration || !(duration.v > tick && duration.v < 5)) return spell_status.set("window unknown");
-    th::Danger dangers[16];
-    const int n = th::scan(w, dangers, 16);
-    const int pick = spell_pick(dangers, n, tick, duration.v);
+    const auto scan = dodge::dangers(c, w);
+    const int pick = spell_pick(scan.d, scan.n, tick, duration.v);
     if (pick < 0) return spell_status.set(own.cooldown_end > clock ? "parry cooling down" : "equipped, watching");
-    const auto& d = dangers[pick];
+    const auto& d = scan.d[pick];
+    if (dodge::ledger().taken(d, dodge::kBySpell, now())) return spell_status.set("already answered");
     const auto state = spell_state(e != 0, cooldown, disabled, protected_now,
                                    game::orders::check(own.entity) == game::orders::kSuccess,
                                    clock, own.start, own.cooldown_end, duration.v, d.latest, tick);
@@ -126,6 +127,7 @@ void counterspell(game::Command& c) {
     if (state != SpellState::Ready) return spell_status.set("parry unavailable");
     if (clock >= g_pressed_at && clock - g_pressed_at < kRetry) return;
     if (!c.press_key((uint64_t)held_key.wide())) return spell_status.set("press failed");
+    dodge::ledger().answer(d, dodge::kBySpell, now());
     g_pressed_at = clock;
     c.defended = true;
     ++g_presses;

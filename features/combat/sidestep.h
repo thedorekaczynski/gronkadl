@@ -1,7 +1,6 @@
 #pragma once
-// features/combat/sidestep - when and which way to dash out of a projectile
-// or bullet flying in a straight line at you (Bebop's Grapple Arm, Sleep
-// Dagger), from its line (threats::Danger::line) and the dash's own numbers.
+// features/combat/sidestep - which way and when to dash out of a straight
+// shot or a fixed impact area.
 //
 // The dash: a hero dashes the way their movement keys point, relative to
 // where they look, so there are eight ways (forward, back, the sides and the
@@ -16,10 +15,8 @@
 // `spare` the whole time. The way with the most room is picked; on equal
 // room, the one closest to straight sideways of the projectile's flight.
 //
-// When: like the cover of an ability (features/combat/counter), the press
-// waits until the projectile would land within `early` seconds of the dash
-// starting, so the caster has as little time as possible to aim again, and
-// goes only when a way clears it. Pure.
+// The command planner compares the available exits now and after a short
+// wait. A wide impact can need most of a dash. Pure.
 #include "core/base.h"
 #include "features/combat/incoming.h"
 #include "features/combat/threats.h"
@@ -69,7 +66,11 @@ Pick best(const threats::Danger& d, const Me& me, const Dash& dash, float spare)
 // The best against all of `d` at once: a way's room is its least against
 // any of them, so dashing out of one never steps into another. `standing`
 // is the least room standing still.
-Pick best(const threats::Danger* const* d, int n, const Me& me, const Dash& dash, float spare);
+Pick best(const threats::Danger* const* d, int n, const Me& me, const Dash& dash, float spare, unsigned allowed = 255);
+
+// Wait while another decision is possible with the same clearance margin.
+bool commit(const threats::Danger* const* d, int n, const Me& me, const Dash& dash, float spare,
+            float tick, Pick& out, unsigned allowed = 255);
 
 // Whether `d` calls for a dash now: it has a line, it touches you if you
 // don't, and it touches you no later than `early` seconds after the dash

@@ -54,7 +54,7 @@
 
 namespace gk::combat::threats {
 
-enum class Stage : uint8_t { Casting, Channelling, Flying };
+enum class Stage : uint8_t { Casting, Channelling, Flying, Impact };
 const char* stage_name(Stage s);
 
 struct Danger {
@@ -80,11 +80,17 @@ struct Danger {
     // long it flies from then. Stepping aside dodges it
     // (features/combat/sidestep).
     bool line = false;
+    // A fixed center with a bounded time of first impact. The effect radius
+    // is independent of the carrier's collision radius.
+    bool area = false;
+    V3 center{};
+    float radius = 0;
     V3 from{};
     V3 velocity{};               // units a second
     float launch = 0;
     float size = 0;
     float life = 0;
+    bool spatial() const { return line || area; }
 };
 
 constexpr float kPickAngle = 12;                 // degrees off the aim a picked hero may be

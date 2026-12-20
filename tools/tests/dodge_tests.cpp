@@ -2,6 +2,8 @@
 // lands on a hero, from the game's own rows (game/threats), and when Stone
 // Form's cover is pressed against it.
 #include "features/combat/counter.h"
+#include "features/combat/landing.h"
+#include "features/combat/guards.h"
 #include "features/combat/threats.h"
 #include "features/combat/sidestep.h"
 #include "features/combat/sweep.h"
@@ -15,6 +17,8 @@ using namespace gk::test;
 namespace th = gk::combat::threats;
 namespace co = gk::combat::counter;
 namespace T = gk::game::threats;
+namespace land = gk::combat::landing;
+namespace step = gk::combat::sidestep;
 
 namespace {
 GK_SIM_TEST(110, "dodge: grazing contact and a stationary segment") {
@@ -59,6 +63,124 @@ const T::Threat& row(const char* id) {
 
 bool about(float a, float b, float tol) { return std::fabs(a - b) <= tol; }
 } // namespace
+
+GK_SIM_TEST(106, "dodge: hostile effects require a prediction for the right phase") {
+    const auto& smoke = row("ability_smoke_bomb");
+    const auto& strike = row("upgrade_phantom_strike");
+    th::Danger d;
+    const auto v = victim({200, 0, 0});
+    check(smoke.delivery == T::Delivery::None && !smoke.predictable() && !combat::guards::find(smoke.id),
+          "Smoke Bomb is neither an attack nor a guard");
+    check(strike.does(T::Effect::Disarm) && !strike.predictable() && !strike.dashable() &&
+          !th::from_cast(strike, caster(), {strike.delay, 0}, v, d), "a teleport cast delay is not a hit cue");
+    int count = 0;
+    const auto* all = T::all(count);
+    int invalid = 0;
+    for (int i = 0; i < count; ++i) {
+        const auto& t = all[i];
+        if (t.dashable() && (!t.predictable() || t.has(T::Flag::Movement | T::Flag::UnitPick) ||
+            t.tracking > 0 || t.delivery == T::Delivery::Homing || t.delivery == T::Delivery::Unit)) ++invalid;
+        if (t.sidesteppable() && (t.radius > 0 || t.size <= 0 || t.after > 0)) ++invalid;
+        if (t.predictable() && (t.delivery == T::Delivery::None || t.delivery == T::Delivery::Ground)) ++invalid;
+    }
+    check(count > 100 && !invalid, "each admitted entry has compatible geometry", "%d invalid", invalid);
+    for (const char* id : {"ability_blood_bomb", "citadel_ability_hornet_chain"}) {
+        const auto& t = row(id);
+        th::Flying f;
+        f.at = {0, 0, 36};
+        f.velocity = {t.speed, 0, 0};
+        check(t.placed() && !t.sidesteppable() && t.dashable() &&
+              !th::from_projectile(&t, f, v, d) && !th::from_cast(t, caster(), {.1f, 0}, v, d),
+              "neither aim nor carrier contact proves a landing", "%s", id);
+    }
+}
+
+GK_SIM_TEST(106, "dodge: Essence Bomb starts arming at rest and never renews the deadline") {
+    const auto& t = row("ability_blood_bomb");
+    constexpr float tick = 1.f / 64;
+    check(about(t.after, .8f, .001f) && about(t.radius, 7 * 39.37f, .1f), "base fuse and radius");
+    game::Unit u;
+    u.handle = 44;
+    u.born = 9;
+    u.owner = 3;
+    u.enemy = true;
+    u.origin = {0, 0, 0};
+    land::Bomb bomb;
+    land::Contact hit;
+    auto frame = [&](int i) { return bomb.observe(u, 10 + i * tick, tick, tick, hit); };
+    check(!frame(0) && !frame(1) && !frame(2), "a stationary first sighting has no start time");
+    u.origin.x = 40;
+    check(!frame(3) && !frame(4) && frame(5), "observe travel and two stationary ticks");
+    th::Danger d;
+    const auto v = victim({40, 210, 0});
+    check(land::predict(t, hit, t.radius, v, d) && d.area && !d.line &&
+          about(d.earliest, t.after - 4 * tick, .001f) && about(d.latest, t.after - 3 * tick, .001f),
+          "an off-axis blast with a bounded deadline including sample age");
+    const float first = d.earliest;
+    check(frame(6) && land::predict(t, hit, t.radius, v, d) && about(d.earliest, first - tick, .001f),
+          "the timer runs down");
+    check(!land::predict(t, hit, t.radius, victim({40, 210, 0}, {0, 300, 0}), d) && !d.area,
+          "already running clear");
+    check(!land::predict(t, hit, 0, v, d) && !land::predict(t, {{}, -1, -.9f}, t.radius, v, d),
+          "unknown radius or expired impact");
+    check(!frame(12), "lost samples discard the impact");
+    ++u.handle;
+    check(!frame(13) && !frame(14), "another projectile cannot inherit the fuse");
+}
+
+GK_SIM_TEST(106, "dodge: Stake follows the fired arc and tests the capture area at contact") {
+    const auto& t = row("citadel_ability_hornet_chain");
+    check(t.does(T::Effect::Tether) && !t.does(T::Effect::Disarm) &&
+          co::by_rule(t, co::Against::Disables) && about(t.radius, 9 * 39.37f, .1f), "capture is a tether");
+    game::fired::Shot s;
+    s.as_bullet = true;
+    s.origin = {0, 0, 100};
+    game::ballistics::Flight f;
+    f.speed = 1600; f.gravity = 800; f.tick = 1.f / 64;
+    const auto floor = [](V3 a, V3 b, float& fraction) {
+        fraction = b.z < 0 ? a.z / (a.z - b.z) : 1.f;
+        return true;
+    };
+    land::Contact hit;
+    check(land::stake(s, f, .1f, floor, hit) && about(hit.center.z, 0, .01f) &&
+          about(hit.center.x, 788, 5) && hit.first > .36f && hit.last < .42f, "floor impact aged once");
+    th::Danger d;
+    check(land::predict(t, hit, t.radius, victim({790, 290, 0}), d), "a missed body can still be captured");
+    const auto edge = victim({790, 400, 0});
+    check(!land::predict(t, hit, t.radius, edge, d) && land::predict(t, hit, t.radius + 2 * 39.37f, edge, d),
+          "a larger capture radius changes the outcome");
+    check(!land::stake(s, f, .55f, floor, hit) && !land::stake(s, f, 0, nullptr, hit), "past or missing trace");
+    f.range = 300;
+    check(!land::stake(s, f, 0, floor, hit), "ends before reaching the floor");
+    f.range = 0;
+    s.removed = true;
+    check(!land::stake(s, f, 0, floor, hit), "removed shot");
+}
+
+GK_SIM_TEST(106, "dodge: the dash deadline depends on exit distance, slowing and available paths") {
+    const auto& t = row("ability_blood_bomb");
+    step::Me me;
+    me.body = victim({}).body;
+    step::Dash dash;
+    step::Pick pick;
+    th::Danger d;
+    const th::Danger* list[] = {&d};
+    constexpr float tick = 1.f / 64;
+    auto deadline = [&](float distance) {
+        for (int i = 48; i > 0; --i) {
+            const float time = i * tick - t.after;
+            if (!land::predict(t, {{-distance, 0, 0}, time, time}, t.radius, victim({}), d)) continue;
+            if (step::commit(list, 1, me, dash, 8, tick, pick)) return i;
+        }
+        return 0;
+    };
+    const int edge = deadline(200), middle = deadline(0);
+    check(edge > 0 && middle > edge && middle > 20, "wide exit starts sooner", "%d vs %d", middle, edge);
+    check(!step::commit(list, 1, me, dash, 8, tick, pick, 0), "no free direction");
+    dash.cut = .45f;
+    check(deadline(0) == 0 && deadline(200) > edge, "shortened dash cannot clear the center and needs longer at the edge");
+    check(!step::commit(list, 1, me, dash, 8, 0, pick), "unknown tick");
+}
 
 GK_SIM_TEST(106, "threats: tracked items follow a strafing target without a tracking timeout") {
     const char* ids[] = {"upgrade_glitch", "upgrade_withering_whip", "upgrade_greater_withering_whip",

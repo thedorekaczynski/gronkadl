@@ -58,7 +58,9 @@ Differences are diagnostics and do not indicate a measured hit rate.
 
 Open **Item effects and movement** to see which movement items affect an
 enemy. Majestic Leap, Magic Carpet and Warp Stone move their user and stay
-out of the dodge grid. Phantom Strike also affects its target.
+out of the dodge grid. Phantom Strike affects an enemy, but has no
+verified advance cue for a defense. Generate the [dodge](docs/dodge.md)
+eligibility table with `python tools/threats.py --check --audit build/dodge.md`.
 
 `GK_REPLAY_SHOTS` can point to a local file of recorded bullet events for
 an extra decoder check. Each frame starts with a four-byte little-endian

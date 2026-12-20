@@ -6,7 +6,7 @@ namespace {
 namespace T = game::threats;
 constexpr uint16_t kDisables = T::Effect::Stun | T::Effect::Sleep | T::Effect::Silence | T::Effect::Immobilize |
                                T::Effect::Restrict | T::Effect::Disarm | T::Effect::NoMovement | T::Effect::NoDash |
-                               T::Effect::Hex | T::Effect::Lift | T::Effect::Pull;
+                               T::Effect::Hex | T::Effect::Lift | T::Effect::Pull | T::Effect::Tether;
 
 // What UNSTOPPABLE refuses (the prevent check's state list, and a modifier
 // that moves its target).

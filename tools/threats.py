@@ -2,6 +2,7 @@
 
     python tools/threats.py [--game <Deadlock folder>] [--cli <Source2Viewer-CLI.exe>]
     python tools/threats.py --check      exit 1 when the game's data differs from the table
+    python tools/threats.py --check --audit build/dodge.md
 
 Writes game/threats.generated.h, the table game/threats.cpp serves: for each
 ability in every hero's kit (game/kit.h), then each active item the shop
@@ -85,6 +86,7 @@ EFFECTS = [
     ("DASH_DISABLED_DEBUFF", "NoDash"),
     (None, "Lift"),
     (None, "Pull"),
+    (None, "Tether"),
 ]
 # Properties that say what lands on the victim, when set above 0.
 EFFECT_PROPERTIES = {
@@ -134,7 +136,43 @@ DELIVERY_OVERRIDES = {
     # launches the owner and grants a barrier. The recast only descends.
     # Other movement casts can affect enemies, including Phantom Strike.
     "upgrade_rocket_booster": "None",
+    # SELF with an ALL mask. Stealth, sprint and the upgraded dispel affect Haze.
+    "ability_smoke_bomb": "None",
 }
+
+# Admission is by hostile phase, independent of the target mask or the
+# presence of a projectile record. Keep unreviewed attacks in the study
+# table without offering a response. In particular a targeted teleport
+# has no measured advance cue, even if its record lists a cast delay.
+DIRECT = {
+    "citadel_ability_hook", "ability_sleep_dagger", "citadel_ability_chrono_swap",
+    "ability_werewolf_netshot", "ability_viper_debuffdagger", "citadel_ability_hornet_sting",
+    "drifter_shadow_mark", "ability_blood_shards", "ability_doorman_luggage_cart",
+    "upgrade_capacitor",
+}
+TRACKED = {
+    "upgrade_glitch", "upgrade_greater_withering_whip", "upgrade_withering_whip",
+    "upgrade_containment", "upgrade_focus_lens", "upgrade_rupture", "upgrade_spirit_sap",
+}
+
+
+def prediction(r: dict) -> str:
+    name, delivery = r["id"], r["delivery"]
+    if name in DIRECT and delivery in ("Projectile", "Bullet") and not (
+            r["unit_pick"] or r["tracking"] or r["after"] or r["movement"] or r["channelled"]
+            or r["radius"] or r["speed"] <= 0 or r["size"] <= 0):
+        return "Direct"
+    if name in TRACKED and r["item"] and delivery == "Homing" and r["speed"] > 0:
+        return "TrackedItem"
+    if name == "citadel_ability_psychic_lift" and delivery == "Unit" and r["delay"] > 0:
+        return "SelectedLift"
+    if name in game_art.CASTER_CIRCLES and delivery == "Around" and r["delay"] > 0 and r["radius"] > 0:
+        return "Pulse"
+    if name == "ability_blood_bomb" and delivery == "Projectile" and r["after"] > 0 and r["radius"] > 0:
+        return "ArmedBlast"
+    if name == "citadel_ability_hornet_chain" and delivery == "Bullet" and r["speed"] > 0 and r["radius"] > 0:
+        return "Stake"
+    return "Unsupported"
 
 
 def strip(value, prefix: str) -> set[str]:
@@ -251,6 +289,14 @@ def row(a: dict, b: dict) -> dict:
     radii = [v for v in (prop(b, k) for k in RADII) if v] + [v / 2 for v in (prop(b, k) for k in WIDTHS) if v]
     reach = [v for v in (prop(b, k) for k in REACH) if v]
     after = [v for v in (prop(b, k) for k in AFTER) if v and v > 0]
+    if a["id"] == "ability_blood_bomb":
+        behavior = strip((proj or {}).get("m_nBehaviors"), "PBF_")
+        if {"StickToWorld", "StartDetonateTimeOnHitWorld"} <= behavior:
+            after = [prop(b, "ArmingDuration") or 0]
+    if a["id"] == "citadel_ability_hornet_chain":
+        radii = [prop(b, "CaptureRadius") or 0]
+        # A spare disarm modifier exists even with HasDisarm disabled.
+        effects = ["Tether"] + (["Disarm"] if (prop(b, "HasDisarm") or 0) > 0 else [])
     return dict(id=a["id"], token=items.murmur2(a["id"].lower().encode()), delivery=delivery,
                 movement="MOVEMENT" in bits, channelled="CHANNELLED" in bits,
                 ultimate=b.get("m_eAbilityType") == "EAbilityType_Ultimate",
@@ -303,7 +349,7 @@ def table(rows: list[dict], cut: tuple[float, str]) -> str:
         "",
         "namespace gk::game::threats::data {",
         "",
-        "// id, token, delivery, flags, delay, channel, range, radius, speed, size, tracking, lock, cone, after, effects",
+        "// id, token, delivery, flags, delay, channel, range, radius, speed, size, tracking, lock, cone, after, effects, optional prediction",
         "constexpr Threat kThreats[] = {",
     ]
     for r in rows:
@@ -312,10 +358,12 @@ def table(rows: list[dict], cut: tuple[float, str]) -> str:
                                  ("Ignores", r["ignores"]), ("Item", r["item"]), ("UnitPick", r["unit_pick"])) if on]
         fl = " | ".join(f"Flag::{f}" for f in flags) or "0"
         ef = " | ".join(f"Effect::{e}" for e in r["effects"]) or "0"
+        model = prediction(r)
+        suffix = "" if model == "Unsupported" else f", Prediction::{model}"
         lines.append(f"    {{\"{r['id']}\", 0x{r['token']:08X}u, Delivery::{r['delivery']}, uint8_t({fl}), "
                      f"{num(r['delay'])}, {num(r['channel'])}, {num(r['range'])}, {num(r['radius'])}, "
                      f"{num(r['speed'])}, {num(r['size'])}, {num(r['tracking'])}, {num(r['lock'])}, "
-                     f"{num(r['cone'])}, {num(r['after'])}, uint16_t({ef})}},")
+                     f"{num(r['cone'])}, {num(r['after'])}, uint16_t({ef}){suffix}}},")
     lines += ["};", "",
               "// The most any ability or item cuts a ground dash by, percent, every upgrade bought",
               f"// ({cut[1]}'s, MOVEMENT_GROUND_DASH_REDUCTION_PERCENT).",
@@ -324,7 +372,42 @@ def table(rows: list[dict], cut: tuple[float, str]) -> str:
     return "\n".join(lines)
 
 
-def build(game: Path, cli: Path) -> str:
+def audit_line(owner: str, name: str, r: dict) -> str:
+    """Report model eligibility. Actual timing, local state and preferences still apply."""
+    model = prediction(r)
+    dash = model in ("Direct", "ArmedBlast", "Stake")
+    guard = model != "Unsupported" and not (r["through"] or r["ignores"])
+    reason = {
+        "Direct": "Observed straight flight",
+        "TrackedItem": "Tracked flight toward victim",
+        "SelectedLift": "Confirmed victim during cast delay",
+        "Pulse": "Pending pulse around caster",
+        "ArmedBlast": "Observed stop, then first blast",
+        "Stake": "Traced landing, then tether",
+    }.get(model)
+    if not reason:
+        if r["id"] == "upgrade_phantom_strike":
+            reason = "Teleport without verified advance notice"
+        elif r["id"] in ("ability_smoke_bomb", "upgrade_rocket_booster", "upgrade_magic_carpet", "upgrade_warp_stone"):
+            reason = "Self only"
+        elif r["delivery"] == "None":
+            reason = "No direct hostile cast identified"
+        elif r["unit_pick"] or r["delivery"] == "Unit":
+            reason = "Unverified selection or application time"
+        elif r["delivery"] == "LockOn":
+            reason = "Individual lock progress unknown"
+        elif r["movement"]:
+            reason = "Caster movement or landing unresolved"
+        elif r["delivery"] == "Ground":
+            reason = "Placement unknown"
+        elif r["delivery"] in ("Projectile", "Bullet", "Homing"):
+            reason = "Flight or impact phase unverified"
+        else:
+            reason = "No verified shape and timing model"
+    return f"| {owner} | {name} | {r['delivery']} | {'Yes' if dash else '-'} | {'Yes' if guard else '-'} | {reason} |"
+
+
+def build(game: Path, cli: Path, audit: Path | None = None) -> str:
     vpk = game / game_art.VPK
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -340,6 +423,11 @@ def build(game: Path, cli: Path) -> str:
     kit = game_art.build_kit(heroes_text, abilities_text, hero_names, ability_names)
     data = source2.KV3.parse(abilities_text)
     rows, seen = [], set()
+    report = ["# Dodge eligibility", "",
+              "Yes means a predictor exists. A response still requires current evidence, clearance or protection, "
+              "and an enabled selection. A dash in a cell means unsupported. Delivery is a data hint.", "",
+              "| Source | Attack or action | Delivery | Dash | Guard | Evidence or limitation |",
+              "|---|---|---|---|---|---|"]
     for h in kit:
         for a in h["abilities"]:
             if a["id"] in seen:
@@ -349,14 +437,18 @@ def build(game: Path, cli: Path) -> str:
             if not isinstance(b, dict):
                 raise SystemExit(f"{a['id']}: in the kit but not in abilities.vdata")
             rows.append(row(a, b))
+            if audit:
+                report.append(audit_line(h["name"], a["name"], rows[-1]))
     if not rows:
         raise SystemExit("no abilities: has the format changed?")
     # Every active item the shop sells that can reach an enemy hero.
     n_kit = len(rows)
-    for i in items.items_of(data, {}, {}):
+    for i in items.items_of(data, {}, game_art.tokens(game / items.LOC_ITEMS) if audit else {}):
         if not (i["active"] and i["sold"]):
             continue
         r = row({"id": i["name"]}, data[i["name"]])
+        if audit and not i["street_brawl"]:
+            report.append(audit_line("Item", i["display"] or i["name"], r))
         if r["delivery"] != "None":
             rows.append(r)
     if len(rows) == n_kit:
@@ -364,6 +456,9 @@ def build(game: Path, cli: Path) -> str:
     cut = dash_cut(data)
     if cut[0] <= 0:
         raise SystemExit("nothing cuts a ground dash: has the format changed?")
+    if audit:
+        audit.parent.mkdir(parents=True, exist_ok=True)
+        audit.write_text("\n".join(report) + "\n", encoding="utf-8")
     return table(rows, cut)
 
 
@@ -372,8 +467,9 @@ def main() -> int:
     ap.add_argument("--game", default=None, help="the Deadlock folder (default: found through Steam)")
     ap.add_argument("--cli", default=None, help="Source2Viewer-CLI.exe (default: tools/source2.py's)")
     ap.add_argument("--check", action="store_true", help="only say whether the table matches the installed game")
+    ap.add_argument("--audit", type=Path, help="write a Markdown eligibility table for hero kits and shop actives")
     a = ap.parse_args()
-    text = build(source2.game_arg(a.game), Path(a.cli) if a.cli else source2.default_cli())
+    text = build(source2.game_arg(a.game), Path(a.cli) if a.cli else source2.default_cli(), a.audit)
     n = text.count("\n    {")
     if a.check:
         current = TABLE.read_text(encoding="utf-8") if TABLE.is_file() else ""

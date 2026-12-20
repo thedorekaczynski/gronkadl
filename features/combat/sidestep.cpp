@@ -35,19 +35,25 @@ void ways(float yaw, Way out[8]) {
 }
 
 float room(const threats::Danger& d, const Me& me, const Dash& dash, V3 dir) {
-    if (!d.line) return -1e9f;
-    const float start = std::max(0.f, d.launch);
-    const float end = std::min(d.launch + d.life, threats::kAhead);
+    if (!d.spatial()) return -1e9f;
+    const float start = d.area ? d.earliest : std::max(0.f, d.launch);
+    const float end = d.area ? d.latest : std::min(d.launch + d.life, threats::kAhead);
+    if (!(start >= 0 && end >= start && end <= threats::kAhead) || (d.area && !(d.radius > 0))) return -1e9f;
     const bool dashing = dir.x != 0 || dir.y != 0;
     // A slow may shorten the dash by up to `cut`: a way counts the lesser
     // room of the full dash and the shortest.
     Dash shortest = dash;
     shortest.distance = dash.distance * (1 - std::clamp(dash.cut, 0.f, 1.f));
     const bool both = dashing && shortest.distance < dash.distance;
-    if (end < start) return 1e9f;
     // Only the start and end of a dash change the relative velocity.
     auto clearance = [&](const Dash& move) {
         auto relative = [&](float t) {
+            if (d.area) {
+                V3 offset = d.center - feet_at(me, move, dir, t);
+                // Require horizontal clearance even on a different elevation.
+                offset.z = me.body.low + me.body.radius;
+                return offset;
+            }
             return d.from + d.velocity * (t - d.launch) - feet_at(me, move, dir, t);
         };
         float least = 1e9f;
@@ -55,7 +61,7 @@ float room(const threats::Danger& d, const Me& me, const Dash& dash, V3 dir) {
         for (float t : {move.start, move.start + move.duration, end}) {
             if (t < start || t > end) continue;
             const V3 b = relative(t);
-            least = std::min(least, Sweep(a, b, me.body, d.size).gap());
+            least = std::min(least, Sweep(a, b, me.body, d.area ? d.radius : d.size).gap());
             a = b;
             if (t == end) break;
         }
@@ -66,12 +72,12 @@ float room(const threats::Danger& d, const Me& me, const Dash& dash, V3 dir) {
     return least;
 }
 
-Pick best(const threats::Danger* const* d, int n, const Me& me, const Dash& dash, float spare) {
+Pick best(const threats::Danger* const* d, int n, const Me& me, const Dash& dash, float spare, unsigned allowed) {
     Pick out;
     out.standing = 1e9f;
     int lines = 0;
     for (int k = 0; k < n; ++k)
-        if (d[k]->line) {
+        if (d[k]->spatial()) {
             out.standing = std::min(out.standing, room(*d[k], me, dash, {}));
             ++lines;
         }
@@ -89,9 +95,10 @@ Pick best(const threats::Danger* const* d, int n, const Me& me, const Dash& dash
     }
     float best_side = -1;
     for (int i = 0; i < 8; ++i) {
+        if (!(allowed & (1u << i))) continue;
         float r = 1e9f;
         for (int k = 0; k < n; ++k)
-            if (d[k]->line) r = std::min(r, room(*d[k], me, dash, w[i].dir));
+            if (d[k]->spatial()) r = std::min(r, room(*d[k], me, dash, w[i].dir));
         const float side = 1 - std::fabs(dot(w[i].dir, flight));   // 1: square to it, 0: along it
         const bool better = out.way < 0 || r > out.room + .5f || (std::fabs(r - out.room) <= .5f && side > best_side);
         if (better) {
@@ -109,17 +116,29 @@ Pick best(const threats::Danger& d, const Me& me, const Dash& dash, float spare)
     return best(&one, 1, me, dash, spare);
 }
 
+bool commit(const threats::Danger* const* d, int n, const Me& me, const Dash& dash, float spare,
+            float tick, Pick& out, unsigned allowed) {
+    out = {};
+    if (!d || n <= 0 || !(tick > 0 && tick < .1f && dash.duration > 0 && dash.distance > 0 &&
+        dash.start >= 0 && spare >= 0) || !std::isfinite(dash.distance + dash.duration + dash.start + spare)) return false;
+    out = best(d, n, me, dash, spare, allowed);
+    if (!out.clears || out.standing > 0) return false;
+    Dash later = dash;
+    later.start += 2 * tick;
+    return !best(d, n, me, later, spare, allowed).clears;
+}
+
 bool calls(const threats::Danger& d, const Me& me, const Dash& dash, float early) {
-    if (!d.line) return false;
+    if (!d.spatial()) return false;
     // When it touches you: what it does may come later (a stun's delay).
-    const float touch = d.earliest - (d.threat ? d.threat->after : 0);
+    const float touch = d.earliest - (d.line && d.threat ? d.threat->after : 0);
     if (touch > dash.start + early) return false;        // not yet: the caster could still aim again
     return room(d, me, dash, {}) <= 0;                   // else it misses you anyway
 }
 
 bool due(const threats::Danger& d, const Me& me, const Dash& dash, float early, float spare, Pick& out) {
     out = {};
-    if (!d.line) return false;
+    if (!d.spatial()) return false;
     out = best(d, me, dash, spare);
     return calls(d, me, dash, early) && out.clears;
 }

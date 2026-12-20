@@ -186,6 +186,11 @@ GK_SIM_TEST(111, "dodge: the ledger keeps one answer per danger") {
     l.answer(d, dodge::kByDash, 20);
     l.take_back(dodge::kByDash, 20);
     check(!l.taken(d, 1, 20.1), "a press that didn't happen: taken back");
+    d.source = 12;
+    l.answer(d, dodge::kBySpell, 21);
+    check(l.taken(d, 1, 21.1), "another defense leaves the parried shot alone");
+    ++d.source;
+    check(!l.taken(d, 1, 21.1), "a second shot from the same ability remains eligible");
 }
 
 GK_SIM_TEST(111, "dodge: a press's result from reports and states") {
@@ -193,13 +198,15 @@ GK_SIM_TEST(111, "dodge: a press's result from reports and states") {
     d.threat = T::by_id("ability_punkgoat_tether");
     if (!d.threat) return skip("no Chain Gang in the table");
     d.earliest = d.latest = .2f;
-    oc::Watch w = oc::start(d, 81, 100, .12f, .7f, "Dash right", "Billy's Chain Gang");
+    oc::Watch w = oc::start(d, 81, 100, .12f, .7f, "Dash right", "Billy's Chain Gang", true);
+    char line[256];
+    oc::verdict(w, line, sizeof line);
+    check(strstr(line, "unconfirmed") != nullptr, "an unseen press is not a success");
     check(w.lands == 100.2f, "lands 0.2 s after the press");
     check(!oc::damage(w, 80, d.threat->token, 50, 100.25f), "another attacker's report: not it");
     check(!oc::damage(w, 81, 0x1234, 50, 100.25f), "another ability's: not it");
     oc::states(w, 0, nullptr, false, true, 100.05f);
     check(w.went && std::fabs(w.went_at - 100.05f) < 1e-4f, "the dash seen going");
-    char line[256];
     oc::verdict(w, line, sizeof line);
     check(strstr(line, "clear") && strstr(line, "dashed 50 ms"), "clear", "%s", line);
     check(oc::damage(w, 81, d.threat->token, 120, 100.3f), "its own report: a hit");

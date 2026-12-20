@@ -5,7 +5,8 @@
 //   - hit: a damage report (k_EUserMsg_Damage) on you from that attacker and
 //     that ability, or a state it applies (stunned, silenced, rooted...)
 //     turning on in its landing window, or the hex form;
-//   - clear: none of that;
+//   - clear: no hit observed and the requested defense was seen in time;
+//   - unconfirmed: no hit observed but the defense was not established;
 // with what the press did: the dash seen going, or the cover (invulnerable,
 // out of game) seen on you, how long after the press and for how long.
 // Times are the local clock (World::clock); a report arrives the client's
@@ -17,6 +18,7 @@ namespace gk::dodge::outcome {
 
 struct Watch {
     bool used = false;
+    bool dash = false;
     int attacker = -1;                 // the attacker's entity index
     uint32_t token = 0;                // the ability's (Threat::token); 0 for an unknown projectile
     uint16_t effects = 0;              // what it applies (game::threats::Effect)
@@ -38,7 +40,7 @@ struct Watch {
 // `hold` how long the press's own effect lasts (a dash, a cover), so the
 // watch sees it end.
 Watch start(const combat::threats::Danger& d, int attacker_index, float clock, float delay, float hold, const char* by,
-            const char* what);
+            const char* what, bool dash = false);
 // A damage report on you. True when it belongs to the watch.
 bool damage(Watch& w, int attacker_index, uint32_t ability, int amount, float clock);
 // Your states now: `effects` are the Effect bits they show (a stun, a

@@ -25,21 +25,17 @@ namespace T = game::threats;
 namespace co = combat::counter;
 namespace gd = combat::guards;
 
-// A straight flight: a projectile or bullet that doesn't home. Stepping
-// aside takes you out of it.
-bool straight(const T::Threat& t) {
-    return t.sidesteppable();
-}
+bool spatial(const T::Threat& t) { return t.dashable(); }
 
 // What guard I's grant stops (invulnerable, unstoppable).
 template <int I>
 bool guard_stops(const T::Threat& t) {
     const gd::Guard* g = gd::find(kGuardSets[I].id);
-    return g && t.delivery != T::Delivery::Ground && co::stops(t, g->grants);
+    return g && t.predictable() && co::stops(t, g->grants);
 }
 
 constexpr uint8_t kRule = co::Against::Ultimates | co::Against::Disables;
-const List kDash{"dash-grid", &dash_on, &dash_off, kRule, straight, true};
+const List kDash{"dash-grid", &dash_on, &dash_off, kRule, spatial, true};
 const List kGuardLists[kGuardSetCount] = {
     {"stone-grid", &kGuardSets[0].also, &kGuardSets[0].never, kRule | co::Against::TrackedItems, guard_stops<0>, false},
     {"devil-grid", &kGuardSets[1].also, &kGuardSets[1].never, kRule | co::Against::TrackedItems, guard_stops<1>, false},
@@ -163,11 +159,10 @@ void dash_card() {
     if (ui::card("Dash", "Every hero")) {
         ui::toggle(dash, icon_of("citadel_ability_dash", ui::Icon::running));
         if (ui::gear("When it dashes")) {
-            ui::slider(dash_early, ui::Icon::stopwatch);
             ui::slider(dash_keep, ui::Icon::bolt);
             ui::end_gear();
         }
-        ui::note("Sidestep straight shots. A dash cannot avoid a tracked item.");
+        ui::note("Sidestep shots or leave an impact area. Tracked items need protection.");
         const Now n = dash_now();
         if (dash && n.in_match) {
             if (n.why == gate::Why::Ready) ui::stat_tone("Now", ui::Tone::Good, "Ready, %.0f stamina", n.stamina);
@@ -187,10 +182,6 @@ void guard_card(int i, bool full) {
     ui::push_id(set.id);
     if (ui::card(g->name, g->hero)) {
         ui::toggle(set.on, icon_of(set.id, ui::Icon::shield));
-        if (ui::gear("When it casts")) {
-            ui::slider(set.early, ui::Icon::stopwatch);
-            ui::end_gear();
-        }
         const Now n = guard_now(i);
         if (full) {
             ui::note("%s", set.does);

@@ -245,6 +245,16 @@ void refresh(const World& w, double now) {
     publish();
 }
 
+bool fraction(V3 from, V3 to, float& out, int reserve) {
+    out = -1;
+    if (!ready() || !g_began || !on_game_thread() || !g_self || g_left <= reserve || reserve < 0 ||
+        !std::isfinite(length(from)) || !std::isfinite(length(to))) return false;
+    const trace::Hit h = run_from(from, to);
+    if (!h.ran || h.faulted || h.start_solid || !(h.fraction >= 0 && h.fraction <= 1)) return false;
+    out = h.fraction;
+    return true;
+}
+
 Seen segment(V3 from, V3 to, uint32_t target) {
     if (g_state.load() != State::Ready || !g_began || !on_game_thread() || g_left <= 0 || !g_self || !target)
         return Seen::Unknown;

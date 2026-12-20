@@ -1,16 +1,13 @@
-// features/dodge/dash.cpp - any hero dashes out of an enemy ability or item
-// flying straight at them (its card, page.cpp: Dash out of the way, Dash
-// before it lands, Keep stamina, and the icons of what it answers).
+// features/dodge/dash.cpp - dash clear of selected shots and impact areas.
 //
 // Every command:
 //   - whether a dash can go out (gate.h: the states that stop it, stamina,
 //     the one air dash), and the dash's numbers from the stat calculator
 //     (EGroundDash* or EAirDash*: each hero's, with items);
 //   - the enemy abilities and items coming at you (the command's shared
-//     scan, dodge.h), kept to those on a straight line the card answers and
+//     scan, dodge.h), kept to those with a path or area the card answers and
 //     not already answered by an ability of yours (ledger.h);
-//   - when the first of them calls for a dash (sidestep::calls: it touches
-//     you standing, within `early` of the dash moving you), the way that
+//   - when waiting would lose the exit (sidestep::commit), the way that
 //     keeps the most room from all of them at once (sidestep::best), counted
 //     also at the shortest a slow can make a ground dash.
 // The press is the dash's own button (IN_INNATE_1, what the game's dash key
@@ -33,6 +30,8 @@
 #include "game/command.h"
 #include "game/enums.h"
 #include "game/fields.h"
+#include "game/los.h"
+#include "game/net.h"
 #include "game/properties.h"
 #include "game/roster.h"
 #include "game/states.h"
@@ -163,7 +162,9 @@ void report(bool in_match, gate::Why why, float stamina) {
 void on_command(game::Command& c) {
     if (!dash) return p_dash.set("off");
     const game::World& w = game::world::for_command();
-    if (!w.in_match || !w.local.valid || !w.local.entity) {
+    if (!w.in_match || !w.local.valid || !w.local.entity || w.local.health <= 0) {
+        g_press = {};
+        g_air_dashed = false;
         report(false, gate::Why::Unknown, -1);
         return p_dash.set("not in a match");
     }
@@ -213,48 +214,61 @@ void on_command(game::Command& c) {
     const th::Danger* lines[kMax];
     int n_lines = 0, taken = 0;
     for (int i = 0; i < n && n_lines < kMax; ++i) {
-        if (!d[i].line || !d[i].threat || !answers(dash_list(), picks, *d[i].threat)) continue;
+        if (!d[i].spatial() || !d[i].threat || !answers(dash_list(), picks, *d[i].threat)) continue;
         if (ledger().taken(d[i], kByDash, t)) { ++taken; continue; }   // an ability of yours has it
         lines[n_lines++] = &d[i];
     }
 
     if (why != gate::Why::Ready)
-        return p_dash.set("can't dash: %s; %d enemy casts, %d at you, %d on a line it answers; stamina %.2f",
+        return p_dash.set("can't dash: %s; %d enemy casts, %d at you, %d selected; stamina %.2f",
                           gate::why_name(why), casts, n, n_lines, gs.stamina);
     if (!n_lines)
-        return p_dash.set("watching: %d enemy casts, %d at you, none on a line it answers%s; stamina %.2f", casts, n,
+        return p_dash.set("watching: %d enemy casts, %d at you, none selected%s; stamina %.2f", casts, n,
                           taken ? " (or left to an ability)" : "", gs.stamina);
 
     bool live = false;
-    const ss::Dash dash_v = dash_now(pawn, ground, live);
+    ss::Dash dash_v = dash_now(pawn, ground, live);
+    const float tick = game::net::interval();
+    if (!(tick > 0 && tick < .1f)) return p_dash.set("dash timing unknown");
+    dash_v.start = 2 * tick;
     ss::Me me;
     me.feet = w.local.origin;
     me.velocity = {w.local.velocity.x, w.local.velocity.y, 0};
     me.yaw = c.yaw;
     me.body = combat::incoming::body_of(w.local);
-    const float early = dash_early.get() / 1000.f;
-
-    // The first that calls for a dash now, then the way out of all of them.
-    int first = -1;
-    for (int i = 0; i < n_lines && first < 0; ++i)
-        if (ss::calls(*lines[i], me, dash_v, early)) first = i;
-    const th::Danger& lead = *lines[0];
-    const th::Danger& named = first >= 0 ? *lines[first] : lead;
+    const th::Danger& named = *lines[0];
     char what[160];
     snprintf(what, sizeof what, "%s's %s", hero_name(w, named.attacker), named.kit ? named.kit->name : "projectile");
-    if (first < 0)
-        return p_dash.set("watching %s: lands in %.2f s, %s; a %s dash of %.0f u over %.2f s%s", what, lead.earliest,
-                          ss::room(lead, me, dash_v, {}) > 0 ? "misses you standing" : "not yet",
-                          ground ? "ground" : "air", dash_v.distance, dash_v.duration, live ? "" : " (VData's)");
-    const ss::Pick pick = ss::best(lines, n_lines, me, dash_v, kSpare);
-    if (!pick.clears)
-        return p_dash.set("no way clears %s: the best, %s, keeps %.0f u", what, way_name(pick.way), pick.room);
+    ss::Pick pick;
+    if (!ss::commit(lines, n_lines, me, dash_v, kSpare, tick, pick))
+        return p_dash.set("%s in %.2f s: %s, best clearance %.0f u", what, named.earliest,
+                          !pick.clears ? "no exit" : pick.standing > 0 ? "already clear" : "can wait", pick.room);
     if (t - g_press.at < (g_press.seen ? kRest : kRetry))
         return p_dash.set("waiting to press again against %s", what);
     if (!dash_key.usable()) return p_dash.set("the dash's button isn't known in this build");
 
     ss::Way ways[8];
     ss::ways(me.yaw, ways);
+    // Probe the center and both sides of the path. Unknown geometry
+    // leaves the attack available to a guard. Keep a visibility budget.
+    unsigned allowed = 255;
+    const V3 start = me.feet + me.velocity * dash_v.start + V3{0, 0, (me.body.low + me.body.high) * .5f};
+    while (pick.clears) {
+        const V3 dir = ways[pick.way].dir;
+        const V3 side{-dir.y, dir.x, 0};
+        bool blocked = false;
+        for (float offset : {0.f, me.body.radius, -me.body.radius}) {
+            float fraction = 0;
+            const V3 from = start + side * offset;
+            if (!game::los::fraction(from, from + dir * dash_v.distance, fraction, 4))
+                return p_dash.set("dash path unknown against %s", what);
+            if (fraction < 1) { blocked = true; break; }
+        }
+        if (!blocked) break;
+        allowed &= ~(1u << pick.way);
+        pick = ss::best(lines, n_lines, me, dash_v, kSpare, allowed);
+    }
+    if (!pick.clears) return p_dash.set("dash path blocked against %s", what);
     const ss::Way& way = ways[pick.way];
     if (!c.set_move(way.forward, way.left) || !c.press_key((uint64_t)dash_key.wide()))
         return p_dash.set("the press didn't write against %s", what);
@@ -268,11 +282,11 @@ void on_command(game::Command& c) {
     for (int i = 0; i < n_lines; ++i) ledger().answer(*lines[i], kByDash, t);
     char by[48];
     snprintf(by, sizeof by, "Dash %s", way_name(pick.way));
-    follow(*lines[first], by, dash_v.start + dash_v.duration);
+    follow(named, by, dash_v.start + dash_v.duration, true);
     snprintf(g_press.what, sizeof g_press.what, "%s", what);
     ++g_presses;
     GK_INFO("[dash] %s against %s: lands in %.2f s, %.0f u of room; %.0f u over %.2f s%s, stamina %.2f",
-            way_name(pick.way), what, lines[first]->earliest, pick.room, dash_v.distance, dash_v.duration,
+            way_name(pick.way), what, named.earliest, pick.room, dash_v.distance, dash_v.duration,
             live ? "" : " (VData's)", gs.stamina);
     p_dash.set("pressed %s against %s (%d presses, %d dashes)", way_name(pick.way), what, g_presses, g_dashes);
     snprintf(g_now.last, sizeof g_now.last, "%s out of %s", way_name(pick.way), what);

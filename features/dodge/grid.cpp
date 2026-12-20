@@ -206,7 +206,18 @@ float place(const List& d, const Line* l, int n, const Pass& p, const Picks& pic
                 r.rect(box, alpha(c.good, on ? .95f : .55f), 6, 1.5f);
                 r.rect({box.r() - 7, box.b() - 7, 6, 6}, c.good, 3);
             }
-            if (over) ui::area_tooltip(box, "%s  /  %s", name_of(t), answered ? "Selected" : "Off");
+            if (over) {
+                const char* kind = "Direct hit";
+                switch (t.prediction) {
+                case T::Prediction::TrackedItem: kind = "Tracked item"; break;
+                case T::Prediction::SelectedLift: kind = "Confirmed target"; break;
+                case T::Prediction::Pulse: kind = "Caster area"; break;
+                case T::Prediction::ArmedBlast: kind = "First explosion"; break;
+                case T::Prediction::Stake: kind = "Capture area"; break;
+                default: break;
+                }
+                ui::area_tooltip(box, "%s  /  %s  /  %s", name_of(t), kind, answered ? "Selected" : "Off");
+            }
             if (over && p.a->pressed && on && !flip(d, t))
                 notice::post(notice::Kind::Warn, "Too many icons changed: click one back first");
         };

@@ -1048,8 +1048,8 @@ int main(int argc, char** argv) {
                 B.frames(60);
                 B.shot("dodge-tooltip");
                 // The first item, one Haze holds: the items' first line,
-                // under three enemy lines and the items' label.
-                const Point item{grid->rect.x + 13, grid->rect.y + 18 + 3 * 27 + 4 + 18 + 11};
+                // under the two enemies with supported attacks.
+                const Point item{grid->rect.x + 13, grid->rect.y + 18 + 2 * 27 + 4 + 18 + 11};
                 B.move(item);
                 B.frames(60);
                 B.shot("dodge-item");
@@ -1078,11 +1078,14 @@ int main(int argc, char** argv) {
                     char leap[16], strike[16];
                     snprintf(leap, sizeof leap, "%08x", game::properties::ability_id("upgrade_rocket_booster"));
                     snprintf(strike, sizeof strike, "%08x", game::properties::ability_id("upgrade_phantom_strike"));
-                    set("ivy.dodge.on", leap);
-                    set("ivy.dodge.off", (std::string(leap) + "," + strike).c_str());
+                    char relic[16], smoke[16];
+                    snprintf(relic, sizeof relic, "%08x", game::properties::ability_id("upgrade_glitch"));
+                    snprintf(smoke, sizeof smoke, "%08x", game::properties::ability_id("ability_smoke_bomb"));
+                    set("ivy.dodge.on", (std::string(leap) + "," + smoke).c_str());
+                    set("ivy.dodge.off", (std::string(leap) + "," + strike + "," + relic).c_str());
                     on->format(a, sizeof a);
                     off->format(b, sizeof b);
-                    if (a[0] || strcmp(b, strike)) {
+                    if (a[0] || strcmp(b, relic)) {
                         ++failures;
                         fprintf(stderr, "  ! movement item picks: on [%s] off [%s]\n", a, b);
                     }

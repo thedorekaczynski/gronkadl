@@ -106,7 +106,7 @@ GK_SUBSCRIBE(game::on_command, on_command, ev::order::last);
 
 } // namespace
 
-void follow(const combat::threats::Danger& d, const char* by, float hold) {
+void follow(const combat::threats::Danger& d, const char* by, float hold, bool is_dash) {
     const game::World& w = game::world::for_command();
     if (!w.in_match) return;
     const game::net::Clock c = game::net::clock();
@@ -117,7 +117,7 @@ void follow(const combat::threats::Danger& d, const char* by, float hold) {
     outcome::Watch* slot = &g_watch[0];
     for (outcome::Watch& k : g_watch)
         if (!k.used) { slot = &k; break; }
-    *slot = outcome::start(d, game::hits::index_of(d.attacker), w.clock, delay, hold, by, what);
+    *slot = outcome::start(d, game::hits::index_of(d.attacker), w.clock, delay, hold, by, what, is_dash);
 }
 
 } // namespace gk::dodge
