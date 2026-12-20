@@ -28,7 +28,7 @@ GK_TEST(84, "trace: the chain on the installed client.dll") {
     if (!img.load()) { skip("no installed Deadlock found (set GK_CLIENT_DLL)"); return; }
     const trace::Chain c = trace::resolve(img.m);
     const auto rva = [&](uintptr_t a) { return a ? (unsigned long long)(a - img.m.base) : 0ull; };
-    check(c.proof == trace::Proof::Exact, "found, every body as recorded", "%s (%s)", trace::proof_name(c.proof), c.why);
+    if (!c) { check(false, "the installed trace chain resolves", "%s", c.why); return; }
     printf("        caller +0x%llX, manager +0x%llX, entity trace +0x%llX, TraceShape +0x%llX\n", rva(c.site),
            rva(c.manager), rva(c.entity), rva(c.shape));
     // The relink proof rests on this: the recorded sizes ARE the unwind table's.
@@ -39,6 +39,16 @@ GK_TEST(84, "trace: the chain on the installed client.dll") {
         {c.init, game::layout::kTraceInit}};
     check(mem::function_size(img.m, c.ray) == 0,
           "the ray constructor is a leaf: no unwind entry, so its masked body alone holds it");
+    // The installed build can be a relink. Demand the exact verdict when
+    // all raw hashes match and the structural verdict only when they differ.
+    // Both must pass the fingerprint, size and watchdog checks below.
+    int exact = 0;
+    for (int i = 0; i < 7; ++i)
+        if (c.hash[i] == body[i].b.hash) ++exact;
+    const auto expected = exact == 7 ? trace::Proof::Exact : trace::Proof::Structure;
+    check(c.proof == expected, "proof agrees with the raw fingerprints", "%d of 7 exact, %s (%s)",
+          exact, trace::proof_name(c.proof), c.why);
+
     // The masked fingerprints as recorded: what a relinked build is held to.
     int masked = 0;
     for (int i = 0; i < 7; ++i) {
