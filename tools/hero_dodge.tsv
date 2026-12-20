@@ -12,7 +12,7 @@ ability_baba_bench_run	conditional	Only the follow-up kick or pound threatens a 
 ability_baba_hexing_brew	zone	Resolve brew type and impact first. A healing throw needs no defense.
 ability_baba_ultimate_2	lock	Track stacks on the local hero through channel end and separate the barrage.
 citadel_ability_uppercut	multi	Separate melee contact from the landing splash around the launched unit.
-citadel_ability_sticky_bomb	timer	Track attachment and carrier. Leave another carrier's radius or test protection on yourself. Reacquire a dropped bomb.
+citadel_ability_sticky_bomb	timer	Leave another carrier's blast or use protection on yourself. A dropped bomb needs a new attachment.
 citadel_ability_hook	direct	Intercept the first body along the hook path. An intervening ally can absorb it.
 citadel_ability_bebop_laser_beam	channel	Leave the beam and its wider endpoint. One parry cannot cover the channel.
 ability_punkgoat_ult	multi	Separate melee range from the later ground shockwave.

@@ -1,5 +1,6 @@
 #include "features/combat/threats.h"
 #include "features/combat/landing.h"
+#include "features/combat/timed.h"
 #include "game/entities.h"
 #include "game/fields.h"
 #include "game/los.h"
@@ -47,17 +48,22 @@ landing::Bomb& bomb_of(uint32_t handle) {
     return *oldest;
 }
 
+} // namespace
+
 float radius_of(uint32_t owner, const T::Threat& t) {
     namespace p = game::properties;
     const auto pawn = game::ents::from_handle(owner);
     if (!pawn || !game::fields::pawn::controller.usable()) return 0;
     const auto controller = game::ents::from_handle(mem::rv<uint32_t>(pawn + game::fields::pawn::controller));
     if (!controller || p::upgrade_tiers(controller, t.token) < 0) return 0;
-    const char* key = t.prediction == T::Prediction::Stake ? "CaptureRadius" : "Radius";
+    const char* key = t.prediction == T::Prediction::Stake ? "CaptureRadius" :
+                      t.prediction == T::Prediction::Escape ? "EscapeRange" :
+                      t.prediction == T::Prediction::Daggers ? "ExplosionRadius" : "Radius";
     const auto value = p::formula(pawn, controller, t.token, key);
     return value.source == p::Source::Formula && value.v > 0 ? value.v : 0;
 }
 
+namespace {
 bool stake_landing(const T::Threat& t, const game::fired::Shot& s, float age, float tick, landing::Contact& out) {
     game::weapon::Bullet b;
     if (!game::weapon::bullet_from_data(game::properties::vdata_by_id(t.token), "primary", b)) return false;
@@ -165,7 +171,7 @@ bool touches(V3 p, float radius, V3 feet, const incoming::Body& b) {
 
 bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Victim& v, Danger& out) {
     out = {};
-    if (t.delivery == T::Delivery::None || t.delivery == T::Delivery::Ground || t.placed() || v.path.n < 1) return false;
+    if (t.delivery == T::Delivery::None || t.delivery == T::Delivery::Ground || t.placed() || t.timed() || v.path.n < 1) return false;
     if (t.delivery == T::Delivery::Unit && t.has(T::Flag::Movement)) return false;
     // Tracked items require an observed projectile. The reworked lift
     // only exists as a pending cast with a selected victim.
@@ -265,7 +271,7 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
 bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Danger& out) {
     out = {};
     if (v.path.n < 1 || !(p.life > 0) || !std::isfinite(p.life)) return false;
-    if (t && (t->delivery == T::Delivery::Unit || t->delivery == T::Delivery::None || t->placed())) return false;
+    if (t && (t->delivery == T::Delivery::Unit || t->delivery == T::Delivery::None || t->placed() || t->timed())) return false;
     const bool item = t && t->delivery == T::Delivery::Homing && t->has(T::Flag::Item);
     if (item && !p.target) return false;
     float speed = length(p.velocity);
@@ -342,7 +348,7 @@ bool from_shot(const T::Threat* t, const game::fired::Shot& s, float age, const 
     return from_projectile(t, f, v, out);
 }
 
-int scan(const game::World& w, Danger* out, int max, int* casts) {
+int scan(const game::World& w, Danger* out, int max, int* casts, int command_tick) {
     if (casts) *casts = 0;
     const double age = now() - w.time;
     if (!w.in_match || !w.local.valid || !w.local.pawn || !out || max <= 0 ||
@@ -375,6 +381,8 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
             if (d.earliest < last->earliest) *last = d;
         }
     };
+
+    timed::scan(w, me, command_tick, add);
 
     // Ability bullets the server said enemy heroes fired: the shooter by its
     // entity index, the ability by its entity's index among the shooter's
@@ -454,7 +462,7 @@ int scan(const game::World& w, Danger* out, int max, int* casts) {
         const game::Unit& u = w.unit[i];
         if ((u.kind != game::UnitKind::Projectile && u.kind != game::UnitKind::Owl) || !u.enemy) continue;
         const T::Threat* t = T::by_token(u.ability);
-        if (!t || !t->predictable() || u.dormant) continue;
+        if (!t || !t->predictable() || t->timed() || u.dormant) continue;
         if (t->prediction == T::Prediction::ArmedBlast) {
             landing::Contact hit;
             Danger d;

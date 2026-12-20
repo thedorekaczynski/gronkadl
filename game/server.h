@@ -54,6 +54,10 @@ Shapes find(mem::Module image);
 // server's serial cut to `serial_mask` equal to the client's. The server
 // keeps a wider serial than it sends: its handle for an entity differs from
 // the client's in the bits above the mask.
+inline uint32_t network_handle(uint32_t handle, uint32_t serial_mask) {
+    if (!serial_mask || handle == UINT32_MAX) return 0;
+    return handle & (0x7FFFu | (serial_mask << 15));
+}
 inline bool same_handle(uint32_t server_handle, uint32_t client_handle, uint32_t serial_mask) {
     return serial_mask && (server_handle & 0x7FFF) == (client_handle & 0x7FFF) &&
            ((server_handle >> 15) & serial_mask) == (client_handle >> 15);
@@ -80,6 +84,18 @@ uintptr_t from_handle(uint32_t handle);
 // Match the selected victim by index and serial. Missing information never confirms a target.
 bool lift_targets(uint32_t ability, uint32_t victim);
 bool projectile_targets(uint32_t projectile, uint32_t victim);
+// Check the slot against the owner and subclass. A missing client slot
+// can still have one unique match on the server pawn.
+uint32_t held_ability(uint32_t pawn, uint32_t slot, uint32_t token);
+bool combustion(uint32_t ability, uint32_t token, float& start, float& end);
+struct Explosions {
+    static constexpr int kMax = 16;
+    float time[kMax]{};
+    V3 point[kMax]{};
+    int count = 0;
+};
+// Pair each pending explosion with the ground point at the same index.
+bool daggers(uint32_t ability, uint32_t token, Explosions& out);
 // The entity's RTTI class name ("CCitadel_Ability_HoldMelee"), or null.
 const char* class_name(uintptr_t entity);
 // A server entity's VData, checked by RTTI; 0 when none.

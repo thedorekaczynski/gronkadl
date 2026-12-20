@@ -15,6 +15,12 @@ const Threat* all(int& count) {
 
 float most_dash_cut() { return data::kMostDashCut; }
 
+float dash_cut(uint32_t ability, bool self) {
+    for (const auto& source : data::kDashSources)
+        if (source.token == ability && source.self == self) return source.cut;
+    return 0;
+}
+
 const Threat* by_id(const char* id) {
     if (!id) return nullptr;
     for (const Threat& t : data::kThreats)

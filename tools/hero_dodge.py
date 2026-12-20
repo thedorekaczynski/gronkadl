@@ -21,7 +21,15 @@ import threats
 MODELS = {"direct": "Direct", "blast": "ArmedBlast", "stake": "Stake", "pulse": "Pulse", "lift": "SelectedLift"}
 UNMODELED = {"ignore", "exclude", "punch", "release", "conditional", "zone", "multi", "path", "channel",
              "escape", "timer", "lock"}
-SPELLS = {"citadel_ability_hook", "ability_sleep_dagger", "citadel_ability_psychic_lift"}
+DEADLINES = {
+    "citadel_ability_static_charge": ("timer", "Charge"),
+    "citadel_ability_sticky_bomb": ("timer", "Sticky"),
+    "ability_fire_bomb": ("timer", "Combustion"),
+    "ability_viper_venom": ("timer", "Venom"),
+    "ability_warden_lock_down": ("escape", "Escape"),
+    "ability_unicorn_luminousstrike": ("zone", "Daggers"),
+}
+SPELLS = {"citadel_ability_hook", "ability_sleep_dagger", "citadel_ability_psychic_lift", *DEADLINES}
 # What the guard planner uses, independent of what the same ability does to enemies.
 GUARDS = {
     "citadel_ability_tengu_stone_form": ("landing", "The planner assumes 1.8 s. Early contact can end flight."),
@@ -62,7 +70,7 @@ def cover(ident, props):
 
 
 # Start of the specified phase, property to its deadline, optional radius.
-# These are timing studies, never new runtime responses.
+# Static windows. Only an observed event can produce a runtime response.
 WINDOWS = {
     "citadel_ability_sticky_bomb": ("attachment", "FuseTime", "Radius"),
     "citadel_ability_static_charge": ("charge on carrier", "ShockDelay", "ShockRadius"),
@@ -102,12 +110,13 @@ def rules(path=Path(__file__).with_suffix(".tsv")):
 
 
 def responses(phase, row):
-    if threats.prediction(row) != MODELS.get(phase, "Unsupported"):
+    expected, model = DEADLINES.get(row["id"], (phase, MODELS.get(phase, "Unsupported")))
+    if expected != phase or threats.prediction(row) != model:
         raise ValueError(f"Decision disagrees with the predictor for {row['id']}")
     actions = []
-    if phase in ("direct", "blast", "stake"):
+    if phase in ("direct", "blast", "stake") or (row["id"] in DEADLINES and model != "Venom"):
         actions.append("dash")
-    if phase in MODELS and not (row["through"] or row["ignores"]):
+    if model != "Unsupported" and not (row["through"] or row["ignores"]):
         actions.append("guard")
         if row["id"] in SPELLS:
             actions.append("Counterspell")
@@ -202,7 +211,7 @@ def review(kit, data, lookups):
 def report(rows, profiles, cut):
     counts = Counter(a for r in rows for a in r["actions"])
     groups = Counter(r["phase"] for r in rows)
-    modeled = sum(r["phase"] in MODELS for r in rows)
+    modeled = sum(r["phase"] in MODELS or r["id"] in DEADLINES for r in rows)
     lines = ["# Hero dodge review", "",
              f"{sum(len(p['heroes']) for p in profiles)} heroes and {len(rows)} kit entries including alternate forms. "
              f"{modeled} have an incoming attack predictor. {counts['dash']} allow a dash, {counts['guard']} a hero "
@@ -212,7 +221,8 @@ def report(rows, profiles, cut):
              "", "## Movement by defending hero", "",
              "The stationary open-ground example uses a 16 unit body, 8 units of spare room and two startup ticks at "
              "64 Hz. Times give the earliest ideal straight exit from the center at base radius. The shorter dash "
-             f"column applies the planner's {cut:g}% ground reduction bound. Terrain, movement restrictions, "
+             f"column illustrates the {cut:g}% fallback for unknown or overlapping reductions. The planner uses "
+             "full distance without a slow and a source-specific bound for one possible slow. Terrain, movement restrictions, "
              "turns and observation age can remove an exit. Air travel is shown separately.", "",
              "| Ground | Air | Shorter ground | Heroes |", "|---|---|---|---|"]
     for p in profiles:

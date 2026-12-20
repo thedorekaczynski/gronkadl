@@ -214,6 +214,12 @@ float place(const List& d, const Line* l, int n, const Pass& p, const Picks& pic
                 case T::Prediction::Pulse: kind = "Caster area"; break;
                 case T::Prediction::ArmedBlast: kind = "First explosion"; break;
                 case T::Prediction::Stake: kind = "Capture area"; break;
+                case T::Prediction::Sticky:
+                case T::Prediction::Charge: kind = "Attached blast"; break;
+                case T::Prediction::Venom: kind = "Venom expiry"; break;
+                case T::Prediction::Combustion: kind = "Moving blast"; break;
+                case T::Prediction::Daggers: kind = "Ground blast"; break;
+                case T::Prediction::Escape: kind = "Escape mark"; break;
                 default: break;
                 }
                 ui::area_tooltip(box, "%s  /  %s  /  %s", name_of(t), kind, answered ? "Selected" : "Off");

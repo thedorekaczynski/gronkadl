@@ -23,7 +23,8 @@
 //                  caster's aim: locked its lock time after it goes off, and
 //                  can lock again until the channel ends. A full lock isn't
 //                  lost to invulnerability, so it has to be up before then.
-//   Ground         the point isn't read: never reported.
+//   Timed          attached modifiers, escape marks and pending explosions
+//                  require live deadlines and centers (combat/timed).
 // Ability bullets the server says were fired (game/fired, GE_FireBullets)
 // are judged from the message: its origin, direction, speed, radius and
 // range, aged from when it arrived. A cast whose bullet a message covers
@@ -154,6 +155,7 @@ bool touches(V3 p, float radius, V3 feet, const incoming::Body& b);
 // Game thread: every enemy ability that will land on the local player, the
 // soonest first. `casts` (may be null) gets how many enemy casts were under
 // way. 0 when none.
-int scan(const game::World& w, Danger* out, int max, int* casts = nullptr);
+int scan(const game::World& w, Danger* out, int max, int* casts = nullptr, int command_tick = -1);
+float radius_of(uint32_t owner, const game::threats::Threat& t);
 
 } // namespace gk::combat::threats

@@ -134,10 +134,17 @@ void counterspell(game::Command& c) {
     game::modifiers::DelayedStun timers[16];
     const int n = game::modifiers::delayed_stuns(me.entity, timers, 16);
     const auto anvil = knockdown(me.pawn, timers, n, clock, tick);
-    const auto scan = hosted ? dodge::dangers(c, w) : dodge::Scan{};
-    const int pick = spell_pick(scan.d, scan.n, tick, duration.v);
-    const auto* d = pick >= 0 ? &scan.d[pick] : nullptr;
-    if (d && dodge::ledger().taken(*d, dodge::kBySpell, now())) d = nullptr;
+    const auto scan = dodge::dangers(c, w);
+    const combat::threats::Danger* d = nullptr;
+    // Ordered by deadline. A hit already answered by a dash or guard
+    // must not hide the next actionable one.
+    for (int i = 0; i < scan.n; ++i) {
+        const auto& x = scan.d[i];
+        if (!hosted && (!x.threat || !x.threat->timed())) continue;
+        if (spell_pick(&x, 1, tick, duration.v) < 0 || dodge::ledger().taken(x, dodge::kBySpell, now())) continue;
+        d = &x;
+        break;
+    }
     const bool use_anvil = anvil.due(tick, duration.v, g_answered) && (!d || anvil.left <= d->earliest);
     if (!use_anvil && !d) {
         if (n < 0) return spell_status.set("modifier list unavailable");

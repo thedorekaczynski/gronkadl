@@ -31,7 +31,10 @@ enum class Delivery : uint8_t {
 
 // A delivery describes the game data. A prediction additionally needs a
 // specific observable event and a model for the hostile phase of that event.
-enum class Prediction : uint8_t { Unsupported, Direct, TrackedItem, SelectedLift, Pulse, ArmedBlast, Stake };
+enum class Prediction : uint8_t {
+    Unsupported, Direct, TrackedItem, SelectedLift, Pulse, ArmedBlast, Stake,
+    Charge, Sticky, Combustion, Venom, Escape, Daggers
+};
 
 namespace Flag {
 enum : uint8_t {
@@ -87,7 +90,12 @@ struct Threat {
                !has(Flag::UnitPick) && tracking <= 0 && speed > 0 && after <= 0;
     }
     bool placed() const { return prediction == Prediction::ArmedBlast || prediction == Prediction::Stake; }
-    bool dashable() const { return sidesteppable() || placed(); }
+    bool attached() const { return prediction == Prediction::Charge || prediction == Prediction::Sticky; }
+    bool timed() const {
+        return attached() || prediction == Prediction::Combustion || prediction == Prediction::Venom ||
+               prediction == Prediction::Escape || prediction == Prediction::Daggers;
+    }
+    bool dashable() const { return sidesteppable() || placed() || (timed() && prediction != Prediction::Venom); }
     bool predictable() const { return prediction != Prediction::Unsupported; }
     bool does(uint16_t e) const { return (effects & e) != 0; }
     // Whether its hit lands on a hero that is invulnerable when it arrives.
@@ -104,8 +112,9 @@ const char* delivery_name(Delivery d);
 // The effects in plain words ("stun, silence"), into `out`.
 void effect_names(uint16_t effects, char* out, int size);
 // The most any ability or item cuts a victim's ground dash by, percent,
-// every upgrade bought (MOVEMENT_GROUND_DASH_REDUCTION_PERCENT, from the
+// across upgrade levels (MOVEMENT_GROUND_DASH_REDUCTION_PERCENT, from the
 // VData). Most slows shorten the dash this way instead of stopping it.
 float most_dash_cut();
+float dash_cut(uint32_t ability, bool self);
 
 } // namespace gk::game::threats

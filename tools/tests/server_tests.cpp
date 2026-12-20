@@ -155,6 +155,8 @@ GK_TEST(102, "server: handles match on the index and the networked serial") {
     const uint32_t mask = 0x3FF;
     // The server's handle for the local pawn, and the client's for the same one.
     check(server::same_handle(0x56EA8DFAu, 0x00EA8DFAu, mask), "the wider server serial still matches");
+    check(server::network_handle(0x56EA8DFAu, mask) == 0x00EA8DFAu, "ability list keeps the wire serial");
+    check(!server::network_handle(UINT32_MAX, mask) && !server::network_handle(1, 0), "missing ability or serial mask");
     check(!server::same_handle(0x56EA8DFAu, 0x00EA8DFAu, 0), "no mask: nothing matches");
     check(!server::same_handle(0x56EA8DFAu, 0x00EA8DFBu, mask), "another index");
     check(!server::same_handle(0x56EA8DFAu, 0x00EB0DFAu, mask), "another serial in the networked bits");

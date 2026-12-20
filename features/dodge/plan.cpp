@@ -28,7 +28,7 @@ GK_SUBSCRIBE(ev::session_reset, forget, 0);
 Scan dangers(const game::Command& c, const game::World& w) {
     if (g_have && g_number == c.number) return g_scan;
     g_scan = {};
-    g_scan.n = th::scan(w, g_d, kMax, &g_scan.casts);
+    g_scan.n = th::scan(w, g_d, kMax, &g_scan.casts, c.tick);
     g_scan.d = g_d;
     g_number = c.number;
     g_have = true;

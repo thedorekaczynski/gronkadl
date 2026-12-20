@@ -8,6 +8,7 @@
 // and up, LOW_HEALTH_TARGET among them.
 #pragma once
 #include "game/enums.h"
+#include "core/base.h"
 #include <cstdint>
 
 namespace gk::game::modifiers {
@@ -49,6 +50,15 @@ struct DelayedStun {
 // Active delayed stun modifiers on this exact pawn. Multiple can coexist.
 // Returns -1 if the list or a timer can't be read in full.
 int delayed_stuns(uintptr_t entity, DelayedStun* out, int cap);
+
+struct TimedEffect : DelayedStun {
+    uint32_t caster = 0;
+    float radius = 0;
+    V3 mark{};
+};
+// Only hostile-phase modifier classes are eligible. The caller checks teams.
+int timed_effects(uintptr_t entity, TimedEffect* out, int cap);
+float ground_dash_cut(uintptr_t entity, uint32_t pawn);
 
 // Every state that's on, by the game's name, comma-separated, for people
 // reading: "SCOPED, IN_FRIENDLY_BASE" ("#212" when the name isn't known).

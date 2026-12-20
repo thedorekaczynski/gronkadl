@@ -28,8 +28,8 @@ struct Dash {
     float duration = .68f;         // seconds: EGroundDashDuration (0.62 to 0.72 by hero)
     float start = 2 / 64.f;        // seconds from the press until it moves you
     // How much shorter a slow may make it, 0 to 1. A way is then counted at
-    // both lengths and keeps the lesser room: the cut a slow carries isn't
-    // read (game::threats::most_dash_cut bounds it). Air dashes aren't cut.
+    // both lengths and keeps the lesser room. Active sources bound the
+    // loss across upgrade levels. Air dashes aren't cut.
     float cut = 0;
 };
 
@@ -67,6 +67,9 @@ Pick best(const threats::Danger& d, const Me& me, const Dash& dash, float spare)
 // any of them, so dashing out of one never steps into another. `standing`
 // is the least room standing still.
 Pick best(const threats::Danger* const* d, int n, const Me& me, const Dash& dash, float spare, unsigned allowed = 255);
+
+// Drop timed areas a dash cannot clear from a mixed set, in place.
+int reachable(const threats::Danger** d, int n, const Me& me, const Dash& dash, float spare);
 
 // Wait while another decision is possible with the same clearance margin.
 bool commit(const threats::Danger* const* d, int n, const Me& me, const Dash& dash, float spare,

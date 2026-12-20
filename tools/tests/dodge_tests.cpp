@@ -7,6 +7,8 @@
 #include "features/combat/threats.h"
 #include "features/combat/sidestep.h"
 #include "features/combat/sweep.h"
+#include "features/combat/timed.h"
+#include "features/parry/logic.h"
 #include "game/kit.h"
 #include "tools/tests/test.h"
 #include <cmath>
@@ -84,10 +86,13 @@ GK_SIM_TEST(106, "dodge: hostile effects require a prediction for the right phas
     int invalid = 0;
     for (int i = 0; i < count; ++i) {
         const auto& t = all[i];
-        if (t.dashable() && (!t.predictable() || t.has(T::Flag::Movement | T::Flag::UnitPick) ||
-            t.tracking > 0 || t.delivery == T::Delivery::Homing || t.delivery == T::Delivery::Unit)) ++invalid;
+        const bool carrier = t.attached() || t.prediction == T::Prediction::Escape;
+        if (t.dashable() && (!t.predictable() || t.has(T::Flag::Movement) || t.tracking > 0 ||
+            t.delivery == T::Delivery::Homing || (!carrier && (t.has(T::Flag::UnitPick) ||
+            t.delivery == T::Delivery::Unit)))) ++invalid;
         if (t.sidesteppable() && (t.radius > 0 || t.size <= 0 || t.after > 0)) ++invalid;
-        if (t.predictable() && (t.delivery == T::Delivery::None || t.delivery == T::Delivery::Ground)) ++invalid;
+        if (t.predictable() && (t.delivery == T::Delivery::None ||
+            (t.delivery == T::Delivery::Ground && t.prediction != T::Prediction::Daggers))) ++invalid;
     }
     check(count > 100 && !invalid, "each admitted entry has compatible geometry", "%d invalid", invalid);
     for (const char* id : {"ability_blood_bomb", "citadel_ability_hornet_chain"}) {
@@ -99,6 +104,105 @@ GK_SIM_TEST(106, "dodge: hostile effects require a prediction for the right phas
               !th::from_projectile(&t, f, v, d) && !th::from_cast(t, caster(), {.1f, 0}, v, d),
               "neither aim nor carrier contact proves a landing", "%s", id);
     }
+}
+
+GK_SIM_TEST(106, "dodge: six delayed effects require their own event and window") {
+    using namespace combat::timed;
+    constexpr float tick = 1.f / 64;
+    const auto v = victim({});
+    for (const char* id : {"citadel_ability_static_charge", "citadel_ability_sticky_bomb", "ability_viper_venom",
+                           "ability_fire_bomb", "ability_warden_lock_down", "ability_unicorn_luminousstrike"}) {
+        const auto& t = row(id);
+        th::Danger d;
+        th::Caster c = caster();
+        c.picked = v.handle;
+        th::Flying f;
+        f.velocity = {1500, 0, 0};
+        f.target = v.handle;
+        check(t.timed() && t.after > 0 && !th::from_cast(t, c, {.2f, 0}, v, d) &&
+              !th::from_projectile(&t, f, v, d), "no response on cast or delivery", "%s", id);
+        Event e{3, v.handle, 10, 10 - t.after, 10};
+        if (t.prediction == T::Prediction::Daggers) e.carrier = 0;
+        if (t.prediction == T::Prediction::Combustion) e.carrier = e.caster;
+        e.radius = t.radius;
+        auto sees = [&](float now) { return predict(t, e, v, now, tick, 0, d); };
+        check(sees(9.5f) && d.stage == th::Stage::Impact && d.sure && d.source == e.source &&
+              parry::spell_pick(&d, 1, tick, .8f) < 0, "wait for center of protection", "%s", id);
+        check(sees(9.75f) && d.stoppable && d.earliest == .25f && d.latest == .25f &&
+              parry::spell_pick(&d, 1, tick, .8f) == 0, "expiry within protection", "%s", id);
+        d.sure = false;
+        check(parry::spell_pick(&d, 1, tick, .8f) == -1, "no speculative parry", "%s", id);
+        check(!sees(10) && !sees(10 - tick / 2) && !sees(10 - t.after - .1f), "invalid deadlines", "%s", id);
+        e.source = 0;
+        check(!sees(9.9f), "missing source", "%s", id);
+        e.source = 12;
+        if (t.attached() || t.prediction == T::Prediction::Venom) {
+            check(sees(9.9f) && !d.spatial() && d.selected, "no dash against own timer", "%s", id);
+            e.carrier = 4;
+            check(sees(9.9f) == t.attached() && d.area == t.attached(), "bystander policy", "%s", id);
+        }
+        if (t.prediction == T::Prediction::Venom) {
+            e.carrier = v.handle;
+            e.start = 8;
+            check(sees(9.9f) && !t.dashable(), "shortened venom duration");
+            continue;
+        }
+        check(t.dashable() && sees(9.75f) && d.area, "observed area", "%s", id);
+        e.center.x = e.radius + 100;
+        check(!sees(9.75f), "clear area ignored", "%s", id);
+        e.velocity.x = -800;
+        const bool moving = t.attached() || t.prediction == T::Prediction::Combustion;
+        check(sees(9.75f) == moving, "only moving carriers advance", "%s", id);
+        e.center.x = 0;
+        e.radius = NAN;
+        check(!sees(9.75f), "invalid radius", "%s", id);
+    }
+}
+
+GK_SIM_TEST(106, "dodge: Binding Word needs enough travel from the actual mark") {
+    const auto& t = row("ability_warden_lock_down");
+    constexpr float tick = 1.f / 64;
+    combat::timed::Event e{3, 7, 18, 10 - t.after, 10};
+    e.radius = t.radius;
+    th::Danger d;
+    step::Me me{};
+    me.body = victim({}).body;
+    step::Dash dash{393.7f, .68f, 2 * tick, 0};
+    auto hit = [&](V3 velocity = {}) {
+        return combat::timed::predict(t, e, victim(me.feet, velocity), 9.25f, tick, 0, d);
+    };
+    check(hit() && !step::best(d, me, dash, 8).clears, "a single dash cannot clear 20 m");
+    th::Danger other = d;
+    other.threat = &row("ability_unicorn_luminousstrike");
+    other.radius = other.threat->radius;
+    const th::Danger* mixed[] = {&d, &other};
+    check(step::reachable(mixed, 2, me, dash, 8) == 1 && mixed[0] == &other,
+          "an unreachable mark stays available for protection while a second impact can be dashed");
+    me.feet.x = t.radius - dash.distance + 10;
+    check(hit() && step::best(d, me, dash, 8).clears, "escape tests displacement without extra hull radius");
+    check(!hit({600, 0, 0}), "running out in time");
+    me.feet.x = t.radius + 1;
+    check(!hit({-100, 0, 0}), "already escaped even if turning back");
+}
+
+GK_SIM_TEST(106, "dodge: a ground slow only bounds the affected dash") {
+    const auto dagger = row("ability_sleep_dagger").token;
+    check(T::dash_cut(dagger, false) == 45 && T::dash_cut(dagger, true) == 0, "own ability is not an enemy slow");
+    check(T::dash_cut(row("ability_icebeam").token, false) == 18, "smaller reduction uses its own bound");
+    check(T::dash_cut(row("ability_fire_bomb").token, false) == 0, "unrelated modifier has no cut");
+    const auto& t = row("ability_unicorn_luminousstrike");
+    th::Danger d;
+    d.area = true;
+    d.radius = t.radius;
+    d.earliest = d.latest = .64f;
+    step::Me me{};
+    me.body = victim({}).body;
+    step::Dash dash{393.7f, .68f, 2.f / 64, 0};
+    step::Pick p;
+    const th::Danger* one = &d;
+    check(step::commit(&one, 1, me, dash, 8, 1.f / 64, p), "normal dash exits before deadline");
+    dash.cut = T::dash_cut(dagger, false) / 100;
+    check(!step::commit(&one, 1, me, dash, 8, 1.f / 64, p) && !p.clears, "same exit unsafe under slow");
 }
 
 GK_SIM_TEST(106, "dodge: every hero flight needs contact, enough room and a fresh source") {

@@ -27,8 +27,22 @@ class HeroReviewTests(unittest.TestCase):
             dodge.responses("direct", row)
         row.update(id="ability_frank_revive", delivery="None")
         self.assertEqual(dodge.responses("exclude", row), [])
-        row.update(id="citadel_ability_static_charge", delivery="Unit")
-        self.assertEqual(dodge.responses("timer", row), [])
+        for name, (phase, model) in dodge.DEADLINES.items():
+            _, delivery, _, _ = dodge.threats.TIMED[name]
+            row.update(id=name, delivery=delivery, after=3, radius=200)
+            actions = dodge.responses(phase, row)
+            self.assertEqual("dash" in actions, model != "Venom")
+            self.assertIn("guard", actions)
+            self.assertIn("Counterspell", actions)
+            row.update(after=0)
+            self.assertEqual(dodge.threats.prediction(row), "Unsupported")
+
+    def test_slow_bound_includes_base_and_intermediate_tiers(self):
+        data = {"ability": {"m_mapAbilityProperties": {"cut": {
+            "m_eProvidedPropertyType": dodge.threats.DASH_CUT, "m_strValue": "-20"}},
+            "m_vecAbilityUpgrades": [{"m_vecPropertyUpgrades": [
+                {"m_strPropertyName": "cut", "m_strBonus": value}]} for value in ("-10", "80")]}}
+        self.assertEqual(dodge.threats.dash_sources(data), {"ability": 30})
 
     def test_protection_distinct_from_attacks(self):
         self.assertTrue(dodge.GUARDS.keys() <= dodge.rules().keys())

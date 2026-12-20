@@ -145,7 +145,7 @@ set(GK_COMBAT_LOGIC
   features/combat/sure.cpp features/combat/damage.cpp features/abilities/cast_logic.cpp
   features/abilities/marks_logic.cpp features/minimap/logic.cpp features/reload/logic.cpp
   features/combat/incoming.cpp features/parry/logic.cpp features/parry/lunge.cpp features/combat/threats.cpp features/combat/counter.cpp
-  features/combat/sidestep.cpp features/combat/landing.cpp features/combat/guards.cpp features/dodge/gate.cpp features/dodge/outcome_logic.cpp features/combat/history.cpp
+  features/combat/sidestep.cpp features/combat/landing.cpp features/combat/timed.cpp features/combat/guards.cpp features/dodge/gate.cpp features/dodge/outcome_logic.cpp features/combat/history.cpp
   features/combat/backtrack.cpp features/chams/logic.cpp)
 add_executable(gk_tests ${GK_TEST_SOURCES} ${GK_COMBAT_LOGIC} launcher/model.cpp tools/scene.cpp)
 target_link_libraries(gk_tests PRIVATE gk_platform gk_game gk_script)

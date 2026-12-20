@@ -2,6 +2,8 @@
 #include "game/entities.h"
 #include "game/fields.h"
 #include "game/states.h"
+#include "game/threats.h"
+#include <algorithm>
 #include "core/mem.h"
 #include <cmath>
 #include <cstdio>
@@ -72,6 +74,78 @@ int delayed_stuns(uintptr_t entity, DelayedStun* out, int cap) {
         out[n++] = s;
     }
     return n;
+}
+
+// Copy the pointer list once. Filter by source before looking up any class.
+template<class Visit>
+static bool active(uintptr_t entity, Visit visit) {
+    namespace m = f::modifier;
+    int count = 0;
+    uintptr_t data = 0, mods[512];
+    if (!m::subclass.usable() || !m::disabled.usable() || !m::caster.usable() ||
+        !list(entity, count, data) || (count && !mem::read(data, mods, count * sizeof(uintptr_t)))) return false;
+    for (int i = 0; i < count; ++i) {
+        const auto p = mods[i];
+        if (!p) continue;
+        uint32_t token = 0;
+        if (p < 0x10000 || !mem::read(p + m::subclass, &token, sizeof token)) return false;
+        if (!token) continue;
+        uint8_t disabled = 0;
+        if (!mem::read(p + m::disabled, &disabled, sizeof disabled)) return false;
+        if (!disabled && !visit(p, token)) return false;
+    }
+    return true;
+}
+
+float ground_dash_cut(uintptr_t entity, uint32_t pawn) {
+    float cut = 0;
+    int sources = 0;
+    const bool ok = active(entity, [&](uintptr_t p, uint32_t token) {
+        if (!threats::dash_cut(token, false) && !threats::dash_cut(token, true)) return true;
+        uint32_t caster = 0;
+        if (!mem::read(p + f::modifier::caster, &caster, sizeof caster) || !caster || caster == UINT32_MAX)
+            return false;
+        const float bound = threats::dash_cut(token, caster == pawn);
+        if (bound > 0 && (caster != pawn || mem::rtti_is(p, "CCitadel_Modifier_MetalSkin"))) {
+            cut = bound;
+            ++sources;
+        }
+        return true;
+    });
+    // Don't assume a stacking rule when several reductions overlap.
+    return ok && sources <= 1 ? cut : threats::most_dash_cut();
+}
+
+int timed_effects(uintptr_t entity, TimedEffect* out, int cap) {
+    namespace m = f::modifier;
+    using P = threats::Prediction;
+    if (!out || cap <= 0 || !m::serial.usable() || !m::applied.usable() || !m::duration.usable()) return -1;
+    static const struct { const threats::Threat* t; const char* name; } types[] = {
+        {threats::by_id("citadel_ability_static_charge"), "CCitadel_Modifier_StaticCharge"},
+        {threats::by_id("citadel_ability_sticky_bomb"), "CCitadel_Modifier_StickyBombAttached"},
+        {threats::by_id("ability_warden_lock_down"), "CCitadel_Modifier_LockDown_Debuff"},
+        {threats::by_id("ability_viper_venom"), "CCitadel_Modifier_Viper_Venom"},
+    };
+    int n = 0;
+    const bool ok = active(entity, [&](uintptr_t p, uint32_t token) {
+        const threats::Threat* t = nullptr;
+        for (const auto& type : types)
+            if (type.t && type.t->token == token && mem::rtti_is(p, type.name)) t = type.t;
+        if (!t || !t->timed()) return true;
+        TimedEffect s;
+        s.ability = token;
+        if (n == cap || !mem::read(p + m::serial, &s.serial, sizeof s.serial) ||
+            !mem::read(p + m::caster, &s.caster, sizeof s.caster) ||
+            !mem::read(p + m::applied, &s.applied, sizeof s.applied) ||
+            !mem::read(p + m::duration, &s.duration, sizeof s.duration)) return false;
+        if (t->prediction == P::Charge && (!m::charge_radius.usable() ||
+            !mem::read(p + m::charge_radius, &s.radius, sizeof s.radius))) return true;
+        if (t->prediction == P::Escape && (!m::escape_target.usable() ||
+            !mem::read(p + m::escape_target, &s.mark, sizeof s.mark))) return true;
+        out[n++] = s;
+        return true;
+    });
+    return ok ? n : -1;
 }
 
 bool barrier(uintptr_t entity, float& out) {

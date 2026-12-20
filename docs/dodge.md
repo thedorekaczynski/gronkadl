@@ -33,6 +33,12 @@ so the relevant question is how much farther the marked hero must move.
 | Pulse | Scorn or Affliction in its delay | Cover the pulse near the caster |
 | Armed blast | Essence Bomb moving and then stationary | Leave the area or cover the first explosion |
 | Stake | Fired bullet with a predicted surface impact | Leave the capture area or cover the initial tether |
+| Seven Static Charge | Charge modifier, carrier and live shock radius | Protect the carrier or move a bystander clear |
+| Bebop Sticky Bomb | Attached bomb and carrier | Protect the carrier or move a bystander clear |
+| Infernus Concussive Combustion | Ignition and detonation times on the caster | Leave the moving blast or protect at detonation |
+| Vyper Lethal Venom | Venom on your hero with a readable expiry | Try protection at expiry only |
+| Warden Binding Word | Debuff on your hero and original escape mark | Finish the remaining distance or protect at expiry |
+| Celeste Radiant Daggers | Paired explosion positions and deadlines | Leave an imminent blast or cover its impact |
 
 Haze's [Smoke Bomb](abilities/haze.md) is stealth and sprint with an
 upgraded self-dispel. It has no attack to dodge. Majestic Leap likewise
@@ -40,6 +46,31 @@ moves its owner. Phantom Strike disarms an enemy, but the listed 0.35 s
 cast delay gives no verified interval between seeing the victim selected
 and the teleport applying its effect. All three stay out of both grids.
 Opening an enabled grid discards obsolete overrides for unsupported attacks.
+
+## Delayed effects
+
+The initial cast, throw or selection cannot trigger these six responses.
+The scan checks each countdown again on every command. It matches the
+enemy caster and ability to the active modifier on the correct pawn.
+Losing the modifier removes that prediction. A dropped Sticky Bomb needs
+a new attachment. Venom can have a shortened countdown. Its expiration
+is a candidate for protection and still needs a damage check in a bot match.
+
+Static Charge and Sticky Bomb both have a base 3.5 s countdown. A nearby
+carrier can move the center. The planner projects the carrier's velocity
+over the last second and includes the age of the position sample. It uses
+the same approach for Infernus after ignition. Celeste's ground points
+are stationary. If the two lists disagree in length the scan skips them.
+Both Infernus and Celeste need a server ability with the matching owner
+and subclass. When the client has no slot handle the scan accepts only
+a unique match in the server pawn's ability list.
+
+Binding Word checks horizontal travel from the original mark. A single
+10 m dash from the center cannot cross the base 20 m boundary. Walk
+toward the edge first. A dash can finish the escape once it has enough
+distance and time. A hero already on course to escape keeps moving.
+An unreachable mark stays available to a guard while the planner checks
+other incoming shots.
 
 ## Leaving an impact area
 
@@ -64,8 +95,12 @@ trace is a point ray using the visibility filter. Terrain, other bodies,
 changes of direction, vertical motion and unseen modifiers can move the
 real boundary. Validate the stop time, trace and radius in a bot match.
 
-The dash planner compares eight directions at full length and the shortest
-length allowed by the worst ground slow in the data. It checks the entire
+The dash planner compares eight directions at full length. For a possible
+ground slow it also tests the shortest length for that source across all
+upgrade levels. An unreadable modifier list or overlapping reductions use
+the largest single reduction in the data as a fallback. The source is an
+estimate because an ability can apply several different modifiers. Air
+dashes use full length. The planner checks the entire
 relative flight for a straight shot and horizontal clearance during the
 impact interval for an area. It reserves eight units beyond the body and
 waits while a two-tick delay still leaves an exit. Before pressing it probes
@@ -87,8 +122,10 @@ hosted elsewhere doesn't, and the client is sent less:
 | Damage on you, with attacker and ability | `k_EUserMsg_Damage` | the same |
 | Your own states | the client | the same |
 | Knockdown countdown | The delayed stun modifier on your hero | The same local modifier, when available |
+| Static Charge, Sticky Bomb, Lethal Venom, Binding Word | Active pawn modifiers | The same modifiers when available |
+| Concussive Combustion, Radiant Daggers | Server ability timers and ground points | No prediction without those fields |
 
-So elsewhere, the dodges answer what is already flying: projectiles, ability
+Elsewhere the scan can use observed countdowns, projectiles, ability
 bullets and tracked items. Casts that land without a projectile (a unit
 target, an area around the caster, a lock-on) aren't seen before they land.
 For Knockdown the initial application starts a visible countdown before
@@ -208,7 +245,7 @@ in this version.
 | Tracked item | Cursed Relic, Disarming Hex, Rusted Barrel, Decay, Focus Lens, Slowing Hex, Spirit Sap | Predict contact after launch. Never dash. |
 | Selected unit | Telekinesis, Knockdown, Phantom Strike | Telekinesis uses the selected victim. Counterspell can time Knockdown from the victim's countdown. Phantom Strike has no verified advance warning. |
 | Lock builds over time | Death Slam, Nox Nostra | Individual lock progress is unknown. Leave both out. |
-| Unit selection with an ambiguous projectile | Vortex Web, Sticky Bomb, Rake, Audience Participation | Exclude from dash until the collision behavior is verified. |
+| Unit selection with an ambiguous projectile | Vortex Web, Rake, Audience Participation | Exclude from dash until the collision behavior is verified. |
 | Target or modifier can bypass invulnerability | Bullet Dance, Vexing Bolt, Eternal Night, Shining Wonder, Hotel Guest | Do not spend a guard on the assumption it stops every effect. |
 
 The grid controls preferences within those limits. A selected icon alone
@@ -267,6 +304,7 @@ The predicted interval must fit with one tick to spare at both ends.
 | Decay, Focus Lens, Slowing Hex, Spirit Sap | Same selected victim and current flight | Initial application versus subsequent ticks |
 | Wraith Telekinesis | Confirmed victim during the delay | Lift and subsequent effects separately |
 | Haze Sleep Dagger, Bebop Grapple Arm | An observed straight shot intersecting the local path | Damage and sleep or displacement separately |
+| [Delayed effects](#delayed-effects) | A confirmed deadline within half the current parry duration and a predicted hit | Check each effect separately, especially the damage from a debuff already applied |
 
 These are candidates for testing. Neither the target flags nor the item
 properties prove a complete block. The [Counterspell reference](https://deadlock.wiki/Counterspell)

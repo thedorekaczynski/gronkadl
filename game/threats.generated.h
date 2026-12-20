@@ -20,7 +20,7 @@ constexpr Threat kThreats[] = {
     {"ability_baba_hexing_brew", 0x7765E1BEu, Delivery::Bullet, uint8_t(Flag::Channelled), 0.f, 1.f, 472.4f, 236.2f, 1e+04f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Silence)},
     {"ability_baba_ultimate_2", 0x11DFBE05u, Delivery::LockOn, uint8_t(Flag::Channelled | Flag::Ultimate), 0.15f, 6.5f, 787.4f, 0.f, 0.f, 0.f, 0.f, 0.7f, 40.f, 0.f, uint16_t(Effect::Hex)},
     {"citadel_ability_uppercut", 0xB82B7E9Bu, Delivery::Around, uint8_t(0), 0.f, 0.f, 236.2f, 551.2f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
-    {"citadel_ability_sticky_bomb", 0x96512C8Eu, Delivery::Projectile, uint8_t(Flag::UnitPick), 0.f, 0.f, 236.2f, 315.f, 1800.f, 50.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
+    {"citadel_ability_sticky_bomb", 0x96512C8Eu, Delivery::Projectile, uint8_t(Flag::UnitPick), 0.f, 0.f, 236.2f, 315.f, 1800.f, 50.f, 0.f, 0.f, 0.f, 3.5f, uint16_t(0), Prediction::Sticky},
     {"citadel_ability_hook", 0x72EC99ADu, Delivery::Projectile, uint8_t(0), 0.1f, 0.f, 1181.f, 0.f, 2850.f, 33.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Restrict | Effect::Slow | Effect::NoMovement), Prediction::Direct},
     {"citadel_ability_bebop_laser_beam", 0xE471FE1Fu, Delivery::Aimed, uint8_t(Flag::Channelled | Flag::Ultimate), 1.f, 11.f, 2756.f, 57.09f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_punkgoat_ult", 0x6DC585D0u, Delivery::Around, uint8_t(Flag::Channelled), 0.f, 0.3f, 157.5f, 315.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.5f, uint16_t(0)},
@@ -33,7 +33,7 @@ constexpr Threat kThreats[] = {
     {"ability_nano_shadow_pulse", 0x7A6FC2E6u, Delivery::Aimed, uint8_t(Flag::Movement | Flag::Channelled | Flag::Ultimate), 0.f, 3.f, 0.f, 295.3f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_unicorn_radiantblast", 0xCD40CBF8u, Delivery::Aimed, uint8_t(0), 0.3f, 0.f, 393.7f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_unicorn_prismaticguard", 0x7445EA05u, Delivery::Projectile, uint8_t(0), 0.f, 0.f, 0.f, 551.2f, 500.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Silence)},
-    {"ability_unicorn_luminousstrike", 0x3C47F84Cu, Delivery::Ground, uint8_t(0), 0.2f, 0.f, 984.2f, 315.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
+    {"ability_unicorn_luminousstrike", 0x3C47F84Cu, Delivery::Ground, uint8_t(0), 0.2f, 0.f, 984.2f, 315.f, 0.f, 0.f, 0.f, 0.f, 0.f, 1.4f, uint16_t(0), Prediction::Daggers},
     {"ability_unicorn_dazzlingorb", 0x9A6C6A66u, Delivery::Bullet, uint8_t(Flag::Channelled | Flag::Ultimate | Flag::Ignores), 0.75f, 9999.f, 0.f, 0.f, 2000.f, 65.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Slow)},
     {"ability_deadpack_chargeblast", 0x9B26D6DDu, Delivery::Homing, uint8_t(0), 0.f, 0.f, 1378.f, 137.8f, 3000.f, 0.01f, 0.2f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_deadpack_rocketeer", 0x718765DAu, Delivery::Ground, uint8_t(Flag::Movement | Flag::Channelled), 0.7f, 5.f, 0.f, 255.9f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
@@ -66,7 +66,7 @@ constexpr Threat kThreats[] = {
     {"ability_incendiary_projectile", 0x1D4A081Fu, Delivery::Homing, uint8_t(0), 0.1f, 0.f, 787.4f, 29.53f, 3500.f, 0.f, 0.5f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_flame_dash", 0xD1A05D70u, Delivery::Around, uint8_t(Flag::Movement), 0.2f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_afterburn", 0x5EF54AE7u, Delivery::None, uint8_t(0), 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
-    {"ability_fire_bomb", 0x4415A995u, Delivery::Around, uint8_t(Flag::Ultimate), 0.f, 0.f, 0.f, 472.4f, 0.f, 0.f, 0.f, 0.f, 0.f, 3.25f, uint16_t(Effect::Stun)},
+    {"ability_fire_bomb", 0x4415A995u, Delivery::Around, uint8_t(Flag::Ultimate), 0.f, 0.f, 0.f, 472.4f, 0.f, 0.f, 0.f, 0.f, 0.f, 3.25f, uint16_t(Effect::Stun), Prediction::Combustion},
     {"citadel_ability_tengu_urn", 0xF50C46F9u, Delivery::Bullet, uint8_t(0), 0.2f, 0.f, 0.f, 236.2f, 1800.f, 1.5f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Immobilize)},
     {"citadel_ability_tangotether", 0x5B46FBDFu, Delivery::None, uint8_t(0), 0.f, 0.f, 629.9f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"citadel_ability_tengu_stone_form", 0xD918AE6Au, Delivery::Aimed, uint8_t(0), 0.25f, 0.f, 0.f, 226.4f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Stun | Effect::Lift)},
@@ -124,7 +124,7 @@ constexpr Threat kThreats[] = {
     {"ability_familiar_helpinghands", 0x1FF6F478u, Delivery::None, uint8_t(Flag::Through), 0.1f, 0.f, 1772.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_familiar_ability01", 0x8ED81BD7u, Delivery::Projectile, uint8_t(Flag::Channelled | Flag::Ultimate), 0.18f, 1.9f, 944.9f, 748.f, 1200.f, 30.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Sleep)},
     {"citadel_ability_lightning_ball", 0x3F7C301Bu, Delivery::Projectile, uint8_t(0), 0.2f, 0.f, 0.f, 167.3f, 1700.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
-    {"citadel_ability_static_charge", 0x400ED943u, Delivery::Unit, uint8_t(0), 0.2f, 0.f, 590.5f, 196.8f, 0.f, 0.f, 0.f, 0.f, 0.f, 3.5f, uint16_t(Effect::Stun)},
+    {"citadel_ability_static_charge", 0x400ED943u, Delivery::Unit, uint8_t(0), 0.2f, 0.f, 590.5f, 196.8f, 0.f, 0.f, 0.f, 0.f, 0.f, 3.5f, uint16_t(Effect::Stun), Prediction::Charge},
     {"ability_power_surge", 0x20236BCDu, Delivery::Around, uint8_t(0), 0.2f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"citadel_ability_storm_cloud", 0x7AE120D0u, Delivery::Around, uint8_t(Flag::Channelled | Flag::Ultimate), 0.f, 7.f, 0.f, 1181.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.25f, uint16_t(0)},
     {"citadel_ability_shiv_dagger", 0x92ACB3FBu, Delivery::Homing, uint8_t(Flag::Channelled), 0.f, 0.2f, 0.f, 0.f, 650.f, 15.f, 1.f, 0.f, 0.f, 0.f, uint16_t(0)},
@@ -171,12 +171,12 @@ constexpr Threat kThreats[] = {
     {"viscous_telepunch", 0x3CD86FEEu, Delivery::Around, uint8_t(0), 0.f, 0.f, 1575.f, 157.5f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"viscous_goo_bowling_ball", 0xFABA954Eu, Delivery::Aimed, uint8_t(Flag::Ultimate), 0.55f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Stun)},
     {"ability_viper_debuffdagger", 0x267DB9C0u, Delivery::Bullet, uint8_t(0), 0.2f, 0.f, 0.f, 0.f, 4200.f, 23.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0), Prediction::Direct},
-    {"ability_viper_venom", 0xCC5E4CE1u, Delivery::Unit, uint8_t(0), 0.f, 0.f, 393.7f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
+    {"ability_viper_venom", 0xCC5E4CE1u, Delivery::Unit, uint8_t(0), 0.f, 0.f, 393.7f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 3.f, uint16_t(0), Prediction::Venom},
     {"ability_viper_snakedash", 0x579D2BEFu, Delivery::None, uint8_t(Flag::Movement), 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_viper_petrifybola", 0x5F0D9A9Fu, Delivery::Bullet, uint8_t(Flag::Ultimate), 0.1f, 0.f, 0.f, 472.4f, 2000.f, 45.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Immobilize)},
     {"ability_warden_crowd_control", 0x9E56D27Du, Delivery::Projectile, uint8_t(0), 0.1f, 0.f, 0.f, 216.5f, 980.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Slow)},
     {"ability_warden_high_alert", 0xA40374BDu, Delivery::None, uint8_t(0), 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
-    {"ability_warden_lock_down", 0x62C27FFEu, Delivery::Unit, uint8_t(0), 0.15f, 0.f, 590.5f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Silence | Effect::Immobilize)},
+    {"ability_warden_lock_down", 0x62C27FFEu, Delivery::Unit, uint8_t(0), 0.15f, 0.f, 590.5f, 787.4f, 0.f, 0.f, 0.f, 0.f, 0.f, 2.8f, uint16_t(Effect::Silence | Effect::Immobilize), Prediction::Escape},
     {"ability_warden_riot_protocol", 0xA11B1CCFu, Delivery::Aimed, uint8_t(Flag::Ultimate), 2.f, 0.f, 0.f, 433.1f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"citadel_ability_card_toss", 0x7730B346u, Delivery::Homing, uint8_t(0), 0.f, 0.f, 1.968e+04f, 157.5f, 1080.f, 15.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"citadel_ability_projectmind", 0xF737FD4Bu, Delivery::None, uint8_t(Flag::Movement), 1.f, 0.f, 984.2f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
@@ -207,8 +207,33 @@ constexpr Threat kThreats[] = {
     {"upgrade_withering_whip", 0xAE2B01FFu, Delivery::Homing, uint8_t(Flag::Item), 0.1f, 0.f, 1260.f, 0.f, 1560.f, 15.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0), Prediction::TrackedItem},
 };
 
-// The most any ability or item cuts a ground dash by, percent, every upgrade bought
-// (ability_sleep_dagger's, MOVEMENT_GROUND_DASH_REDUCTION_PERCENT).
+// Maximum ground dash reduction by source across upgrade levels.
+// (upgrade_eldritch_shot's, MOVEMENT_GROUND_DASH_REDUCTION_PERCENT).
 constexpr float kMostDashCut = 45.f;
+constexpr struct DashSource { uint32_t token; float cut; bool self; } kDashSources[] = {
+    {0xBA17D581u, 25.f, false}, // ability_baba_bench_run
+    {0xEF14AF73u, 25.f, false}, // ability_chessmaster_throwbishop
+    {0x1D738DBDu, 26.f, false}, // ability_fencer_ultimate
+    {0x57C5FE55u, 22.f, false}, // ability_frank_painaura
+    {0xD04073B3u, 26.f, false}, // ability_frank_revive
+    {0x8C220B66u, 18.f, false}, // ability_icebeam
+    {0x014A056Bu, 26.f, false}, // ability_kali_dust_storm
+    {0x610927B1u, 20.f, false}, // ability_ratking_standard_bearer
+    {0xAFBD2C2Cu, 45.f, false}, // ability_sleep_dagger
+    {0x9A6C6A66u, 36.f, false}, // ability_unicorn_dazzlingorb
+    {0xE471FE1Fu, 36.f, false}, // citadel_ability_bebop_laser_beam
+    {0xD0CC3632u, 35.f, false}, // citadel_ability_rocket_barrage
+    {0x41A3901Eu, 18.f, false}, // operative_revelation
+    {0x44AC895Au, 36.f, false}, // upgrade_aoe_root
+    {0x8F83D3CFu, 22.f, false}, // upgrade_colossus
+    {0x6C1B46A6u, 32.f, false}, // upgrade_containment
+    {0xD4AEAD5Du, 45.f, false}, // upgrade_eldritch_shot
+    {0x41B06DA7u, 22.f, false}, // upgrade_magic_slow
+    {0x5230D219u, 20.f, true}, // upgrade_metal_skin
+    {0x177B916Fu, 28.f, false}, // upgrade_slowing_bullets
+    {0x1D6B9ABFu, 12.f, false}, // upgrade_ultimate_burst
+    {0xE1FF08DAu, 28.f, false}, // upgrade_weighted_shots
+    {0x3CD86FEEu, 36.f, false}, // viscous_telepunch
+};
 
 } // namespace gk::game::threats::data

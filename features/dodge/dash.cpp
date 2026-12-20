@@ -31,6 +31,7 @@
 #include "game/enums.h"
 #include "game/fields.h"
 #include "game/los.h"
+#include "game/modifiers.h"
 #include "game/net.h"
 #include "game/properties.h"
 #include "game/roster.h"
@@ -108,7 +109,7 @@ bool duration_stat(uintptr_t pawn, const game::enums::Value& id, float& out) {
 
 // The dash you'd do now: the stat calculator's numbers, else the VData's
 // (10 m over 0.68 s on the ground, 8 m over 0.47 s in the air).
-ss::Dash dash_now(uintptr_t pawn, bool on_ground, bool& live) {
+ss::Dash dash_now(uintptr_t pawn, uint32_t handle, bool on_ground, bool& live) {
     ss::Dash d;
     d.start = kStart;
     float dist = 0, dur = 0;
@@ -117,7 +118,7 @@ ss::Dash dash_now(uintptr_t pawn, bool on_ground, bool& live) {
                duration_stat(pawn, game::stats::ground_dash_duration, dur);
         d.distance = live ? dist : 10 * kMetre;
         d.duration = live ? dur : .68f;
-        d.cut = game::threats::most_dash_cut() / 100.f;
+        d.cut = game::modifiers::ground_dash_cut(pawn, handle) / 100.f;
     } else {
         live = distance_stat(pawn, game::stats::air_dash_distance, dist) &&
                duration_stat(pawn, game::stats::air_dash_duration, dur);
@@ -227,7 +228,7 @@ void on_command(game::Command& c) {
                           taken ? " (or left to an ability)" : "", gs.stamina);
 
     bool live = false;
-    ss::Dash dash_v = dash_now(pawn, ground, live);
+    ss::Dash dash_v = dash_now(pawn, w.local.pawn, ground, live);
     const float tick = game::net::interval();
     if (!(tick > 0 && tick < .1f)) return p_dash.set("dash timing unknown");
     dash_v.start = 2 * tick;
@@ -236,6 +237,10 @@ void on_command(game::Command& c) {
     me.velocity = {w.local.velocity.x, w.local.velocity.y, 0};
     me.yaw = c.yaw;
     me.body = combat::incoming::body_of(w.local);
+    // A mark too far from its edge for one dash must not veto an
+    // independent escape. Leave the unsolved timer available to a guard.
+    n_lines = ss::reachable(lines, n_lines, me, dash_v, kSpare);
+    if (!n_lines) return p_dash.set("no dash exit from the timed area");
     const th::Danger& named = *lines[0];
     char what[160];
     snprintf(what, sizeof what, "%s's %s", hero_name(w, named.attacker), named.kit ? named.kit->name : "projectile");

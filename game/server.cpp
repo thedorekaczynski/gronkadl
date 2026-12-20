@@ -252,6 +252,57 @@ bool projectile_targets(uint32_t projectile, uint32_t victim) {
 
 const char* class_name(uintptr_t e) { return e ? mem::rtti_name(e) : nullptr; }
 
+uint32_t held_ability(uint32_t pawn, uint32_t slot, uint32_t token) {
+    const auto hero = from_handle(pawn);
+    if (!hero || !token || !F::owner.usable() || !F::subclass.usable() ||
+        !mem::rtti_is(hero, "CCitadelPlayerPawn")) return 0;
+    auto matches = [&](uint32_t handle) {
+        const auto e = from_handle(handle);
+        return e && mem::rv<uint32_t>(e + F::subclass) == token &&
+               same_handle(mem::rv<uint32_t>(e + F::owner), pawn, shapes().serial_mask);
+    };
+    if (slot) return matches(slot) ? slot : 0;
+    if (!F::ability_component.usable() || !F::abilities.usable()) return 0;
+    const auto vec = hero + F::ability_component + F::abilities;
+    const int count = mem::rv<int>(vec);
+    const auto data = mem::rv<uintptr_t>(vec + 8);
+    uint32_t all[64], found = 0;
+    if (count <= 0 || count > 64 || !plausible(data) || !mem::read(data, all, count * sizeof(uint32_t))) return 0;
+    for (int i = 0; i < count; ++i) {
+        const auto candidate = network_handle(all[i], shapes().serial_mask);
+        if (!candidate || !matches(candidate)) continue;
+        if (found) return 0;
+        found = candidate;
+    }
+    return found;
+}
+
+bool combustion(uint32_t ability, uint32_t token, float& start, float& end) {
+    const auto e = from_handle(ability);
+    return e && token && F::subclass.usable() && F::fire_start.usable() && F::fire_end.usable() &&
+           F::scaled_time.usable() && mem::rtti_is(e, "CCitadel_Ability_FireBomb") &&
+           mem::rv<uint32_t>(e + F::subclass) == token &&
+           mem::read(e + F::fire_start, &start, sizeof start) &&
+           mem::read(e + F::fire_end + F::scaled_time, &end, sizeof end);
+}
+
+bool daggers(uint32_t ability, uint32_t token, Explosions& out) {
+    out = {};
+    const auto e = from_handle(ability);
+    if (!e || !token || !F::subclass.usable() || !F::dagger_times.usable() || !F::dagger_points.usable() ||
+        !mem::rtti_is(e, "CCitadel_Ability_Unicorn_LuminousStrike") ||
+        mem::rv<uint32_t>(e + F::subclass) != token) return false;
+    const auto times = e + F::dagger_times, points = e + F::dagger_points;
+    const int n = mem::rv<int>(times);
+    if (n <= 0 || n > Explosions::kMax || mem::rv<int>(points) != n) return false;
+    const auto a = mem::rv<uintptr_t>(times + 8), b = mem::rv<uintptr_t>(points + 8);
+    if (!plausible(a) || !plausible(b) || !mem::read(a, out.time, n * sizeof(float)) ||
+        !mem::read(b, out.point, n * sizeof(V3)) || mem::rv<int>(times) != n || mem::rv<int>(points) != n ||
+        mem::rv<uintptr_t>(times + 8) != a || mem::rv<uintptr_t>(points + 8) != b) return false;
+    out.count = n;
+    return true;
+}
+
 uintptr_t vdata(uintptr_t e) {
     if (!e || !F::subclass.usable()) return 0;
     const uintptr_t vd = mem::rv<uintptr_t>(e + L::vdata_after_subclass(F::subclass));

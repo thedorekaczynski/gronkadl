@@ -55,7 +55,9 @@ int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float 
         const bool lift = d.selected && d.stage == combat::threats::Stage::Casting && !strcmp(t->id, "citadel_ability_psychic_lift");
         const bool shot = flying && d.line && d.sure &&
             (!strcmp(t->id, "ability_sleep_dagger") || !strcmp(t->id, "citadel_ability_hook"));
-        if (!(item || lift || shot) || (pick >= 0 && dangers[pick].earliest <= d.earliest)) continue;
+        const bool timed = t->timed() && d.stage == combat::threats::Stage::Impact && d.sure &&
+                           d.source && (d.selected || d.area) && d.latest <= duration * .5f;
+        if (!(item || lift || shot || timed) || (pick >= 0 && dangers[pick].earliest <= d.earliest)) continue;
         pick = i;
     }
     return pick;

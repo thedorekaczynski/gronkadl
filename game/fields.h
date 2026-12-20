@@ -73,6 +73,9 @@ namespace modifier {
 inline Offset serial{"CBaseModifier", "m_nSerialNumber", 0x28};
 inline Offset applied{"CBaseModifier", "m_flLastAppliedTime", 0x2C};
 inline Offset duration{"CBaseModifier", "m_flDuration", 0x34};
+inline Offset caster{"CBaseModifier", "m_hCaster", 0x38};
+inline Offset charge_radius{"CCitadel_Modifier_StaticCharge", "m_flRadius", 0x408};
+inline Offset escape_target{"CCitadel_Modifier_LockDown_Debuff", "m_vEscapeTarget", 0x560};
 inline Offset subclass{"CBaseModifier", "m_nAbilitySubclassID", 0x5C};
 inline Offset disabled{"CBaseModifier", "m_bDisabled", 0x71};
 } // namespace modifier
@@ -356,10 +359,18 @@ inline Offset active_time{"CAbilityMeleeParryVData", "m_flActiveTime", 0x1088};
 namespace server {
 inline constexpr const char* kModule = "server.dll";
 inline Offset subclass{"CBaseEntity", "m_nSubclassID", 0x31C, "server.dll"};
+inline Offset owner{"CBaseEntity", "m_hOwnerEntity", 0x3EC, "server.dll"};
+inline Offset ability_component{"CCitadelPlayerPawn", "m_CCitadelAbilityComponent", 0x10C8, "server.dll"};
+inline Offset abilities{"CCitadelAbilityComponent", "m_vecAbilities", 0x80, "server.dll"};
 inline Offset configurable_target{"CCitadelConfigurableTrackedProjectile", "m_hTarget", 0x974, "server.dll"};
 inline Offset tracking_target{"CCitadelTrackedProjectile", "m_hTarget", 0x974, "server.dll"};
 inline Offset lift_crash{"CCitadel_Ability_PsychicLift", "m_vCrashPosition", 0x1564, "server.dll"};
 inline Offset lift_targets{"CCitadel_Ability_PsychicLift", "m_vecLiftTargets", 0x1578, "server.dll"};
+inline Offset fire_start{"CCitadel_Ability_FireBomb", "m_flStartTime", 0x1998, "server.dll"};
+inline Offset fire_end{"CCitadel_Ability_FireBomb", "m_flDetonateTime", 0x1980, "server.dll"};
+inline Offset scaled_time{"CCitadelAutoScaledTime", "m_flTime", 0x8, "server.dll"};
+inline Offset dagger_times{"CCitadel_Ability_Unicorn_LuminousStrike", "m_vecNextExplosionTime", 0x14C8, "server.dll"};
+inline Offset dagger_points{"CCitadel_Ability_Unicorn_LuminousStrike", "m_vecNextExplosionLocation", 0x14E0, "server.dll"};
 inline Offset rules_paused_ticks{"CGameRules", "m_nTotalPausedTicks", 0xD8, "server.dll"};
 inline Offset rules_pause_start{"CGameRules", "m_nPauseStartTick", 0xDC, "server.dll"};
 inline Offset rules_paused{"CGameRules", "m_bGamePaused", 0xE0, "server.dll"};

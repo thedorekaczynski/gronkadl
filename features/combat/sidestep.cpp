@@ -47,6 +47,12 @@ float room(const threats::Danger& d, const Me& me, const Dash& dash, V3 dir) {
     const bool both = dashing && shortest.distance < dash.distance;
     // Only the start and end of a dash change the relative velocity.
     auto clearance = [&](const Dash& move) {
+        // Binding Word measures the pawn's displacement from its mark.
+        // The pawn's hull is not part of the required distance.
+        if (d.area && d.threat && d.threat->prediction == game::threats::Prediction::Escape) {
+            const V3 offset = d.center - feet_at(me, move, dir, start);
+            return std::hypot(offset.x, offset.y) - d.radius;
+        }
         auto relative = [&](float t) {
             if (d.area) {
                 V3 offset = d.center - feet_at(me, move, dir, t);
@@ -114,6 +120,17 @@ Pick best(const threats::Danger* const* d, int n, const Me& me, const Dash& dash
 Pick best(const threats::Danger& d, const Me& me, const Dash& dash, float spare) {
     const threats::Danger* one = &d;
     return best(&one, 1, me, dash, spare);
+}
+
+int reachable(const threats::Danger** d, int n, const Me& me, const Dash& dash, float spare) {
+    if (n < 2) return n;
+    int kept = 0;
+    for (int i = 0; i < n; ++i) {
+        const auto& x = *d[i];
+        if (x.area && x.threat && x.threat->timed() && !best(x, me, dash, spare).clears) continue;
+        d[kept++] = &x;
+    }
+    return kept;
 }
 
 bool commit(const threats::Danger* const* d, int n, const Me& me, const Dash& dash, float spare,
