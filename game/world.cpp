@@ -1,5 +1,7 @@
 #include "game/world.h"
+#include "game/convars.h"
 #include "game/entities.h"
+#include "game/fall.h"
 #include "game/fields.h"
 #include "game/heroes.h"
 #include "game/items.h"
@@ -252,6 +254,22 @@ void floor_of(Hero& h) {
     }
 }
 
+// The gravity each hero falls by in the air, from its networked vertical
+// speed (game/fall.h). The worker only.
+void fall_of(Hero& h, float sim_time) {
+    struct Seen { uint32_t handle; fall::Watch watch; };
+    static Seen seen[kMaxHeroes * 2];
+    Seen* s = nullptr;
+    for (Seen& k : seen)
+        if (k.handle == h.handle) { s = &k; break; }
+    if (!s)
+        for (Seen& k : seen)
+            if (!k.handle || !ents::from_handle(k.handle)) { s = &k; *s = {h.handle, {}}; break; }
+    if (!s) return;
+    h.gravity_scale = fall::observe(s->watch, h.ground, h.velocity.z, sim_time,
+                                    convars::get_or("sv_gravity", 800.f), h.gravity_scale);
+}
+
 bool read_hero(uint32_t handle, int local_team, Hero& h) {
     const uintptr_t e = ents::from_handle(handle);
     if (!e) return false;
@@ -266,6 +284,7 @@ bool read_hero(uint32_t handle, int local_team, Hero& h) {
     h.gravity_scale = mem::rv<float>(e + f::entity::gravity_scale);
     if (!std::isfinite(h.gravity_scale) || h.gravity_scale < 0 || h.gravity_scale > 10) h.gravity_scale = 1;
     floor_of(h);
+    fall_of(h, mem::rv<float>(e + f::entity::sim_time));
     h.team = mem::rv<uint8_t>(e + f::entity::team);
     h.enemy = local_team && h.team != local_team;
     h.health = mem::rv<int>(e + f::entity::health);
