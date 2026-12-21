@@ -14,6 +14,7 @@
 // The camera is never touched. What the page and overlay show is published
 // through `live` (live.h).
 #include "core/clock.h"
+#include "core/log.h"
 #include "features/abilities/settings.h"
 #include "features/aim/feel.h"
 #include "features/aim/hand.h"
@@ -32,6 +33,7 @@
 #include "game/lagcomp.h"
 #include "game/los.h"
 #include "game/server.h"
+#include "game/states.h"
 #include "game/weapon.h"
 #include "platform/events.h"
 #include "platform/probe.h"
@@ -48,6 +50,15 @@ Hand g_hand;
 ShotChance g_chance;
 HeadshotLimit g_heads;
 Live g_live;
+game::Angles g_view;   // this command's view as the game built it, before any write
+// The target last shot at, and when: it keeps its place a little past the
+// circle (kKeepPast times its radius) for kKeepFor seconds after.
+struct Kept {
+    uint32_t handle = 0;
+    double at = 0;
+} g_kept;
+constexpr float kKeepPast = 1.25f;
+constexpr double kKeepFor = .2;
 struct Last {
     uint32_t number = 0;
     int tick = 0;
@@ -272,15 +283,41 @@ void on_command(game::Command& c) {
 
     const char* gate = "";
     const bool can = combat::can_act(&gate);
-    // Engaged while firing (the attack as the game saw it in this command).
-    const bool active = can && (c.attack() || observe);
+    // Engaged while firing (the attack as the game saw it in this command),
+    // and not while the gun can't fire: reloading or empty, held fire shoots
+    // nothing, so a written aim would only turn the hero.
+    bool loaded = true;
+    if (game::fields::weapon::in_reload.usable() && game::fields::weapon::clip.usable()) {
+        const uintptr_t gun = game::weapon::active(w.local.entity);
+        loaded = !gun || (mem::rv<int>(gun + game::fields::weapon::clip) > 0 &&
+                          !mem::rv<uint8_t>(gun + game::fields::weapon::in_reload));
+    }
+    // Disarmed, the gun doesn't fire either.
+    const bool disarmed = w.local.states.has(game::states::disarmed);
+    if (disarmed) loaded = false;
+    const bool active = can && loaded && (c.attack() || observe);
+    if (can && !loaded && c.attack()) gate = disarmed ? "Disarmed" : "Reloading";
 
     const game::Angles cam{c.pitch, c.yaw};
+    g_view = cam;
     combat::Filter flt = filter();
     combat::apply_clip(flt, w.local, abilities::needles_allies);
     combat::want(flt);
+    // The target just shot at stays a candidate a little past the circle's
+    // edge, so one running along the edge isn't dropped and taken back every
+    // few commands, the aim leaving it and returning each time.
+    const float half = flt.half_fov;
+    const bool keeping = g_kept.handle && now - g_kept.at < kKeepFor;
+    if (keeping) flt.half_fov = std::fmin(180.f, half * kKeepPast);
     combat::Target all[64], t[64];
-    const int n_all = combat::gather(w, c.eye, cam, flt, all, 64);
+    int n_all = combat::gather(w, c.eye, cam, flt, all, 64);
+    flt.half_fov = half;
+    {
+        int kept = 0;
+        for (int k = 0; k < n_all; ++k)
+            if (all[k].off <= half || all[k].handle == g_kept.handle) all[kept++] = all[k];
+        n_all = kept;
+    }
     for (int k = 0; k < n_all; ++k) t[k] = all[k];
     int n = combat::sight::filter(w, t, n_all, flt.point, {visible_only, kWithout});
     combat::backtrack::Shot shots[64]{};
@@ -360,7 +397,7 @@ void on_command(game::Command& c) {
     }
     if (!active) {
         settle(c, now, f);
-        L.state = L.phase[0] ? "Settling back" : can ? "Waiting for a shot" : gate;
+        L.state = L.phase[0] ? "Settling back" : can && loaded ? "Waiting for a shot" : gate;
         return publish();
     }
     if (i < 0) {
@@ -386,28 +423,44 @@ void on_command(game::Command& c) {
         return publish();
     }
     // Every click fires: nothing here holds a shot back. A shot outside
-    // Hit chance goes straight to a point just past the target's box; one
-    // inside it goes onto the target, eased by the profile's hand.
+    // Hit chance goes to a point just past the target's box; one inside it
+    // goes onto the target. The profile's hand eases both.
     const bool hit = aim_for_hit(w, percent);
+    const game::Angles on_target = solve;
     Miss miss;
     if (!hit) {
-        if (!miss.plan(c.eye, tg.lo + shift, tg.hi + shift, bullet_radius, g_chance.side())) {
-            g_hand.reset();
+        if (!miss.plan(c.eye, aim_at, tg.lo + shift, tg.hi + shift, impact, bullet_radius, g_chance.side())) {
+            settle(c, now, f);
             L.locked = false;
             L.state = "No clear side for a miss";
             return publish();
         }
-        solve.yaw = game::wrap180(miss.yaw() - kick.yaw);
-        L.point = c.eye + game::forward({solve.pitch - bias, solve.yaw}) * distance(c.eye, aim_at);
+        const game::Angles past = miss.angles();
+        solve.pitch = past.pitch + bias - kick.pitch;
+        solve.yaw = game::wrap180(past.yaw - kick.yaw);
+        if (solve.pitch < -89 || solve.pitch > 89) {
+            ++L.refusals;
+            L.state = "The miss is outside the game's pitch range";
+            return publish();
+        }
+        L.point = c.eye + miss.direction() * distance(c.eye, aim_at);
     }
     game::Angles out = solve;
-    if (f.smooth && hit) {
-        out = g_hand.toward(cam, solve, tg.handle, now, f);
+    if (f.smooth) {
+        // A miss is the same hand turned aside: it eases out past the box
+        // and back, where a direct write jumped there and the hand then
+        // started over from the crosshair.
+        out = g_hand.toward(cam, on_target, tg.handle, now, f, hit ? game::Angles{} : game::delta(on_target, solve));
         L.phase = g_hand.phase();
-    } else if (!f.smooth) {
+        // Still on the box: this command's shot may be the one that goes out
+        // (which command fires isn't known), so it goes straight past, and
+        // Hit chance stays what it says.
+        if (!hit && !miss.clears(game::forward({out.pitch - bias + kick.pitch, out.yaw + kick.yaw}))) out = solve;
+    } else {
         g_hand.reset();
     }
     if (!write(c, out)) return publish();
+    g_kept = {tg.handle, now};
     // A moved shot: this command and every one until its bullet lands say
     // the tick it was aimed at.
     if (shot.ok) {
@@ -425,6 +478,24 @@ void on_command(game::Command& c) {
     publish();
 }
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat);
+
+// While firing, one line per tenth of a second: the view, what was written,
+// the target and the shooter's camera. Where a shot went, when it went wrong.
+
+void log_shot(game::Command& c) {
+    if (!enabled || !c.attack()) return;
+    const Live& L = g_live;
+    static double next = 0;
+    const double t = gk::now();
+    if (t < next) return;
+    next = t + .1;
+    GK_INFO("[aim] %s: view %.1f %.1f, wrote %s%.1f %.1f; target %s at %.0f %.0f %.0f, lead %.0f ms; camera %.0f "
+            "%.0f %.0f",
+            L.state, g_view.pitch, g_view.yaw, c.wrote ? "" : "nothing, ", c.wrote_pitch, c.wrote_yaw,
+            L.has_point ? L.target : "-", L.point.x, L.point.y, L.point.z, L.lead_time * 1000, c.eye.x, c.eye.y,
+            c.eye.z);
+}
+GK_SUBSCRIBE(game::on_command, log_shot, ev::order::combat + 1);
 
 } // namespace
 } // namespace gk::aim

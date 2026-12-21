@@ -47,7 +47,11 @@ struct Feel {
 class Hand {
 public:
     // A new command's angles: the camera's (`game`) stepped toward `solve`.
-    game::Angles toward(game::Angles game, game::Angles solve, uint32_t target, double now, const Feel& f);
+    // `aside` moves the goal off the target (a deliberate miss) without
+    // counting as the target moving: the hand turns over to it like any
+    // other change of goal, and back when it ends.
+    game::Angles toward(game::Angles game, game::Angles solve, uint32_t target, double now, const Feel& f,
+                        game::Angles aside = {});
     // Corrections stopped (key up, target lost): walk the offset home.
     void release(double now, const Feel& f);
     // One step home. False when there's nothing left to submit: stop writing.

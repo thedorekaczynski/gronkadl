@@ -62,13 +62,17 @@ Angles Hand::noise(double now, bool drift, const Feel& f) const {
     return n;
 }
 
-Angles Hand::toward(Angles game, Angles solve, uint32_t target, double now, const Feel& f) {
+Angles Hand::toward(Angles game, Angles solve, uint32_t target, double now, const Feel& f, Angles aside) {
     rebase(game);
-    settling_ = false;
     // A new press, or the first correction after a pause in them (100 ms,
-    // the motion's own stall): start at the camera.
+    // the motion's own stall): start at the camera. Unless the offset is
+    // still easing home from this same target: it is being written, so the
+    // aim goes on from there rather than jumping back to the crosshair (a
+    // target that slips out of the circle and back in).
+    const bool easing = settling_ && target == target_;
+    settling_ = false;
     const bool paused = engaged_ && solve_at_ >= 0 && now - solve_at_ >= .1;
-    if (!engaged_ || paused) off_ = {};
+    if (!easing && (!engaged_ || paused)) off_ = {};
     if (!engaged_ || paused || target != target_) {
         // A new target mid-burst keeps where the hand is. Either way, drop
         // how fast it was going.
@@ -102,6 +106,8 @@ Angles Hand::toward(Angles game, Angles solve, uint32_t target, double now, cons
         want.pitch *= under_;
         want.yaw *= under_;
     }
+    want.pitch += aside.pitch;
+    want.yaw += aside.yaw;
     const bool near = std::hypot(want.pitch - off_.pitch, want.yaw - off_.yaw) <= f.settle_deg;
     const Angles n = noise(now, near, f);
     const MotionLimits m{f.response_ms, f.speed, f.accel, f.jerk, reaction_, f.settle_deg};

@@ -80,18 +80,66 @@ GK_TEST(62, "aim: hit chance selects deliberate misses") {
 
     aim::Miss miss;
     const V3 eye{40, -20, 10}, half{18, 24, 40}, pad{5, 5, 5};
-    bool clear = true;
-    for (int yaw = -180; yaw <= 180; yaw += 5) {
-        for (int side : {-1, 1}) {
-            const V3 center = eye + game::forward({0, (float)yaw}) * 400;
-            const V3 lo = center - half, hi = center + half;
-            clear &= miss.plan(eye, lo, hi, pad.x, side) && !miss.clear((float)yaw);
-            const float near_edge = miss.yaw() - side * miss.margin() * .5f;
-            clear &= miss.clear(near_edge) && !game::ray_box(eye, game::forward({0, near_edge}), lo - pad, hi + pad);
+    // From level to nearly straight down, all the way round, at near and far
+    // range: the miss clears the padded box (half its margin in, too), and
+    // the turn from the aim stays a near miss.
+    bool clear = true, near = true, both = true;
+    float widest = 0;
+    for (int pitch = -60; pitch <= 85; pitch += 5) {
+        for (int yaw = -180; yaw <= 180; yaw += 15) {
+            for (float range : {120.f, 400.f, 1500.f}) {
+                const V3 center = eye + game::forward({(float)pitch, (float)yaw}) * range;
+                const V3 lo = center - half, hi = center + half;
+                bool sides[2]{};
+                for (int side : {-1, 1}) {
+                    if (!miss.plan(eye, center, lo, hi, center, pad.x, side)) {
+                        clear = false;
+                        continue;
+                    }
+                    const V3 out = miss.direction(), edge = miss.direction(miss.margin() * .5f);
+                    clear &= !game::ray_box(eye, out, lo - pad, hi + pad) &&
+                             !game::ray_box(eye, edge, lo - pad, hi + pad);
+                    const V3 aim = (center - eye) * (1.f / range);
+                    const float turn = std::acos(std::fmin(1.f, dot(aim, out))) * 57.29578f;
+                    // Two box half-widths at that range, padded, and the margin.
+                    const float bound =
+                        std::atan((length(half + pad) + 1) / (range - length(half + pad))) * 57.29578f * 1.25f + .3f;
+                    near &= turn <= bound;
+                    widest = std::fmax(widest, turn / bound);
+                    // Off to the drawn side on the screen.
+                    const float sx = dot(out, miss.right);
+                    sides[side > 0] = side * sx > -1e-4f;
+                }
+                both &= sides[0] && sides[1];
+            }
         }
     }
-    check(clear, "both miss directions clear the projectile-expanded box even at the smoothing tolerance");
-    check(!miss.plan(eye, eye - half, eye + half, 5, 1), "inside the target there is no clear side");
+    check(clear, "the miss clears the projectile-expanded box from every angle, at half its margin too");
+    check(near, "the miss turns no further than the box's own size on screen", "worst %.2f of the bound", widest);
+    check(both, "each drawn side misses to its own side of the screen");
+
+    // Straight down onto a target under the shooter: a yaw-only miss swings
+    // far round; this one stays a few degrees off.
+    {
+        const V3 below = eye + V3{30, 10, -300};
+        check(miss.plan(eye, below, below - half, below + half, below, pad.x, 1), "a target below has a side");
+        V3 aim = below - eye;
+        aim = aim * (1.f / length(aim));
+        const float turn = std::acos(std::fmin(1.f, dot(aim, miss.direction()))) * 57.29578f;
+        check(turn < 12.f && !game::ray_box(eye, miss.direction(), below - half - pad, below + half + pad),
+              "below the shooter the miss stays a few degrees off and clear", "%.1f degrees", turn);
+    }
+
+    // A lead raised for drop keeps its raise: the box moves with the aim.
+    {
+        const V3 meet = eye + V3{800, 0, 0}, raised = meet + V3{0, 0, 60};
+        check(miss.plan(eye, raised, meet - half, meet + half, meet, pad.x, -1), "a raised lead has a side");
+        const V3 at = eye + miss.direction() * 800;
+        check(std::fabs(at.z - raised.z) < 40, "the miss stays at the raised height when level is shortest",
+              "%.0f u", at.z - raised.z);
+    }
+    check(!miss.plan(eye, eye + V3{1, 0, 0} * 2, eye - half, eye + half, eye, 5, 1),
+          "inside the target there is no clear side");
 }
 
 GK_TEST(60, "combat: Healing Needles target teammates for this clip only") {

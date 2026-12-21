@@ -250,4 +250,45 @@ GK_TEST(63, "aim: a new press starts at the crosshair") {
     const Angles c = p.toward({4, 10}, {4, 10}, 7, t + .3, f);
     check(std::fabs(c.pitch - 4) < .01f && std::fabs(c.yaw - 10) < .01f,
           "after a pause it starts at the crosshair, not the angle held from before", "%.2f, %.2f", c.pitch, c.yaw);
+
+    // The same target slips out of the circle and back while the offset is
+    // easing home: the aim goes on from where it is, no jump to the crosshair.
+    Hand e;
+    t = 0;
+    for (int i = 0; i < 64; ++i, t += kTick) e.toward({0, 0}, {0, 10}, 7, t, f);
+    e.release(t, f);
+    for (int i = 0; i < 8; ++i) e.settle({0, 0}, t += kTick, f, a);
+    const float left = e.offset().yaw;
+    const Angles back = e.toward({0, 0}, {0, 10}, 7, t += kTick, f);
+    check(left > 1 && back.yaw >= left - .5f, "the same target back mid-settle goes on from the eased offset",
+          "eased to %.2f, then %.2f", left, back.yaw);
+}
+
+// A deliberate miss is the hand turned aside: it eases out to the miss and
+// back onto the target, each command a step, with no jump either way and no
+// overshoot from the goal's sudden move counted as target speed.
+GK_TEST(63, "aim: a miss eases aside and back") {
+    const Feel f = quiet();
+    Hand h;
+    double t = 0;
+    Angles a;
+    for (int i = 0; i < 64; ++i, t += kTick) a = h.toward({0, 0}, {0, 10}, 7, t, f);
+    float step = 0, out = 0, far = 0;
+    float last = a.yaw;
+    for (int i = 0; i < 16; ++i, t += kTick) {
+        a = h.toward({0, 0}, {0, 10}, 7, t, f, {0, 3});
+        step = std::fmax(step, std::fabs(a.yaw - last));
+        last = a.yaw;
+        out = a.yaw;
+    }
+    for (int i = 0; i < 48; ++i, t += kTick) {
+        a = h.toward({0, 0}, {0, 10}, 7, t, f);
+        step = std::fmax(step, std::fabs(a.yaw - last));
+        far = std::fmin(far, a.yaw - 10);
+        last = a.yaw;
+    }
+    check(out > 12, "the hand went out past the target", "%.2f degrees", out);
+    check(std::fabs(a.yaw - 10) < .1f, "and came back onto it", "%.2f", a.yaw);
+    check(step < 1.5f, "no command jumped", "largest step %.2f degrees", step);
+    check(far > -.5f, "it didn't swing past the target on the way back", "%.2f", far);
 }
