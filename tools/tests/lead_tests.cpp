@@ -240,6 +240,30 @@ GK_SIM_TEST(58, "motion: the game's ground and air steps") {
     check(std::fabs(fell - want) < .01f, "a fall is the game's stepped gravity", "%.3f vs %.3f", fell, want);
     for (int i = 0; i < 64; ++i) game::motion::step(p, r);
     check(p.ground && p.pos.z == 0, "and lands on the floor");
+
+    p = {};
+    p.pos = {0, 0, -50};   // already fallen past the floor it left
+    p.vel = {0, 0, -100};
+    p.floor = 0;
+    game::motion::step(p, r);
+    check(!p.ground && p.pos.z < -50, "one below the floor keeps falling, not lifted onto it", "%.1f", p.pos.z);
+}
+
+GK_SIM_TEST(58, "forecast: a hero falling past the floor it left keeps falling") {
+    game::Hero h;
+    h.origin = {1000, 0, 100};   // walked off a 300 u ledge, 200 u down already
+    h.velocity = {0, 0, -400};
+    h.ground = false;
+    h.has_floor = true;
+    h.floor = 300;               // where it last stood
+    const game::motion::Rules r;
+    combat::Track tr;
+    const V3 chest = h.origin + V3{0, 0, 60};
+    check(combat::forecast(h, chest, .25, r, tr), "forecast");
+    float top = -1e9f;
+    for (int i = 0; i < tr.n; ++i) top = std::fmax(top, tr.p[i].z);
+    check(top <= chest.z + .01f, "never lifted back up to the ledge", "highest %.1f, chest at %.1f", top, chest.z);
+    check(tr.p[tr.n - 1].z < chest.z - 100, "it falls the whole quarter second", "%.1f", tr.p[tr.n - 1].z);
 }
 
 GK_SIM_TEST(58, "forecast: a jumping hero is met in the air") {

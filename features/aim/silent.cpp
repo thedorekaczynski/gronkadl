@@ -121,6 +121,17 @@ bool aim_for_hit(const game::World& w, int percent) {
     return g_chance.hit(percent, gun, shots, HeadshotLimit::system_random);
 }
 
+// The gun's recoil now. The game adds it to the command's angles when the
+// gun fires, after the vertical bias. Zero when unreadable.
+game::Angles recoil(const game::World& w) {
+    if (!game::fields::weapon::recoil.usable()) return {};
+    const uintptr_t gun = game::weapon::active(w.local.entity);
+    float v[3]{};
+    if (!gun || !mem::read(gun + game::fields::weapon::recoil, v, sizeof v)) return {};
+    if (!(std::fabs(v[0]) < 45) || !(std::fabs(v[1]) < 45)) return {};   // NaN too
+    return {v[0], v[1]};
+}
+
 combat::Filter filter() {
     combat::Filter f;
     f.heroes = heroes;
@@ -325,7 +336,7 @@ void on_command(game::Command& c) {
             if (gun.known) L.lead_why = "the bullet can't reach it";
         }
         if (visible_only) {
-            const auto path = w.local.valid ? combat::sight::shot_path(c.eye, w.local.eye, impact, tg.handle)
+            const auto path = w.local.valid ? combat::sight::shot_path(c.eye, w.local.eye, aim_at, impact, tg.handle)
                                             : game::los::Seen::Unknown;
             if (path != game::los::Seen::Visible) {
                 // A settling correction would still steer the player's own shot.
@@ -364,6 +375,10 @@ void on_command(game::Command& c) {
     // The game raises the shot by the gun's vertical aim bias: aim that much lower.
     const bool solved = game::angles_to(c.eye, aim_at, solve);
     solve.pitch += bias;
+    // Taken back out, or a burst on a gun that kicks climbs off the target.
+    const game::Angles kick = recoil(w);
+    solve.pitch -= kick.pitch;
+    solve.yaw = game::wrap180(solve.yaw - kick.yaw);
     if (!solved || solve.pitch < -89 || solve.pitch > 89) {
         // Clamping after solving would be a different ray: a miss.
         ++L.refusals;
@@ -382,7 +397,7 @@ void on_command(game::Command& c) {
             L.state = "No clear side for a miss";
             return publish();
         }
-        solve.yaw = miss.yaw();
+        solve.yaw = game::wrap180(miss.yaw() - kick.yaw);
         L.point = c.eye + game::forward({solve.pitch - bias, solve.yaw}) * distance(c.eye, aim_at);
     }
     game::Angles out = solve;

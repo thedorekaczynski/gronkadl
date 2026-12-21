@@ -65,8 +65,13 @@ Angles Hand::noise(double now, bool drift, const Feel& f) const {
 Angles Hand::toward(Angles game, Angles solve, uint32_t target, double now, const Feel& f) {
     rebase(game);
     settling_ = false;
-    if (!engaged_ || target != target_) {
-        // Keep where the hand is; drop how fast it was going.
+    // A new press, or the first correction after a pause in them (100 ms,
+    // the motion's own stall): start at the camera.
+    const bool paused = engaged_ && solve_at_ >= 0 && now - solve_at_ >= .1;
+    if (!engaged_ || paused) off_ = {};
+    if (!engaged_ || paused || target != target_) {
+        // A new target mid-burst keeps where the hand is. Either way, drop
+        // how fast it was going.
         motion_.reset();
         target_ = target;
         engaged_ = true;

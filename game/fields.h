@@ -140,6 +140,7 @@ inline Offset subclass{"C_BaseEntity", "m_nSubclassID", 0x388};
 inline Offset infos{"CitadelAbilityVData", "m_mapWeaponInfos", 0x180};           // CUtlOrderedMap<symbol, CCitadelWeaponInfo>
 inline Size info_size{"CCitadelWeaponInfo", 0x918};
 inline Offset shot_number{"CCitadel_Ability_PrimaryWeapon", "m_nShotNumber", 0x1858};   // counts the gun's shots
+inline Offset recoil{"CCitadel_Ability_PrimaryWeapon", "m_angRecoilAngles", 0x18A0};    // pitch, yaw: added to each shot
 inline Offset clip{"CCitadel_Ability_PrimaryWeapon", "m_iClip", 0x1830};                // rounds left in the magazine
 inline Offset in_reload{"CCitadel_Ability_PrimaryWeapon", "m_bInReload", 0x185C};
 // The spread, in degrees: the client's spread function scales the current

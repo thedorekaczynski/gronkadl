@@ -7,6 +7,9 @@
 //   - a new engagement draws its own hand: how far the first movement
 //     falls short (undershoot), tremor and drift frequencies and phases, a
 //     reaction time. Deterministic in time from that draw;
+//   - a new press, and the first correction after a pause in them (a
+//     deliberate miss, a refused shot), start at the camera: what is left
+//     of the last turn is where the aim was then, not where it is now;
 //   - a new target mid-burst keeps where the offset IS and drops its speed:
 //     the arm doesn't teleport back to centre, and it doesn't slingshot;
 //   - when the camera turns, the offset is rebased so the absolute aim stays

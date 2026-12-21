@@ -60,8 +60,11 @@ void step(Pawn& p, const Rules& r) {
         air_accelerate(p, r);
         p.vel.z -= r.gravity * p.gravity_scale * r.tick;
     }
+    const float was = p.pos.z;
     p.pos = p.pos + p.vel * r.tick;
-    if (!p.ground && p.pos.z <= p.floor && p.vel.z <= 0) {
+    // It lands on the floor coming down onto it. One already below it (off a
+    // ledge, down stairs) has another floor under it, not known here.
+    if (!p.ground && was >= p.floor && p.pos.z <= p.floor && p.vel.z <= 0) {
         p.pos.z = p.floor;
         p.vel.z = 0;
         p.ground = true;

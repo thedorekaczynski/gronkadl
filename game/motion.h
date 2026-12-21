@@ -34,7 +34,7 @@ struct Pawn {
     float max_speed = 0;            // u/s it runs at (the hero's EMaxMoveSpeed, plus sprint)
     float accel = 4;                // the hero's EMoveAcceleration
     float gravity_scale = 1;        // m_flActualGravityScale
-    float floor = -1e9f;            // the floor's height under it; it lands there
+    float floor = -1e9f;            // the floor's height under it: it lands there from above
 };
 
 // Advances `p` by one tick.

@@ -86,17 +86,37 @@ GK_TEST(86, "combat sight: a camera peek does not clear the shot") {
     const Match m;
     const V3 point{1000, 300, 55}, eye{0, 0, 62};
     using game::los::Seen;
-    check(sight::shot_path(kEye, eye, point, 7) == Seen::Visible, "both origins clear in the open");
+    check(sight::shot_path(kEye, eye, point, point, 7) == Seen::Visible, "both origins clear in the open");
     fake::wall({90, 10, 0}, {110, 45, 75});
     check(game::los::check(7, game::los::Part::Chest, point) == Seen::Visible &&
-              sight::shot_path(kEye, eye, point, 7) == Seen::Hidden, "camera sees over cover but player cannot shoot");
-    check(sight::shot_path(kEye, kEye, {1000, -20, 55}, 7) == Seen::Hidden,
+              sight::shot_path(kEye, eye, point, point, 7) == Seen::Hidden,
+          "camera sees over cover but player cannot shoot");
+    check(sight::shot_path(kEye, kEye, {1000, -20, 55}, {1000, -20, 55}, 7) == Seen::Hidden,
           "lead behind the corner is checked separately from the visible chest");
     fake::wall({90, 10, 80}, {110, 45, 125});
-    check(sight::shot_path(kEye, {0, 110, 62}, point, 7) == Seen::Hidden,
+    check(sight::shot_path(kEye, {0, 110, 62}, point, point, 7) == Seen::Hidden,
           "player side clear but camera now blocked despite cached visibility");
     fake::world.nonsense = true;
-    check(sight::shot_path(kEye, eye, point, 7) == Seen::Unknown, "a bad trace cannot clear a shot");
+    check(sight::shot_path(kEye, eye, point, point, 7) == Seen::Unknown, "a bad trace cannot clear a shot");
+    game::los::reset();
+}
+
+GK_TEST(86, "combat sight: the bullet starts where the game starts it") {
+    const Match m;
+    using game::los::Seen;
+    const V3 point{1000, 300, 55}, eye{100, 40, 70};
+    check(sight::shot_path(kEye, eye, point, point, 7) == Seen::Visible, "nothing near the pawn: clear");
+    const V3 dir = (point - kEye) * (1 / distance(kEye, point));
+    const V3 start = sight::shot_start(kEye, eye, dir, 35);
+    const float along = dot(start - kEye, dir);
+    check(std::fabs(along - 142.4f) < .5f && distance(kEye + dir * along, start) < .01f,
+          "on the camera's ray, past the pawn's eye by the forward offset", "%.1f along", along);
+    // A post at the pawn's shoulder, between its eye and that point: the
+    // camera and the eye both see the chest, but the bullet starts at the post.
+    fake::wall({118, 39, 80}, {122, 42, 100});
+    check(game::los::segment(eye, point, 7) == Seen::Visible && game::los::segment(kEye, point, 7) == Seen::Visible,
+          "both lines to the chest are clear");
+    check(sight::shot_path(kEye, eye, point, point, 7) == Seen::Hidden, "the shot's own start is blocked: no shot");
     game::los::reset();
 }
 

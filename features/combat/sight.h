@@ -48,9 +48,18 @@ bool see(const game::World& w, Target& t, Point chosen, bool allow_head = true);
 int keep_visible(const game::World& w, Target* t, int n, Point chosen);
 
 // Fresh checks after prediction. A third-person camera can look past a
-// corner while the player is behind it. The pawn eye is a second origin,
-// not a measured muzzle attachment.
-game::los::Seen shot_path(V3 camera, V3 player_eye, V3 impact, uint32_t target);
+// corner while the player is behind it. The pawn eye is a second origin.
+// The bullet starts on the shot's ray from the camera (shot_start), pulled
+// back level to whatever stands between the pawn and that point; pulled
+// back, it flies beside the aimed line, so that counts as blocked. `aim`
+// is the point the shot is aimed at, `impact` where it meets the target.
+game::los::Seen shot_path(V3 camera, V3 player_eye, V3 aim, V3 impact, uint32_t target);
+
+// Where the game starts a shot fired from `camera` along the unit `dir` by a
+// pawn whose eye is at `eye`, before anything in the way: on the ray, as far
+// along it as the eye is, plus `forward_offset` (citadel_shoot_forward_offset)
+// scaled the same way. Pure.
+V3 shot_start(V3 camera, V3 eye, V3 dir, float forward_offset);
 
 // The point a shot along `dir` from `eye` reaches on `t`, `distance` along
 // the ray (where it enters the target): visible, hidden, or not known yet.

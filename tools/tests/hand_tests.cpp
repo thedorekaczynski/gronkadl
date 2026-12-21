@@ -225,3 +225,29 @@ GK_TEST(63, "aim: settling back") {
     check(worst < .01f, "the sent aim is the camera plus the offset, every command", "worst %.3f degrees", worst);
     check(std::fabs(turn.offset().yaw) < 10, "the turn isn't absorbed into the offset", "offset %.2f", turn.offset().yaw);
 }
+
+// Letting go and firing again, and a pause in corrections mid-press: the
+// next turn starts at the crosshair, not where the last one was.
+GK_TEST(63, "aim: a new press starts at the crosshair") {
+    const Feel f = quiet();
+    Hand h;
+    double t = 0;
+    for (int i = 0; i < 64; ++i, t += kTick) h.toward({0, 0}, {0, 10}, 7, t, f);
+    check(h.offset().yaw > 9, "the first press turned onto the target", "%.2f degrees", h.offset().yaw);
+    h.release(t, f);
+    Angles a;
+    for (int i = 0; i < 4; ++i) h.settle({0, 0}, t += kTick, f, a);
+    h.settle({0, -20}, t += kTick, f, a);   // the crosshair flicked onto another hero
+    check(h.settling() && h.offset().yaw > 5, "still settling when fire is pressed again", "offset %.2f", h.offset().yaw);
+    const Angles b = h.toward({0, -20}, {0, -20}, 8, t += kTick, f);
+    check(std::fabs(b.yaw + 20) < .01f, "the new press starts at the crosshair, not the last turn's offset", "%.2f", b.yaw);
+
+    // Mid-press, 0.3 s with no correction (shots sent past on purpose) while
+    // you rose and kept the crosshair on the target, now 4 degrees lower.
+    Hand p;
+    t = 0;
+    for (int i = 0; i < 64; ++i, t += kTick) p.toward({0, 0}, {0, 10}, 7, t, f);
+    const Angles c = p.toward({4, 10}, {4, 10}, 7, t + .3, f);
+    check(std::fabs(c.pitch - 4) < .01f && std::fabs(c.yaw - 10) < .01f,
+          "after a pause it starts at the crosshair, not the angle held from before", "%.2f, %.2f", c.pitch, c.yaw);
+}

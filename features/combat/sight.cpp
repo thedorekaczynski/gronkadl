@@ -1,4 +1,5 @@
 #include "features/combat/sight.h"
+#include "game/convars.h"
 #include "game/world.h"
 
 namespace gk::combat::sight {
@@ -61,11 +62,27 @@ int filter(const game::World& w, Target* t, int n, Point chosen, Rule rule, cons
     return k;
 }
 
-Seen shot_path(V3 camera, V3 player_eye, V3 impact, uint32_t target) {
-    const float view = distance(camera, impact), reach = distance(player_eye, impact);
-    if (!(view > 0 && reach > 0) || !std::isfinite(view) || !std::isfinite(reach)) return Seen::Unknown;
+V3 shot_start(V3 camera, V3 eye, V3 dir, float forward_offset) {
+    const V3 to_eye = eye - camera;
+    const float n = length(to_eye);
+    if (!(n > 1e-3f) || !std::isfinite(n)) return camera;
+    return camera + dir * (dot(dir, to_eye) / n * (n + forward_offset));
+}
+
+Seen shot_path(V3 camera, V3 player_eye, V3 aim, V3 impact, uint32_t target) {
+    const float view = distance(camera, impact), reach = distance(player_eye, impact), far = distance(camera, aim);
+    if (!(view > 0 && reach > 0 && far > 0) || !std::isfinite(view) || !std::isfinite(reach) || !std::isfinite(far))
+        return Seen::Unknown;
     const Seen front = game::los::segment(player_eye, impact, target);
     if (front != Seen::Visible || distance(camera, player_eye) == 0) return front;
+    const V3 start = shot_start(camera, player_eye, (aim - camera) * (1 / far),
+                                game::convars::get_or("citadel_shoot_forward_offset", 35));
+    const V3 level{player_eye.x, player_eye.y, start.z};
+    if (distance(level, start) > .5f) {
+        float reached = -1;
+        if (!game::los::fraction(level, start, reached)) return Seen::Unknown;
+        if (reached < .999f) return Seen::Hidden;
+    }
     return game::los::segment(camera, impact, target);
 }
 
