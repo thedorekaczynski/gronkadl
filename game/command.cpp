@@ -356,7 +356,14 @@ bool Command::set_tick(int t) {
 }
 
 bool Command::set_angles(float p, float y) {
-    if (!writable || !angles || !std::isfinite(p) || !std::isfinite(y)) return false;
+    if (!writable || !entry || !base || !angles || !std::isfinite(p) || !std::isfinite(y)) return false;
+    // The game leaves a zero pitch or yaw out of the message by clearing its
+    // has-bit, and a zero vector out entirely: a component written over a
+    // zero would never reach the server. Mark both present first.
+    if (!set_bits32(angles + layout::kAngleHasBits, layout::kAngleHasPitchYaw) ||
+        !set_bits32(base + layout::kBaseHasBits, layout::kBaseHasViewAngles) ||
+        !set_bits32(entry + layout::kCommandMessage + layout::kMessageHasBits, layout::kMessageHasBase))
+        return false;
     y = wrap180(y);
     if (bound_yaw > 180 && y < 0) y += 360;   // the game's [0, 360)
     const float v[2] = {p < -89 ? -89.f : p > 89 ? 89.f : p, y};

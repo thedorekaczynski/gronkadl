@@ -67,6 +67,9 @@ inline constexpr int kButtonWords = 0x18;      // CInButtonStatePB: three uint64
 inline constexpr int kMessageHasBits = 0x10;   // CCitadelUserCmdPB: uint32
 inline constexpr uint32_t kMessageHasBase = 0x1;
 inline constexpr int kBaseHasBits = 0x10;      // CBaseUserCmdPB: uint32
+inline constexpr uint32_t kBaseHasViewAngles = 0x4;
+inline constexpr int kAngleHasBits = 0x10;     // CMsgQAngle: uint32; the game clears a zero component's bit
+inline constexpr uint32_t kAngleHasPitchYaw = 0x3;
 inline constexpr uint32_t kBaseHasForward = 0x40, kBaseHasLeft = 0x80;
 inline constexpr int kBaseSubticks = 0x18;     // CBaseUserCmdPB: repeated CSubtickMoveStep (count +8, elements +0x10)
 inline constexpr int kRepeatedCount = 0x08, kRepeatedElements = 0x10;   // elements[0] is the capacity; entries from [1]
