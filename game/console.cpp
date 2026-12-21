@@ -140,7 +140,7 @@ std::atomic<uintptr_t> g_fn{0};
 std::atomic<void*> g_self{nullptr};
 char g_status[160] = "not searched";
 
-struct Line { std::string text; double at; };   // the line; when it was posted
+struct Line { std::string text; double at; bool server; };   // the line; when it was posted; its target
 std::mutex g_mu;
 std::deque<Line> g_lines;
 int g_sent = 0, g_failed = 0;
@@ -151,15 +151,18 @@ void send(Command&) {
     if (!g_fn.load(std::memory_order_acquire)) return;
     const double t = now();
     std::string line;
+    bool server = false;
     {
         std::lock_guard lock(g_mu);
         while (!g_lines.empty() && t - g_lines.front().at > kStale) g_lines.pop_front();
         if (g_lines.empty()) return;
         line = std::move(g_lines.front().text);
+        server = g_lines.front().server;
         g_lines.pop_front();
     }
-    // Unrestricted, as if typed in the console.
-    if (engine::call_text(g_fn.load(), g_self.load(), 0, line.c_str(), true, 0.0)) ++g_sent;
+    // Unrestricted, as if typed in the console; to the first split-screen
+    // slot, or the server's target.
+    if (engine::call_text(g_fn.load(), g_self.load(), server ? kServerTarget : 0, line.c_str(), true, 0.0)) ++g_sent;
     else {
         ++g_failed;
         GK_WARN("[console] the engine's command queue faulted; the console is off");
@@ -211,11 +214,11 @@ bool one_line(std::string_view line) {
     return std::none_of(line.begin(), line.end(), [](char c) { return (unsigned char)c < 0x20 || c == 0x7F; });
 }
 
-bool post(std::string_view line) {
+bool post(std::string_view line, bool server) {
     if (!g_fn.load(std::memory_order_acquire) || !one_line(line)) return false;
     std::lock_guard lock(g_mu);
     if ((int)g_lines.size() >= kQueue) return false;
-    g_lines.push_back({std::string(line), now()});
+    g_lines.push_back({std::string(line), now(), server});
     return true;
 }
 

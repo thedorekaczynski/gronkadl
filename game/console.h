@@ -45,9 +45,17 @@ Found locate(mem::Module engine2);
 // characters (a newline would end it and start another). Pure.
 bool one_line(std::string_view line);
 
+// The method's command target for the server's own console: it keeps
+// targets 4 and 5 as given and sends any other to the current split-screen
+// slot (engine2's method, read from its code). A line typed in the client
+// console reaches a listen server as the local player's command, so
+// commands only the server's console may run (bot_command) need this.
+inline constexpr int kServerTarget = 4;
+
 // Queues a line for the game's thread. False when the console isn't usable,
-// the line isn't one line, or kQueue lines are already waiting.
-bool post(std::string_view line);
+// the line isn't one line, or kQueue lines are already waiting. `server`:
+// run on the server's console (kServerTarget) instead of the client's.
+bool post(std::string_view line, bool server = false);
 
 // Worker: finds the method once engine2.dll and its interface are there.
 void find();
