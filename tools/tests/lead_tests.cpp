@@ -8,6 +8,7 @@
 #include "features/combat/intercept.h"
 #include "game/ballistics.h"
 #include "game/motion.h"
+#include "tools/tests/fake_los.h"
 #include "tools/tests/test.h"
 #include <cmath>
 #include <cstring>
@@ -448,4 +449,43 @@ GK_SIM_TEST(58, "forecast: release, a change of direction and the age of the las
     }
     log.close();
     check(bool(log), "wrote the motion trace");
+}
+
+// A hero running at a wall stops at it: the forecast doesn't go on through.
+// The fake world's wall stands at x 500..520 for y < 0.
+GK_SIM_TEST(58, "forecast: a hero running at a wall stops there") {
+    namespace fake = gk::test::fake;
+    fake::reset();
+    fake::attach_ready({0, 0, 100});
+    const game::motion::Rules rules;
+    game::Hero h;
+    h.ground = true;
+    h.origin = {400, -100, 0};
+    h.velocity = {300, 0, 0};
+    h.mins = {-16, -16, 0};
+    h.maxs = {16, 16, 80};
+    const V3 chest = h.origin + V3{0, 0, 55};
+    combat::Track tr;
+    check(combat::forecast(h, chest, 1.0, rules, tr), "forecast a second ahead");
+    const float before = tr.p[tr.n - 1].x;
+    check(combat::clip_to_walls(h, tr), "the trace finds the wall");
+    const float after = tr.p[tr.n - 1].x;
+    check(before > 650 && std::fabs(after - 484) < 1.5f, "the hero's face stops at the wall's face",
+          "x %.1f straight on, %.1f stopped (origin at most 484)", before, after);
+    check(std::fabs(tr.p[tr.n - 1].z - chest.z) < .01f && std::fabs(tr.p[tr.n - 1].y - chest.y) < .01f,
+          "height and the sideways place are kept");
+    check(std::fabs(tr.p[1].x - (chest.x + 300 * kTick)) < .5f, "before the wall it runs as before");
+
+    // Running alongside, nothing ahead: unchanged.
+    game::Hero open = h;
+    open.origin = {400, 200, 0};
+    combat::Track tr2;
+    combat::forecast(open, open.origin + V3{0, 0, 55}, 1.0, rules, tr2);
+    check(!combat::clip_to_walls(open, tr2), "no wall ahead: the forecast stands");
+    // Standing still: no trace at all.
+    game::Hero still = h;
+    still.velocity = {};
+    combat::Track tr3;
+    combat::forecast(still, chest, 1.0, rules, tr3);
+    check(!combat::clip_to_walls(still, tr3), "a hero standing still isn't traced");
 }

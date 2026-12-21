@@ -63,6 +63,8 @@ bool lead(const game::World& w, const Target& t, V3 from, const game::ballistics
     if (horizon <= 0) return false;
     static thread_local Track track, shifted;
     if (!forecast(w, t, delay + horizon + rules.tick, rules, track)) return false;
+    // The forecast runs on through walls; a hero stops at one.
+    if (t.kind == Kind::Hero && t.index >= 0 && t.index < w.heroes) clip_to_walls(w.hero[t.index], track);
     const Track* path = &track;
     if (delay > 0) {
         // The path from the moment the projectile leaves.

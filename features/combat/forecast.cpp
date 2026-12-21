@@ -1,5 +1,6 @@
 #include "features/combat/forecast.h"
 #include "game/convars.h"
+#include "game/los.h"
 #include <algorithm>
 #include <cmath>
 
@@ -51,6 +52,43 @@ bool forecast(const game::Hero& h, V3 point, double seconds, const game::motion:
         if (!finite(out.p[i])) { out = {}; return false; }
     }
     out.n = n;
+    return true;
+}
+
+void stop_at_wall(Track& track, V3 dir, float stop) {
+    if (track.n < 2 || !(stop >= 0) || !std::isfinite(stop)) return;
+    const V3 start = track.p[0];
+    for (int i = 1; i < track.n; ++i) {
+        const V3 d = track.p[i] - start;
+        const float along = d.x * dir.x + d.y * dir.y;
+        if (along > stop) {
+            track.p[i].x -= dir.x * (along - stop);
+            track.p[i].y -= dir.y * (along - stop);
+        }
+    }
+}
+
+bool clip_to_walls(const game::Hero& h, Track& track) {
+    if (track.n < 2) return false;
+    const float flat = std::hypot(h.velocity.x, h.velocity.y);
+    if (!(flat > 30)) return false;
+    const V3 dir{h.velocity.x / flat, h.velocity.y / flat, 0};
+    const V3 last = track.p[track.n - 1] - track.p[0];
+    const float reach = last.x * dir.x + last.y * dir.y;
+    if (!(reach > 4)) return false;
+    // Out of its own box: half its widest side along the way it runs, and a
+    // little; at a quarter of its height, above steps and below rails.
+    const float half = std::fmax(std::fabs(dir.x) * (h.maxs.x - h.mins.x), std::fabs(dir.y) * (h.maxs.y - h.mins.y)) *
+                           .5f + 4;
+    const float knee = h.mins.z + (h.maxs.z - h.mins.z) * .25f;
+    if (!(half > 4 && half < 200) || !std::isfinite(knee)) return false;
+    const V3 from = h.origin + dir * half + V3{0, 0, knee};
+    float f = -1;
+    // Two traces left for the shot's own sight checks in this command.
+    if (!game::los::fraction(from, from + dir * reach, f, 2) || !(f >= 0) || f >= 1) return false;
+    // The trace starts 4 u out from the box's face: the face reaches the
+    // wall when the hero has gone the traced part and those 4 u.
+    stop_at_wall(track, dir, reach * f + 4);
     return true;
 }
 
