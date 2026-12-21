@@ -87,7 +87,7 @@ struct Hero {
 // game/roster's kinds: Orb is the air orb, GroundOrb the ground orb, Owl
 // Grey Talon's Guided Owl in flight, Projectile any other ability's entity
 // projectile in flight (read while something asks: roster::want).
-enum class UnitKind : uint8_t { Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile, SoulDrop };
+enum class UnitKind : uint8_t { Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile, SoulDrop, MidBoss };
 
 struct Unit {
     uint32_t handle = 0;
@@ -96,11 +96,15 @@ struct Unit {
     int team = 0;
     int health = 0, max_health = 0;
     bool enemy = false;
-    // Crates and Sinner's Sacrifices only (troopers and orbs are dropped
-    // when dormant or dead): alive is m_lifeState alive with health left;
-    // dormant means out of the network's view, so the rest is as last seen.
+    // Crates, Sinner's Sacrifices and the Mid-Boss only (troopers and orbs
+    // are dropped when dormant or dead): alive is m_lifeState alive with
+    // health left; dormant means out of the network's view, so the rest is
+    // as last seen.
     bool alive = true, dormant = false;
-    int state = -1;                    // a Sinner's Sacrifice's m_iVaultState (values not named by the client); -1 otherwise
+    // A Sinner's Sacrifice's m_iVaultState (values not named by the client);
+    // the Mid-Boss's m_bHasPlayedLowHealthSound (1 once it has roared); -1
+    // otherwise or unreadable.
+    int state = -1;
     int drop_value = -1;               // confirmed pickup value only, independent of player balances
     int souls_per_hit = 0;             // a Sinner's Sacrifice's m_nGoldToGiveOnDamage
     V3 origin{}, mins{}, maxs{};
@@ -197,8 +201,8 @@ const World& for_worker();
 // Tests and the harness: publish a world built elsewhere.
 void publish(const World& w);
 // When `n` units won't fit a snapshot: reorders `u` so its first kMaxUnits
-// are the ones kept, troopers and orbs before crates and Sinner's
-// Sacrifices, and those nearest to `me` first. Pure.
+// are the ones kept: the Mid-Boss always, troopers and orbs before crates
+// and Sinner's Sacrifices, and those nearest to `me` first. Pure.
 void keep_nearest(Unit* u, int n, V3 me);
 } // namespace world
 

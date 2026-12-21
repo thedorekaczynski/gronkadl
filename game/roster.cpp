@@ -33,6 +33,7 @@ bool classify(const char* cls, Kind& kind, uint8_t* variant) {
     else if (!strcmp(cls, "CItemXP")) kind = Kind::Orb;
     else if (!strcmp(cls, "C_Citadel_Pickup_AssignedCurrencies")) kind = Kind::GroundOrb;
     else if (!strcmp(cls, "C_Citadel_Projectile_Guided_Arrow")) kind = Kind::Owl;
+    else if (!strcmp(cls, "C_NPC_MidBoss")) kind = Kind::MidBoss;
     else if (!strncmp(cls, "C_Citadel_BreakableProp", 23)) {
         const char* rest = cls + 23;
         kind = Kind::Crate;

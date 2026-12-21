@@ -268,6 +268,17 @@ inline Offset vault_state{"C_NPC_Neutral_SinnersSacrifice", "m_iVaultState", 0x1
 inline Offset gold_on_damage{"C_NPC_Neutral_SinnersSacrifice", "m_nGoldToGiveOnDamage", 0x1BA4};
 } // namespace sinner
 
+// The Mid-Boss. The server sets m_bHasPlayedLowHealthSound when it plays
+// "MidBoss.LowHealth", its roar, the first time a hit leaves it under the
+// roar threshold (game/midboss.h).
+namespace midboss {
+inline Offset roared{"C_NPC_MidBoss", "m_bHasPlayedLowHealthSound", 0x1B60};
+// Its VData: the roar threshold, and where a soul lead moves it to.
+inline Offset roar_fraction{"CNPC_MidBossVData", "m_flLowHealthSoundHealthFraction", 0xC38};
+inline Offset roar_leading{"CNPC_MidBossVData", "m_flLowHealthSoundHealthFractionLeading", 0xC3C};
+inline Offset roar_trailing{"CNPC_MidBossVData", "m_flLowHealthSoundHealthFractionTrailing", 0xC40};
+} // namespace midboss
+
 // The minimap (game/minimap.h). Each team record keeps a row per entity it
 // tracks on the map; the game's minimap update copies them into its icons.
 namespace team {

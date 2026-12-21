@@ -1448,6 +1448,18 @@ int main(int argc, char** argv) {
             B.click(B.center("Spectator list", 'g')); B.frames(20);
             B.shot("interface-spectators-gear");
             B.key(VK_ESCAPE); B.frames(10);
+            // The Mid-Boss alert's gear ("Play the chime" is never clicked: it plays a sound).
+            B.click(B.center("Mid-Boss alert", 'g')); B.frames(20);
+            B.shot("interface-midboss-gear");
+            B.key(VK_ESCAPE); B.frames(10);
+            // What its two alerts look like on the HUD.
+            ui::show_menu(false); B.frames(20);
+            notice::post(notice::Kind::Warn, "Enemy team is on the Mid-Boss: 96%% health, it roars at 30%%.");
+            notice::post(notice::Kind::Warn, "Mid-Boss at %d%%: it roars at %d%%.", 39, 30);
+            B.frames(40);
+            B.shot("notice-midboss", {1500, 160, 420, 200});
+            B.frames(60 * 9);
+            ui::show_menu(true); B.frames(30);
         }},
         {"scoreboard", [] {
             // Profile buttons are never clicked here: that would open a browser.

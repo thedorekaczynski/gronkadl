@@ -12,7 +12,7 @@
 
 namespace gk::game::roster {
 
-enum class Kind : uint8_t { Hero, Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile, SoulDrop, Count };
+enum class Kind : uint8_t { Hero, Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile, SoulDrop, MidBoss, Count };
 constexpr int kKinds = static_cast<int>(Kind::Count);
 
 // Crate variants, and a Sinner's Sacrifice in a hideout.
@@ -47,6 +47,7 @@ struct Entry {
 //            Sacrifice, the machine that pays souls per hit.
 //   Owl      C_Citadel_Projectile_Guided_Arrow: Grey Talon's Guided Owl
 //            (ability_guided_arrow) in flight.
+//   MidBoss  C_NPC_MidBoss, entity "npc_super_neutral": the Mid-Boss.
 //   Projectile  any other C_CitadelProjectile or class derived from it (by
 //            its RTTI bases, not its name): an ability's entity projectile
 //            in flight, Telekinesis' homing orb, Nox Nostra's bats.
@@ -63,7 +64,8 @@ inline constexpr const char* kClasses[] = {"C_CitadelPlayerPawn",
                                            "C_Citadel_Pickup_SoulBag",
                                            "C_Citadel_BreakableProp",
                                            "C_NPC_Neutral_SinnersSacrifice",
-                                           "C_Citadel_Projectile_Guided_Arrow"};
+                                           "C_Citadel_Projectile_Guided_Arrow",
+                                           "C_NPC_MidBoss"};
 
 // Any thread, every tick it matters: keep finding this kind. A kind nobody
 // asked for in the last second is dropped from discovery.

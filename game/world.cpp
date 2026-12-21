@@ -74,7 +74,9 @@ void keep_nearest(Unit* u, int n, V3 me) {
     auto key = [&](const Unit& x) {
         const bool prop = x.kind == UnitKind::Crate || x.kind == UnitKind::Sinner;
         const float dx = x.origin.x - me.x, dy = x.origin.y - me.y, dz = x.origin.z - me.z;
-        return std::pair<int, float>{prop ? 1 : 0, dx * dx + dy * dy + dz * dz};
+        // The Mid-Boss is one unit watched from anywhere on the map: always kept.
+        const int band = x.kind == UnitKind::MidBoss ? -1 : prop ? 1 : 0;
+        return std::pair<int, float>{band, dx * dx + dy * dy + dz * dz};
     };
     if (n <= kMaxUnits) return;
     std::nth_element(u, u + kMaxUnits, u + n, [&](const Unit& a, const Unit& b) { return key(a) < key(b); });
@@ -331,13 +333,14 @@ bool read_window(uintptr_t e, float clock, Unit& u) {
 uint32_t g_vault_seen = 0;   // bit n: state n seen (0..31)
 int g_vault_odd = -1;        // a value outside 0..31, if any
 
-// A crate or Sinner's Sacrifice. Kept while dormant (where it stands doesn't
-// change), so a map of them stays whole; `dormant` says the rest is as last
-// seen. Gone only when its entity is.
+// A crate, Sinner's Sacrifice or the Mid-Boss. Kept while dormant (where it
+// stands doesn't change), so a map of them stays whole; `dormant` says the
+// rest is as last seen. Gone only when its entity is.
 bool read_prop(const roster::Entry& r, uintptr_t e, uintptr_t node, int local_team, Unit& u) {
     u = {};
     u.handle = r.handle;
-    u.kind = r.kind == roster::Kind::Crate ? UnitKind::Crate : UnitKind::Sinner;
+    u.kind = r.kind == roster::Kind::Crate ? UnitKind::Crate
+           : r.kind == roster::Kind::MidBoss ? UnitKind::MidBoss : UnitKind::Sinner;
     u.variant = r.variant;
     u.dormant = mem::rv<uint8_t>(node + f::node::dormant) != 0;
     u.origin = mem::rv<V3>(node + f::node::abs_origin);
@@ -352,6 +355,8 @@ bool read_prop(const roster::Entry& r, uintptr_t e, uintptr_t node, int local_te
         u.souls_per_hit = mem::rv<int>(e + f::sinner::gold_on_damage);
         if (u.state >= 0 && u.state < 32) g_vault_seen |= 1u << u.state;
         else g_vault_odd = u.state;
+    } else if (u.kind == UnitKind::MidBoss && f::midboss::roared.usable()) {
+        u.state = mem::rv<uint8_t>(e + f::midboss::roared) != 0;
     }
     read_bounds(e, u.mins, u.maxs);
     return true;
@@ -362,7 +367,8 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     if (!e) return false;
     const uintptr_t node = mem::rv<uintptr_t>(e + f::entity::scene_node);
     if (node < 0x10000) return false;
-    if (r.kind == roster::Kind::Crate || r.kind == roster::Kind::Sinner) return read_prop(r, e, node, local_team, u);
+    if (r.kind == roster::Kind::Crate || r.kind == roster::Kind::Sinner || r.kind == roster::Kind::MidBoss)
+        return read_prop(r, e, node, local_team, u);
     if (mem::rv<uint8_t>(node + f::node::dormant)) return false;
     u = {};
     u.handle = r.handle;
