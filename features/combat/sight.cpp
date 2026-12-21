@@ -73,7 +73,12 @@ Seen shot_path(V3 camera, V3 player_eye, V3 aim, V3 impact, uint32_t target) {
     const float view = distance(camera, impact), reach = distance(player_eye, impact), far = distance(camera, aim);
     if (!(view > 0 && reach > 0 && far > 0) || !std::isfinite(view) || !std::isfinite(reach) || !std::isfinite(far))
         return Seen::Unknown;
-    const Seen front = game::los::segment(player_eye, impact, target);
+    // The impact is where the target will be. A trace that stops on its
+    // body where it is now proves the path only when that is the impact's
+    // own spot; one running away from you leaves the impact past its body,
+    // where a wall can stand unseen.
+    constexpr float kNear = 48;
+    const Seen front = game::los::segment(player_eye, impact, target, kNear);
     if (front != Seen::Visible || distance(camera, player_eye) == 0) return front;
     const V3 start = shot_start(camera, player_eye, (aim - camera) * (1 / far),
                                 game::convars::get_or("citadel_shoot_forward_offset", 35));
@@ -83,7 +88,7 @@ Seen shot_path(V3 camera, V3 player_eye, V3 aim, V3 impact, uint32_t target) {
         if (!game::los::fraction(level, start, reached)) return Seen::Unknown;
         if (reached < .999f) return Seen::Hidden;
     }
-    return game::los::segment(camera, impact, target);
+    return game::los::segment(camera, impact, target, kNear);
 }
 
 Seen along(const Target& t, V3 eye, V3 dir, float distance) {

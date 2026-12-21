@@ -232,6 +232,18 @@ GK_TEST(85, "los: walls, targets, the cache and the budget") {
 
     check(los::segment(kEye, {1000, 300, 50}, 7) == los::Seen::Visible, "clear cast trajectory");
     check(los::segment(kEye, {1000, -300, 50}, 8) == los::Seen::Hidden, "cast path behind wall");
+    // Where target 7 will be: 300 u further along the ray past its body, a
+    // wall between. The trace stops on the body as it stands now.
+    {
+        const V3 now{1000, 300, 50}, dir = (now - kEye) * (1.f / length(now - kEye));
+        const V3 later = now + dir * 300, close = now + dir * 20;
+        g_fake.boxes.push_back({kWorldEnt, now + dir * 150 - V3{10, 60, 60}, now + dir * 150 + V3{10, 60, 60}});
+        check(los::segment(kEye, later, 7) == los::Seen::Visible, "without a near limit the body answers for the point");
+        check(los::segment(kEye, later, 7, 48) == los::Seen::Unknown,
+              "a point well past the body, behind a wall: not visible");
+        check(los::segment(kEye, close, 7, 48) == los::Seen::Visible, "a point at the body itself: visible");
+        g_fake.boxes.pop_back();
+    }
     const int calls = g_fake.calls;
     los::begin(kEye, 1, 1.02);
     los::check(7, los::Part::Chest, {1000, 300, 50});

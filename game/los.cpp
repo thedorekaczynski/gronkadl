@@ -255,7 +255,7 @@ bool fraction(V3 from, V3 to, float& out, int reserve) {
     return true;
 }
 
-Seen segment(V3 from, V3 to, uint32_t target) {
+Seen segment(V3 from, V3 to, uint32_t target, float within) {
     if (g_state.load() != State::Ready || !g_began || !on_game_thread() || g_left <= 0 || !g_self || !target)
         return Seen::Unknown;
     const EntityFn ent = g_entity.load();
@@ -264,7 +264,11 @@ Seen segment(V3 from, V3 to, uint32_t target) {
     const trace::Hit h = run_from(from, to);
     if (!h.ran || !(h.fraction >= 0 && h.fraction <= 1)) return Seen::Unknown;
     if (h.start_solid) return Seen::Hidden;
-    return h.entity == pawn || h.fraction == 1 ? Seen::Visible : Seen::Hidden;
+    if (h.fraction == 1) return Seen::Visible;
+    if (h.entity != pawn) return Seen::Hidden;
+    if (within < 0) return Seen::Visible;
+    const V3 at = from + (to - from) * h.fraction;
+    return distance(at, to) <= within ? Seen::Visible : Seen::Unknown;
 }
 
 Probe probe(V3 dir, float range) {

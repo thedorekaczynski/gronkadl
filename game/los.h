@@ -59,7 +59,12 @@ Probe probe(V3 dir, float range);
 // A point trace from an arbitrary origin under the same command budget.
 // Reserve some traces for visibility checks later in the command.
 bool fraction(V3 from, V3 to, float& out, int reserve = 0);
-Seen segment(V3 from, V3 to, uint32_t target);
+// Whether `from` reaches `to` with nothing but `target` in the way. A trace
+// stops at the target's body where it stands now; with `within` set, that
+// counts as reaching `to` only within `within` units of it. A point the
+// target will reach later can sit past its body today, behind a wall the
+// trace never got to: that is Unknown, not Visible.
+Seen segment(V3 from, V3 to, uint32_t target, float within = -1);
 
 // ---- any thread ----
 struct Status {

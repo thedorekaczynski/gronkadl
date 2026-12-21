@@ -57,7 +57,9 @@ const char* blocked(const game::World& w, V3 eye, const Aim& aim, uint32_t targe
                              (float)(delay + aim.flight * std::max(i, 0) / parts), (float)(delay + t)))
                 return "Trooper in the way";
         }
-        const auto seen = game::los::segment(from, to, target);
+        // The last piece ends where the target will be: its body where it is
+        // now proves that piece only near that end (game/los.h).
+        const auto seen = game::los::segment(from, to, target, i == parts - 1 ? 48.f : -1.f);
         if (seen == game::los::Seen::Hidden) return "Path blocked";
         if (seen != game::los::Seen::Visible) return "Path unknown";
         from = to;
