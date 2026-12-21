@@ -1,7 +1,8 @@
 // features/developer/netlog.cpp - what the network tells this client, written
 // to the log while Developer / Combat's Network log is on. Each line starts
 // "[netlog]" and says one of:
-//   - clock: the command's number and client tick, the tick base the client
+//   - clock, each time the timing changes: the command's number and client
+//     tick, the tick base the client
 //     predicts it runs on, the newest command number the server says it ran
 //     (the time between sending a command and seeing it ran is the round
 //     trip), and with the match's server in this process, its tick, its
@@ -40,7 +41,9 @@
 #include "platform/events.h"
 #include "platform/probe.h"
 #include "platform/settings.h"
+#include <climits>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 
@@ -111,11 +114,26 @@ void clock(const game::Command& c, const game::World& w) {
                  game::server::tick(), stb, lerp, game::server::interval());
     }
     const float sim = w.clock;
-    GK_INFO("[netlog] clock: command #%u client tick %d, tick base %d (%+d), sim time %.4f (/tick base %.6f), "
-            "acked #%u (%u behind); round trip %s; %s",
-            c.number, c.tick, tick_base, tick_base - c.tick, sim, tick_base > 0 ? sim / tick_base : 0.f, acked,
-            c.number - acked, rtt, server);
-    p_clock.set("tick base %+d of client tick; acked %u behind; rtt %s", tick_base - c.tick, c.number - acked, rtt);
+    // Logged when the timing changes: the tick base's lead, how far behind
+    // the acks are, or the mean round trip by 30 ms or more. Every other
+    // line carries the clock itself; the probe shows it each second.
+    static int last_lead = INT32_MIN;
+    static uint32_t last_behind = UINT32_MAX;
+    static float last_rtt = -1;
+    const int lead = tick_base - c.tick;
+    const uint32_t behind = c.number - acked;
+    const float mean = g_rtt_n ? g_rtt_sum / g_rtt_n : -1;
+    if (lead != last_lead || behind != last_behind || (mean >= 0) != (last_rtt >= 0) ||
+        std::fabs(mean - last_rtt) >= .03f) {
+        last_lead = lead;
+        last_behind = behind;
+        last_rtt = mean;
+        GK_INFO("[netlog] clock: command #%u client tick %d, tick base %d (%+d), sim time %.4f (/tick base %.6f), "
+                "acked #%u (%u behind); round trip %s; %s",
+                c.number, c.tick, tick_base, lead, sim, tick_base > 0 ? sim / tick_base : 0.f, acked, behind, rtt,
+                server);
+    }
+    p_clock.set("tick base %+d of client tick; acked %u behind; rtt %s", lead, behind, rtt);
     g_rtt_min = 1e9f;
     g_rtt_max = g_rtt_sum = 0;
     g_rtt_n = 0;
@@ -294,6 +312,11 @@ const Watch kWatch[] = {
     {&st::dash_disabled_debuff, "DASH_DISABLED_DEBUFF"},
     {&st::ground_dashing, "GROUND_DASHING"},
     {&st::air_dashing, "AIR_DASHING"},
+    {&st::aim_forward, "AIM_FORWARD"},
+    {&st::aim_forward_pitch, "AIM_FORWARD_WITH_PITCH"},
+    {&st::locked_aim, "LOCKED_AIM_ANGLES"},
+    {&st::flying, "FLYING"},
+    {&st::no_gravity, "DISABLE_GRAVITY"},
 };
 Value unstoppable{st::kPrefix, "UNSTOPPABLE", 28};
 constexpr int kWatchCount = int(sizeof kWatch / sizeof kWatch[0]);

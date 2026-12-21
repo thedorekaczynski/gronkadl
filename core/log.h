@@ -8,8 +8,10 @@
 //  - the file rotates at Limits::file_bytes and Limits::files are kept
 //    (gronkadl.log, gronkadl.1.log, ...): at most 6 MiB with the defaults;
 //  - each call site (its format string) gets a burst of site_burst lines,
-//    then site_rate per second;
-//  - the whole log gets a burst of `burst` lines, then `rate` per second;
+//    then site_rate per second: what stops one runaway line;
+//  - the whole log gets a burst of `burst` lines, then `rate` per second: a
+//    backstop for many sites at once, high enough that a busy fight's
+//    ordinary lines all get through;
 //  - a line identical to the one before it is counted, not written again,
 //    and shows up as "(previous line repeated N more times)".
 // Dropped lines are counted and reported in one line when logging resumes.
@@ -32,8 +34,8 @@ void vwrite(Level level, const char* fmt, va_list va);
 struct Limits {
     uint32_t file_bytes = 2u << 20;   // per file
     int files = 3;                    // the current one and the older ones kept
-    float site_burst = 20, site_rate = 1;
-    float burst = 200, rate = 2;
+    float site_burst = 40, site_rate = 2;
+    float burst = 400, rate = 20;
 };
 // Starts writing to <folder>\gronkadl.log (the folder is created). Appends to
 // what an earlier session left, behind a session header. False if the file

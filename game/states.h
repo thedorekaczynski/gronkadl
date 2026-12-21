@@ -64,6 +64,12 @@ inline Value infinite_stamina{kPrefix, "INFINITE_STAMINA", 172};
 
 // Forms and hero states the assists read.
 inline Value scoped{kPrefix, "SCOPED", 127};                                  // Vindicta's Assassinate
+// Where the game points a shot instead of the command's angles.
+inline Value aim_forward{kPrefix, "AIM_FORWARD", 103};
+inline Value aim_forward_pitch{kPrefix, "AIM_FORWARD_WITH_PITCH", 104};
+inline Value locked_aim{kPrefix, "LOCKED_AIM_ANGLES", 167};
+inline Value flying{kPrefix, "FLYING", 126};
+inline Value no_gravity{kPrefix, "DISABLE_GRAVITY", 3};
 inline Value assassinate_low_health{kPrefix, "ASSASSINATE_LOWHEALTH_TARGET", 206};
 inline Value low_health_target{kPrefix, "LOW_HEALTH_TARGET", 355};
 inline Value werewolf{kPrefix, "WEREWOLF", 272};                              // Silver's Lycan Curse
