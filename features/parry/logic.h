@@ -76,6 +76,23 @@ bool heard_window(double hold, double lunge, double now, float rtt, float delay_
 // nothing. Pure.
 float press_lead(float earliest, float latest, float active, float tick);
 
+// One press per parry. A press restarts a parry that is already up (the
+// server's parry start sets m_flParryStartTime and m_flParryActiveTime
+// anew), and the client sees a press only a round trip after it is sent.
+// So a press is never repeated for the threat it answered (`key`, 0 for
+// none kept), and after a press no other goes out, on any path, until the
+// parry it raised would be over: `active` (m_flParryActiveTime) from when
+// the press can show, `lag` after it is sent. An unread length holds for
+// the longest a parry can be up. Times are core/clock seconds: the game's
+// time can step back between commands. Pure.
+struct PressGate {
+    double at = -1;      // when the last press went out; negative for never
+    float hold = 0;      // seconds after it that no press goes out
+    uint64_t key = 0;    // what it answered; 0 for nothing kept
+    bool open(double now, uint64_t key) const;
+    void pressed(double now, uint64_t key, float active, float lag);
+};
+
 // `now` server time; `tick` seconds a tick; `pressed_at` when we last
 // pressed (server time, negative for never); `retry` seconds after a press
 // with no parry started before pressing again.

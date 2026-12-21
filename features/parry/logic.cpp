@@ -81,6 +81,17 @@ float press_lead(float earliest, float latest, float active, float tick) {
     return std::fmin(std::fmax(2 * tick, room * .5f), std::fmax(2 * tick, std::fmin(.1f, room)));
 }
 
+bool PressGate::open(double now, uint64_t k) const {
+    if (!std::isfinite(now) || (at >= 0 && now - at < hold)) return false;
+    return !(k && k == key);
+}
+
+void PressGate::pressed(double now, uint64_t k, float active, float lag) {
+    at = now;
+    key = k;
+    hold = (active > 0 && active < 5 ? active : 5.f) + (lag >= 0 && lag < 1 ? lag : 1.f);
+}
+
 const char* act_name(Act a) {
     switch (a) {
     case Act::Press: return "press";

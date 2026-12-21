@@ -444,6 +444,45 @@ GK_SIM_TEST(106, "parry: the heavy lunge as the server moves it") {
           "trigger %.3f", v.trigger);
 }
 
+GK_SIM_TEST(106, "parry: one press per heavy, none while its parry would be up") {
+    // A heavy heard by its charge and then its lunge, a command every tick,
+    // and our parry not seen up: the client shows a press only a round trip
+    // after it is sent, and a second press would restart the parry.
+    const float tick = 1.f / 64, rtt = .11f, active = .75f, lag = std::fmax(.12f, rtt + 4 * tick);
+    const parry::Own own{true, 0, active, 0};
+    parry::PressGate gate;
+    int asked = 0, pressed = 0;
+    for (int k = 0; k < 96; ++k) {
+        const double t = 10.0 + k * tick;
+        float e = 0, l = 0;
+        if (!parry::heard_window(10.0, t >= 10.36 ? 10.36 : 0, t, rtt, .16f, e, l)) continue;
+        if (e > parry::press_lead(e, l, active, tick)) continue;
+        combat::incoming::Danger d{};
+        d.from = combat::incoming::From::Heard;
+        d.parryable = true;
+        d.earliest = std::fmax(0.f, e);
+        d.latest = l;
+        if (parry::decide(&d, 1, own, 100.f + k * tick, tick, -1, .12f).act != Act::Press) continue;
+        ++asked;
+        if (!gate.open(t, 1)) continue;
+        gate.pressed(t, 1, active, lag);
+        ++pressed;
+    }
+    check(asked > 1, "the decision alone asks again while the parry isn't seen", "%d", asked);
+    check(pressed == 1, "one press for one heavy", "%d presses", pressed);
+
+    const double at = gate.at;
+    check(!gate.open(at + .3, 2), "another heavy while the parry would be up: no press");
+    check(!gate.open(at + active + lag - tick, 2), "nor just before it would be over");
+    check(gate.open(at + active + lag + tick, 2), "once it would be over: a new press");
+    check(!gate.open(at + 10, 1), "the heavy already answered: never again");
+    check(!gate.open(at - tick, 2), "a clock behind the press keeps it held");
+    parry::PressGate unread;
+    unread.pressed(at, 0, NAN, lag);
+    check(!unread.open(at + 2, 0) && unread.open(at + 6, 0), "an unread parry length holds for the longest it lasts");
+    check(parry::PressGate{}.open(at, 0) && !parry::PressGate{}.open(NAN, 0), "never pressed: open, on a real clock");
+}
+
 GK_SIM_TEST(106, "parry: the press leads the soonest hit by half the parry's spare room") {
     const float tick = 1.f / 64;
     // Adjacent: caught at once, dealt by the lunge's end plus the delay

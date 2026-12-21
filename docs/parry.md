@@ -118,8 +118,13 @@ Each command, on the game thread (`features/parry`):
 3. Decide (`features/parry/logic`): press when the parry, up from the next
    tick for 0.75 s, is up when the hit is queued; wait while that's further
    off than the parry lasts; nothing when ours is up, on cooldown, or the
-   attack can't be parried. A press that starts no parry within 0.12 s is
-   pressed again.
+   attack can't be parried.
+4. Press once. A press while the parry is up starts it again (the parry's
+   start sets `m_flParryStartTime` and `m_flParryActiveTime` anew), and the
+   client sees a press only a round trip after it is sent. So a heavy heard
+   by its sounds is pressed for once, and after any press, Counterspell's
+   included, no other goes out until its parry would be over: its active
+   time plus a round trip and four ticks (at least 0.12 s).
 
 Every value above that a game update can change is found by name (schema
 fields, enumerators, the convar) or by the shape of the code that uses it

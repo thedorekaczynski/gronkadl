@@ -9,8 +9,9 @@
 // sounds instead (heard.h): the charge, then the lunge 0.35 s later, and
 // the parry goes up just before the lunge. A light melee makes no sound
 // before it hits, so it isn't parried there.
-// Our own parry is read from the client, in the server's time. A press
-// that starts no parry within kRetry is pressed again.
+// Our own parry is read from the client, in the server's time. One press
+// per parry: a second press restarts the parry, so after a press no other
+// goes out, on any path, until its parry would be over (logic.h, PressGate).
 #include "core/clock.h"
 #include "core/log.h"
 #include "features/combat/incoming.h"
@@ -48,10 +49,11 @@ namespace inc = combat::incoming;
 // The button the game's parry key sends (+in_ability_held).
 game::enums::Value held_key{"IN_", "ABILITY_HELD", 1ll << 42};
 
-constexpr float kRetry = .12f;   // seconds before a press that started no parry is pressed again
+constexpr float kRetry = .12f;   // the least time a press takes to show
 constexpr int kMaxDangers = 8;
 
 float g_pressed_at = -1;
+PressGate g_gate;   // the last press on any path, Counterspell included
 int g_presses = 0, g_parries = 0;
 float g_last_start = 0;
 
@@ -72,6 +74,7 @@ Knockdown g_answered;
 void reset_spell(const char*) {
     g_answered = {};
     g_pressed_at = -1;
+    g_gate = {};
 }
 GK_SUBSCRIBE(ev::session_reset, reset_spell, 0);
 
@@ -87,9 +90,17 @@ void counterspell(game::Command& c) {
     if (c.defended) return spell_status.set("already defending");
     const auto& w = game::world::for_command();
     const auto& me = w.local;
-    if (!w.in_match || !me.valid || !me.entity || me.health <= 0 || now() - w.time > .1 ||
-        !me.pawn || game::ents::from_handle(me.pawn) != me.entity || (c.pawn && c.pawn != me.pawn))
+    if (!w.in_match || !me.valid || !me.entity || me.health <= 0)
         return spell_status.set("waiting for your hero");
+    if (const double age = now() - w.time; !(age <= .1))
+        return spell_status.set("waiting for your hero: the world is %.0f ms old", age * 1000);
+    if (!me.pawn || game::ents::from_handle(me.pawn) != me.entity)
+        return spell_status.set("waiting for your hero: pawn 0x%X doesn't resolve to it", me.pawn);
+    // The command names its pawn as the network does: the index in the low
+    // 14 bits and the serial above them. An entity's own handle keeps a
+    // 15-bit index, so the same serial sits one bit higher.
+    if (c.pawn && ((c.pawn & 0x3FFF) != (me.pawn & 0x7FFF) || c.pawn >> 14 != me.pawn >> 15))
+        return spell_status.set("waiting for your hero: the command moves pawn 0x%X, yours is 0x%X", c.pawn, me.pawn);
     static const auto* item = game::items::by_name("upgrade_counterspell");
     if (!item || !F::weapon::subclass.usable() || !F::ability::cooling.usable() || !F::ability::cooldown_end.usable())
         return spell_status.set("item data unavailable");
@@ -160,8 +171,11 @@ void counterspell(game::Command& c) {
         return spell_status.set("inside parry window");
     }
     if (state != SpellState::Ready) return spell_status.set("parry unavailable");
-    if (clock >= g_pressed_at && clock - g_pressed_at < kRetry) return;
+    const double t = now();
+    if (!g_gate.open(t, 0)) return spell_status.set("pressed %.2f s ago, its parry not over yet", t - g_gate.at);
     if (!c.press_key((uint64_t)held_key.wide())) return spell_status.set("press failed");
+    g_gate.pressed(t, 0, std::fmax(own.active, duration.v),
+                   std::fmax(kRetry, (hosted ? 0.f : net.round_trip()) + 4 * tick));
     g_pressed_at = clock;
     c.defended = true;
     ++g_presses;
@@ -260,35 +274,33 @@ void heard_path(game::Command& c, const game::World& w) {
     if (best.earliest > lead)
         return say("heard %s's heavy: watching, pressing in %.2f s", who->name, best.earliest - lead);
     best.earliest = std::fmax(0.f, best.earliest);
-    // One press per heavy: the game's time can step back between commands,
-    // so a press is remembered by the sound it answered, on the wall clock.
-    static int pressed_for = -1;
-    static double pressed_hold = 0, pressed_wall = 0;
+    // One press per heavy, known by its attacker and its charge sound: a
+    // second press would restart the parry (logic.h, PressGate).
     const int key = game::hits::index_of(best.attacker);
     double hold_key = 0;
     for (int i = 0; i < n; ++i)
         if (heard_now[i].entity == key) hold_key = heard_now[i].hold > 0 ? heard_now[i].hold : heard_now[i].lunge;
-    const bool parry_up = own.known && own.start > 0 && own.start <= now_s && own.start + own.active > now_s;
-    // A parry shows only a round trip after its press.
-    const double wait = std::fmax(kRetry, rtt + 4 * tick);
-    if (pressed_for == key && pressed_hold == hold_key && (parry_up || t - pressed_wall < wait))
-        return say("pressed for %s's heavy; %d pressed, %d parries started", who->name, g_presses, g_parries);
+    const uint64_t heavy = (uint64_t)(uint32_t)(key + 1) << 40 ^ (uint64_t)(hold_key * 1000);
+    if (!g_gate.open(t, heavy))
+        return say("pressed for %s's heavy %.2f s ago; %d pressed, %d parries started", who->name, t - g_gate.at,
+                   g_presses, g_parries);
     const Decision d = decide(&best, 1, own, now_s, tick, -1, kRetry);
     if (d.act != Act::Press)
         return say("heard %s heavy: %s; %d pressed, %d parries started", who->name, act_name(d.act), g_presses,
                    g_parries);
     if (!c.press_key((uint64_t)held_key.wide())) return say("the press didn't write");
     g_pressed_at = now_s;
-    pressed_for = key;
-    pressed_hold = hold_key;
-    pressed_wall = t;
+    // A parry shows only a round trip after its press.
+    g_gate.pressed(t, heavy, own.active, std::fmax(kRetry, rtt + 4 * tick));
     c.defended = true;
     ++g_presses;
     g_next_probe = 0;
     GK_INFO("[parry] pressed from sounds: %s heavy, %.1f m%s, can reach you in %.3f s, lunge ends in %.3f s, %s on "
-            "its heading (closest %.0f u), round trip %.0f ms", who->name,
+            "its heading (closest %.0f u), round trip %.0f ms; your parry read: start %.3f, %.2f s, now %.3f, %d "
+            "paused ticks", who->name,
             distance(who->origin, w.local.origin) / 39.37f, best_travel > 1 ? " (more travel)" : "", best.earliest,
-            best_v.end, best_v.likely ? "catches you" : "misses", best_v.closest, rtt * 1000);
+            best_v.end, best_v.likely ? "catches you" : "misses", best_v.closest, rtt * 1000, own.start, own.active,
+            now_s, pause.total_ticks);
     say("pressed for %s's heavy, landing by %.3f s", who->name, best.latest);
 }
 
@@ -340,8 +352,13 @@ void on_command(game::Command& c) {
     if (d.act != Act::Press)
         return say("%s; %d melee read, %d coming; %d pressed, %d parries started", act_name(d.act), seen, n, g_presses,
                    g_parries);
+    const double t = now();
+    if (!g_gate.open(t, 0))
+        return say("pressed %.2f s ago, its parry not over yet; %d pressed, %d parries started", t - g_gate.at,
+                   g_presses, g_parries);
     if (!c.press_key((uint64_t)held_key.wide())) return say("the press didn't write");
     g_pressed_at = now_s;
+    g_gate.pressed(t, 0, own.active, std::fmax(kRetry, 4 * tick));
     c.defended = true;
     ++g_presses;
     g_next_probe = 0;
