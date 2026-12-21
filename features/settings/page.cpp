@@ -83,18 +83,19 @@ void profiles() {
 // Every key in use, in one place: switches with a key, the key settings, and
 // the keys given to scripts' settings and buttons.
 void bind_list() {
-    ui::card("Switches");
+    ui::card("Settings");
     // A copy: a row that removes its bind changes the table.
-    std::vector<cfg::Bool*> targets;
+    std::vector<cfg::Var*> targets;
     for (const binds::Bind& b : binds::all()) targets.push_back(b.target);
     if (targets.empty())
-        ui::note("Right-click any switch to give it a key: Hold keeps it on while the key is down, Toggle flips it on each press.");
-    for (cfg::Bool* t : targets) {
+        ui::note("Right-click a switch, slider or choice to give it a key. A switch is on while the key is down (Hold) "
+                 "or flips on each press (Toggle); a slider or choice takes the value you give the key.");
+    for (cfg::Var* t : targets) {
         ui::push_id(t->path());
         ui::bind_row(*t, ui::Icon::keyboard);
         ui::pop_id();
     }
-    if (!targets.empty() && ui::button("Remove every switch's key", ui::Style::Danger, nullptr, ui::Icon::trash))
+    if (!targets.empty() && ui::button("Remove every setting's key", ui::Style::Danger, nullptr, ui::Icon::trash))
         binds::clear();
 
     ui::card("Keys");

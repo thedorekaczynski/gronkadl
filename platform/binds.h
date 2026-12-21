@@ -1,5 +1,7 @@
-// platform/binds.h - a key on any switch: Hold (on while the
-// key is down) or Toggle (each press flips it). Set from the switch's
+// platform/binds.h - a key on a setting. On a switch: Hold (on while the
+// key is down) or Toggle (each press flips it). On a number or a choice: the
+// bind's value while the key is down (Hold), or from one press to the next
+// (Toggle); let go, it reads as set again. Set from the setting's
 // right-click menu; saved with the config.
 #pragma once
 #include "platform/settings.h"
@@ -10,9 +12,10 @@ namespace gk::binds {
 enum class Mode : uint8_t { Hold, Toggle };
 
 struct Bind {
-    cfg::Bool* target = nullptr;
+    cfg::Var* target = nullptr;
     int vk = 0;
     Mode mode = Mode::Hold;
+    double value = 0;      // a number's or choice's value while the bind is on; unused on a switch
     bool down = false;     // the key, last tick
     bool wait_release = false;  // a key held across a scope change needs a fresh press
 };
@@ -27,13 +30,14 @@ struct Snapshot {
     const Bind* end() const { return entries + count; }
 };
 std::optional<Bind> find(const cfg::Var* target);
-// vk 0 removes the bind. False when the table is full.
-bool set(cfg::Bool* target, int vk, Mode mode);
+// vk 0 removes the bind. False when the table is full or the setting takes
+// no key. Changing only the value of a bind that is on applies it at once.
+bool set(cfg::Var* target, int vk, Mode mode, double value = 0);
 Snapshot all();
 uint64_t revision();
 void clear();
 
-// Nothing ships bound: every bind is one the user added, from the switch's
+// Nothing ships bound: every bind is one the user added, from the setting's
 // right-click menu.
 
 // Reads the keyboard and applies the binds. Worker thread. `suppressed` while

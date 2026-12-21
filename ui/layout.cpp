@@ -189,6 +189,69 @@ bool card(const char* title, const char* tag) {
 
 void column(int c) { g.force_col = c < 0 ? -1 : std::min(c, 1); }
 
+namespace {
+// An open reveal: where its rows start, how far open it is, and what it
+// changed to restore. Each one's full height is last frame's, for the clip.
+struct Reveal {
+    uint64_t id = 0;
+    float top = 0, k = 1;
+    bool clipped = false, disabled = false;
+    Rect hit{};
+};
+Reveal g_reveals[4];
+int g_nreveals = 0;
+struct Height { uint64_t id; float h; };
+Height g_heights[64];
+int g_nheights = 0;
+float* height_of(uint64_t id) {
+    for (int i = 0; i < g_nheights; ++i) if (g_heights[i].id == id) return &g_heights[i].h;
+    if (g_nheights == 64) g_nheights = 0;   // full: start over (a frame of wrong clip at worst)
+    g_heights[g_nheights] = {id, -1};
+    return &g_heights[g_nheights++].h;
+}
+} // namespace
+
+bool begin_reveal(const char* name, bool shown) {
+    flush_label();
+    const uint64_t id = id_of(name) ^ 0x72657665ull;
+    const float k = ease_bool(id, shown, motion().move);
+    // Searching shows every row that matches, whatever the mode.
+    if (g.filter) { shown = true; }
+    if ((g.filter ? 1.f : k) < .002f) return false;
+    if (g_nreveals == 4) return true;   // nested too deep: drawn as is (end_reveal pops nothing)
+    Reveal& r = g_reveals[g_nreveals++];
+    r = {};
+    r.id = id; r.top = g.lay.y; r.k = g.filter ? 1.f : k;
+    r.hit = g.lay.clip;
+    if (r.k < .998f) {
+        // Last frame's full height: the rows show as far as the reveal is open.
+        const float* h = height_of(id);
+        const float open = std::round((*h > 0 ? *h : 0) * r.k);
+        const Rect vis{g.lay.x - 8, r.top, g.lay.w + 16, open};
+        R().push_clip(intersect(vis, g.lay.clip));
+        g.lay.clip = intersect(vis, g.lay.clip);
+        r.clipped = true;
+    }
+    // Folding away, its rows take no input.
+    r.disabled = !shown;
+    if (r.disabled) begin_disabled(true);
+    return true;
+}
+
+void end_reveal() {
+    flush_label();
+    if (!g_nreveals) return;
+    const Reveal r = g_reveals[--g_nreveals];
+    const float full = g.lay.y - r.top;
+    *height_of(r.id) = full;
+    if (r.disabled) end_disabled();
+    if (r.clipped) {
+        R().pop_clip();
+        g.lay.clip = r.hit;
+    }
+    g.lay.y = r.top + std::round(full * r.k);
+}
+
 void heading(const char* s) {
     flush_label();
     if (g.filter && g.depth == 0) return;

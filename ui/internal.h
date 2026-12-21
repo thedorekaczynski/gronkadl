@@ -187,6 +187,7 @@ struct Ctx {
     Point menu_at{};
     int menu_depth = 0;
     int menu_mode = 0;                // bind mode chosen before a key exists
+    double menu_value = 0;            // a number's or choice's bind value, the same
     // the colour picker's HSV, kept while it is open so hue survives grey
     uint64_t pick_id = 0; float pick_h = 0, pick_s = 0, pick_v = 0; Color pick_last{};
     char pick_hex[16]{};
@@ -255,10 +256,19 @@ void end_popover();
 bool switch_at(uint64_t id, Rect r, bool on, const Press& p);
 // A button in `r`: its plate in `style`, the label and icon centred.
 bool button_at(uint64_t id, Rect r, const char* label, Style style, Icon ic);
-// `zero`: the value's text at 0 ("Off"), or null for the number.
+// `zero`: the value's text at 0 ("Off"), or null for the number. `bound`:
+// the setting whose bind chip goes beside the value.
 bool slider_core(uint64_t id, const RowOut& row, float* v, float lo, float hi, bool log, float step, bool integer,
-                 const char* fmt, const char* zero = nullptr);
-bool select_core(uint64_t id, Rect box, int* v, const char* const* names, int count, bool hovered);
+                 const char* fmt, const char* zero = nullptr, cfg::Var* bound = nullptr);
+// A setting's bind as a chip ending at `right`, centred on `cy` (click it
+// to change the bind): its rect, or none while the setting has no bind.
+Rect bind_chip(cfg::Var* var, uint64_t id, float right, float cy, Rect row);
+// The value a number's or choice's bind sets, as a row in its right-click
+// menu: a slider like the setting's own, or its options. True when changed.
+bool bind_value(cfg::Var& var, double* value);
+// `helps`: each option's tooltip in the open list (null entries have none).
+bool select_core(uint64_t id, Rect box, int* v, const char* const* names, int count, bool hovered,
+                 const char* const* helps = nullptr);
 bool segmented_core(uint64_t id, Rect box, int* v, const char* const* names, int count);
 bool color_core(uint64_t id, Rect swatch, Color* c);
 void checker(Rect r, float radius);

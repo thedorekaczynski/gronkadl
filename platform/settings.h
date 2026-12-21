@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <string_view>
+#include <type_traits>
 
 namespace gk::cfg {
 
@@ -60,6 +61,18 @@ public:
     virtual const void* raw() const = 0;
     virtual size_t raw_size() const = 0;
     virtual void set_raw(const void* p) = 0;
+
+    // Key binds (platform/binds.h). A switch's key turns it on; a number's
+    // or a choice's key holds it at the bind's value. Neither changes what
+    // is saved. `bind_on`: what the key is doing to it now.
+    virtual bool bindable() const { return false; }
+    virtual bool bind_on() const { return false; }
+    virtual void bind_hold(bool, double) {}
+    virtual void bind_toggle(double) {}
+    // A bind's value as the menu shows it ("40 HP", "pSilent"), and the
+    // saved value as a number (a choice's index), where a bind starts.
+    virtual void format_value(double, char* out, size_t n) const { if (n) *out = 0; }
+    virtual double number() const { return 0; }
 
     Var* next() const { return next_; }
     static Var* first();
@@ -114,17 +127,51 @@ public:
     operator bool() const { return get(); }
     void hold(bool down) { held_.store(down, std::memory_order_relaxed); }
     void toggle() { set(!v_); }
+    bool bindable() const override { return !(flags() & (NoBind | Detached)); }
+    bool bind_on() const override { return get(); }
+    void bind_hold(bool on, double) override { hold(on); }
+    void bind_toggle(double) override { toggle(); }
+    void format_value(double v, char* out, size_t n) const override;
+    double number() const override { return v_ ? 1 : 0; }
 private:
     std::atomic<bool> held_{false};
 };
 
+// A number or a choice a key can hold at another value: while the bind is
+// on, get() reads the bind's value; what is saved (stored()) stays as set.
+template <class T, Type K>
+class Held : public Value<T, K> {
+public:
+    using Value<T, K>::Value;
+    T stored() const { return this->v_; }
+    T get() const { return on_.load(std::memory_order_relaxed) ? held_.load(std::memory_order_relaxed) : this->v_; }
+    operator T() const { return get(); }
+    bool bindable() const override { return !(this->flags() & (NoBind | Detached)); }
+    bool bind_on() const override { return on_.load(std::memory_order_relaxed); }
+    void bind_hold(bool on, double v) override {
+        held_.store(this->clamp(from_number(v)), std::memory_order_relaxed);
+        on_.store(on, std::memory_order_relaxed);
+    }
+    void bind_toggle(double v) override { bind_hold(!bind_on(), v); }
+    double number() const override { return (double)this->v_; }
+protected:
+    static T from_number(double v) {
+        if constexpr (std::is_same_v<T, float>) return (float)v;
+        else return (T)(v < 0 ? v - .5 : v + .5);
+    }
+private:
+    std::atomic<bool> on_{false};
+    std::atomic<T> held_{};
+};
+
 struct IntOpts { int lo = 0, hi = 100; const char* fmt = "%d"; int step = 1; };
-class Int : public Value<int, Type::Int> {
+class Int : public Held<int, Type::Int> {
 public:
     Int(const char* path, const char* label, int def, IntOpts o = {}, const char* help = nullptr, uint8_t flags = 0)
-        : Value(path, label, def, help, flags), opts(o) {}
+        : Held(path, label, def, help, flags), opts(o) {}
     void format(char* out, size_t n) const override;
     void format_default(char* out, size_t n) const override;
+    void format_value(double v, char* out, size_t n) const override;
     bool parse(std::string_view s) override;
     int clamp(int v) const override { return v < opts.lo ? opts.lo : v > opts.hi ? opts.hi : v; }
     const IntOpts opts;
@@ -134,18 +181,19 @@ public:
 // from half a degree to 180). `zero` is what the value reads as at 0, for
 // settings where 0 means off ("Off" rather than "0 ms").
 struct FloatOpts { float lo = 0, hi = 1; const char* fmt = "%.2f"; bool log = false; float step = 0; const char* zero = nullptr; };
-class Float : public Value<float, Type::Float> {
+class Float : public Held<float, Type::Float> {
 public:
     Float(const char* path, const char* label, float def, FloatOpts o = {}, const char* help = nullptr, uint8_t flags = 0)
-        : Value(path, label, def, help, flags), opts(o) {}
+        : Held(path, label, def, help, flags), opts(o) {}
     void format(char* out, size_t n) const override;
     void format_default(char* out, size_t n) const override;
+    void format_value(double v, char* out, size_t n) const override;
     bool parse(std::string_view s) override;
     float clamp(float v) const override;
     const FloatOpts opts;
 };
 
-class Choice : public Value<int, Type::Choice> {
+class Choice : public Held<int, Type::Choice> {
 public:
     static constexpr int kMax = 24;
     Choice(const char* path, const char* label, int def, std::initializer_list<const char*> names,
@@ -155,10 +203,13 @@ public:
            const char* help = nullptr, uint8_t flags = 0);
     void format(char* out, size_t n) const override;
     void format_default(char* out, size_t n) const override;
+    void format_value(double v, char* out, size_t n) const override;
     bool parse(std::string_view s) override;
     int clamp(int v) const override { return v < 0 ? 0 : v >= count ? count - 1 : v; }
     const char* name(int i) const { return i >= 0 && i < count ? names[i] : ""; }
     const char* names[kMax]{};
+    // An option's own tooltip in the menu's list, where it needs one.
+    const char* helps[kMax]{};
     int count = 0;
 };
 

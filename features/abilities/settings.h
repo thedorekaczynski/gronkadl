@@ -25,8 +25,12 @@ enum AimPoint : int { AimHead, AimChest, AimPelvis };
 // kill casts it by itself on one in range.
 enum Blow : int { BlowSilent, BlowAuto };
 // Vindicta's Assassinate: Trigger fires while you are scoped on a target the
-// charge kills; pSilent aims the shot at a target in the cone.
-enum Snipe : int { SnipeTrigger, SnipeSilent };
+// charge kills; pSilent aims the shot at a target in the cone; Dynamic aims
+// your shot like pSilent and fires by itself at any target in the cone the
+// charge kills.
+enum Snipe : int { SnipeTrigger, SnipeSilent, SnipeDynamic };
+// Who a pSilent or Dynamic shot goes to among the enemies in the cone.
+enum SnipePriority : int { SnipeNearest, SnipeLowest };
 // Ivy's Stone Form has no mode: while it's on and you're in Stone Form, it
 // moves you over the target. "Only while I hold 3" is a Hold bind on its
 // switch (binds never consume their key, so the game still casts).
@@ -73,7 +77,8 @@ extern cfg::Bool needles_allies, needles_status;
 extern cfg::Float snipe_cone;      // pSilent: degrees around the crosshair a target may be in
 extern cfg::Bool snipe_draw;       // pSilent, scoped: the cone replaces aim's FOV circle
 extern cfg::Color snipe_color;
-extern cfg::Bool snipe_auto;       // both modes: fires by itself once lethal
+extern cfg::Choice snipe_priority; // pSilent and Dynamic: SnipePriority
+extern cfg::Bool snipe_auto;       // Trigger and pSilent: fires by itself once lethal (Dynamic always does)
 extern cfg::Float snipe_margin;    // HP on top of theirs the shot must deal
 extern cfg::Bool snipe_esp;        // indicator: the charge needed to kill
 extern cfg::Float snipe_range;     // metres: drawn only on enemies this close

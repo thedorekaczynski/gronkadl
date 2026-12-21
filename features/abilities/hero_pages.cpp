@@ -66,10 +66,12 @@ struct Extra {
     const cfg::Bool* gate = nullptr;  // also greyed while this is off
 };
 
+constexpr uint32_t kSnipeCone = only(SnipeSilent) | only(SnipeDynamic);
 const Extra kSnipe[] = {
-    {&snipe_cone, kCone, only(SnipeSilent)},
-    {&snipe_draw, ui::Icon::eye, only(SnipeSilent), &snipe_color},
-    {&snipe_auto, ui::Icon::skull},
+    {&snipe_cone, kCone, kSnipeCone},
+    {&snipe_draw, ui::Icon::eye, kSnipeCone, &snipe_color},
+    {&snipe_priority, ui::Icon::list, kSnipeCone},
+    {&snipe_auto, ui::Icon::skull, only(SnipeTrigger) | only(SnipeSilent)},
     {&snipe_margin, ui::Icon::heart},
     {&snipe_esp, kOwn, kAnyMode, nullptr, true},
     {&snipe_range, ui::Icon::ruler, kAnyMode, nullptr, true, &snipe_esp},
@@ -175,16 +177,32 @@ void ability_card(const kit::Ability& a, const char* tag) {
             }
         }
     }
+    // Rows for some modes only fold away in the others, each run of rows for
+    // the same modes as one block; a row that waits on a switch stays,
+    // greyed, while that switch is off.
+    uint32_t run = 0;          // the modes of the open run, 0 for none
+    bool run_open = false;     // its block is drawn (not folded all the way)
     for (const Extra& e : extras_of(a)) {
+        const uint32_t modes = !e.own && e.modes != kAnyMode ? e.modes : 0;
+        if (modes != run || e.var == &snipe_esp) {
+            if (run_open) ui::end_reveal();
+            run = 0; run_open = false;
+        }
         if (e.var == &snipe_esp) ui::card("Enemy indicators");
+        if (modes && !run) {
+            run = modes;
+            run_open = ui::begin_reveal(e.var->path(), modes >> mode & 1);
+        }
+        if (modes && !run_open) continue;
         const bool owl_filter = e.var == &owl_wide || e.var == &owl_range;
-        const bool used = (e.own || !s || on) && (e.own || (e.modes >> mode & 1)) &&
+        const bool used = (e.own || !s || on) &&
                           (owl_filter ? (owl_esp || owl_notify) : (!e.gate || *e.gate)) &&
                           (e.var != &owl_range || !owl_wide);
         ui::begin_disabled(!used);
         control(e, a);
         ui::end_disabled();
     }
+    if (run_open) ui::end_reveal();
     ui::pop_id();
 }
 

@@ -60,6 +60,7 @@ Var* Var::find(std::string_view path) {
 // ---- Bool ----
 void Bool::format(char* out, size_t n) const { snprintf(out, n, "%s", v_ ? "On" : "Off"); }
 void Bool::format_default(char* out, size_t n) const { snprintf(out, n, "%s", def_ ? "On" : "Off"); }
+void Bool::format_value(double v, char* out, size_t n) const { snprintf(out, n, "%s", v != 0 ? "On" : "Off"); }
 bool Bool::parse(std::string_view s) {
     s = trim(s);
     if (iequal(s, "on") || iequal(s, "true") || s == "1") { set(true); return true; }
@@ -70,6 +71,7 @@ bool Bool::parse(std::string_view s) {
 // ---- Int ----
 void Int::format(char* out, size_t n) const { snprintf(out, n, opts.fmt, v_); }
 void Int::format_default(char* out, size_t n) const { snprintf(out, n, opts.fmt, def_); }
+void Int::format_value(double v, char* out, size_t n) const { snprintf(out, n, opts.fmt, clamp(from_number(v))); }
 bool Int::parse(std::string_view s) {
     double d;
     if (!to_double(s, &d)) return false;
@@ -91,6 +93,11 @@ void Float::format_default(char* out, size_t n) const {
     if (opts.zero && def_ == 0) snprintf(out, n, "%s", opts.zero);
     else snprintf(out, n, opts.fmt, def_);
 }
+void Float::format_value(double v, char* out, size_t n) const {
+    const float f = clamp((float)v);
+    if (opts.zero && f == 0) snprintf(out, n, "%s", opts.zero);
+    else snprintf(out, n, opts.fmt, f);
+}
 bool Float::parse(std::string_view s) {
     if (opts.zero && trim(s) == opts.zero) { set(clamp(0)); return true; }
     double d;
@@ -102,17 +109,18 @@ bool Float::parse(std::string_view s) {
 // ---- Choice ----
 Choice::Choice(const char* path, const char* label, int def, std::initializer_list<const char*> list,
                const char* help, uint8_t flags)
-    : Value(path, label, def, help, flags) {
+    : Held(path, label, def, help, flags) {
     for (const char* s : list) if (count < kMax) names[count++] = s;
     v_ = def_ = clamp(def);
 }
 Choice::Choice(const char* path, const char* label, int def, const char* const* list, int n, const char* help,
                uint8_t flags)
-    : Value(path, label, def, help, flags) {
+    : Held(path, label, def, help, flags) {
     for (int i = 0; i < n && list && count < kMax; ++i) names[count++] = list[i];
     v_ = def_ = clamp(def);
 }
 void Choice::format(char* out, size_t n) const { snprintf(out, n, "%s", name(v_)); }
+void Choice::format_value(double v, char* out, size_t n) const { snprintf(out, n, "%s", name(clamp(from_number(v)))); }
 void Choice::format_default(char* out, size_t n) const { snprintf(out, n, "%s", name(def_)); }
 bool Choice::parse(std::string_view s) {
     s = trim(s);

@@ -12,10 +12,15 @@
 //     the enemy means an unobstructed path to where the
 //     ShotRadius sphere passes that close to one of their bones, as they
 //     are and one tick back.
-//   pSilent: the shot goes to an enemy in the cone, the head when it can be
-//     seen; with Fire when lethal it goes out by itself once that kills.
-//     The kill check counts body damage: which hitbox the 4 u sweep reports
-//     isn't known.
+//   pSilent: the shot goes to an enemy in the cone (Priority: the one
+//     nearest the crosshair, or the one with the least health), the head
+//     when it can be seen; with Fire when lethal it goes out by itself once
+//     that one dies to it.
+//   Dynamic: your shot goes where pSilent's would; besides, it goes out by
+//     itself at the enemy nearest the crosshair in the cone that the charge
+//     kills, whoever your click would take.
+//   The kill check counts body damage: which hitbox the 4 u sweep reports
+//   isn't known.
 // The target's spirit resist is your own recent spirit hits on them
 // (game/hits) when those agree and still apply, else the stat calculator's.
 // Each shot's outcome is logged 0.3 s later: their health then, and whether
@@ -153,7 +158,8 @@ void on_command(game::Command& c) {
     c.ability_input = true;
     const bool user = c.attack();
     const int mode = as->mode->get();
-    publish_cone(mode == SnipeSilent && snipe_draw);
+    const bool cone = mode == SnipeSilent || mode == SnipeDynamic;
+    publish_cone(cone && snipe_draw);
     // Our shot is out: leave the scope alone until it ends or half a second.
     if (g.shot_at > 0 && g.shot_scope == v.scope_start && now() - g.shot_at < .5) return probe("shot sent");
 
@@ -169,18 +175,53 @@ void on_command(game::Command& c) {
     combat::Filter flt;
     flt.heroes = true;
     flt.enemies_only = true;
-    flt.point = mode == SnipeSilent ? combat::Point::Head : combat::Point::Chest;
-    flt.half_fov = mode == SnipeSilent ? snipe_cone.get() : 30;
+    flt.point = cone ? combat::Point::Head : combat::Point::Chest;
+    flt.half_fov = cone ? snipe_cone.get() : 30;
     combat::Target t[32];
     int n = combat::gather(w, c.eye, cam, flt, t, 32);
-    Pick pick;
+
+    // Whether the charge kills a hero now, and the terms that say so.
+    struct Kill {
+        bool lethal = false, measured = false;
+        float need = 0, resist = 0, barrier = 0, damage = 0;
+    };
+    auto assess = [&](const game::Hero& h) {
+        Kill k;
+        const uintptr_t pawn = game::ents::from_handle(h.handle);
+        const bool immune = !h.states.known() || combat::spirit_immune(h);
+        if (!pawn || immune || !combat::resist_and_barrier(pawn, k.resist, k.barrier)) return k;
+        float m = 0;
+        k.measured = combat::measured_resist(h, w.local.pawn, now(), m);
+        if (k.measured) k.resist = m;
+        marks::Snipe sn = v.s;
+        sn.damage = marks::snipe_damage(sn.damage, v.low_bonus, v.low_pct, h.health, h.max_health, snipe_margin.get());
+        k.need = marks::kill_charge(sn, out_pct, k.resist, k.barrier, h.health, snipe_margin.get());
+        k.damage = sn.damage;
+        k.lethal = h.health > 0 && std::isfinite(k.need) && v.charge >= k.need;
+        return k;
+    };
+
+    // `pick`: where your click goes (Trigger: the hero under the crosshair).
+    // `kill_pick`: what fires by itself. pSilent and Trigger fire only at the
+    // pick; Dynamic at the hero nearest the crosshair that the charge kills.
+    Pick pick, kill_pick;
+    Kill kill, kill_kill;
     const char* off_bones = nullptr;
-    if (mode == SnipeSilent) {
+    if (cone) {
         n = combat::sight::filter(w, t, n, flt.point, {true, combat::sight::Without::Refuse});
+        const bool lowest = snipe_priority.get() == SnipeLowest;
         for (int k = 0; k < n; ++k) {
             if (length(t[k].point - c.eye) > v.range) continue;
-            if (!pick.ok || t[k].off < pick.t.off) pick = {t[k], nullptr, true};
+            if (t[k].index < 0 || t[k].index >= w.heroes) continue;
+            const game::Hero* h = &w.hero[t[k].index];
+            const Kill kk = assess(*h);
+            const bool better = !pick.ok ||
+                                (lowest ? h->health < pick.h->health || (h->health == pick.h->health && t[k].off < pick.t.off)
+                                        : t[k].off < pick.t.off);
+            if (better) { pick = {t[k], h, true}; kill = kk; }
+            if (kk.lethal && (!kill_pick.ok || t[k].off < kill_pick.t.off)) { kill_pick = {t[k], h, true}; kill_kill = kk; }
         }
+        if (mode == SnipeSilent) { kill_pick = kill.lethal ? pick : Pick{}; kill_kill = kill; }
     } else {
         // The world trace can pass through a player and end on a wall
         // behind them. Find the nearest swept contact first, then check
@@ -209,56 +250,45 @@ void on_command(game::Command& c) {
                 pick = {};
             }
         } else if (n && !off_bones) off_bones = "sweep missed the bones";
+        if (pick.ok && pick.t.index >= 0 && pick.t.index < w.heroes) pick.h = &w.hero[pick.t.index];
+        if (pick.h) kill = assess(*pick.h);
+        if (kill.lethal) { kill_pick = pick; kill_kill = kill; }
     }
-    if (pick.ok && pick.t.index >= 0 && pick.t.index < w.heroes) pick.h = &w.hero[pick.t.index];
 
-    bool lethal = false;
-    float need = 0, resist = 0, barrier = 0, damage = 0;
-    bool measured = false;
-    if (pick.h) {
-        const game::Hero& h = *pick.h;
-        const uintptr_t pawn = game::ents::from_handle(h.handle);
-        const bool immune = !h.states.known() || combat::spirit_immune(h);
-        if (pawn && !immune && combat::resist_and_barrier(pawn, resist, barrier)) {
-            float m = 0;
-            measured = combat::measured_resist(h, w.local.pawn, now(), m);
-            if (measured) resist = m;
-            marks::Snipe sn = v.s;
-            sn.damage = marks::snipe_damage(sn.damage, v.low_bonus, v.low_pct, h.health, h.max_health, snipe_margin.get());
-            need = marks::kill_charge(sn, out_pct, resist, barrier, h.health, snipe_margin.get());
-            damage = sn.damage;
-            lethal = h.health > 0 && std::isfinite(need) && v.charge >= need;
-        }
-    }
     const double t_now = now();
     auto aim_at = [&](V3 p) {
         game::Angles a;
         if (game::angles_to(c.eye, p, a)) c.set_angles(a.pitch, a.yaw);
     };
-    const bool fire = g.window.ready(snipe_auto && lethal ? pick.h->handle : 0, t_now);
-    if ((user || fire) && pick.h && mode == SnipeSilent) aim_at(pick.t.point);
+    const bool by_itself = mode == SnipeDynamic || snipe_auto;
+    const bool fire = g.window.ready(by_itself && kill_pick.h && kill_kill.lethal ? kill_pick.h->handle : 0, t_now);
+    // What this command's shot goes to: the kill when it fires by itself,
+    // else your click's pick.
+    const Pick& shot = fire ? kill_pick : pick;
+    const Kill& sk = fire ? kill_kill : kill;
+    if ((user || fire) && shot.h && cone) aim_at(shot.t.point);
     // Add the pressed edge even if a prior manual press is still held.
     if (fire) {
         if (c.press_attack()) {
             GK_INFO("[assassinate] command %u %s on %s hp %d/%d damage %.1f outgoing %.1f%% resist %.1f%% (%s) barrier %.1f charge %.3f required %.3f margin %.0f scoped %.3f s",
-                    c.number, mode == SnipeTrigger ? "trigger" : "aim", pick.h->name, pick.h->health, pick.h->max_health,
-                    damage, out_pct, resist, measured ? "measured" : "stats", barrier, v.charge, need,
-                    snipe_margin.get(), w.clock - v.scope_start);
+                    c.number, mode == SnipeTrigger ? "trigger" : mode == SnipeDynamic ? "dynamic" : "aim", shot.h->name,
+                    shot.h->health, shot.h->max_health, sk.damage, out_pct, sk.resist, sk.measured ? "measured" : "stats",
+                    sk.barrier, v.charge, sk.need, snipe_margin.get(), w.clock - v.scope_start);
             g_result = {};
-            g_result.handle = pick.h->handle;
-            g_result.health = pick.h->health;
+            g_result.handle = shot.h->handle;
+            g_result.health = shot.h->health;
             g_result.at = t_now;
-            snprintf(g_result.name, sizeof g_result.name, "%s", pick.h->name);
-            snprintf(g_result.resist_from, sizeof g_result.resist_from, "%s", measured ? "measured" : "stats");
+            snprintf(g_result.name, sizeof g_result.name, "%s", shot.h->name);
+            snprintf(g_result.resist_from, sizeof g_result.resist_from, "%s", sk.measured ? "measured" : "stats");
             g.shot_at = t_now;
             g.shot_scope = v.scope_start;
         } else return probe("attack write failed");
-        return probe("fired at %s: charge %.0f%%, needs %.0f%%", pick.h->name, v.charge * 100, need * 100);
+        return probe("fired at %s: charge %.0f%%, needs %.0f%%", shot.h->name, v.charge * 100, sk.need * 100);
     }
     if (pick.h)
-        probe("scoped on %s: charge %.0f%%, needs %.0f%%", pick.h->name, v.charge * 100, need * 100);
+        probe("scoped on %s: charge %.0f%%, needs %.0f%%", pick.h->name, v.charge * 100, kill.need * 100);
     else if (off_bones) probe("scoped; no shot: %s", off_bones);
-    else probe("scoped; no enemy %s", mode == SnipeSilent ? "in the cone" : "under the crosshair");
+    else probe("scoped; no enemy %s", cone ? "in the cone" : "under the crosshair");
 }
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat - 12);
 

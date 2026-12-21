@@ -56,8 +56,41 @@ static void number_only(const char* in, char* out, size_t n) {
     out[i] = 0;
 }
 
+// A setting's bind as a chip ending at `right`, centred on `cy`: its key,
+// red while the key is holding the setting (or has it toggled on); click it
+// to change. The chip's rect, or none while the setting has no bind.
+Rect bind_chip(cfg::Var* var, uint64_t id, float right, float cy, Rect row) {
+    if (!var) return {};
+    const auto b = binds::find(var);
+    if (!b) return {};
+    char name[40];
+    snprintf(name, sizeof name, "%s", cfg::key_name(b->vk));
+    const float w = std::ceil(tw(name, F_Caption)) + 12;
+    const Rect chip{right - w, std::round(cy - 9), w, 18};
+    const Press cp = behave(id ^ 0x6b63, chip);
+    const float hv = ease_bool(id ^ 0x6b68, cp.hovered, motion().hover);
+    const float on = ease_bool(id ^ 0x6b6f, var->type() != cfg::Type::Bool && var->bind_on(), motion().state);
+    R().rect(chip, A(lift(C().chip, .06f * hv)), M().radius_sm);
+    if (on > .01f) R().rect(chip, A(alpha(C().accent, .22f * on)), M().radius_sm);
+    const Color ink = b->mode == binds::Mode::Hold ? mix(C().label, C().text, hv) : mix(C().label, C().accent, .6f);
+    text({chip.x + 6, chip.y + std::round((18 - font_h(F_Caption)) * .5f)}, name, mix(ink, C().text, on), F_Caption);
+    if (cp.hovered) {
+        g.cursor = 2;
+        if (var->type() == cfg::Type::Bool)
+            tooltip("%s, %s. Click to change.", cfg::key_name(b->vk), b->mode == binds::Mode::Hold ? "Hold" : "Toggle");
+        else {
+            char value[48];
+            var->format_value(b->value, value, sizeof value);
+            tooltip("%s sets %s (%s). Click to change.", cfg::key_name(b->vk), value,
+                    b->mode == binds::Mode::Hold ? "while held" : "Toggle");
+        }
+    }
+    if (cp.clicked) context_menu_for(var, row);
+    return chip;
+}
+
 bool slider_core(uint64_t id, const RowOut& row, float* v, float lo, float hi, bool log, float step, bool integer,
-                 const char* fmt, const char* zero) {
+                 const char* fmt, const char* zero, cfg::Var* bound) {
     const Palette& c = C();
     const Metrics& m = M();
     bool changed = false;
@@ -87,11 +120,16 @@ bool slider_core(uint64_t id, const RowOut& row, float* v, float lo, float hi, b
             }
         }
     } else {
-        if (g.label.set) g.label.maxw = std::min(g.label.maxw, vbox.x - 8 - g.label.at.x);
+        // A bind's chip left of the value; while it holds the setting the
+        // value reads in the accent.
+        const Rect chip = bind_chip(bound, id, vbox.x - 4, vbox.center().y, row.row);
+        const float left = chip.w > 0 ? chip.x : vbox.x;
+        if (g.label.set) g.label.maxw = std::min(g.label.maxw, left - 8 - g.label.at.x);
         const Press p = behave(fid, vbox);
         const float hv = ease_bool(fid, p.hovered, motion().hover);
+        const float held = ease_bool(fid ^ 0x68, bound && bound->bind_on(), motion().state);
         if (hv > .01f) R().rect(vbox, A(alpha(c.field_hover, hv)), m.radius_sm);
-        R().text({vbox.r() - 6 - tw(value, F_Value), vy + 3}, value, A(mix(c.label, c.text, hv)), F_Value);
+        R().text({vbox.r() - 6 - tw(value, F_Value), vy + 3}, value, A(mix(mix(c.label, c.text, hv), c.accent, held)), F_Value);
         if (p.hovered) g.cursor = 1;
         if (p.clicked) {
             char num[64];
@@ -141,7 +179,8 @@ static void draw_box(Rect box, float hv, float open) {
     if (open > .01f) R().rect(box, A(alpha(c.accent, .45f * open)), M().radius, 1);
 }
 
-bool select_core(uint64_t id, Rect box, int* v, const char* const* names, int count, bool row_hovered) {
+bool select_core(uint64_t id, Rect box, int* v, const char* const* names, int count, bool row_hovered,
+                 const char* const* helps) {
     const Palette& c = C();
     const Metrics& m = M();
     const Press p = behave(id, box);
@@ -202,6 +241,10 @@ bool select_core(uint64_t id, Rect box, int* v, const char* const* names, int co
         text_fade({it.x + 9, ty}, names[i], sel ? c.accent : mix(c.label, c.text, hl), F_Body, it.w - 36,
                   mix(c.overlay, c.raised, hl));
         if (sel) icon({it.r() - 14, it.center().y}, Icon::check, c.accent, F_IconSmall);
+        if (ip.hovered && helps && helps[i] && *helps[i]) {
+            snprintf(g.tip, sizeof g.tip, "%s", helps[i]);
+            g.tip_owner = id_of(i) ^ id ^ 0x7469; g.tip_anchor = intersect(it, area); g.tip_set = true;
+        }
         if (ip.clicked) { *v = i; changed = true; g.npop = g.depth - 1; }
     }
     if (scrolls) {
@@ -420,7 +463,7 @@ static bool slider_impl(const char* label, const char* help, Icon icon, cfg::Var
     s.help = help; s.icon = icon; s.var = var; s.stacked = true; s.kind = 'l';
     RowOut o;
     if (!row(s, o)) return false;
-    return slider_core(o.id, o, v, lo, hi, log, step, integer, fmt, zero);
+    return slider_core(o.id, o, v, lo, hi, log, step, integer, fmt, zero, var);
 }
 
 bool slider(cfg::Float& v, Icon icon) {
@@ -460,7 +503,39 @@ static bool select_impl(const char* label, const char* help, Icon icon, cfg::Var
     s.ctrl_w = need <= room ? std::min(std::max(M().ctrl_w, need), room) : std::max(M().ctrl_w, room);
     RowOut o;
     if (!row(s, o)) return false;
-    return select_core(o.id ^ 0x5e1, o.ctrl, v, names, count, false);
+    const Rect chip = bind_chip(var, o.id, o.ctrl.x - 8, o.ctrl.center().y, o.row);
+    if (chip.w > 0 && g.label.set) g.label.maxw = std::min(g.label.maxw, chip.x - 8 - g.label.at.x);
+    const char* const* helps = var && var->type() == cfg::Type::Choice ? static_cast<cfg::Choice*>(var)->helps : nullptr;
+    return select_core(o.id ^ 0x5e1, o.ctrl, v, names, count, false, helps);
+}
+
+bool detail::bind_value(cfg::Var& var, double* value) {
+    switch (var.type()) {
+    case cfg::Type::Float: {
+        auto& f = static_cast<cfg::Float&>(var);
+        float x = f.clamp((float)*value);
+        if (!slider_impl("Value", nullptr, Icon::sliders, nullptr, &x, f.opts.lo, f.opts.hi, f.opts.log, f.opts.step, false,
+                         f.opts.fmt, f.opts.zero)) return false;
+        *value = f.clamp(x);
+        return true;
+    }
+    case cfg::Type::Int: {
+        auto& n = static_cast<cfg::Int&>(var);
+        float x = (float)n.clamp((int)std::lround(*value));
+        if (!slider_impl("Value", nullptr, Icon::sliders, nullptr, &x, (float)n.opts.lo, (float)n.opts.hi, false,
+                         (float)std::max(1, n.opts.step), true, n.opts.fmt)) return false;
+        *value = n.clamp((int)std::lround(x));
+        return true;
+    }
+    case cfg::Type::Choice: {
+        auto& c = static_cast<cfg::Choice&>(var);
+        int i = c.clamp((int)std::lround(*value));
+        if (!select_impl("Value", nullptr, Icon::sliders, nullptr, &i, c.names, c.count)) return false;
+        *value = c.clamp(i);
+        return true;
+    }
+    default: return false;
+    }
 }
 
 bool select(cfg::Choice& v, Icon icon) {
@@ -486,6 +561,8 @@ bool choice(cfg::Choice& v, Icon icon) {
     s.ctrl_w = std::max(M().ctrl_w, need);
     RowOut o;
     if (!row(s, o)) return false;
+    const Rect chip = bind_chip(&v, o.id, o.ctrl.x - 8, o.ctrl.center().y, o.row);
+    if (chip.w > 0 && g.label.set) g.label.maxw = std::min(g.label.maxw, chip.x - 8 - g.label.at.x);
     int i = v.get();
     if (!segmented_core(o.id ^ 0x5e9, o.ctrl, &i, v.names, v.count)) return false;
     v.set(v.clamp(i));
@@ -606,17 +683,25 @@ bool button(const char* label, cfg::Key& key, Style style, const char* help, Ico
     return clicked;
 }
 
-void bind_row(cfg::Bool& target, Icon icon) {
+void bind_row(cfg::Var& target, Icon icon) {
     const auto b = binds::find(&target);
     if (!b) return;
     const int vk = b->vk;
     const binds::Mode mode = b->mode;
-    // The switch's name on its line, its key, Hold or Toggle and the cross
-    // on the line under it.
+    const double value = b->value;
+    // The setting's name (and the value its key sets) on its line, its key,
+    // Hold or Toggle and the cross on the line under it.
     // The cross at the right end, Hold or Toggle before it, the key's chip
     // taking the rest of the card's width.
     constexpr float kModes = 104, kGap = 6, kX = 22;
-    RowSpec s{target.label()};
+    char label[128];
+    if (target.type() == cfg::Type::Bool) snprintf(label, sizeof label, "%s", target.label());
+    else {
+        char v[48];
+        target.format_value(value, v, sizeof v);
+        snprintf(label, sizeof label, "%s: %s", target.label(), v);
+    }
+    RowSpec s{label};
     s.help = target.help(); s.icon = icon; s.var = &target; s.kind = 'k';
     s.stacked = true; s.ctrl_h = 22; s.height = M().row_h + 28;
     RowOut o;
@@ -625,13 +710,13 @@ void bind_row(cfg::Bool& target, Icon icon) {
     const float kChip = std::clamp(o.ctrl.w - kX - kModes - 2 * kGap, 56.f, 140.f);
     int key = vk;
     if (key_chip(o.id ^ 0x6b, {x0, o.ctrl.y, kChip, o.ctrl.h}, &key, true)) {
-        binds::set(&target, key, mode);   // none: the bind goes
+        binds::set(&target, key, mode, value);   // none: the bind goes
         return;
     }
     static const char* kNames[] = {"Hold", "Toggle"};
     int m = mode == binds::Mode::Toggle;
     if (segmented_core(o.id ^ 0x6d, {o.ctrl.r() - kX - kGap - kModes, o.ctrl.y, kModes, o.ctrl.h}, &m, kNames, 2)) {
-        binds::set(&target, vk, m ? binds::Mode::Toggle : binds::Mode::Hold);
+        binds::set(&target, vk, m ? binds::Mode::Toggle : binds::Mode::Hold, value);
         return;
     }
     const Rect x{o.ctrl.r() - kX, o.ctrl.y, kX, o.ctrl.h};

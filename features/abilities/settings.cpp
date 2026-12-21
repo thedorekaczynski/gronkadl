@@ -22,8 +22,11 @@ cfg::Bool snipe_draw{"vindicta.draw_cone", "Draw when scoped", true,
                      "pSilent: while you are scoped, this cone is drawn in place of aim's FOV circle. It is measured "
                      "through the zoomed view, so it covers exactly what the shot may reach."};
 cfg::Color snipe_color{"vindicta.cone_color", "Cone colour", rgb(0xffffff, .35f)};
+cfg::Choice snipe_priority{"vindicta.priority", "Priority", 0, {"Crosshair", "Lowest health"},
+                           "Who your shot goes to when the cone holds more than one enemy: the one nearest your "
+                           "crosshair, or the one with the least health."};
 cfg::Bool snipe_auto{"vindicta.auto_fire", "Fire when lethal", true,
-                     "Fire automatically at lethal charge in either mode. You can still shoot early."};
+                     "Fire automatically at lethal charge. You can still shoot early. Dynamic always does."};
 cfg::Float snipe_margin{"vindicta.margin_hp", "Kill margin", 15, {.lo = 0, .hi = 100, .fmt = "%.0f HP"},
                         "Extra damage required on top of their health, for regeneration and rounding."};
 cfg::Bool snipe_esp{"vindicta.esp", "Kill charge", true,
@@ -66,8 +69,13 @@ constexpr const char* kAimHelp =
     "on target. Aim away from enemy heroes to cast normally.";
 
 // The abilities with modes of their own; every other aimed ability takes kAiming.
-struct Own { const char* id; const char* const* names; int count; const char* help; };
-constexpr const char* kSnipe[] = {"Trigger", "pSilent"};
+struct Own { const char* id; const char* const* names; int count; const char* help; const char* const* helps = nullptr; };
+constexpr const char* kSnipe[] = {"Trigger", "pSilent", "Dynamic"};
+constexpr const char* kSnipeHelps[] = {
+    "Fires when the enemy under your crosshair dies to the shot. Moves nothing.",
+    "Your shot goes to an enemy in the cone.",
+    "Your shot goes to an enemy in the cone, and it fires by itself the moment the shot would kill anyone in it.",
+};
 constexpr const char* kBlow[] = {"pSilent", "Auto kill"};
 // count 0: no mode. The flow: press 3, the game casts Stone Form; holding 3
 // has the assist move you over the player. That's this switch with a Hold
@@ -78,8 +86,10 @@ constexpr Own kOwn[] = {
      "While it's on and you're in Stone Form, moves your hero over the closest enemy hero so you land on them. "
      "To have it only while you hold Stone Form's key, right-click this switch and bind it to that key with "
      "Hold: the game still gets the key and casts."},
-    {"citadel_ability_hornet_snipe", kSnipe, 2,
-     "Trigger checks the enemy under your crosshair. pSilent aims the shot at a visible enemy in the cone."},
+    {"citadel_ability_hornet_snipe", kSnipe, 3,
+     "Trigger checks the enemy under your crosshair. pSilent aims the shot at a visible enemy in the cone. "
+     "Dynamic does both: your shot goes to the cone, and a kill anywhere in it fires by itself.",
+     kSnipeHelps},
     {"citadel_ability_shiv_killing_blow", kBlow, 2,
      "Executes. pSilent: your press goes to an enemy in range that it kills, instead of whoever is under the "
      "crosshair. Auto kill: cast by itself the moment an enemy in range can be executed."},
@@ -164,8 +174,11 @@ namespace {
 struct PerAbility {
     PerAbility(const kit::Ability& a, const Own* o)
         : on_path(path_of(a, "on")), mode_path(path_of(a, "mode")), on(on_path.c_str(), a.name, false, o ? o->help : kAimHelp) {
-        if (!o || o->count > 0)
+        if (!o || o->count > 0) {
             mode.emplace(mode_path.c_str(), "Mode", 0, o ? o->names : kAiming, o ? o->count : 3, o ? o->help : kAimHelp);
+            if (o && o->helps)
+                for (int i = 0; i < o->count && i < cfg::Choice::kMax; ++i) mode->helps[i] = o->helps[i];
+        }
         if (!o) aimed.emplace(a);
         assist = {&on, mode ? &*mode : nullptr, aimed ? &*aimed : nullptr};
     }

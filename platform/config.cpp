@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 #include <windows.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <filesystem>
@@ -78,8 +79,11 @@ bool save(const char* profile) {
     for (cfg::Var* v = cfg::Var::first(); v; v = v->next())
         if (!(v->flags() & cfg::NoSave)) settings[v->path()] = value_of(*v);
     json list = json::array();
-    for (const binds::Bind& b : binds::all())
-        list.push_back({{"path", b.target->path()}, {"key", cfg::key_name(b.vk)}, {"mode", binds::mode_name(b.mode)}});
+    for (const binds::Bind& b : binds::all()) {
+        json e = {{"path", b.target->path()}, {"key", cfg::key_name(b.vk)}, {"mode", binds::mode_name(b.mode)}};
+        if (b.target->type() != cfg::Type::Bool) e["value"] = b.value;
+        list.push_back(e);
+    }
     const json doc = {{"version", 2}, {"settings", settings}, {"binds", list}};
     const fs::path p = path_of(profile);
     std::error_code ec;
@@ -141,14 +145,19 @@ bool load(const char* profile) {
         for (const json& b : *it) {
             if (!b.is_object() || !b.contains("path") || !b["path"].is_string() ||
                 !b.contains("key") || !b["key"].is_string() ||
-                (b.contains("mode") && (!b["mode"].is_string() || (b["mode"] != "Hold" && b["mode"] != "Toggle")))) {
+                (b.contains("mode") && (!b["mode"].is_string() || (b["mode"] != "Hold" && b["mode"] != "Toggle"))) ||
+                (b.contains("value") && !b["value"].is_number())) {
                 ++rejected;
                 continue;
             }
             cfg::Var* v = cfg::Var::find(b.value("path", ""));
             const int vk = cfg::key_from_name(b.value("key", ""));
-            if (!v || v->type() != cfg::Type::Bool || vk <= 0) continue;
-            binds::set(static_cast<cfg::Bool*>(v), vk, b.value("mode", "Hold") == "Toggle" ? binds::Mode::Toggle : binds::Mode::Hold);
+            if (!v || !v->bindable() || vk <= 0) continue;
+            // A number's or choice's bind without a value would hold it at 0:
+            // it starts at the saved value instead.
+            const double value = b.contains("value") ? b["value"].get<double>() : v->number();
+            if (!std::isfinite(value)) { ++rejected; continue; }
+            binds::set(v, vk, b.value("mode", "Hold") == "Toggle" ? binds::Mode::Toggle : binds::Mode::Hold, value);
         }
     }
     if (!profile) g_saved_sum = g_seen_sum = version_sum();

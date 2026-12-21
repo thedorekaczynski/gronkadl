@@ -25,23 +25,31 @@ void draw(gfx::Renderer&) {
     const bool active_only = keybinds_active_only.get();
     ui::PanelRow rows[binds::kMax + 1];
     char keys[binds::kMax][24];
+    char labels[binds::kMax][96];
     int n = 0, bound = 0;
     const auto* world = game::frame().world;
     for (const binds::Bind& b : binds::all()) {
         if (!b.target || !b.vk || n == binds::kMax) continue;
         if (!abilities::bind_applies(b.target->path(), world && world->in_match && world->local.valid ? world->local.hero : "")) continue;
         ++bound;
-        const bool on = b.target->get();
+        const bool on = b.target->bind_on();
         if (active_only && !on) continue;
         snprintf(keys[n], sizeof keys[n], "%s", cfg::key_name(b.vk));   // key_name's buffer is reused
-        rows[n] = {b.target->label(), keys[n],
+        // A number's or choice's bind names the value its key sets.
+        if (b.target->type() == cfg::Type::Bool) snprintf(labels[n], sizeof labels[n], "%s", b.target->label());
+        else {
+            char value[48];
+            b.target->format_value(b.value, value, sizeof value);
+            snprintf(labels[n], sizeof labels[n], "%s %s", b.target->label(), value);
+        }
+        rows[n] = {labels[n], keys[n],
                    keybinds_mode.get() ? (b.mode == binds::Mode::Hold ? "hold" : "toggle") : nullptr, on};
         ++n;
     }
     if (abilities::needles_status && world && world->in_match && world->local.needles_loaded())
         rows[n++] = {"Healing Needles", abilities::needles_allies ? "Allies only" : "Loaded", nullptr, true};
     // While the menu is open an empty panel still shows, to be placed.
-    const char* empty = !bound ? "No binds yet. Right-click a switch to add one." : "No bind is on.";
+    const char* empty = !bound ? "No binds yet. Right-click a setting to add one." : "No bind is on.";
     ui::panel("Keybinds", ui::Icon::keyboard, {rows, (size_t)n}, keybinds_x, keybinds_y, empty);
 }
 GK_SUBSCRIBE(ev::draw_hud, draw, 0);

@@ -161,6 +161,8 @@ void context_menu_for(cfg::Var* var, Rect row) {
     open_popover(kMenuId, In().mouse);
     const auto b = binds::find(var);
     g.menu_mode = b && b->mode == binds::Mode::Toggle ? 1 : 0;
+    // A new bind starts at what the setting is set to now.
+    g.menu_value = b ? b->value : var ? var->number() : 0;
     In().right_pressed = false;   // used: rows drawn after this one must not also take it
 }
 
@@ -241,6 +243,33 @@ void draw_context_menu() {
             if (bind) binds::set(b, bind->vk, mode ? binds::Mode::Toggle : binds::Mode::Hold);
         }
         g.lay.y += mr.h + 2;
+        menu_divider();
+    } else if ((var->type() == cfg::Type::Int || var->type() == cfg::Type::Float || var->type() == cfg::Type::Choice) &&
+               var->bindable()) {
+        // A key on a number or a choice: the value it sets, Hold (while the
+        // key is down) or Toggle (from one press to the next).
+        const auto bind = binds::find(var);
+        const binds::Mode mode = g.menu_mode ? binds::Mode::Toggle : binds::Mode::Hold;
+        int vk = bind ? bind->vk : 0;
+        const Rect r{g.lay.x, g.lay.y, g.lay.w, M().item_h + 2};
+        icon({r.x + 13, r.center().y}, Icon::keyboard, c.muted, F_IconSmall);
+        text({r.x + 28, r.y + std::round((r.h - font_h(F_Body)) * .5f)}, "Key", c.label, F_Body);
+        const Rect chip{r.r() - 104, r.y + 3, 104, r.h - 6};
+        if (key_chip(id_of("key"), chip, &vk, true)) binds::set(var, vk, mode, g.menu_value);
+        record(id_of("key"), chip, 'm', "Key", false);
+        g.lay.y += r.h + 2;
+        const Rect mr{g.lay.x, g.lay.y, g.lay.w, M().item_h + 2};
+        icon({mr.x + 13, mr.center().y}, Icon::refresh, c.muted, F_IconSmall);
+        text({mr.x + 28, mr.y + std::round((mr.h - font_h(F_Body)) * .5f)}, "Mode", c.label, F_Body);
+        static const char* kModes[] = {"Hold", "Toggle"};
+        int m = g.menu_mode;
+        if (segmented_core(id_of("mode"), {mr.r() - 104, mr.y + 3, 104, mr.h - 6}, &m, kModes, 2)) {
+            g.menu_mode = m;
+            if (bind) binds::set(var, bind->vk, m ? binds::Mode::Toggle : binds::Mode::Hold, g.menu_value);
+        }
+        g.lay.y += mr.h + 2;
+        if (bind_value(*var, &g.menu_value) && bind) binds::set(var, bind->vk, bind->mode, g.menu_value);
+        flush_label();   // the Value row's label, inside this menu
         menu_divider();
     } else if (var->type() == cfg::Type::Key) {
         // A key setting (a script button's key among them): set it here.

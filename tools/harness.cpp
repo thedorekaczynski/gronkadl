@@ -1334,6 +1334,58 @@ int main(int argc, char** argv) {
             B.frames(4);
         }},
         {"config", [] { go("Settings", "Config"); B.shot("settings-config"); }},
+        {"value-bind", [] {
+            // A key on a slider: right-click Kill margin, give it Mouse 4 and
+            // a value, then hold the key. Assassinate's mode rows fold away
+            // and slide back as the mode changes.
+            cfg::Var* margin = cfg::Var::find("vindicta.margin_hp");
+            set("abilities.citadel_ability_hornet_snipe.on", "On");
+            set("abilities.citadel_ability_hornet_snipe.mode", "Trigger");
+            open_hero("Vindicta");
+            B.frames(30);
+            B.shot("vbind-trigger");
+            const Rect km = B.item("Kill margin", 'l');
+            B.rclick({km.x + 60, km.y + 12}); B.frames(12); B.shot("vbind-menu");
+            const Point kat = B.center("Key", 'm');
+            B.click(kat); B.frames(6);
+            B.in.feed(WM_XBUTTONDOWN, MAKEWPARAM(0, XBUTTON1), B.at(kat)); B.frames(10);
+            const Rect vr = B.item("Value", 'l');
+            B.drag({vr.x + vr.w * .15f, vr.b() - 10}, {vr.x + vr.w * .40f, vr.b() - 10}, 6); B.frames(10);
+            B.shot("vbind-value");
+            const auto made = binds::find(margin);
+            if (!made || made->vk != VK_XBUTTON1 || std::lround(made->value) != 40) {
+                ++failures;
+                fprintf(stderr, "  ! the Kill margin bind wasn't made at Mouse 4, 40 HP\n");
+            }
+            B.key(VK_ESCAPE); B.frames(12);
+            B.move({4, 4}, 10);
+            B.shot("vbind-card");
+            binds::tick(false, nullptr, [](int vk) { return vk == VK_XBUTTON1; });
+            B.frames(20);
+            if (std::lround(static_cast<cfg::Float*>(margin)->get()) != 40 ||
+                std::lround(static_cast<cfg::Float*>(margin)->stored()) != 15) {
+                ++failures;
+                fprintf(stderr, "  ! holding the key didn't read 40 HP over a saved 15\n");
+            }
+            B.shot("vbind-held");
+            binds::tick(false, nullptr, [](int) { return false; });
+            B.frames(20);
+            // Trigger to Dynamic: the cone rows slide open.
+            B.click(B.center("Mode", 'c')); B.frames(12);
+            const Rect list = ui::detail::g.pops[ui::detail::g.npop - 1].rect;
+            const Point dyn{list.center().x, list.b() - ui::detail::M().item_h * .5f - 4};
+            B.move(dyn, 40);
+            B.shot("vbind-dynamic-tip");
+            B.click(dyn); B.move({4, 4}, 3);
+            B.shot("vbind-sliding");
+            B.frames(40);
+            B.shot("vbind-dynamic");
+            B.click(B.center("Priority", 'c')); B.frames(12); B.shot("vbind-priority");
+            B.key(VK_ESCAPE); B.frames(10);
+            binds::set(margin, 0, binds::Mode::Hold);
+            set("abilities.citadel_ability_hornet_snipe.mode", "pSilent");
+            B.frames(30);
+        }},
         {"binds", [] {
             go("Settings", "Binds");
             B.shot("settings-binds");

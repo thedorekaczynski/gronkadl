@@ -82,10 +82,11 @@ bool choice(cfg::Choice& v, Icon icon = Icon::None);   // segmented if it fits, 
 bool select(cfg::Choice& v, Icon icon = Icon::None);   // always a dropdown
 bool color(cfg::Color& v, Icon icon = Icon::None);
 bool keybind(cfg::Key& v, Icon icon = Icon::None);
-// A switch's key, as a page of binds lists it: the switch's name, its key
-// (click to change; Backspace clears it, which removes the bind), Hold or
-// Toggle, and a cross that removes it.
-void bind_row(cfg::Bool& target, Icon icon = Icon::None);
+// A setting's key, as a page of binds lists it: the setting's name (and the
+// value the key sets, on a slider or choice), its key (click to change;
+// Backspace clears it, which removes the bind), Hold or Toggle, and a cross
+// that removes it.
+void bind_row(cfg::Var& target, Icon icon = Icon::None);
 bool text(cfg::Text& v, const char* placeholder = nullptr, Icon icon = Icon::None);
 // A switch with a colour swatch beside it (an ESP element and its colour).
 bool toggle_color(cfg::Bool& on, cfg::Color& c, Icon icon = Icon::None);
@@ -206,6 +207,12 @@ void pop_id();
 // Rows between these are drawn dimmed and take no input.
 void begin_disabled(bool disabled = true);
 void end_disabled();
+// Rows that apply only sometimes (a mode's own settings): shown, they slide
+// open and the card grows to hold them; hidden, they fold away and take no
+// room. Draw them only when begin_reveal returns true, then end_reveal().
+// `name` keys the animation, like a row's label.
+bool begin_reveal(const char* name, bool shown);
+void end_reveal();
 // The tooltip for the row just drawn (overrides its help).
 void tooltip(const char* fmt, ...);
 
