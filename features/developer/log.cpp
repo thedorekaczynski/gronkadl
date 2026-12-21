@@ -39,6 +39,7 @@ void feed(ui::LogView& viewer, ui::Window* pop_out) {
 }
 
 void draw_log(gfx::Renderer&) {
+    log_window.pinnable = true;   // pinned, it stays up with the menu closed
     if (!log_window.open) return;
     ui::window(log_window, "Developer", "Log", [] {
         static ui::LogView viewer;

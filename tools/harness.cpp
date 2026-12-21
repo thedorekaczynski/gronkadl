@@ -1477,6 +1477,29 @@ int main(int argc, char** argv) {
             B.click(B.center("Pop out", 'w'));
             B.frames(10);
             B.shot("developer-log-window");
+            // Pinned, it stays up with the menu closed, without its buttons.
+            B.click(B.center("Pin", 'w'));
+            B.frames(3);
+            B.shot("developer-log-window-pinned");
+            const Point title = B.center("Unpin", 'w');
+            ui::show_menu(false);
+            B.frames(20);
+            GK_INFO("[preview] Logged with the menu closed");
+            B.frames(5);
+            B.shot("developer-log-pinned-closed", {0, 0, 1920, 1080});
+            if (ui::window_covers(title)) {
+                ++failures;
+                fprintf(stderr, "  ! a pinned window takes the mouse with the menu closed\n");
+            }
+            ui::show_menu(true);
+            B.frames(30);
+            B.click(B.center("Unpin", 'w'));
+            B.frames(3);
+            ui::show_menu(false);
+            B.frames(20);
+            B.shot("developer-log-unpinned-closed", {0, 0, 1920, 1080});
+            ui::show_menu(true);
+            B.frames(30);
             dev("Menu", "Draw calls");
             B.shot("developer-draw-calls");
             B.click(B.center("Close", 'w'));

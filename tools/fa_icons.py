@@ -39,7 +39,7 @@ ICONS = {
     'terminal': 'terminal', 'bug': 'bug', 'ruler': 'ruler', 'stopwatch': 'stopwatch', 'coins': 'coins',
     'gem': 'gem', 'box': 'box', 'robot': 'robot', 'circle_half': 'circle-half-stroke', 'sun': 'sun',
     'arrow_up_right': 'arrow-up-right-from-square', 'bullhorn': 'bullhorn', 'signal': 'signal',
-    'trooper': 'person-military-rifle', 'soul_bag': 'sack-dollar',
+    'trooper': 'person-military-rifle', 'soul_bag': 'sack-dollar', 'pin': 'thumbtack',
 }
 
 

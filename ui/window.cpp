@@ -19,7 +19,7 @@ std::mutex coverage_mu;
 std::vector<Rect> covered;
 uint64_t order = 0;
 
-bool caption_button(const char* name, Rect r, Icon glyph) {
+bool caption_button(const char* name, Rect r, Icon glyph, bool on = false) {
     const auto id = id_of(name);
     const Press p = behave(id, r);
     record(id, r, 'w', name, false);
@@ -27,7 +27,7 @@ bool caption_button(const char* name, Rect r, Icon glyph) {
         R().rect(r, C().raised, M().radius);
         g.cursor = 2;
     }
-    icon(r.center(), glyph, p.hovered ? C().text : C().muted, F_IconSmall);
+    icon(r.center(), glyph, on ? C().accent : p.hovered ? C().text : C().muted, F_IconSmall);
     return p.clicked;
 }
 
@@ -38,8 +38,12 @@ void draw_one(Pending& item, int layer) {
     r.set_channel(gfx::Channel::Front);
     g.lay.clip = {0, 0, r.width(), r.height()};
     const float head = M().header_h, pad = M().col_gap;
+    // With the menu closed only a pinned window is here: no caption
+    // buttons, no grip, nothing takes the mouse.
+    const bool live = menu_visible();
+    const float buttons = !live ? 0.f : w.pinnable ? 3.f : 2.f;
     Rect& b = w.bounds;
-    const Rect handle{b.x, b.y, b.w - 2 * head, head};
+    const Rect handle{b.x, b.y, b.w - std::max(buttons, 1.f) * head, head};
     const auto id = id_of("move");
     const Press drag = behave(id, handle);
     record(id, handle, 'w', "Move window", false);
@@ -71,7 +75,7 @@ void draw_one(Pending& item, int layer) {
     r.rect(b, C().overlay_border, M().radius_window, 1);
     r.set_channel(gfx::Channel::Front);
     float x = b.x + M().card_pad_x;
-    const float right = b.r() - 2 * head - M().card_pad_x;
+    const float right = b.r() - buttons * head - M().card_pad_x;
     const float y = b.y + (head - font_h(F_Label)) * .5f;
     if (!w.minimized && !item.owner.empty()) {
         const float width = std::min(tw(item.owner.c_str(), F_Label), (right - x) * .38f);
@@ -80,21 +84,27 @@ void draw_one(Pending& item, int layer) {
         x += width + 24;
     }
     r.text_fit({x, y}, item.title, C().text, F_Label, std::max(0.f, right - x));
-    const bool fold = caption_button(w.minimized ? "Restore" : "Minimize",
-        inset({b.r() - 2 * head, b.y, head, head}, 4), w.minimized ? Icon::expand : Icon::minus);
-    if (caption_button("Close", inset({b.r() - head, b.y, head, head}, 4), Icon::close)) {
-        w.show(false);
-        w.scroll = 0;
-        return;
+    if (!live) {
+        if (w.minimized) return;
+    } else {
+        if (w.pinnable && caption_button(w.pinned ? "Unpin" : "Pin", inset({b.r() - 3 * head, b.y, head, head}, 4),
+                                         Icon::pin, w.pinned))
+            w.pinned = !w.pinned;
+        const bool fold = caption_button(w.minimized ? "Restore" : "Minimize",
+            inset({b.r() - 2 * head, b.y, head, head}, 4), w.minimized ? Icon::expand : Icon::minus);
+        if (caption_button("Close", inset({b.r() - head, b.y, head, head}, 4), Icon::close)) {
+            w.show(false);
+            w.scroll = 0;
+            return;
+        }
+        if (fold || drag.double_click) {
+            w.minimized = !w.minimized;
+            return;
+        }
+        if (w.minimized) return;
+        for (float size : {5.f, 9.f})
+            r.line({b.r() - 4 - size, b.b() - 4}, {b.r() - 4, b.b() - 4 - size}, C().faint, 1);
     }
-    if (fold || drag.double_click) {
-        w.minimized = !w.minimized;
-        return;
-    }
-    if (w.minimized) return;
-
-    for (float size : {5.f, 9.f})
-        r.line({b.r() - 4 - size, b.b() - 4}, {b.r() - 4, b.b() - 4 - size}, C().faint, 1);
     const Rect area{b.x + pad, b.y + head, b.w - 2 * pad, b.h - head - pad - 6};
     if (area.empty()) return;
     if (w.overflow > 0 && mouse_in(area) && In().wheel && !any_popover()) {
@@ -119,7 +129,7 @@ void draw_one(Pending& item, int layer) {
 } // namespace
 
 void window(Window& state, const char* owner, const char* title, std::function<void()> body) {
-    if (!menu_visible() || !state.open) return;
+    if (!state.open || (!menu_visible() && !state.pinned)) return;
     if (state.raise.exchange(false)) {
         state.order = ++order;
         state.minimized = false;
@@ -133,8 +143,8 @@ bool window_covers(Point p) {
 }
 
 void draw_windows() {
-    if (!menu_visible() || pending.empty()) {
-        pending.clear();
+    const bool live = menu_visible();
+    if (pending.empty()) {
         std::lock_guard lock(coverage_mu);
         covered.clear();
         return;
@@ -164,7 +174,7 @@ void draw_windows() {
         b.y = std::clamp(b.y, 0.f, R().height() - b.h);
     }
     Window* hit = nullptr;
-    for (auto& item : pending) if (item.state->bounds.contains(In().mouse)) hit = item.state;
+    for (auto& item : pending) if (live && item.state->bounds.contains(In().mouse)) hit = item.state;
     if (hit && In().pressed && !any_popover()) {
         hit->order = ++order;
         std::stable_sort(pending.begin(), pending.end(), above);
@@ -183,7 +193,7 @@ void draw_windows() {
         profile::end_page();
         pop_id();
         pop_id();
-        if (w.open) next.push_back(w.bounds);
+        if (w.open && live) next.push_back(w.bounds);
     }
     g.pointer_blocked = false;
     g.lay.clip = {0, 0, R().width(), R().height()};
