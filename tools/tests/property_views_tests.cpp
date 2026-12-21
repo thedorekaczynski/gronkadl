@@ -2,10 +2,12 @@
 // shape in the installed client.dll, and refused when the shape is broken.
 #include "core/mem.h"
 #include "game/fields.h"
+#include "game/items.h"
 #include "game/layout.h"
 #include "game/properties.h"
 #include "tools/tests/image.h"
 #include "tools/tests/test.h"
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -151,6 +153,110 @@ GK_TEST(99, "ability values with no entity: a broken shape is refused") {
         const pr::Views redone = pr::locate(img.c);
         check(!redone.formula(), "a refresh that marks another byte is refused", "%s", redone.formula_why);
     }
+}
+
+GK_TEST(99, "ability values with no entity: the stat cache's counters found in the installed client.dll") {
+    Image img;
+    if (!img.load()) { skip("no installed Deadlock found (set GK_CLIENT_DLL)"); return; }
+    const pr::Views v = pr::locate(img.m);
+    if (!v) { check(false, "the views first", "%s", v.why); return; }
+    check(v.no_cache > 0 && v.stat_count > 0, "the counters and how many stats", "%s", v.formula_why);
+    if (!v.no_cache) return;
+    printf("        counters +0x%X, %d stats\n", v.no_cache, v.stat_count);
+    // ETechCooldown is stat 32 (EStatsType): the calculator keeps more than that.
+    check(v.stat_count > 32 && v.stat_count >= pr::kStatCountMin && v.stat_count <= pr::kStatCountMax,
+          "room for ETechCooldown and the rest", "%d", v.stat_count);
+    check(v.no_cache > (int)gk::game::fields::entity::modifier_prop, "an offset inside the modifier property, not the pawn", "");
+}
+
+GK_TEST(99, "ability values with no entity: a stat cache of another shape refuses the formula") {
+    Image img;
+    if (!img.load()) { skip("no installed Deadlock found (set GK_CLIENT_DLL)"); return; }
+    const pr::Views v = pr::locate(img.m);
+    if (!v.formula()) { check(false, "found first", "%s", v.formula_why); return; }
+
+    // Walk to the worker the way locate does.
+    const uintptr_t stat_call = mem::find_in(v.with_upgrades, mem::function_size(img.m, v.with_upgrades), L::kStatCall);
+    const uintptr_t stat = stat_call ? mem::rip(stat_call + L::kStatCallAt, 1, 5) : 0;
+    const uintptr_t jump = stat ? mem::find_in(stat, mem::function_size(img.m, stat), pr::kStatWorkerJump) : 0;
+    const uintptr_t worker = jump ? mem::rip(jump + pr::kStatWorkerJumpAt, 1, 5) : 0;
+    const size_t wn = worker ? mem::function_size(img.m, worker) : 0;
+    check(wn > 0, "the stat calculator hands over to a worker", "");
+    if (!wn) return;
+
+    // The store's gate reading another array: the counters aren't known.
+    img.duplicate();
+    const uintptr_t gate = mem::find_in(img.in_copy(worker), wn, pr::kNoCacheGate);
+    check(gate != 0, "the store's gate is in the worker", "");
+    if (gate) {
+        *(int32_t*)(gate + pr::kNoCacheGateDisp) += 0x10;
+        const pr::Views other = pr::locate(img.c);
+        check((bool)other && !other.formula(), "another gate: the formula refused, the views kept", "%s",
+              other.formula_why);
+    }
+
+    // The lookup reading its counters from somewhere else.
+    img.duplicate();
+    const uintptr_t call = mem::find_in(worker, wn, pr::kCacheLookupCall);
+    const uintptr_t lookup = call ? mem::rip(call + pr::kCacheLookupCallAt, 1, 5) : 0;
+    const size_t ln = lookup ? mem::function_size(img.m, lookup) : 0;
+    const uintptr_t base = ln ? mem::find_in(img.in_copy(lookup), ln, pr::kCacheLookupBase) : 0;
+    check(base != 0, "the lookup adds the counters' offset", "");
+    if (base) {
+        *(int32_t*)(base + 3) += 0x20;
+        const pr::Views other = pr::locate(img.c);
+        check(!other.formula(), "a lookup of another array: the formula refused", "%s", other.formula_why);
+    }
+
+    // The worker gone from the calculator's tail: nothing to check against.
+    img.duplicate();
+    const uintptr_t j = mem::find_in(img.in_copy(stat), mem::function_size(img.m, stat), pr::kStatWorkerJump);
+    if (j) {
+        *(uint8_t*)(j + pr::kStatWorkerJumpAt) = 0xCC;
+        const pr::Views other = pr::locate(img.c);
+        check(!other.formula(), "no worker: the formula refused", "%s", other.formula_why);
+    }
+}
+
+GK_TEST(99, "ability values with no entity: the stat cache held off and put back") {
+    // A modifier property as the game lays the counters out: one int16 per
+    // stat. One counter is already up (the game's own), one is not.
+    constexpr int kAt = 0x100, kCount = 108;
+    static uint8_t mods[0x1000]{};
+    int16_t* c = (int16_t*)(mods + kAt);
+    c[5] = 2;
+    const uintptr_t m = (uintptr_t)mods;
+    check(pr::stat_cache_hold(m, kAt, kCount, +1), "held", "");
+    bool all = true;
+    for (int i = 0; i < kCount; ++i) all = all && c[i] == (i == 5 ? 3 : 1);
+    check(all, "every counter one up: no stat read from or stored in the cache", "");
+    check(*(int16_t*)(mods + kAt - 2) == 0 && c[kCount] == 0, "nothing outside them touched", "");
+    check(pr::stat_cache_hold(m, kAt, kCount, -1), "released", "");
+    all = true;
+    for (int i = 0; i < kCount; ++i) all = all && c[i] == (i == 5 ? 2 : 0);
+    check(all, "each back where it was, the game's own count kept", "");
+    check(!pr::stat_cache_hold(0, kAt, kCount, +1), "no modifier property: refused", "");
+    check(!pr::stat_cache_hold(m, 0, kCount, +1) && !pr::stat_cache_hold(m, kAt, 4, +1) &&
+              !pr::stat_cache_hold(m, kAt, kCount, 2),
+          "no offset, too few stats, a step other than one: refused", "");
+    check(c[0] == 0 && c[5] == 2, "and left alone", "");
+}
+
+GK_TEST(99, "ability values with no entity: what the cache hid, in the game's numbers") {
+    // Rapid Recharge's reduction for charged abilities (its VData applies it
+    // only to an ability with charges): the share the formula's Assassinate
+    // cooldown missed while the evaluator's had it.
+    const gk::game::items::Item* rr = gk::game::items::by_name("upgrade_rapid_recharge");
+    float charged = 0, between = 0;
+    check(rr && gk::game::items::property(*rr, "CooldownReductionOnChargedAbilities", charged) &&
+              gk::game::items::property(*rr, "CooldownBetweenChargeReduction", between),
+          "Rapid Recharge's two cooldown numbers", "");
+    check(charged == 14 && between == 30, "14% on charged abilities, 30% between charges", "%g, %g", charged, between);
+    // Assassinate: 55 s, -15 s at tier 1, two charges, 2.5 s between them.
+    // The evaluator gave 34.4 s and 1.75 s with the item; the formula 40 s and 1.75 s.
+    const float cooldown = (55.f - 15.f) * (1 - charged / 100);
+    check(std::fabs(cooldown - 34.4f) < 1e-3f, "(55 - 15) x (1 - 14%) is the evaluator's 34.4", "%g", cooldown);
+    check(std::fabs(2.5f * (1 - between / 100) - 1.75f) < 1e-4f, "the charge time the two agreed on", "");
 }
 
 GK_TEST(99, "ability values with no entity: ids and upgrade bits") {

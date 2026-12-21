@@ -12,7 +12,8 @@
 //           client is sent every player's ultimate state, not their ability
 //           entities): the game's own GetValueWithUpgrades on a view of our
 //           own, with that player's networked upgrade bits and the stats the
-//           game's stat calculator gives for their pawn. As with Client,
+//           game's stat calculator gives for their pawn and that ability
+//           (its cache held off: "the stat cache" below). As with Client,
 //           whether their items reach the client is unproven.
 //
 // The evaluator reads a property view: each ability class keeps one per
@@ -65,8 +66,13 @@ struct Views {
     uintptr_t build_context = 0;   // void* (out, pawn, ability id)
     uintptr_t by_id = 0;           // VData* (category, id)
     int category = 0;              // abilities' VData category
+    // The stat cache's per-stat "don't cache" counters (int16 each, in the
+    // modifier property), held up around each formula call: see "the stat
+    // cache" below.
+    int no_cache = 0;              // their offset in the modifier property
+    int stat_count = 0;            // how many stats the cache keeps
     char formula_why[192] = "";
-    bool formula() const { return with_upgrades && build_context && by_id; }
+    bool formula() const { return with_upgrades && build_context && by_id && no_cache && stat_count; }
     // The stat calculator GetValueWithUpgrades asks (game/layout.h, "a
     // hero's stat"); needs the context builder too.
     uintptr_t stat = 0;            // float (stat, context)
@@ -117,6 +123,49 @@ Value formula(uintptr_t pawn, uintptr_t controller, uint32_t id, const char* nam
 // The VData's own number for `name` of ability `id`, from its text. Game
 // thread.
 bool base_by_id(uint32_t id, const char* name, float& out);
+
+// ---- the stat cache ----
+// The stat calculator caches each stat in the pawn's modifier property. A
+// stat marked MStatValueCachePerAbility_IgnoreParams (ETechCooldown,
+// EMaxChargesIncrease, EItemCooldown...) is kept per ability entity, in the
+// entity; a context with no entity falls back to one slot per stat in the
+// modifier property, and that slot is read back with no check of which
+// ability it was computed for. A formula value would get the cooldown
+// reduction last computed for any of that hero's abilities: Rapid Recharge's
+// reduction for charged abilities (EApplyFilter_OnlyIfHasCharges) or an
+// ultimate's own reduction, or neither.
+//
+// Each stat also has a counter there that, while not 0, makes the calculator
+// skip its cache both ways: no read, no store. The formula raises every
+// counter by one for its call and lowers it again, so each stat is computed
+// for the context's own ability id, as the evaluator does with the entity's
+// cache, and nothing is left behind. Found by shape from the stat calculator
+// (game/properties.cpp, "the stat cache's shape").
+//
+// `delta` +1 or -1 to the `count` counters at `mods + offset`. False when
+// they couldn't be read or written. Game thread (or a made-up modifier
+// property in the tests).
+bool stat_cache_hold(uintptr_t mods, int offset, int count, int delta);
+
+// The shape: the stat calculator's tail jump to its worker; in the worker the
+// store's gate (movzx eax,word [mods+stat*2+counters]; test ax,ax; jne; cmp
+// [ctx+40h],al; jne; cmp qword [ctx+38h],0) and the copy of the per-stat
+// stamps (movzx eax,word [mods+stat*2+stamps]; mov [r14+..+4],ax), which sit
+// right after the counters, one int16 per stat; the cache lookup it calls
+// (lea rcx,[rbp+x]; xorps xmm6,xmm6; call) reading the same counters from
+// mods+counters-2 (add rsi,disp32; movzx eax,word [rsi+rdi*2+2]).
+inline constexpr const char* kStatWorkerJump = "48 8B 91 ? ? ? ? 48 85 D2 74 ? 4D 8B C3 8B CB 5B E9";
+inline constexpr int kStatWorkerJumpAt = 18;
+inline constexpr const char* kNoCacheGate =
+    "41 0F B7 84 ? ? ? ? ? 66 85 C0 0F 85 ? ? ? ? 38 46 40 0F 85 ? ? ? ? 48 83 7E 38 00";
+inline constexpr int kNoCacheGateDisp = 5;
+inline constexpr const char* kStatStamps = "0F B7 84 ? ? ? ? ? 66 41 89 44 ? 04";
+inline constexpr int kStatStampsDisp = 4;
+inline constexpr const char* kCacheLookupCall = "48 8D 4D ? 0F 57 F6 E8";
+inline constexpr int kCacheLookupCallAt = 7;
+inline constexpr const char* kCacheLookupBase = "48 81 C6 ? ? ? ?";
+inline constexpr const char* kCacheLookupRead = "0F B7 44 ? 02 66 85 C0";
+inline constexpr int kStatCountMin = 16, kStatCountMax = 512;
 
 // ---- a hero's stats: the game's stat calculator ----
 

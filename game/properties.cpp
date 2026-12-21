@@ -128,17 +128,50 @@ void locate_formula(mem::Module m, uintptr_t eval, size_t eval_n, Views& v) {
         return;
     }
 
+    // The stat calculator it asks for each stat, and the stat cache's
+    // counters in its worker (properties.h, "the stat cache"). Without them a
+    // formula value could carry another ability's cooldown reduction.
+    const uintptr_t stat_call = mem::find_in(wu, wu_n, L::kStatCall);
+    const uintptr_t stat = call_at(stat_call ? stat_call + L::kStatCallAt : 0);
+    const size_t stat_n = inside(stat) ? mem::function_size(m, stat) : 0;
+    const uintptr_t jump = stat_n ? mem::find_in(stat, stat_n, kStatWorkerJump) : 0;
+    const uintptr_t worker = jump ? mem::rip(jump + kStatWorkerJumpAt, 1, 5) : 0;
+    const size_t worker_n = inside(worker) ? mem::function_size(m, worker) : 0;
+    const uintptr_t gate = worker_n ? mem::find_in(worker, worker_n, kNoCacheGate) : 0;
+    const uintptr_t stamps = worker_n ? mem::find_in(worker, worker_n, kStatStamps) : 0;
+    const uintptr_t lookup_call = worker_n ? mem::find_in(worker, worker_n, kCacheLookupCall) : 0;
+    const uintptr_t lookup = call_at(lookup_call ? lookup_call + kCacheLookupCallAt : 0);
+    const size_t lookup_n = inside(lookup) ? mem::function_size(m, lookup) : 0;
+    const uintptr_t base = lookup_n ? mem::find_in(lookup, lookup_n, kCacheLookupBase) : 0;
+    const int counters = gate ? mem::rv<int32_t>(gate + kNoCacheGateDisp) : 0;
+    const int stamps_at = stamps ? mem::rv<int32_t>(stamps + kStatStampsDisp) : 0;
+    const int count = (stamps_at - counters) / 2;
+    if (!worker_n) {
+        say(v.formula_why, "the stat calculator at client+0x%llX hands over to no worker", stat ? rel(stat) : 0ull);
+        return;
+    }
+    if (!gate || !stamps || counters <= 0 || (stamps_at - counters) % 2 || count < kStatCountMin ||
+        count > kStatCountMax) {
+        say(v.formula_why, "the stat calculator's worker at client+0x%llX no longer gates its cache on per-stat "
+            "counters beside its stamps", rel(worker));
+        return;
+    }
+    if (!base || mem::rv<int32_t>(base + 3) != counters - 2 ||
+        !mem::find_in(base, lookup_n - (size_t)(base - lookup), kCacheLookupRead)) {
+        say(v.formula_why, "the stat cache lookup no longer reads the counters at +0x%X", counters);
+        return;
+    }
+
     v.with_upgrades = wu;
     v.build_context = build;
     v.by_id = by_id;
     v.category = mem::rv<int32_t>(by_call + L::kByIdCategory);
+    v.no_cache = counters;
+    v.stat_count = count;
     say(v.formula_why, "GetValueWithUpgrades client+0x%llX, context client+0x%llX, VData by id client+0x%llX "
-        "(category %d)", rel(wu), rel(build), rel(by_id), v.category);
+        "(category %d), stat cache counters +0x%X x%d", rel(wu), rel(build), rel(by_id), v.category, counters, count);
 
-    // The stat calculator it asks for each stat.
-    const uintptr_t stat_call = mem::find_in(wu, wu_n, L::kStatCall);
-    const uintptr_t stat = call_at(stat_call ? stat_call + L::kStatCallAt : 0);
-    const size_t stat_n = inside(stat) ? mem::function_size(m, stat) : 0;
+    // The calculator on its own, for a hero's stats.
     const uintptr_t stat_mods = stat_n ? mem::find_in(stat, stat_n, L::kStatModifiers) : 0;
     if (!stat_mods || mem::rv<int32_t>(stat_mods + L::kStatModifiersDisp) != fields::entity::modifier_prop) {
         say(v.stat_why, "GetValueWithUpgrades at client+0x%llX asks no stat calculator that reads the modifier "
@@ -219,7 +252,7 @@ namespace {
 
 std::atomic<uintptr_t> g_evaluate{0}, g_array{0};
 std::atomic<uintptr_t> g_with_upgrades{0}, g_build_context{0}, g_by_id{0}, g_stat{0};
-std::atomic<int> g_category{0};
+std::atomic<int> g_category{0}, g_no_cache{0}, g_stat_count{0};
 std::atomic<bool> g_searched{false};
 char g_status[192] = "not searched yet";
 char g_formula_status[192] = "not searched yet";
@@ -325,6 +358,8 @@ void find(mem::Module m) {
         GK_INFO("[properties] %s", v.why);
         if (v.formula()) {
             g_category.store(v.category, std::memory_order_relaxed);
+            g_no_cache.store(v.no_cache, std::memory_order_relaxed);
+            g_stat_count.store(v.stat_count, std::memory_order_relaxed);
             g_build_context.store(v.build_context, std::memory_order_relaxed);
             g_by_id.store(v.by_id, std::memory_order_relaxed);
             g_with_upgrades.store(v.with_upgrades, std::memory_order_release);
@@ -433,6 +468,16 @@ uintptr_t vdata_by_id(uint32_t id) {
     return (uintptr_t)vd >= 0x10000 ? (uintptr_t)vd : 0;
 }
 
+bool stat_cache_hold(uintptr_t mods, int offset, int count, int delta) {
+    if (mods < 0x10000 || offset <= 0 || count < kStatCountMin || count > kStatCountMax || (delta != 1 && delta != -1))
+        return false;
+    int16_t c[kStatCountMax];
+    const size_t n = (size_t)count * sizeof c[0];
+    if (!mem::read(mods + (uintptr_t)offset, c, n)) return false;
+    for (int i = 0; i < count; ++i) c[i] = (int16_t)(c[i] + delta);
+    return mem::write(mods + (uintptr_t)offset, c, n);
+}
+
 namespace {
 
 bool base_text(uintptr_t prop, float& out) {
@@ -451,6 +496,7 @@ bool base_text(uintptr_t prop, float& out) {
 struct OwnView {
     alignas(16) uint8_t bytes[L::kViewSize]{};
     uint64_t info = 0;   // the upgrade info as the game passes it
+    uintptr_t mods = 0;  // the pawn's modifier property: the stat cache's home
     bool ready = false;
 };
 
@@ -458,6 +504,8 @@ bool prepare(OwnView& v, uintptr_t pawn, uintptr_t controller, uint32_t id) {
     v = {};
     const uintptr_t build = g_build_context.load(std::memory_order_relaxed);
     if (!g_with_upgrades.load(std::memory_order_acquire) || !build || !pawn) return false;
+    v.mods = mem::rv<uintptr_t>(pawn + fields::entity::modifier_prop);
+    if (v.mods < 0x10000) return false;
     std::memset(v.bytes + L::kViewOwner, 0xFF, sizeof(uint32_t));
     v.bytes[L::kViewResolved] = 1;
     void* ctx = nullptr;
@@ -475,8 +523,15 @@ bool compute(OwnView& v, uintptr_t prop, float& out) {
     const uintptr_t wu = g_with_upgrades.load(std::memory_order_acquire);
     if (!v.ready || !wu || !prop) return false;
     std::memcpy(v.bytes + L::kViewProperty, &prop, sizeof prop);
+    // The stat cache held off for the call: each stat computed for this
+    // ability's id, not read from another ability's (properties.h).
+    const int counters = g_no_cache.load(std::memory_order_relaxed), count = g_stat_count.load(std::memory_order_relaxed);
+    if (!stat_cache_hold(v.mods, counters, count, +1)) return false;
     float f = 0;
-    if (!engine::call_float4(wu, v.bytes, (void*)v.info, (void*)1, nullptr, f) || !std::isfinite(f)) return false;
+    const bool called = engine::call_float4(wu, v.bytes, (void*)v.info, (void*)1, nullptr, f);
+    if (!stat_cache_hold(v.mods, counters, count, -1))
+        GK_WARN("[properties] the stat cache's counters at +0x%X couldn't be put back", counters);
+    if (!called || !std::isfinite(f)) return false;
     out = f;
     return true;
 }
