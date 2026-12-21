@@ -36,7 +36,7 @@ int g_before_n = 0;
 Probe p_last[kKinds - 1] = {
     {"Net", "Last GE_RemoveBullet"},      {"Net", "Last MeleeHit"},           {"Net", "Last AbilityNotify"},
     {"Net", "Last ImportantAbilityUsed"}, {"Net", "Last AbilityInterrupted"}, {"Net", "Last Damage"},
-    {"Net", "Last SosStartSoundEvent"},
+    {"Net", "Last SosStartSoundEvent"},   {"Net", "Last ParticleManager"},
 };
 
 struct Last {

@@ -27,11 +27,12 @@ constexpr KnownInfo kKnown[] = {
      "CCitadelUserMsg_AbilityInterrupted"},
     {"citadel_usermessages.proto", "CitadelUserMessageIds", "k_EUserMsg_Damage", "CCitadelUserMessage_Damage"},
     {"gameevents.proto", "EBaseGameEvents", "GE_SosStartSoundEvent", "CMsgSosStartSoundEvent"},
+    {"usermessages.proto", "EBaseUserMessages", "UM_ParticleManager", "CUserMsg_ParticleManager"},
 };
 static_assert(std::size(kKnown) == (size_t)Known::Count, "one entry per Known message");
 
 constexpr const char* kFiles[] = {"citadel_gameevents.proto", "citadel_usermessages.proto",
-                                  "networkbasetypes.proto", "gameevents.proto"};
+                                  "networkbasetypes.proto", "gameevents.proto", "usermessages.proto"};
 constexpr int kSlotsMax = 256;
 constexpr size_t kBodyMax = 0x4000;
 

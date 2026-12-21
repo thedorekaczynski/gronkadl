@@ -8,8 +8,8 @@ against it and reports what moved, what was found again and what is off.
     python tools\\build_watch.py --selftest  # the comparison, on made-up output
 
 The checks are build\\gk_tests.exe (every resolver against the installed
-binaries) and the --check of tools/schema.py, items.py, threats.py, melee_data.py and
-game_art.py. Each run's results go to %APPDATA%\\gronkadl\\builds\\: last.json
+binaries) and the --check of tools/schema.py, items.py, threats.py, melee_data.py,
+particles.py and game_art.py. Each run's results go to %APPDATA%\\gronkadl\\builds\\: last.json
 (what the next run compares against) and report-<build>.md.
 
 What the report calls
@@ -35,7 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from source2 import APP_ID, ROOT, game_arg  # noqa: E402
 
-TOOLS = ("schema", "items", "threats", "game_art", "melee_data")
+TOOLS = ("schema", "items", "threats", "game_art", "melee_data", "particles")
 PLACE = re.compile(r"\+0x[0-9A-Fa-f]+|\bslot \d+|\b0x[0-9A-Fa-f]{5,}\b")
 
 

@@ -92,8 +92,9 @@ private:
 // with `why` set when it isn't found. Also on an image mapped as data (the
 // tests).
 File file(mem::Module image, const char* name, const char** why = nullptr);
-// The number of `field` in the top-level message `message`; 0 when there is
-// no such field.
+// The number of `field` in the message `message` (a top-level message's
+// name, or "Outer.Inner" for one nested in it); 0 when there is no such
+// field.
 uint32_t field(const File& f, const char* message, const char* field);
 // The value of `value` in the top-level enum `enum_name`; false when there
 // is none.

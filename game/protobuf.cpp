@@ -32,6 +32,40 @@ bool named(const Field& f, const char* name) {
     return f.wire == Wire::Len && find(f.data, f.size, 1, n) && is(n, name);
 }
 
+// The descriptor of message `path`: a top-level message's name, or
+// "Outer.Inner" for one nested inside it, any depth.
+bool message_descriptor(const File& f, const char* path, Field& out) {
+    if (!f || !path) return false;
+    const uint8_t* data = f.data;
+    size_t size = f.size;
+    uint32_t number = 4;   // FileDescriptorProto.message_type, then DescriptorProto.nested_type (3)
+    for (const char* part = path;;) {
+        const char* dot = strchr(part, '.');
+        const size_t n = dot ? (size_t)(dot - part) : strlen(part);
+        char name[128];
+        if (n == 0 || n >= sizeof name) return false;
+        memcpy(name, part, n);
+        name[n] = 0;
+        Reader r(data, size);
+        Field m;
+        bool got = false;
+        while (r.next(m))
+            if (m.number == number && named(m, name)) {
+                got = true;
+                break;
+            }
+        if (!got) return false;
+        if (!dot) {
+            out = m;
+            return true;
+        }
+        data = m.data;
+        size = m.size;
+        number = 3;
+        part = dot + 1;
+    }
+}
+
 } // namespace
 
 float Field::f32() const {
@@ -173,19 +207,14 @@ File file(mem::Module m, const char* name, const char** why) {
 }
 
 uint32_t field(const File& f, const char* message, const char* name) {
-    if (!f) return 0;
-    Reader r(f.data, f.size);
     Field m;
-    while (r.next(m)) {
-        if (m.number != 4 || !named(m, message)) continue;   // FileDescriptorProto.message_type
-        Reader q(m.data, m.size);
-        Field d;
-        while (q.next(d)) {
-            if (d.number != 2 || !named(d, name)) continue;   // DescriptorProto.field
-            Field num;
-            if (find(d.data, d.size, 3, num) && num.wire == Wire::Varint) return (uint32_t)num.value;
-        }
-        return 0;
+    if (!message_descriptor(f, message, m)) return 0;
+    Reader q(m.data, m.size);
+    Field d;
+    while (q.next(d)) {
+        if (d.number != 2 || !named(d, name)) continue;   // DescriptorProto.field
+        Field num;
+        if (find(d.data, d.size, 3, num) && num.wire == Wire::Varint) return (uint32_t)num.value;
     }
     return 0;
 }
@@ -215,16 +244,7 @@ void describe(const File& f, const char* message, const uint8_t* data, size_t si
     out[0] = 0;
     // The message's descriptor.
     Field desc{};
-    bool have = false;
-    if (f) {
-        Reader r(f.data, f.size);
-        Field m;
-        while (!have && r.next(m))
-            if (m.number == 4 && named(m, message)) {
-                desc = m;
-                have = true;
-            }
-    }
+    const bool have = message_descriptor(f, message, desc);
     size_t used = 0;
     const auto put = [&](const char* fmt, auto... a) {
         if (used >= n - 1) return;

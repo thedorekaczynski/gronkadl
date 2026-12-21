@@ -15,8 +15,11 @@
 //   - you: your own states turning on and off (invulnerable, unstoppable,
 //     out of game, stunned, silenced...), with the last press of an ability
 //     or the dash before it;
-//   - hit: a damage report naming you as the victim.
+//   - hit: a damage report naming you as the victim;
+//   - particle: a particle an enemy hero's ability made, named by the
+//     game's data, its entities and control points, and who it is aimed at.
 #include "core/clock.h"
+#include "features/combat/cues.h"
 #include "core/log.h"
 #include "core/mem.h"
 #include "game/command.h"
@@ -28,6 +31,7 @@
 #include "game/layout.h"
 #include "game/local.h"
 #include "game/netmsg.h"
+#include "game/particles.h"
 #include "game/roster.h"
 #include "game/server.h"
 #include "game/states.h"
@@ -44,7 +48,8 @@ namespace gk::developer {
 
 cfg::Bool netlog{"developer.netlog", "Network log", false,
                  "Writes what the network tells this client to the log, as [netlog] lines: the command clock and "
-                 "round trip, enemy cast fields, enemy projectiles' headings, your states and hits on you.",
+                 "round trip, enemy cast fields, enemy projectiles' headings, your states, hits on you and the "
+                 "particles enemy abilities make.",
                  cfg::NoBind};
 
 namespace {
@@ -389,6 +394,79 @@ void small_heroes(const game::World& w) {
     }
 }
 
+// ---- particles ----
+// Each particle an enemy hero's ability makes, once it is 50 ms old (its
+// control points are attached by then): what the game's data names it, the
+// entity, owner and control points, and who it is aimed at (combat/cues).
+// Logged: those a cue reads (a held ability on an involved enemy hero), and
+// named ones of an enemy hero's own blocks that warn, cast or target.
+constexpr int kLogged = 256;
+struct Logged { uint32_t index; double time; };
+Logged g_logged[kLogged]{};
+int g_logged_at = 0;
+
+const char* hero_name(const game::World& w, int index) {
+    if (index < 0) return nullptr;
+    if (w.local.valid && (int)(w.local.pawn & 0x3FFF) == index) return "you";
+    for (int i = 0; i < w.heroes; ++i)
+        if ((int)(w.hero[i].handle & 0x3FFF) == index) return w.hero[i].name;
+    return nullptr;
+}
+
+bool enemy_code(const game::World& w, const char* code) {
+    for (int i = 0; i < w.heroes; ++i) {
+        const game::kit::Hero* k = w.hero[i].enemy ? game::kit::hero_named(w.hero[i].name) : nullptr;
+        if (k && !std::strcmp(k->code, code)) return true;
+    }
+    return false;
+}
+
+void particles(const game::World& w) {
+    namespace P = game::particles;
+    static P::Particle ps[64];
+    const double t = now();
+    const int n = P::recent(ps, 64, t, .5);
+    for (int i = n - 1; i >= 0; --i) {
+        const P::Particle& p = ps[i];
+        if (t - p.time < .05) continue;
+        bool done = false;
+        for (const Logged& l : g_logged) done = done || (l.index == p.index && l.time == p.time);
+        if (done) continue;
+        combat::cues::Cue cue;
+        const bool read = combat::cues::read(p, w.hero, w.heroes, w.local.pawn, cue);
+        const P::Named* row = read ? cue.row : p.first;
+        constexpr uint8_t kTold = P::Role::Enemy | P::Role::Warning | P::Role::Cast | P::Role::Target;
+        if (!read && !(row && (row->roles & kTold) && enemy_code(w, row->owner))) continue;
+        g_logged[g_logged_at++ % kLogged] = {p.index, p.time};
+        char points[160] = "";
+        for (int k = 0; k < p.points; ++k) {
+            const P::Point& q = p.point[k];
+            const size_t l = strlen(points);
+            const char* who = hero_name(w, q.entity);
+            if (q.entity >= 0)
+                snprintf(points + l, sizeof points - l, " cp%d=%s(#%d)", q.point, who ? who : "?", q.entity);
+            if (q.positioned) {
+                const size_t m = strlen(points);
+                snprintf(points + m, sizeof points - m, " cp%d@%.0f,%.0f,%.0f", q.point, q.position.x, q.position.y,
+                         q.position.z);
+            }
+        }
+        const char* on = hero_name(w, p.entity);
+        const char* owner = hero_name(w, p.modifiers);
+        char aimed[48] = "";
+        if (read) {
+            const char* target = cue.you ? "you" : nullptr;
+            for (int k = 0; !target && cue.target && k < w.heroes; ++k)
+                if (w.hero[k].handle == cue.target) target = w.hero[k].name;
+            snprintf(aimed, sizeof aimed, "; aimed at %s", target ? target : "no one");
+        }
+        GK_INFO("[netlog] particle: %s (%016llX) %.0f ms ago, %s %s, roles %02X; on %s(#%d), owner %s(#%d), team %d,%s%s%s",
+                row->path, (unsigned long long)p.name, (t - p.time) * 1000, row->ability, row->field, row->roles,
+                on ? on : "?", p.entity, owner ? owner : "?", p.modifiers, p.team, points, aimed,
+                p.ended > 0 ? (p.destroyed ? "; destroyed" : "; released") : "");
+    }
+}
+
 void on_command(game::Command& c) {
     if (!netlog) {
         p_clock.clear();
@@ -402,6 +480,7 @@ void on_command(game::Command& c) {
     projectiles(w);
     states(w);
     small_heroes(w);
+    particles(w);
 }
 // Last: after every assist has written its presses.
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::last);

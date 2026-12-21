@@ -69,7 +69,8 @@ void page() {
 
     ui::card("Network");
     ui::toggle(netlog, ui::Icon::terminal);
-    ui::note("[netlog] lines in the log: the command clock, enemy casts and projectiles, your states, hits on you.");
+    ui::note("[netlog] lines in the log: the command clock, enemy casts, projectiles and particles, your states, hits "
+             "on you.");
 
     ui::card("Trigger");
     const trigger::Live& T = trigger::live.acquire();

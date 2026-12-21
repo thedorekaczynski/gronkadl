@@ -50,8 +50,9 @@ wire format after, is refused and counted.
 `client.dll` embeds every `.proto` file's descriptor (a protobuf
 `FileDescriptorProto`, found through its `DescriptorTable` by the file's
 name). Message ids are read from the descriptors' enums by name
-(`ECitadelGameEvents`, `CitadelUserMessageIds`, `EBaseGameEvents`), and field numbers by
-message and field name, so an update that renumbers them is picked up.
+(`ECitadelGameEvents`, `CitadelUserMessageIds`, `EBaseGameEvents`, `EBaseUserMessages`), and
+field numbers by message and field name, a nested message's as
+`Outer.Inner`, so an update that renumbers them is picked up.
 
 | message | id's name | what's read |
 |---|---|---|
@@ -63,6 +64,7 @@ message and field name, so an update that renumbers them is picked up.
 | `CCitadelUserMsg_AbilityInterrupted` | `k_EUserMsg_AbilityInterrupted` | the Developer page |
 | `CCitadelUserMessage_Damage` | `k_EUserMsg_Damage` | a hit: damage to health, pre_damage, damage absorbed, victim, attacker, ability id, damage type, the victim's health |
 | `CMsgSosStartSoundEvent` | `GE_SosStartSoundEvent` | a sound event started: its name's hash, the entity it plays from |
+| `CUserMsg_ParticleManager` | `UM_ParticleManager` | a particle created (its name's hash, entity, modifier owner, team behaviour), a control point attached to an entity or moved, a particle destroyed, released, or ended with its entity |
 
 The client registers no message class for `GE_PlayerAnimEvent`: it never
 arrives.
@@ -80,6 +82,67 @@ starts. `features/parry/melee_sounds` writes a `[melee]` line for each one
 from a hero within 25 m: the hero, the distance, how far its view is
 turned from you, and for a lunge, the time since its charge. Developer /
 Probes shows the counts under Parry.
+
+## Particles
+
+`game/particles` reads `CUserMsg_ParticleManager`: the particle's slot
+(`index`) and one sub-message. Its fields are looked up by name in the
+nested messages (`CUserMsg_ParticleManager.CreateParticle` and the rest).
+Entity handles here carry the entity's index in their low 14 bits;
+`0xFFFFFF` is none. The last 512 particles created are kept with the
+control points set after them; a later create in the same slot ends the one
+before.
+
+A particle is sent as the 64-bit hash of its path: MurmurHash64B with the
+seed `0xEDABCDEF` over `particles/.../name.vpcf`, the same id a compiled
+resource gives its references. `tools/particles.py` writes
+`game/particles.generated.h` from the game's VData: each particle that an
+ability, a hero, a shop item or a unit points at, with the field that holds
+it (`m_TargetModifier.m_WarningParticle` in Lash's Death Slam) and the roles
+its field and file names give it (for the enemy, a warning, a cast, on the
+target, an impact, held by a modifier). Its `--check` runs with the other
+data checks. In recorded matches these rows name 9 in 10 particles created;
+the rest are started by animations or by code.
+
+A cast on one hero shows a particle carrying both heroes: the caster on one
+slot (the particle's entity, its modifier owner, or a control point), the
+target on another, fixed per particle (Warden's Lockdown cast: the caster on
+its entity, the target on control points 2 and 3; Sticky Bomb's and Static
+Charge's: the target on control point 1; Psychic Lift's: the target as its
+entity). `combat/cues` reads any of them by one rule: a particle the data
+names as an ability's, involving an enemy hero who holds it and one other
+hero, is that ability aimed at the other hero. Over recorded matches the
+ability then hit that hero after the delay the ability's own data gives:
+
+| particle | cues followed by the hit | create to hit | the data's delay |
+|---|---|---|---|
+| Static Charge `m_CastParticle` | 94 % | 3.50 s | 3.5 s |
+| Phantom Strike `m_CastParticle` | 93 % | 0.36 s | 0.35 s cast delay |
+| Psychic Lift `m_TargetParticle` | 93 % | 1.4 to 1.7 s | 0.45 s delay, 1.25 s channel |
+| Viper's Venom `m_CastVenomParticle` | 91 % | 3.00 s | 3.0 s |
+| Sticky Bomb `m_CastBombParticle` | 79 % | 3.50 s | 3.5 s |
+| Death Slam rope and lock | 74 % | 1.6 to 2.6 s | |
+| Lockdown `m_CastParticle` | 55 % | 2.81 s | 2.8 s |
+
+Particles on the caster alone (Death Slam's `m_UltimateCastEnemyParticle`) are cues with no
+target.
+
+Who is sent a particle is the server's choice per call: its create takes an
+optional recipient filter, and without one every player gets it, the caster
+too; later updates follow the create's recipients. `server.dll` sends the
+casts above with no filter, so every player gets them with the target on a
+control point: Lockdown, Static Charge, Venom, Sticky Bomb, Knockdown and
+Phantom Strike. Psychic Lift's skips only the caster's own client while it
+predicts the cast. Ghost's Blood Exchange sends
+`ghost_blood_exchange_precast_enemy` to the target alone and the plain
+precast to everyone else. Death Slam's `m_UltimateCastEnemyParticle` goes to
+everyone but Lash, its `m_WarningParticle` to Lash's enemies, its ropes to
+everyone. A field's name doesn't say who gets it. No server filter looks at
+fog of war, and `team_behavior` is never written (always 0). Whether the
+client hides a particle in fog by itself, or can attach a control point to
+an entity it isn't sent, isn't settled statically. The Developer Network log writes each
+enemy ability's particle as a `particle` line: its name and field, entity,
+owner, control points, and who it is aimed at.
 
 ## Damage reports
 

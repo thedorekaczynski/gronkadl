@@ -48,6 +48,7 @@ enum class Known : uint8_t {
     AbilityInterrupted,     // k_EUserMsg_AbilityInterrupted
     Damage,                 // k_EUserMsg_Damage: a hit, before and after the target's mitigation
     SoundStart,             // GE_SosStartSoundEvent: a sound event started, and the entity it plays from
+    ParticleManager,        // UM_ParticleManager: a particle created, moved, attached or ended
     Count
 };
 const char* name(Known k);         // the enum value's name ("GE_FireBullets")
