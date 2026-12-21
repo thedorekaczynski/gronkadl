@@ -37,6 +37,8 @@ struct Wants {
     bool teammates = false;
     bool to_health = false;
     Color enemy{}, team{};
+    bool behind = false;    // an enemy behind cover in its own colour
+    Color hidden{};
 };
 
 struct Seen {
@@ -44,6 +46,7 @@ struct Seen {
     bool enemy = false;
     bool alive = false;
     bool dormant = false;   // not networked: where it is isn't known
+    bool covered = false;   // line of sight says hidden (unknown is not covered)
 };
 
 // Changes `look` (the game's own answer) when chams covers the hero; false

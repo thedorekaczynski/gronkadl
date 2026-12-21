@@ -11,9 +11,8 @@ void card() {
     ui::toggle(enabled, ui::Icon::user_secret);
     ui::choice(style, ui::Icon::sliders);
     ui::color(enemy_color, ui::Icon::eye);
-    if (style.get() == 0) {
-        ui::toggle_color(behind, hidden_color, ui::Icon::eye_off);
-    } else {
+    ui::toggle_color(behind, hidden_color, ui::Icon::eye_off);
+    if (style.get() == 1) {
         ui::slider(opacity, ui::Icon::circle_half);
         ui::toggle(to_health, ui::Icon::heart);
     }

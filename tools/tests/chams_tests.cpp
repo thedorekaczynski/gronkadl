@@ -144,6 +144,17 @@ GK_TEST(114, "chams: which heroes are filled, in whose colour, how far") {
     check(!chams::choose(w, mate, kept), "a teammate, teammates off: the game's");
     w.teammates = true;
     check(chams::choose(w, mate, look) && look.rgba == 0xFF00FF00u, "teammates on: green");
+    // Behind walls: an enemy line of sight calls hidden takes that colour;
+    // one in sight, or not traced, keeps the visible one; teammates never.
+    w.behind = true;
+    w.hidden = {0, 0, 1, 1};
+    const chams::Seen covered{true, true, true, false, true};
+    check(chams::choose(w, covered, look) && look.rgba == 0xFFFF0000u, "an enemy behind cover: the behind walls colour");
+    check(chams::choose(w, enemy, look) && look.rgba == 0xFF0000FFu, "an enemy in sight or not traced: visible colour");
+    check(chams::choose(w, {true, false, true, false, true}, look) && look.rgba == 0xFF00FF00u,
+          "a covered teammate keeps the teammates colour");
+    w.behind = false;
+    check(chams::choose(w, covered, look) && look.rgba == 0xFF0000FFu, "Behind walls off: one colour");
     w.enemies = false;
     check(!chams::choose(w, enemy, kept), "enemies off: the game's");
 }

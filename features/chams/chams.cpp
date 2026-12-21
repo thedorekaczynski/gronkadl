@@ -11,6 +11,7 @@
 #include "features/chams/model.h"
 #include "features/chams/settings.h"
 #include "game/entities.h"
+#include "game/los.h"
 #include "game/material.h"
 #include "game/outline.h"
 #include "game/world.h"
@@ -102,7 +103,8 @@ void tick(const ev::Tick& t) {
     const bool models = enabled && style.get() == 0 && t.in_match;
     model::update(t.time, models);
     const bool outline = enabled && style.get() == 1;
-    v.wants = {outline, outline && teammates.get(), to_health.get(), enemy_color.get(), team_color.get()};
+    v.wants = {outline,           outline && teammates.get(), to_health.get(), enemy_color.get(),
+               team_color.get(), behind.get(),                hidden_color.get()};
     const bool solid = fill(outline && t.in_match, t.time);
     if (models) {
         g_view.publish();
@@ -122,7 +124,10 @@ void tick(const ev::Tick& t) {
             if (!pawn) continue;
             Hero& e = v.hero[v.n++];
             e.pawn = pawn;
-            e.seen = {true, h.enemy, h.alive, h.dormant};
+            // Behind cover by the same sight ESP uses: hidden only when every
+            // point traced was blocked; not traced yet stays the visible colour.
+            const bool covered = h.enemy && game::los::hero(h.handle, t.time) == game::los::Seen::Hidden;
+            e.seen = {true, h.enemy, h.alive, h.dormant, covered};
         }
     }
     g_view.publish();

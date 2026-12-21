@@ -33,7 +33,10 @@ draw. The model palette holds up to 96 distinct material variants.
 ## Outline fill
 
 This style uses the game's reveal effect. It supports Opacity and Fill
-to health. A single fill color applies across the silhouette. The
+to health. A single fill color applies across the silhouette. With
+Behind walls on, an enemy whose line of sight is hidden (every point
+traced blocked, as ESP reads it) takes the Behind walls colour as a
+whole; one in sight, or not traced yet, keeps the visible colour. The
 following sections describe this style.
 
 ## The game's outline pass
