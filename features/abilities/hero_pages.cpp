@@ -43,7 +43,10 @@ ui::Icon portrait(const kit::Hero& h) { return ui::art::icon(h.icon.x, h.icon.y,
 // A cone setting's icon: the drawn cone (game_art.py's marks). Rows in the
 // tables below name it by kCone, resolved as they're drawn.
 constexpr ui::Icon kCone = ui::Icon(0x3FFFFF01u);
-ui::Icon resolve(ui::Icon i) {
+// The card's own ability's icon (Assassinate's on its kill charge).
+constexpr ui::Icon kOwn = ui::Icon(0x3FFFFF02u);
+ui::Icon resolve(ui::Icon i, const kit::Ability* a = nullptr) {
+    if (i == kOwn) return a ? glyph(*a) : ui::Icon::skull;
     if (i != kCone) return i;
     const kit::Mark* m = kit::mark("cone");
     return m ? ui::art::icon(m->icon.x, m->icon.y, m->icon.w, m->icon.h, ui::art::Look::Glyph) : ui::Icon::circle;
@@ -66,15 +69,15 @@ struct Extra {
 const Extra kSnipe[] = {
     {&snipe_cone, kCone, only(SnipeSilent)},
     {&snipe_draw, ui::Icon::eye, only(SnipeSilent), &snipe_color},
-    {&snipe_auto, ui::Icon::bolt},
+    {&snipe_auto, ui::Icon::skull},
     {&snipe_margin, ui::Icon::heart},
-    {&snipe_esp, ui::Icon::skull, kAnyMode, nullptr, true},
+    {&snipe_esp, kOwn, kAnyMode, nullptr, true},
     {&snipe_range, ui::Icon::ruler, kAnyMode, nullptr, true, &snipe_esp},
 };
 const Extra kOwl[] = {
     {&owl_esp, ui::Icon::skull, kAnyMode, nullptr, true},
     {&owl_wide, ui::Icon::map, kAnyMode, nullptr, true, &owl_esp},
-    {&owl_range, ui::Icon::ruler, kAnyMode, nullptr, true, &owl_esp},
+    {&owl_range, ui::Icon::radar, kAnyMode, nullptr, true, &owl_esp},
     {&owl_distance, ui::Icon::ruler, kAnyMode, nullptr, true},
     {&owl_buffer, ui::Icon::heart, kAnyMode, nullptr, true},
     {&owl_notify, ui::Icon::bell, kAnyMode, nullptr, true},
@@ -110,9 +113,9 @@ bool listed(const kit::Ability& a) {
 
 bool stacked(const cfg::Var& v) { return v.type() == cfg::Type::Float || v.type() == cfg::Type::Int; }
 
-void control(const Extra& e) {
+void control(const Extra& e, const kit::Ability& a) {
     cfg::Var& v = *e.var;
-    const ui::Icon icon = resolve(e.icon);
+    const ui::Icon icon = resolve(e.icon, &a);
     switch (v.type()) {
     case cfg::Type::Bool:
         if (e.swatch) ui::toggle_color(static_cast<cfg::Bool&>(v), *e.swatch, icon);
@@ -179,7 +182,7 @@ void ability_card(const kit::Ability& a, const char* tag) {
                           (owl_filter ? (owl_esp || owl_notify) : (!e.gate || *e.gate)) &&
                           (e.var != &owl_range || !owl_wide);
         ui::begin_disabled(!used);
-        control(e);
+        control(e, a);
         ui::end_disabled();
     }
     ui::pop_id();
