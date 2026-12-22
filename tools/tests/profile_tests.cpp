@@ -11,6 +11,8 @@ using namespace gk::test;
 namespace {
 cfg::Bool first{"test.first", "First", false};
 cfg::Bool second{"test.second", "Second", false};
+cfg::Int amount{"test.amount", "Amount", 10};
+cfg::Float ratio{"test.ratio", "Ratio", .5f};
 bool key_e(int key) { return key == 'E'; }
 }
 
@@ -71,6 +73,39 @@ GK_TEST(180, "profiles: save the switch beneath a hold and release before loadin
     binds::clear();
     check(config::load() && !first.get(), "autosave file contains the base value");
     binds::clear();
+}
+
+GK_TEST(180, "profiles: numeric shortcuts preserve the base on save and autosave") {
+    config::set_folder((folder() + "/numeric-profiles").c_str());
+    binds::clear();
+    amount.set(30);
+    ratio.set(.25f);
+    binds::set(&amount, 'E', binds::Mode::Hold, 80);
+    binds::set(&ratio, 'F', binds::Mode::Toggle, .75);
+    check(config::save(), "saved the original values");
+    binds::tick(false, nullptr, [](int key) { return key == 'E' || key == 'F'; });
+    binds::tick(false, nullptr, key_e);
+    check(amount.get() == 80 && ratio.get() == .75f, "hold and toggle are both active");
+    check(config::save("numeric"), "saved a named profile while both are active");
+    first.set(!first.stored());
+    const bool edited = first.stored();
+    config::autosave_tick(0);
+    check(amount.get() == 80 && ratio.get() == .75f, "saving leaves both shortcuts active");
+    for (const char* name : {"numeric", static_cast<const char*>(nullptr)}) {
+        check(config::load(name), "loaded numeric settings");
+        check(first.get() == (name ? !edited : edited), "only autosave has the unrelated edit");
+        check(amount.get() == 30 && ratio.get() == .25f, "loading restores the original numbers");
+        const auto hold = binds::find(&amount);
+        const auto toggle = binds::find(&ratio);
+        check(hold && hold->vk == 'E' && hold->mode == binds::Mode::Hold && hold->value == 80,
+              "integer hold keeps its override");
+        check(toggle && toggle->vk == 'F' && toggle->mode == binds::Mode::Toggle && toggle->value == .75,
+              "float toggle keeps its override");
+    }
+    binds::clear();
+    amount.reset();
+    ratio.reset();
+    first.reset();
 }
 
 GK_TEST(181, "profiles: moving the same key to a different switch triggers autosave") {

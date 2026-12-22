@@ -37,8 +37,8 @@ fs::path path_of(const char* profile) {
 json value_of(const cfg::Var& v) {
     switch (v.type()) {
     case cfg::Type::Bool: return static_cast<const cfg::Bool&>(v).stored();
-    case cfg::Type::Int: return static_cast<const cfg::Int&>(v).get();
-    case cfg::Type::Float: return static_cast<const cfg::Float&>(v).get();
+    case cfg::Type::Int: return static_cast<const cfg::Int&>(v).stored();
+    case cfg::Type::Float: return static_cast<const cfg::Float&>(v).stored();
     default: { char buf[160]; v.format(buf, sizeof buf); return buf; }   // names, hex, key names, text
     }
 }
