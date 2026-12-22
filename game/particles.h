@@ -9,8 +9,19 @@
 // point attached to an entity), update_particle_transform and
 // update_particle_fallback (a control point moved to a position),
 // destroy_particle, release_particle_index (the server lets it play out on
-// its own), destroy_particle_involving (every particle on an entity).
-// Field numbers are read by name from the client's descriptor.
+// its own), destroy_particle_involving (every particle with a control point
+// on an entity), destroy_particle_named (every particle of one name created on
+// an entity). Field numbers are read by name from the client's descriptor.
+//
+// The two destroys that name an entity end what the client's particle
+// manager ends (client.dll, its CUserMsg_ParticleManager handler):
+//   - named: each particle created on that entity whose name is the hash;
+//   - involving: each particle with a control point attached to that entity.
+//     Control point 0 is the entity the particle was created on, unless it
+//     was created at the world origin, until an update attaches it to
+//     another entity. A flag in the compiled particle can also leave control
+//     point 0 without an entity; the message doesn't carry it, so such a
+//     particle counts as on its entity here.
 //
 // A particle is sent as the 64-bit hash of its path: MurmurHash64B with the
 // seed 0xEDABCDEF over "particles/.../name.vpcf", the id a compiled
@@ -35,6 +46,9 @@ namespace gk::game::particles {
 uint64_t hash(const char* path);
 // The entity index in a message's handle; -1 for none.
 constexpr int index_of(uint32_t handle) { return handle == 0xFFFFFFu ? -1 : (int)(handle & 0x3FFF); }
+// ParticleAttachment_t's PATTACH_WORLDORIGIN: created at the world origin,
+// control point 0 on no entity.
+constexpr int kWorldOrigin = 8;
 
 // ---- the names, from the game's data ----
 
@@ -71,33 +85,34 @@ const Named* table(int& count);
 
 // The field numbers, by name.
 struct Numbers {
-    uint32_t index, create, destroy, involving, release, ent, transform, fallback;
+    uint32_t index, create, destroy, involving, release, ent, transform, fallback, named;
     uint32_t c_name, c_attach, c_entity, c_modifiers, c_team;   // CreateParticle
     uint32_t e_point, e_entity, e_attach, e_attachment;         // UpdateParticleEnt
     uint32_t t_point, t_position;                               // UpdateParticleTransform
     uint32_t f_point, f_position;                               // UpdateParticleFallback
     uint32_t i_entity;                                          // DestroyParticleInvolving
     uint32_t d_now;                                             // DestroyParticle.destroy_immediately
+    uint32_t n_name, n_entity, n_now;                           // DestroyParticleNamed
     bool ok() const { return index && create && c_name; }
 };
 Numbers numbers(const pb::File& usermessages);
 
-enum class Kind : uint8_t { Create, Entity, Position, Destroy, Release, Involving, Other };
+enum class Kind : uint8_t { Create, Entity, Position, Destroy, Release, Involving, Named, Other };
 
 struct Update {
     Kind kind = Kind::Other;
     uint32_t index = 0;    // the particle's slot
     // Create
-    uint64_t name = 0;
+    uint64_t name = 0;     // (Named: the name whose particles end)
     int attach = 0;        // ParticleAttachment_t
-    int entity = -1;       // the entity it is attached to (Involving: the entity whose particles end)
+    int entity = -1;       // the entity it is attached to (Involving, Named: the entity whose particles end)
     int modifiers = -1;    // the entity whose modifiers own it
     int team = 0;          // team_behavior
     // Entity, Position
     int point = -1;        // the control point
     int attachment = 0;    // Entity: the model attachment
     V3 position{};         // Position
-    bool now = false;      // Destroy: destroy_immediately
+    bool now = false;      // Destroy, Named: destroy_immediately
 };
 // One message. False for a malformed one or one with no slot; a
 // sub-message this doesn't read is Kind::Other.
@@ -133,6 +148,10 @@ struct Particle {
     int point_entity(int cp) const;
     // Whether `entity` is the particle's, its owner's or a control point's.
     bool involves(int entity) const;
+    // Whether a destroy_particle_involving for `entity` ends it: a control
+    // point on `entity`, control point 0 being the entity it was created on
+    // (see the top of this file).
+    bool ends_with(int entity) const;
 };
 
 // The game's main thread, as each one is created, and as a control point
@@ -146,9 +165,9 @@ int recent(Particle* out, int max, double now, double within);
 void clear();
 
 // One decoded message applied to the list, at `now`: a create adds one (and
-// ends one still in its slot), the rest change the newest one in their slot
-// not yet ended. Raises the events. The game's main thread; the tests call
-// it directly.
+// ends one still in its slot), an involving or named destroy ends every one
+// it matches, the rest change the newest one in their slot not yet ended.
+// Raises the events. The game's main thread; the tests call it directly.
 void apply(const Update& u, double now);
 
 struct Counts { long received, decoded, created, named, updates, ended; };

@@ -72,7 +72,7 @@ field numbers by message and field name, a nested message's as
 | `CCitadelUserMsg_AbilityInterrupted` | `k_EUserMsg_AbilityInterrupted` | the Developer page |
 | `CCitadelUserMessage_Damage` | `k_EUserMsg_Damage` | a hit: damage to health, pre_damage, damage absorbed, victim, attacker, ability id, damage type, the victim's health |
 | `CMsgSosStartSoundEvent` | `GE_SosStartSoundEvent` | a sound event started: its name's hash, the entity it plays from |
-| `CUserMsg_ParticleManager` | `UM_ParticleManager` | a particle created (its name's hash, entity, modifier owner, team behaviour), a control point attached to an entity or moved, a particle destroyed, released, or ended with its entity |
+| `CUserMsg_ParticleManager` | `UM_ParticleManager` | a particle created (its name's hash, entity, modifier owner, team behaviour), a control point attached to an entity or moved, a particle destroyed, released, ended by name, or ended with an entity it is attached to |
 
 The client registers no message class for `GE_PlayerAnimEvent`: it never
 arrives.
@@ -100,6 +100,24 @@ Entity handles here carry the entity's index in their low 14 bits;
 `0xFFFFFF` is none. The last 512 particles created are kept with the
 control points set after them; a later create in the same slot ends the one
 before.
+
+A particle ends the way the client's particle manager ends it (client.dll,
+its `CUserMsg_ParticleManager` handler):
+
+| message | ends |
+|---|---|
+| `destroy_particle`, `release_particle_index` | the particle in its slot |
+| `destroy_particle_named` | every particle with that name hash created on that entity |
+| `destroy_particle_involving` | every particle with a control point attached to that entity |
+
+Both destroys that name an entity end nothing when the entity isn't on the
+client. Control point 0 is the entity a particle was created on, unless it
+was created at the world origin (`PATTACH_WORLDORIGIN`), and an update that
+attaches it to another entity replaces it: the client keeps one entry per
+control point. So an involving for a hero also ends a cast aimed at it,
+created on its caster with that hero on control point 1. A flag in the compiled particle
+can also leave control point 0 without an entity; the message doesn't carry
+it, so such a particle counts as on its entity.
 
 A particle is sent as the 64-bit hash of its path: MurmurHash64B with the
 seed `0xEDABCDEF` over `particles/.../name.vpcf`, the same id a compiled

@@ -125,6 +125,7 @@ Numbers numbers(const pb::File& f) {
     k.ent = pb::field(f, pm, "update_particle_ent");
     k.transform = pb::field(f, pm, "update_particle_transform");
     k.fallback = pb::field(f, pm, "update_particle_fallback");
+    k.named = pb::field(f, pm, "destroy_particle_named");
     const char* c = "CUserMsg_ParticleManager.CreateParticle";
     k.c_name = pb::field(f, c, "particle_name_index");
     k.c_attach = pb::field(f, c, "attach_type");
@@ -144,6 +145,10 @@ Numbers numbers(const pb::File& f) {
     k.f_position = pb::field(f, fb, "position");
     k.i_entity = pb::field(f, "CUserMsg_ParticleManager.DestroyParticleInvolving", "entity_handle");
     k.d_now = pb::field(f, "CUserMsg_ParticleManager.DestroyParticle", "destroy_immediately");
+    const char* n = "CUserMsg_ParticleManager.DestroyParticleNamed";
+    k.n_name = pb::field(f, n, "particle_name_index");
+    k.n_entity = pb::field(f, n, "entity_handle");
+    k.n_now = pb::field(f, n, "destroy_immediately");
     return k;
 }
 
@@ -206,6 +211,15 @@ bool decode(const uint8_t* data, size_t size, const Numbers& k, Update& out) {
             u.kind = Kind::Involving;
             while (s.next(g))
                 if (g.number == k.i_entity && g.wire == pb::Wire::Varint) u.entity = handle(g);
+        } else if (f.number == k.named) {
+            u.kind = Kind::Named;
+            bool has_name = false;
+            while (s.next(g)) {
+                if (g.number == k.n_name && g.wire == pb::Wire::I64) { u.name = g.value; has_name = true; }
+                else if (g.number == k.n_entity && g.wire == pb::Wire::Varint) u.entity = handle(g);
+                else if (g.number == k.n_now && g.wire == pb::Wire::Varint) u.now = g.on();
+            }
+            if (!has_name) return false;
         } else {
             continue;
         }
@@ -229,6 +243,19 @@ bool Particle::involves(int e) const {
     for (int i = 0; i < points; ++i)
         if (point[i].entity == e) return true;
     return false;
+}
+
+bool Particle::ends_with(int e) const {
+    if (e < 0) return false;
+    // The client keeps one entry per control point; attaching it to an
+    // entity replaces the entry.
+    int zero = attach == kWorldOrigin ? -1 : entity;
+    for (int i = 0; i < points; ++i) {
+        if (point[i].entity < 0) continue;
+        if (point[i].point == 0) zero = point[i].entity;
+        else if (point[i].entity == e) return true;
+    }
+    return zero == e;
 }
 
 void apply(const Update& u, double now) {
@@ -288,9 +315,13 @@ void apply(const Update& u, double now) {
         break;
     }
     case Kind::Involving:
+    case Kind::Named:
+        // No entity: the client finds none and ends nothing.
+        if (u.entity < 0) break;
         for (int i = 0; i < g_count; ++i) {
             Particle& p = g_ring[(g_head - 1 - i + kKept) % kKept];
-            if (u.entity >= 0 && p.entity == u.entity) end(p, true, now);
+            const bool ends = u.kind == Kind::Named ? p.entity == u.entity && p.name == u.name : p.ends_with(u.entity);
+            if (ends) end(p, true, now);
         }
         break;
     case Kind::Other:

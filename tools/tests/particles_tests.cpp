@@ -2,9 +2,10 @@
 // table naming each by its ability (every row's hash its path's), the
 // message's field numbers by name from the installed client's descriptor,
 // and a particle's life from hand-built messages: created on an entity, a
-// control point attached and moved, released, destroyed, and every
-// particle on an entity ended at once. combat/cues: an enemy's cast particle
-// read as aimed at the other hero it carries.
+// control point attached and moved, released, destroyed, and the destroys
+// naming an entity (involving, named) ending what the client's handler ends.
+// combat/cues: an enemy's cast particle read as aimed at the other hero it
+// carries.
 #include "features/combat/cues.h"
 #include "game/kit.h"
 #include "game/netmsg.h"
@@ -42,6 +43,46 @@ std::vector<uint8_t> message(const pt::Numbers& k, uint32_t index, uint32_t sub,
 }
 // The handle the server sends for entity `index` (a serial above the 14 index bits).
 uint32_t handle(int index) { return (uint32_t)index | 37u << 14; }
+
+// The field numbers as usermessages.proto has them.
+pt::Numbers numbers() {
+    pt::Numbers k{};
+    k.index = 2; k.create = 4; k.destroy = 5; k.involving = 6; k.release = 3; k.ent = 12; k.transform = 30;
+    k.fallback = 10; k.named = 26; k.c_name = 1; k.c_attach = 2; k.c_entity = 3; k.c_modifiers = 4; k.c_team = 6;
+    k.e_point = 1; k.e_entity = 2; k.e_attach = 3; k.e_attachment = 4; k.t_point = 1; k.t_position = 2;
+    k.f_point = 1; k.f_position = 2; k.i_entity = 3; k.d_now = 1; k.n_name = 1; k.n_entity = 2; k.n_now = 3;
+    return k;
+}
+
+// Decodes and applies one message; false when it doesn't decode.
+bool send(const pt::Numbers& k, const std::vector<uint8_t>& m, double now) {
+    pt::Update u;
+    if (!pt::decode(m.data(), m.size(), k, u)) return false;
+    pt::apply(u, now);
+    return true;
+}
+
+std::vector<uint8_t> create(const pt::Numbers& k, uint32_t slot, uint64_t name, int entity, int attach) {
+    std::vector<uint8_t> c;
+    put_fixed64(c, k.c_name, name);
+    put_tag(c, k.c_attach, 0); put_varint(c, (uint32_t)attach);
+    put_tag(c, k.c_entity, 0); put_varint(c, handle(entity));
+    return message(k, slot, k.create, c);
+}
+
+std::vector<uint8_t> attach(const pt::Numbers& k, uint32_t slot, int point, int entity) {
+    std::vector<uint8_t> e;
+    put_tag(e, k.e_point, 0); put_varint(e, (uint32_t)point);
+    put_tag(e, k.e_entity, 0); put_varint(e, handle(entity));
+    return message(k, slot, k.ent, e);
+}
+
+// The kept particle in `slot` created at `time`; null when none.
+const pt::Particle* kept(pt::Particle* got, int n, uint32_t slot, double time) {
+    for (int i = 0; i < n; ++i)
+        if (got[i].index == slot && got[i].time == time) return &got[i];
+    return nullptr;
+}
 
 } // namespace
 
@@ -114,17 +155,15 @@ GK_TEST(113, "particles: the message's fields by name in the installed client") 
     check(k.e_point == 1 && k.e_entity == 2 && k.t_point == 1 && k.t_position == 2 && k.f_position == 2 &&
               k.i_entity == 3 && k.d_now == 1,
           "the updates'");
+    check(k.named == 26 && k.n_name == 1 && k.n_entity == 2 && k.n_now == 3, "the named destroy's",
+          "%u %u %u %u", k.named, k.n_name, k.n_entity, k.n_now);
     check(pb::field(f, "CUserMsg_ParticleManager.NoSuchMessage", "control_point") == 0 &&
               pb::field(f, "CUserMsg_ParticleManager.CreateParticle.", "x") == 0,
           "no field from a message that isn't there");
 }
 
 GK_SIM_TEST(113, "particles: created, attached, moved, released and destroyed") {
-    pt::Numbers k{};
-    k.index = 2; k.create = 4; k.destroy = 5; k.involving = 6; k.release = 3; k.ent = 12; k.transform = 30;
-    k.fallback = 10; k.c_name = 1; k.c_attach = 2; k.c_entity = 3; k.c_modifiers = 4; k.c_team = 6;
-    k.e_point = 1; k.e_entity = 2; k.e_attach = 3; k.e_attachment = 4; k.t_point = 1; k.t_position = 2;
-    k.f_point = 1; k.f_position = 2; k.i_entity = 3; k.d_now = 1;
+    const pt::Numbers k = numbers();
     pt::clear();
     const uint64_t cast = pt::hash("particles/abilities/warden/warden_lockdown_cast.vpcf");
 
@@ -219,6 +258,94 @@ GK_SIM_TEST(113, "particles: created, attached, moved, released and destroyed") 
     put_tag(nohandle, k.c_entity, 0); put_varint(nohandle, 0xFFFFFF);
     m = message(k, 8, k.create, nohandle);
     check(pt::decode(m.data(), m.size(), k, u) && u.entity == -1 && u.modifiers == -1, "no entity reads as -1");
+    pt::clear();
+}
+
+GK_SIM_TEST(113, "particles: a destroy naming an entity ends what the client ends") {
+    const pt::Numbers k = numbers();
+    pt::clear();
+    const uint64_t x = pt::hash("particles/abilities/warden/warden_lockdown_cast.vpcf");
+    const uint64_t y = pt::hash("particles/abilities/lash/lash_final_strike_cast_enemy.vpcf");
+    // Entity 12 goes away. On it: a cast from entity 3 aimed at 12 on control
+    // point 1, one at the world origin, one whose control point 0 moved to 4,
+    // two following it.
+    check(send(k, create(k, 10, x, 3, 1), 1.0) && send(k, attach(k, 10, 1, 12), 1.0), "a cast aimed at 12");
+    check(send(k, create(k, 11, x, 12, pt::kWorldOrigin), 1.1), "at the world origin, on 12");
+    check(send(k, create(k, 12, y, 12, 1), 1.2) && send(k, attach(k, 12, 0, 4), 1.2), "control point 0 moved to 4");
+    check(send(k, create(k, 13, y, 12, 1), 1.3), "following 12");
+    check(send(k, create(k, 14, x, 12, 5), 1.4), "on an attachment of 12");
+
+    std::vector<uint8_t> inv;
+    put_tag(inv, k.i_entity, 0); put_varint(inv, 0xFFFFFF);
+    check(send(k, message(k, 0, k.involving, inv), 2.0), "an involving for no entity");
+    pt::Particle got[16];
+    int n = pt::recent(got, 16, 2.0, 5);
+    bool none_ended = n == 5;
+    for (int i = 0; i < n; ++i) none_ended = none_ended && got[i].ended == 0;
+    check(none_ended, "ends nothing", "%d", n);
+
+    inv.clear();
+    put_tag(inv, k.i_entity, 0); put_varint(inv, handle(12));
+    check(send(k, message(k, 0, k.involving, inv), 3.0), "an involving for 12");
+    n = pt::recent(got, 16, 3.0, 5);
+    const pt::Particle* aimed = kept(got, n, 10, 1.0);
+    const pt::Particle* world = kept(got, n, 11, 1.1);
+    const pt::Particle* moved = kept(got, n, 12, 1.2);
+    const pt::Particle* follow = kept(got, n, 13, 1.3);
+    const pt::Particle* point = kept(got, n, 14, 1.4);
+    check(aimed && aimed->destroyed && aimed->ended == 3.0, "ends the cast with 12 on a control point");
+    check(follow && follow->ended == 3.0 && point && point->ended == 3.0, "ends what follows 12");
+    check(world && world->ended == 0, "keeps the one at the world origin: no control point on 12");
+    check(moved && moved->ended == 0, "keeps the one whose control point 0 moved off 12");
+
+    // Named: every particle of that name created on that entity, control
+    // points aside; another name or entity is kept.
+    std::vector<uint8_t> nm;
+    put_fixed64(nm, k.n_name, y);
+    put_tag(nm, k.n_entity, 0); put_varint(nm, handle(3));
+    put_tag(nm, k.n_now, 0); put_varint(nm, 1);
+    pt::Update u;
+    std::vector<uint8_t> m = message(k, 0, k.named, nm);
+    check(pt::decode(m.data(), m.size(), k, u) && u.kind == pt::Kind::Named && u.name == y && u.entity == 3 && u.now,
+          "a named destroy: name, entity, immediately");
+    check(send(k, m, 4.0), "the name on entity 3");
+    n = pt::recent(got, 16, 4.0, 5);
+    moved = kept(got, n, 12, 1.2);
+    check(moved && moved->ended == 0, "another entity's is kept");
+    nm.clear();
+    put_fixed64(nm, k.n_name, y);
+    put_tag(nm, k.n_entity, 0); put_varint(nm, handle(12));
+    check(send(k, message(k, 0, k.named, nm), 5.0), "the name on entity 12");
+    n = pt::recent(got, 16, 5.0, 5);
+    moved = kept(got, n, 12, 1.2);
+    world = kept(got, n, 11, 1.1);
+    check(moved && moved->destroyed && moved->ended == 5.0, "ends the one created on 12, its control point 0 aside");
+    check(world && world->ended == 0, "another name is kept");
+    nm.clear();
+    put_fixed64(nm, k.n_name, x);
+    check(send(k, message(k, 0, k.named, nm), 6.0), "a name with no entity");
+    n = pt::recent(got, 16, 6.0, 6);
+    world = kept(got, n, 11, 1.1);
+    check(world && world->ended == 0, "ends nothing: the client finds no entity");
+    nm.clear();
+    put_tag(nm, k.n_entity, 0); put_varint(nm, handle(12));
+    m = message(k, 0, k.named, nm);
+    check(!pt::decode(m.data(), m.size(), k, u), "a named destroy without a name is refused");
+
+    // The rule on its own.
+    pt::Particle p;
+    p.entity = 7;
+    check(p.ends_with(7) && !p.ends_with(8) && !p.ends_with(-1), "control point 0 is its entity");
+    p.attach = pt::kWorldOrigin;
+    check(!p.ends_with(7), "not at the world origin");
+    p.points = 1;
+    p.point[0].point = 0; p.point[0].entity = 7;
+    check(p.ends_with(7), "until an update attaches control point 0 to it");
+    p.attach = 1;
+    p.point[0].entity = 4;
+    check(!p.ends_with(7) && p.ends_with(4), "the update replaces its entity");
+    p.modifiers = 9;
+    check(!p.ends_with(9) && p.involves(9), "the modifier owner holds no control point");
     pt::clear();
 }
 
