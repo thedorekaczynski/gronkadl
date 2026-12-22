@@ -100,6 +100,14 @@ struct Command {
     // A button (layout's k*Key) held and pressed this command, in both
     // records, with the has-bits that make them count. Read back.
     bool press_key(uint64_t key);
+    // A held key, any transition in either record, or a subtick edge
+    // belongs to the player. An unreadable record cannot establish idle.
+    enum class Input { Unknown, Idle, Active };
+    Input input(uint64_t key) const;
+    // Only the release edge of a key: the changed plane of either record,
+    // not held, not in the third plane, in no subtick step. A command right
+    // after one that pressed the key can carry this from the press alone.
+    bool released_only(uint64_t key) const;
     // Writes the command's client tick (CBaseUserCmdPB client_tick), read
     // back: the tick the server rewinds other players to for this command's
     // shots (game/lagcomp). The game sets it on every command, so its

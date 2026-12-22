@@ -41,7 +41,7 @@ Probe p_last[kKinds - 1] = {
 
 struct Last {
     uint8_t bytes[256];
-    uint32_t size;
+    uint32_t size, original;
     double time;
     long count;
 };
@@ -56,7 +56,8 @@ void received(const nm::Message& m) {
     Last& l = g_last[k];
     l.size = m.size < sizeof l.bytes ? m.size : (uint32_t)sizeof l.bytes;
     memcpy(l.bytes, m.data, l.size);
-    l.time = now();
+    l.original = m.size;
+    l.time = m.received;
     ++l.count;
     ReleaseSRWLockExclusive(&g_lock);
 }
@@ -131,7 +132,8 @@ void show(const ev::Tick& t) {
         if (!l.count) continue;
         char d[96];
         const nm::Known kn = (nm::Known)k;
-        pb::describe(nm::proto(nm::file_of(kn)), nm::message_of(kn), l.bytes, l.size, d, sizeof d);
+        if (l.original > l.size) snprintf(d, sizeof d, "%u bytes, preview too long", l.original);
+        else pb::describe(nm::proto(nm::file_of(kn)), nm::message_of(kn), l.bytes, l.size, d, sizeof d);
         p_last[k - 1].set("%.1f s ago (%ld): %s", now() - l.time, l.count, d);
     }
 }

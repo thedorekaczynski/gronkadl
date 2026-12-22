@@ -37,6 +37,7 @@ struct Shapes {
     int timeout = -1;           // AttackData_t: when a dash triggers its attack by
     int timeout_state = -1;     // the m_flStateStartTime the timeout test reads
     int pending = -1;           // CCitadel_Ability_HoldMelee: the pending hits' vector
+    int melee_view = -1;        // pawn: the command's view angles the melee aims by; -1 not found (optional)
     uint32_t serial_mask = 0;   // the serial bits a handle keeps on the wire (every encoder agreeing)
     // Seconds a command's client tick may lie from the server's tick less
     // latency and still be what the rewind uses; -1 when its test isn't

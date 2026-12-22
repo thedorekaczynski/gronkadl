@@ -50,7 +50,7 @@ const bool g_hashed = [] {
 
 // Main thread writes, the game thread reads (heard()).
 SRWLOCK g_lock = SRWLOCK_INIT;
-Heard g_heard[64];
+HeardBook g_heard;
 long g_holds = 0, g_lunges = 0, g_first = 0;
 Probe p_sounds{"Parry", "Melee sounds"};
 Probe p_last{"Parry", "Last melee sound"};
@@ -62,6 +62,13 @@ void count() {
     p_sounds.set("%ld heavy charges, %ld lunges heard; %ld sound events", g_holds, g_lunges,
                  game::sounds::counts().decoded);
 }
+
+void reset(const char*) {
+    AcquireSRWLockExclusive(&g_lock);
+    for (auto& h : g_heard.entries) h = {};
+    ReleaseSRWLockExclusive(&g_lock);
+}
+GK_SUBSCRIBE(ev::session_reset, reset, 0);
 
 void on_sound(const game::sounds::Sound& s) {
     (void)g_hashed;
@@ -83,25 +90,23 @@ void on_sound(const game::sounds::Sound& s) {
                 w.clock);
         return;
     }
-    if (!h) return;
+    if (!h || !h->alive || h->dormant) return;
     const float d = distance(h->origin, w.local.origin);
     const bool hold = what == Charge;
     if (hold) ++g_holds;
     else ++g_lunges;
     if (d > kRange) return;
+    V3 view;
+    const bool air = what == AirLunge;
+    const bool known = view_angles(h->handle, view);
     char after[48] = "";
-    AcquireSRWLockExclusive(&g_lock);
-    Heard& e = g_heard[s.entity & 63];
-    if (e.entity != s.entity) e = {s.entity};
-    if (hold) {
-        e.hold = s.time;
-        e.lunge = 0;
-    } else {
-        e.lunge = s.time;
-        if (e.hold > 0 && s.time - e.hold < 2) snprintf(after, sizeof after, ", %.3f s after its charge", s.time - e.hold);
+    if (h->enemy) {
+        const V3 launch = air && known ? game::forward({view.x, view.y}) : V3{};
+        AcquireSRWLockExclusive(&g_lock);
+        const double start = g_heard.record(h->handle, s.time, hold, air, launch);
+        ReleaseSRWLockExclusive(&g_lock);
+        if (start > 0) snprintf(after, sizeof after, ", %.3f s after its charge", s.time - start);
     }
-    if (!h->enemy) e = {};   // teammates are logged, not kept
-    ReleaseSRWLockExclusive(&g_lock);
     const float off = facing_off(h->handle, h->origin, w.local.origin);
     char facing[32] = "facing unread";
     if (off >= 0) snprintf(facing, sizeof facing, "facing %.0f deg off you", off);
@@ -117,9 +122,9 @@ int heard(Heard* out, int max, double within) {
     const double t = now();
     int n = 0;
     AcquireSRWLockShared(&g_lock);
-    for (const Heard& e : g_heard) {
+    for (const Heard& e : g_heard.entries) {
         const double last = e.lunge > e.hold ? e.lunge : e.hold;
-        if (e.entity < 0 || !(last > 0) || t - last > within || n >= max) continue;
+        if (!e.handle || !(last > 0) || t < last || t - last > within || n >= max) continue;
         out[n++] = e;
     }
     ReleaseSRWLockShared(&g_lock);
@@ -128,22 +133,17 @@ int heard(Heard* out, int max, double within) {
     return n;
 }
 
-bool view_yaw(uint32_t handle, float& out) {
+bool view_angles(uint32_t handle, V3& out) {
     if (!game::fields::pawn::eye_angles.usable()) return false;
     const uintptr_t pawn = game::ents::from_handle(handle);
     if (!pawn) return false;
-    const V3 ang = mem::rv<V3>(pawn + game::fields::pawn::eye_angles);
-    if (!std::isfinite(ang.y)) return false;
-    out = ang.y;
-    return true;
+    return mem::read(pawn + game::fields::pawn::eye_angles, &out, sizeof out) &&
+           std::isfinite(out.x) && std::isfinite(out.y);
 }
 
 float facing_off(uint32_t handle, V3 from, V3 at) {
-    if (!game::fields::pawn::eye_angles.usable()) return -1;
-    const uintptr_t pawn = game::ents::from_handle(handle);
-    if (!pawn) return -1;
-    const V3 ang = mem::rv<V3>(pawn + game::fields::pawn::eye_angles);
-    if (!std::isfinite(ang.y)) return -1;
+    V3 ang;
+    if (!view_angles(handle, ang)) return -1;
     const float to = std::atan2(at.y - from.y, at.x - from.x) * 57.29578f;
     return std::fabs(game::wrap180(to - ang.y));
 }

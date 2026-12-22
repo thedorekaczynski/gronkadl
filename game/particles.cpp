@@ -1,5 +1,4 @@
 #include "game/particles.h"
-#include "core/clock.h"
 #include "game/netmsg.h"
 #include "game/particles.generated.h"
 #include "platform/events.h"
@@ -52,7 +51,7 @@ void received(const netmsg::Message& m) {
     Update u;
     if (!g_numbers.ok() || !decode(m.data, m.size, g_numbers, u)) return;
     g_decoded.fetch_add(1, std::memory_order_relaxed);
-    apply(u, now());
+    apply(u, m.received);
 }
 GK_SUBSCRIBE(netmsg::on_message, received, 0);
 
@@ -150,7 +149,7 @@ Numbers numbers(const pb::File& f) {
 
 bool decode(const uint8_t* data, size_t size, const Numbers& k, Update& out) {
     Update u;
-    bool has_index = false;
+    bool has_index = false, has_operation = false;
     pb::Reader r(data, size);
     pb::Field f;
     // A handle field absent from the message keeps its default, none.
@@ -190,7 +189,10 @@ bool decode(const uint8_t* data, size_t size, const Numbers& k, Update& out) {
             bool has_position = false;
             while (s.next(g)) {
                 if (g.number == point && g.wire == pb::Wire::Varint) u.point = g.i32();
-                else if (g.number == position && pb::vec(g, u.position)) has_position = true;
+                else if (g.number == position) {
+                    if (!pb::vec(g, u.position)) return false;
+                    has_position = true;
+                }
             }
             if (!has_position) u.kind = Kind::Other;
         } else if (f.number == k.destroy) {
@@ -198,6 +200,7 @@ bool decode(const uint8_t* data, size_t size, const Numbers& k, Update& out) {
             while (s.next(g))
                 if (g.number == k.d_now && g.wire == pb::Wire::Varint) u.now = g.on();
         } else if (f.number == k.release) {
+            if (!pb::valid(f.data, f.size)) return false;
             u.kind = Kind::Release;
         } else if (f.number == k.involving) {
             u.kind = Kind::Involving;
@@ -206,7 +209,8 @@ bool decode(const uint8_t* data, size_t size, const Numbers& k, Update& out) {
         } else {
             continue;
         }
-        if (s.bad()) return false;
+        if (s.bad() || has_operation) return false;
+        has_operation = true;
     }
     if (r.bad() || !has_index) return false;
     out = u;
@@ -302,7 +306,7 @@ int recent(Particle* out, int max, double now, double within) {
     AcquireSRWLockShared(&g_lock);
     for (int i = 0; i < g_count && n < max; ++i) {
         const Particle& p = g_ring[(g_head - 1 - i + kKept) % kKept];
-        if (now - p.time > within) break;
+        if (!(now >= p.time && now - p.time <= within)) continue;
         out[n++] = p;
     }
     ReleaseSRWLockShared(&g_lock);

@@ -39,11 +39,14 @@ struct Cue {
 // is held by an involved enemy hero, or when it involves two others. Pure.
 bool read(const game::particles::Particle& p, const game::Hero* heroes, int n, uint32_t me, Cue& out);
 
+// Recorded Death Slam phases for diagnostics. A lock is no guarantee of a grab.
+const char* slam_phase(const game::particles::Particle& p, const Cue& c);
+
 // The cues from particles created in the last `within` seconds before
 // `now`, newest first. Any thread with its own world.
 int recent(const game::World& w, Cue* out, int max, double now, double within);
 
-// The newest cue in the last `within` seconds of enemy `caster`'s ability
+// The newest active cue in the last `within` seconds of enemy `caster`'s ability
 // `token` aimed at the local player; false when none.
 bool aimed_at_you(const game::World& w, uint32_t caster, uint32_t token, double now, double within, Cue& out);
 

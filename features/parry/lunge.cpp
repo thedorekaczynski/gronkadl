@@ -1,5 +1,8 @@
 #include "features/parry/lunge.h"
+#include "features/parry/logic.h"
 #include "features/parry/melee_data.generated.h"
+#include "game/angles.h"
+#include "game/items.h"
 #include <cmath>
 #include <iterator>
 
@@ -8,7 +11,6 @@ namespace {
 
 namespace md = melee_data;
 constexpr float kDeg = 57.29578f;
-constexpr float kAttackerRadius = 16;   // a standing hero's half width
 
 // A CPiecewiseCurve with spline tangents: cubic Hermite between points,
 // flat past either end.
@@ -27,84 +29,126 @@ float eval(const md::CurvePoint (&p)[N], float x) {
     return p[N - 1].y;
 }
 
-float wrap(float deg) {
-    deg = std::fmod(deg + 180.f, 360.f);
-    if (deg < 0) deg += 360.f;
-    return deg - 180.f;
-}
+bool finite(V3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
-float yaw_of(V3 d) { return std::atan2(d.y, d.x) * kDeg; }
-V3 dir_of(float yaw) { return {std::cos(yaw / kDeg), std::sin(yaw / kDeg), 0}; }
-float flat(V3 a, V3 b) { return std::hypot(a.x - b.x, a.y - b.y); }
-
-// One run of the lunge. `steer_to_us`: the worst case. Returns the time
-// (from then) it triggers, whether we're caught then, and the closest it
-// came.
-struct Run { float trigger = -1; bool caught = false; float closest = 1e9f; };
-
-Run run(const Attacker& a, const Target& me, float tick, bool steer_to_us) {
-    Run out;
-    const float dur = duration();
-    const float reach = a.reach > 0 ? a.reach : md::kAttackLength;
-    const float contact = md::kCollisionDistance + kAttackerRadius + me.radius;
-    V3 pos = a.feet;
-    // Before it starts the attacker keeps moving as it does (it's charging).
-    float t = a.t, at = 0;
-    if (t < 0) {
-        pos = pos + a.velocity * (-t);
-        at = -t;
-        t = 0;
-    }
-    const V3 us0 = me.feet + me.velocity * at;
-    // The lunge's heading: its movement once it's going, else where it looks
-    // (the worst case: at us).
-    const float moving = std::hypot(a.velocity.x, a.velocity.y);
-    float heading = a.t > 0 && moving > 200 ? yaw_of(a.velocity) : a.view_yaw;
-    if (steer_to_us && !(a.t > 0 && moving > 200)) heading = yaw_of(us0 - pos);
-    for (int guard = 0; guard < 256; ++guard, t += tick, at += tick) {
-        const V3 us = me.feet + me.velocity * at;
-        const float d = flat(pos, us);
-        out.closest = std::fmin(out.closest, d);
-        const bool timed_out = t >= dur;
-        if (d <= contact || timed_out) {
-            // Caught: within the attack's length, in front of where it looks
-            // (the worst case looks at us).
-            const float look = steer_to_us ? yaw_of(us - pos) : a.view_yaw;
-            const float off = std::fabs(wrap(yaw_of(us - pos) - look));
-            const float edge = d > 1 ? std::atan2(me.radius, d) * kDeg : 90.f;
-            out.trigger = at;
-            out.caught = d <= reach + me.radius && off <= md::kHalfAngle + edge;
-            return out;
-        }
-        // Turn toward the aim, then move.
-        const float aim = steer_to_us ? yaw_of(us - pos) : a.view_yaw;
-        const float most = md::kHeavyMaxTurnRate * turn_scale(t / dur) * tick;
-        const float want = wrap(aim - heading);
-        heading += std::fabs(want) <= most ? want : (want > 0 ? most : -most);
-        pos = pos + dir_of(heading) * (speed(t + tick * .5f) * a.travel * tick);
-    }
-    return out;
+// Air movement keeps the launch direction. Only its vertical component
+// is remapped, so normalizing the result would overstate climb and travel.
+V3 air_step(V3 dir) {
+    const auto& up = md::kAirUpScale;
+    const float pitch = -std::atan2(dir.z, std::hypot(dir.x, dir.y)) * kDeg;
+    dir.z *= lerp(up[2], up[3], clamp01((pitch - up[0]) / (up[1] - up[0])));
+    return dir;
 }
 
 } // namespace
 
-float speed(float t) { return std::fmax(0.f, eval(md::kHeavySpeed, t)); }
+// The attacker's melee travel scale from the items it holds: 1 plus each
+// one's MeleeDistanceScale percentage (Melee Charge, Crushing Fists, Runed
+// Gauntlets), from the items table.
+float travel_of(const game::Hero& h) {
+    float pct = 0;
+    for (int k = 0; k < h.items && k < game::Hero::kMaxItems; ++k) {
+        const game::items::Item* it = game::items::by_id(h.item[k]);
+        float v = 0;
+        if (it && game::items::property(*it, "MeleeDistanceScale", v) && std::isfinite(v)) pct += v;
+    }
+    return 1 + pct / 100;
+}
+
+float speed(float t, bool air) {
+    return std::fmax(0.f, air ? eval(md::kAirSpeed, t) : eval(md::kHeavySpeed, t));
+}
 float turn_scale(float f) {
-    return std::fmin(md::kHeavyTurnMax, std::fmax(md::kHeavyTurnMin, eval(md::kHeavyTurn, f)));
+    return std::clamp(eval(md::kHeavyTurn, f), md::kHeavyTurnMin, md::kHeavyTurnMax);
 }
 float duration() { return md::kHeavySpeedDomain; }
 
+bool path(const Attacker& a, float tick, combat::Track& out) {
+    out = {};
+    const float end = duration() - a.t;
+    if (!(tick > 0 && tick < 1 && end >= 0 && end <= (combat::Track::kMax - 1) * tick &&
+          a.travel > 0 && std::isfinite(a.travel + a.view_yaw + a.pitch)) ||
+        !finite(a.feet) || !finite(a.velocity) || !finite(a.dash_dir)) return false;
+    const bool stored = length(a.dash_dir) > .5f;
+    const V3 movement = stored ? a.dash_dir : a.velocity;
+    float yaw = stored || (a.t > 0 && std::hypot(movement.x, movement.y) > 0)
+        ? std::atan2(movement.y, movement.x) * kDeg : a.view_yaw;
+    const V3 launch = air_step(stored ? a.dash_dir : game::forward({a.pitch, a.view_yaw}));
+    out.dt = tick;
+    out.p[0] = a.feet;
+    out.n = 1;
+    while (out.span() < end && out.n < combat::Track::kMax) {
+        const float t = a.t + (out.n - 1) * tick;
+        const float charge = std::clamp(-t, 0.f, tick);
+        const float step = tick - charge;
+        V3 pos = out.p[out.n - 1] + a.velocity * charge;
+        if (step > 0) {
+            const float elapsed = std::max(0.f, t);
+            const float turn = md::kHeavyMaxTurnRate * turn_scale(elapsed / duration()) * step;
+            yaw += std::clamp(game::wrap180(a.view_yaw - yaw), -turn, turn);
+            const V3 dir = a.air ? launch : game::forward({0, yaw});
+            pos = pos + dir * (speed(elapsed + step * .5f, a.air) * a.travel * step);
+        }
+        if (!finite(pos)) return false;
+        out.p[out.n++] = pos;
+    }
+    return true;
+}
+
 Verdict predict(const Attacker& a, const Target& me, float tick) {
+    namespace inc = combat::incoming;
     Verdict v;
-    if (!(tick > 0) || !(a.travel > 0) || !std::isfinite(a.t) || a.t > duration()) return v;
+    inc::Swing c;
+    if (!path(a, tick, c.attacker) || !finite(me.velocity) || !finite(me.feet)) return v;
+    c.center = a.center;
+    c.target.dt = tick;
+    c.target.n = c.attacker.n;
+    for (int i = 0; i < c.target.n; ++i) c.target.p[i] = me.feet + me.velocity * (i * tick);
+    auto& s = c.swing;
+    s.known = s.attack.known = s.attack.parryable = true;
+    s.phase = game::melee::Phase::Dashing;
+    s.state_start = s.dash_start = -a.t;
+    s.attack.timeout = duration();
+    s.attack.cone = a.air ? md::kAirWidth : md::kHeavyWidth;
+    s.collision = md::kCollisionDistance;
+    s.reach = a.reach == 0 ? md::kAttackLength : a.reach;
+    s.half_angle = md::kHalfAngle;
+    s.facing = {a.pitch, a.view_yaw, 0};
+    const auto hit = inc::assess(c, me.body);
+    v.reachable = hit.coming();
     v.end = duration() - a.t;
-    const Run worst = run(a, me, tick, true);
-    const Run likely = run(a, me, tick, false);
-    v.reachable = worst.caught;
-    v.likely = likely.caught;
-    v.trigger = worst.caught ? worst.trigger : -1;
-    v.closest = likely.closest;
+    v.trigger = v.reachable ? hit.earliest : -1;
+    v.impact = hit.impact;
     return v;
+}
+
+combat::incoming::Danger from_sound(const Heard& cue, Attacker at, Target me, double now, float rtt,
+                                    float delay_max, float tick) {
+    namespace inc = combat::incoming;
+    float earliest = 0, latest = 0;
+    if (!cue.handle || !me.body.measured ||
+        !heard_window(cue.hold, cue.lunge, now, rtt, delay_max, earliest, latest)) return {};
+    // Integrate from the enemy snapshot through command arrival. A
+    // straight velocity extrapolation across launch skips acceleration.
+    at.t = -earliest - rtt;
+    if (cue.lunge > 0) {
+        at.air = cue.air;
+        if (at.air && !(length(cue.launch) > .5f)) return {};
+        at.dash_dir = cue.launch;
+    }
+    me.feet = me.feet - me.velocity * (.5f * rtt);
+    const auto v = predict(at, me, tick);
+    const float until = v.trigger - rtt;
+    if (!v.reachable || !(until >= 0 && until <= latest)) return {};
+    inc::Danger hit;
+    hit.from = inc::From::Heard;
+    hit.attacker = cue.handle;
+    hit.parryable = true;
+    hit.kind = at.air ? game::melee::Kind::HeavyAir : game::melee::Kind::Heavy;
+    hit.earliest = until;
+    hit.latest = latest;
+    hit.impact = v.impact;
+    return hit;
 }
 
 } // namespace gk::parry::lunge

@@ -1,5 +1,5 @@
 {
- "build": "27334807",
+ "build": "27545739",
  "anchors": [
   {
    "name": "kEntitySystemSig",
@@ -9,7 +9,7 @@
    "matches": 1,
    "sites": [
     {
-     "function": "0x183E1D0",
+     "function": "0x183DF80",
      "size": 1301,
      "masked": "98BA7440C8DF9CA3",
      "twins": 1,
@@ -40,7 +40,7 @@
    "matches": 1,
    "sites": [
     {
-     "function": "0x199FA20",
+     "function": "0x199F7D0",
      "size": 1434,
      "masked": "C12D1ED2B523A0A9",
      "twins": 1,
@@ -80,7 +80,7 @@
    "matches": 1,
    "sites": [
     {
-     "function": "0x1995080",
+     "function": "0x1994E30",
      "size": 4837,
      "masked": "21948C1370DE25D2",
      "twins": 1,
@@ -108,7 +108,7 @@
    "matches": 1,
    "sites": [
     {
-     "function": "0x19ACF40",
+     "function": "0x19ACCF0",
      "leaf": true,
      "size": 67,
      "masked": "020F80448AC9647B",
@@ -151,7 +151,7 @@
    "matches": 1,
    "sites": [
     {
-     "function": "0x199F1F0",
+     "function": "0x199EFA0",
      "leaf": true,
      "size": 61,
      "masked": "E8C188D1BD348354",
@@ -195,9 +195,9 @@
    "matches": 1,
    "sites": [
     {
-     "function": "0x1B53280",
+     "function": "0x1B53030",
      "size": 960,
-     "masked": "A8D17AAD00E0165D",
+     "masked": "E85950776933961F",
      "twins": 1,
      "offset": 0,
      "insns": [
@@ -219,7 +219,7 @@
       6,
       2
      ],
-     "mnemonics": "test je mov push push push lea sub cmp mov mov je mov mov mov sub je sub je cmp jne mov call mov test jne movups xor mov movaps xorps movups mov movups call mov movd dec cmp ja lea cdqe mov add jmp psrldq movq test je mov mov mov call jmp psrldq movq test je mov mov call mov mov call mov call xorps lea mov call lea call movaps jmp cmp jne xor lea mov mov call mov lea movups test mov lea mov cmovne movups call mov call mov test je call mov mov lea call mov lea mov mov movups movups mov mov mov mov lea mov mov jmp mov mov call cmp je lea call cmp je lea call jmp mov mov call cmp jne lea mov xorps mov xor movsd xor mov xor mov lea mov mov call cmp lea mov lea sete mov or test je mov and mov jmp mov and mov lea call mov lea lea call mov cmp jbe mov inc mov cmp jb mov add sub add cmp ja call mov mov mov mov mov mov mov call mov lea mov xor mov xor mov mov mov mov call lea mov lea lea mov call mov mov add pop pop pop ret call int3 nop xor mov push xor add mov push xor",
+     "mnemonics": "test je mov push push push lea sub cmp mov mov je mov mov mov sub je sub je cmp jne mov call mov test jne movups xor mov movaps xorps movups mov movups call mov movd dec cmp ja lea cdqe mov add jmp psrldq movq test je mov mov mov call jmp psrldq movq test je mov mov call mov mov call mov call xorps lea mov call lea call movaps jmp cmp jne xor lea mov mov call mov lea movups test mov lea mov cmovne movups call mov call mov test je call mov mov lea call mov lea mov mov movups movups mov mov mov mov lea mov mov jmp mov mov call cmp je lea call cmp je lea call jmp mov mov call cmp jne lea mov xorps mov xor movsd xor mov xor mov lea mov mov call cmp lea mov lea sete mov or test je mov and mov jmp mov and mov lea call mov lea lea call mov cmp jbe mov inc mov cmp jb mov add sub add cmp ja call mov mov mov mov mov mov mov call mov lea mov xor mov xor mov mov mov mov call lea mov lea lea mov call mov mov add pop pop pop ret call int3 nop in mov add xor add",
      "strings": [
       "Send Party Chat"
      ]
@@ -234,7 +234,7 @@
    "matches": 1,
    "sites": [
     {
-     "function": "0x4A8DD0",
+     "function": "0x4A8D70",
      "size": 712,
      "masked": "422FE10B0C23DC8B",
      "twins": 1,
@@ -262,19 +262,19 @@
    "matches": 3,
    "sites": [
     {
-     "function": "0x4ADD80",
+     "function": "0x4ADD20",
      "size": 239,
      "masked": "A5E860D1BEB8A621",
      "offset": 50
     },
     {
-     "function": "0x6914C0",
+     "function": "0x691280",
      "size": 249,
      "masked": "9B9D2E6C8B9C3DC1",
      "offset": 60
     },
     {
-     "function": "0x6A7E20",
+     "function": "0x6A7BE0",
      "size": 427,
      "masked": "51B3E0D9FBEA3E56",
      "offset": 157
@@ -289,7 +289,7 @@
    "matches": 1,
    "sites": [
     {
-     "function": "0x4C8520",
+     "function": "0x4C84C0",
      "size": 580,
      "masked": "7B7918AE5EA0C58B",
      "twins": 1,
@@ -323,7 +323,7 @@
    "matches": 1,
    "sites": [
     {
-     "function": "0x1362B30",
+     "function": "0x13628E0",
      "size": 1321,
      "masked": "EA010DE0571C3CCD",
      "twins": 1,
@@ -358,7 +358,7 @@
    "matches": 1,
    "sites": [
     {
-     "function": "0x1CC02B0",
+     "function": "0x1CC0DC0",
      "size": 930,
      "masked": "D40A986637A8C86E",
      "twins": 1,
@@ -388,7 +388,7 @@
    "matches": 1,
    "sites": [
     {
-     "function": "0x1F82110",
+     "function": "0x1F82C20",
      "size": 563,
      "masked": "8E04C945E377EE42",
      "twins": 1,
@@ -417,7 +417,7 @@
    "matches": 1,
    "sites": [
     {
-     "function": "0xA21190",
+     "function": "0xA21CA0",
      "size": 132,
      "masked": "B0B76DD40D3D4481",
      "twins": 1,
@@ -489,6 +489,35 @@
    ]
   },
   {
+   "name": "kMeleeViewSig",
+   "module": "server.dll",
+   "how": "unique",
+   "pattern": "40 53 48 83 EC 30 F2 0F 10 81 ? ? ? ? 48 8B DA 8B 81 ? ? ? ?",
+   "matches": 1,
+   "sites": [
+    {
+     "function": "0xB52310",
+     "size": 52,
+     "masked": "8F582FFC0384510B",
+     "twins": 1,
+     "offset": 0,
+     "insns": [
+      0,
+      5
+     ],
+     "lengths": [
+      2,
+      4,
+      8,
+      3,
+      6
+     ],
+     "mnemonics": "push sub movsd mov mov lea movsd mov call mov add pop ret",
+     "strings": []
+    }
+   ]
+  },
+  {
    "name": "kNetHandleEncoderSig",
    "module": "server.dll",
    "how": "all",
@@ -496,157 +525,157 @@
    "matches": 29,
    "sites": [
     {
-     "function": "0x2FEC60",
+     "function": "0x2FF390",
      "size": 84,
      "masked": "3AA498F79563126C",
      "offset": 41
     },
     {
-     "function": "0x31AD50",
+     "function": "0x31B180",
      "size": 202,
      "masked": "9A4821D2776A3414",
      "offset": 159
     },
     {
-     "function": "0x324BE0",
+     "function": "0x324D70",
      "size": 202,
      "masked": "9A4821D2776A3414",
      "offset": 159
     },
     {
-     "function": "0x48B0E0",
+     "function": "0x48B060",
      "size": 959,
      "masked": "A6435737972A6B1E",
      "offset": 587
     },
     {
-     "function": "0x774160",
+     "function": "0x773E90",
      "size": 2064,
-     "masked": "0FD963F094860143",
+     "masked": "7EFBFA78ABD1F522",
      "offset": 206
     },
     {
-     "function": "0x7A2DC0",
+     "function": "0x7A2AF0",
      "size": 843,
      "masked": "31E4BC9DE1801D1F",
      "offset": 470
     },
     {
-     "function": "0x7A2DC0",
+     "function": "0x7A2AF0",
      "size": 843,
      "masked": "31E4BC9DE1801D1F",
      "offset": 582
     },
     {
-     "function": "0x810B40",
+     "function": "0x810870",
      "size": 1015,
      "masked": "985411B8B564BA89",
      "offset": 656
     },
     {
-     "function": "0x8316B0",
+     "function": "0x8313E0",
      "size": 2399,
-     "masked": "94F63EB9B1137A1E",
+     "masked": "A0C099CAA60A44E6",
      "offset": 1246
     },
     {
-     "function": "0x99A2E0",
+     "function": "0x99AD80",
      "size": 623,
      "masked": "2AE4056F33208EB0",
      "offset": 455
     },
     {
-     "function": "0x99A550",
+     "function": "0x99AFF0",
      "size": 524,
      "masked": "8BE33B123804501E",
      "offset": 364
     },
     {
-     "function": "0x9BB930",
+     "function": "0x9BC440",
      "size": 653,
      "masked": "764AED992D33252A",
      "offset": 366
     },
     {
-     "function": "0x9BBBC0",
+     "function": "0x9BC6D0",
      "size": 653,
      "masked": "764AED992D33252A",
      "offset": 366
     },
     {
-     "function": "0xA7AC90",
+     "function": "0xA7B8D0",
      "size": 361,
      "masked": "05FEA5CBE1FE427F",
      "offset": 51
     },
     {
-     "function": "0xA7AE70",
+     "function": "0xA7BAB0",
      "size": 803,
      "masked": "0A88DFF5AF96BE0C",
      "offset": 76
     },
     {
-     "function": "0xA7E370",
+     "function": "0xA7EFB0",
      "size": 510,
      "masked": "5C95117C765C94FD",
      "offset": 80
     },
     {
-     "function": "0xB906C0",
+     "function": "0xB911D0",
      "size": 919,
      "masked": "836E270A7C90D1CA",
      "offset": 699
     },
     {
-     "function": "0xBB6270",
+     "function": "0xBB6D80",
      "size": 84,
      "masked": "EB00E2B3AFDD6598",
      "offset": 41
     },
     {
-     "function": "0x11EF6A0",
+     "function": "0x11F01B0",
      "size": 84,
      "masked": "65D3BB1D90C8D154",
      "offset": 41
     },
     {
-     "function": "0x11FFDD0",
+     "function": "0x12008E0",
      "size": 416,
      "masked": "93C24325F5A50077",
      "offset": 262
     },
     {
-     "function": "0x140BC70",
+     "function": "0x140C780",
      "size": 84,
      "masked": "3AA498F79563126C",
      "offset": 41
     },
     {
-     "function": "0x1422700",
+     "function": "0x1423210",
      "size": 510,
      "masked": "17B99A30729C69EC",
      "offset": 62
     },
     {
-     "function": "0x1430580",
+     "function": "0x1431090",
      "size": 84,
      "masked": "259764FD48FC64B9",
      "offset": 41
     },
     {
-     "function": "0x195D170",
+     "function": "0x195DC80",
      "size": 2185,
      "masked": "CDDB41FCADCAC7DD",
      "offset": 1155
     },
     {
-     "function": "0x195D170",
+     "function": "0x195DC80",
      "size": 2185,
      "masked": "CDDB41FCADCAC7DD",
      "offset": 1527
     },
     {
-     "function": "0x1965015",
+     "function": "0x1965B25",
      "leaf": true,
      "size": 17,
      "masked": "4B42DE2C8CAE79BB",
@@ -667,7 +696,7 @@
      "strings": []
     },
     {
-     "function": "0x1C90798",
+     "function": "0x1C912A8",
      "leaf": true,
      "size": 17,
      "masked": "4B42DE2C8CAE79BB",
@@ -688,7 +717,7 @@
      "strings": []
     },
     {
-     "function": "0x1CFB225",
+     "function": "0x1CFBD35",
      "leaf": true,
      "size": 17,
      "masked": "4B42DE2C8CAE79BB",
@@ -709,7 +738,7 @@
      "strings": []
     },
     {
-     "function": "0x2227F10",
+     "function": "0x2228A20",
      "size": 706,
      "masked": "A15F505D62828750",
      "offset": 466

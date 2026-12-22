@@ -81,8 +81,10 @@ GK_SIM_TEST(113, "protobuf: reject malformed fields without returning partial da
     }
     const auto max = hex("08ffffffffffffffffff01");
     check(pb::find(max.data(), max.size(), 1, f) && f.value == UINT64_MAX, "all 64 bits of a valid varint survive");
+    check(pb::valid(nullptr, 0) && !pb::valid(nullptr, 8), "a missing buffer can only describe an empty message");
     const auto partial = hex("08010a03ff");
     check(!pb::find(partial.data(), partial.size(), 1, f), "an incomplete tail invalidates earlier fields");
+    check(f.value == UINT64_MAX, "failed lookup leaves the caller's field intact");
 }
 
 GK_TEST(113, "protobuf: the developer display can outlive the descriptor image") {

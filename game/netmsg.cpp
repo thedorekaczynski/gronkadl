@@ -1,5 +1,6 @@
 #include "game/netmsg.h"
 #include "core/log.h"
+#include "core/clock.h"
 #include "game/engine.h"
 #include <windows.h>
 #include <atomic>
@@ -82,14 +83,35 @@ std::atomic<bool> g_searched{false}, g_usable{false};
 char g_status[192] = "not searched";
 Shapes g_shapes;
 Ids g_ids;
-pb::StoredFile g_files[std::size(kFiles)];
+struct Descriptors {
+    pb::StoredFile files[std::size(kFiles)];
+    Ids load(mem::Module client) {
+        Ids out;
+        for (int& id : out.id) id = -1;
+        for (size_t i = 0; i < std::size(kFiles); ++i) {
+            files[i].assign(pb::file(client, kFiles[i]));
+            const auto f = files[i].view();
+            if (!f) continue;
+            for (size_t k = 0; k < std::size(kKnown); ++k) {
+                const auto& info = kKnown[k];
+                if (!strcmp(kFiles[i], info.file)) pb::enum_value(f, info.enum_name, info.value, out.id[k]);
+            }
+        }
+        return out;
+    }
+};
+Descriptors g_descriptors;
 
 // The game's main thread only (offer() checks).
 struct VtMsg { uintptr_t vt; int id; int proto; int8_t known; };     // known: -1 none, -2 not a message
 struct VtPb { uintptr_t vt; uintptr_t size_fn, write_fn; bool ok; };
 VtMsg g_msgs[1024];
 VtPb g_pbs[256];
-uint8_t g_buf[1 << 16];
+// Processing a second channel can run another callback before the first
+// subscriber list finishes reading its bytes.
+using Buffer = uint8_t[1 << 16];
+Buffer g_buffers[4];
+unsigned g_depth = 0;
 DWORD g_thread = 0;
 
 std::atomic<long> g_offered{0}, g_read{0}, g_refused{0};
@@ -163,19 +185,19 @@ const VtPb* protobuf_info(uintptr_t vt) {
     return nullptr;
 }
 
-// The protobuf at `proto` written out into g_buf: its size, or -1.
-int write_out(uintptr_t proto, const VtPb& p) {
+// The protobuf at `proto` written out into buffer: its size, -1 on failure, -2 if too large.
+int write_out(uintptr_t proto, const VtPb& p, Buffer& buffer) {
     void* r = nullptr;
     if (!engine::call3(p.size_fn, (void*)proto, nullptr, nullptr, &r)) return -1;
     const size_t size = (size_t)r;
-    if (size > sizeof g_buf - 64) return -1;
+    if (size > sizeof buffer - 64) return -2;
     // EpsCopyOutputStream for an array: its end pointer first, no stream,
     // the rest zero. Its slop region is never reached with the exact size.
     alignas(16) uint8_t stream[0x80] = {};
-    uint8_t* end = g_buf + size;
+    uint8_t* end = buffer + size;
     memcpy(stream, &end, sizeof end);
-    if (!engine::call3(p.write_fn, (void*)proto, g_buf, stream, &r)) return -1;
-    if ((uint8_t*)r != end || !pb::valid(g_buf, size)) return -1;
+    if (!engine::call3(p.write_fn, (void*)proto, buffer, stream, &r)) return -1;
+    if ((uint8_t*)r != end || !pb::valid(buffer, size)) return -1;
     return (int)size;
 }
 
@@ -274,16 +296,7 @@ Shapes locate(mem::Module m) {
     return s;
 }
 
-Ids ids(mem::Module client) {
-    Ids out;
-    for (int& v : out.id) v = -1;
-    for (int k = 0; k < (int)Known::Count; ++k) {
-        const pb::File f = pb::file(client, kKnown[k].file);
-        int v = 0;
-        if (f && pb::enum_value(f, kKnown[k].enum_name, kKnown[k].value, v)) out.id[k] = v;
-    }
-    return out;
-}
+Ids ids(mem::Module client) { return Descriptors{}.load(client); }
 
 bool message_shape(const uint8_t* s5, size_t n5, const uint8_t* s1, size_t n1, int& id, int& proto_offset) {
     // Slot 5: mov eax, imm32; ret.
@@ -315,8 +328,7 @@ int cached_size_field(const uint8_t* s8, size_t n8, const uint8_t* s14, size_t n
 void find(mem::Module client) {
     if (g_searched.load()) return;
     g_shapes = locate(mem::module("networksystem.dll"));
-    g_ids = ids(client);
-    for (size_t i = 0; i < std::size(kFiles); ++i) g_files[i].assign(pb::file(client, kFiles[i]));
+    g_ids = g_descriptors.load(client);
     if (!g_shapes.ok()) {
         snprintf(g_status, sizeof g_status, "%s", g_shapes.why);
         GK_WARN("[net] received messages not read: %s", g_status);
@@ -332,6 +344,8 @@ void find(mem::Module client) {
             }
         snprintf(g_status, sizeof g_status, "%s%s%s", g_shapes.why, *missing ? "; not in the game: " : "", missing);
         GK_INFO("[net] %s", g_status);
+        // Publish the descriptor copies before the first subscriber can
+        // cache field numbers. The installer observes searched() last.
         g_usable.store(true, std::memory_order_release);
     }
     g_searched = true;
@@ -343,9 +357,9 @@ const char* status() { return g_status; }
 const Shapes& shapes() { return g_shapes; }
 
 pb::File proto(const char* name) {
-    if (!g_searched.load()) return {};
+    if (!usable() && !searched()) return {};
     for (size_t i = 0; i < std::size(kFiles); ++i)
-        if (strcmp(kFiles[i], name) == 0) return g_files[i].view();
+        if (strcmp(kFiles[i], name) == 0) return g_descriptors.files[i].view();
     return {};
 }
 
@@ -360,14 +374,22 @@ void offer(void* message) {
     const VtMsg* v = message_info(mem::rv<uintptr_t>((uintptr_t)message));
     if (v && v->id >= 0) count_id(v->id);
     if (!v || v->known < 0) return;
+    const double received = now();
     const uintptr_t proto = (uintptr_t)message + v->proto;
     const VtPb* p = protobuf_info(mem::rv<uintptr_t>(proto));
     if (!p || !p->ok) return refuse("a message's protobuf isn't protobuf 3.21's Message");
-    const int size = write_out(proto, *p);
-    if (size < 0) return refuse("a message didn't write out to its own size");
-    g_read.fetch_add(1, std::memory_order_relaxed);
-    g_by_known[v->known].fetch_add(1, std::memory_order_relaxed);
-    on_message.emit(Message{(Known)v->known, v->id, g_buf, (uint32_t)size});
+    if (g_depth >= std::size(g_buffers)) return refuse("too many nested message callbacks");
+    Buffer& buffer = g_buffers[g_depth++];
+    __try {
+        const int size = write_out(proto, *p, buffer);
+        if (size == -2) return refuse("message exceeds the read buffer");
+        if (size < 0) return refuse("a message didn't write out to its own size");
+        g_read.fetch_add(1, std::memory_order_relaxed);
+        g_by_known[v->known].fetch_add(1, std::memory_order_relaxed);
+        on_message.emit(Message{(Known)v->known, v->id, buffer, (uint32_t)size, received});
+    } __finally {
+        --g_depth;
+    }
 }
 
 int seen(Seen* out, int max) {

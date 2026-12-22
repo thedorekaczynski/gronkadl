@@ -1,5 +1,4 @@
 #include "game/sounds.h"
-#include "core/clock.h"
 #include "game/netmsg.h"
 #include <atomic>
 #include <cctype>
@@ -22,7 +21,7 @@ void received(const netmsg::Message& m) {
     Sound s;
     if (!g_numbers.ok() || !decode(m.data, m.size, g_numbers, s)) return;
     g_decoded.fetch_add(1, std::memory_order_relaxed);
-    s.time = now();
+    s.time = m.received;
     on_sound.emit(s);
 }
 GK_SUBSCRIBE(netmsg::on_message, received, 0);

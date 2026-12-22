@@ -421,6 +421,8 @@ inline Offset state_start{"CCitadel_Ability_HoldMelee", "m_flStateStartTime", 0x
 inline Offset dash_start{"CCitadel_Ability_HoldMelee", "m_flDashStartTime", 0x163C, "server.dll"};
 inline Offset attack_state{"CCitadel_Ability_HoldMelee", "m_eCurrentAttackState", 0x1640, "server.dll"};
 inline Offset attack_type{"CCitadel_Ability_HoldMelee", "m_eCurrentAttackType", 0x1644, "server.dll"};
+inline Offset air_dir{"CCitadel_Ability_HoldMelee", "m_vAirDashDir", 0x1648, "server.dll"};
+inline Offset goal_dir{"CCitadel_Ability_HoldMelee", "m_vGoalDir", 0x1670, "server.dll"};
 inline Size hold_melee_size{"CCitadel_Ability_HoldMelee", 0x16A8, "server.dll"};
 
 inline Offset attacks{"CAbilityHoldMelee_VData", "m_mapAttacks", 0x10B0, "server.dll"};

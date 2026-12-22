@@ -15,6 +15,15 @@ inline constexpr CurvePoint kHeavySpeed[] = {
     {0.350938f, 800.0f, -4623.69f, -4623.69f},
     {0.352144f, 0.0f, -663344.0f, -663344.0f},
 };
+inline constexpr CurvePoint kAirSpeed[] = {
+    {0.0f, 337.891f, 2661.17f, 2661.17f},
+    {0.173649f, 800.0f, 1357.31f, 1357.31f},
+    {0.34046f, 800.0f, -4768.75f, -4768.75f},
+    {0.341408f, 0.0f, -843871.0f, -843871.0f},
+};
+inline constexpr float kAirUpScale[] = {20.0f, -45.0f, 1.0f, 0.1f};
+inline constexpr float kHeavyWidth = 48.0f;
+inline constexpr float kAirWidth = 48.0f;
 inline constexpr float kHeavySpeedDomain = 0.4f;   // seconds: the curve's end, the lunge's timeout
 
 // The heavy lunge's turn rate scale by the fraction of the lunge gone.

@@ -45,11 +45,19 @@ accepted only when its cached-size getter and setter (slots 8 and 14) agree
 on the field. A message that doesn't write exactly its size, or isn't valid
 wire format after, is refused and counted.
 
+Every subscriber sees the same monotonic receive timestamp, sampled before
+serialization. Nested channel callbacks have separate buffers so the
+outer message remains valid through its last subscriber. Sound, bullet,
+damage and particle times can be compared on this clock. A receive time
+includes network transit and client dispatch. It cannot establish the
+server tick of an event by itself.
+
 ## Names, not numbers
 
 `client.dll` embeds every `.proto` file's descriptor (a protobuf
 `FileDescriptorProto`, found through its `DescriptorTable` by the file's
-name). Message ids are read from the descriptors' enums by name
+name). Each file is copied once and shared by the message and field
+lookups. Message ids are read from the descriptors' enums by name
 (`ECitadelGameEvents`, `CitadelUserMessageIds`, `EBaseGameEvents`, `EBaseUserMessages`), and
 field numbers by message and field name, a nested message's as
 `Outer.Inner`, so an update that renumbers them is picked up.
@@ -178,3 +186,16 @@ whose bullet a message covers isn't also judged from the caster's aim.
 An enemy ability fired as a bullet, a GE_RemoveBullet, and the four user
 messages above have not been seen in a match yet: in the sandbox runs the
 bots cast nothing at us, and a melee pressed from the console didn't swing.
+
+## Reading parry timing
+
+The Press feedback probe measures the interval from a command press to the
+first new parry start visible on that pawn. On a hosted server the log
+also compares the start with the predicted hit. On a remote server the
+visibility interval includes replication and client sampling. It does
+not measure when the server accepted the command or prove a block.
+
+The combat network log labels Death Slam casts, locking cables, confirmed
+locks and grab cables by their particle creation time. The cables must
+identify the caster on control point 0 and victim on point 1. A cast
+alone identifies no victim, and a lock has no fixed delay to a grab.

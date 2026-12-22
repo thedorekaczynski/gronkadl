@@ -26,17 +26,21 @@ bool read(const P::Particle& p, const game::Hero* heroes, int n, uint32_t me, Cu
     const game::Hero* involved[8];
     int k = 0;
     bool has_me = me && p.involves(index_of(me));
-    for (int i = 0; i < n && k < 8; ++i)
-        if (heroes[i].handle && p.involves(index_of(heroes[i].handle))) involved[k++] = &heroes[i];
+    for (int i = 0; i < n; ++i) {
+        const auto h = heroes[i].handle;
+        if (!h || h == me || !p.involves(index_of(h))) continue;
+        if (k == 8) return false;
+        involved[k++] = &heroes[i];
+    }
     // The caster: an involved enemy hero holding a row's ability.
     const game::Hero* caster = nullptr;
     const P::Named* row = nullptr;
-    for (int r = 0; r < p.named && !caster; ++r)
+    for (int r = 0; r < p.named; ++r)
         for (int i = 0; i < k; ++i)
             if (involved[i]->enemy && holds(*involved[i], p.first[r])) {
+                if (caster && (caster != involved[i] || row->token != p.first[r].token)) return false;
                 caster = involved[i];
                 row = &p.first[r];
-                break;
             }
     if (!caster) return false;
     // The one other hero.
@@ -58,6 +62,20 @@ bool read(const P::Particle& p, const game::Hero* heroes, int n, uint32_t me, Cu
     return true;
 }
 
+const char* slam_phase(const P::Particle& p, const Cue& c) {
+    if (!c.row || c.name != p.name || std::strcmp(c.row->ability, "citadel_ability_lash_ultimate")) return nullptr;
+    static const auto cast = P::hash("particles/abilities/lash/lash_final_strike_cast_enemy.vpcf");
+    static const auto locking = P::hash("particles/abilities/lash/lash_ultimate_lock_on_cable.vpcf");
+    static const auto locked = P::hash("particles/abilities/lash/lash_ultimate_locked_cable_taut.vpcf");
+    static const auto grab = P::hash("particles/abilities/lash/lash_ultimate_throw_target_cable.vpcf");
+    if (p.name == cast && !c.target && p.entity == index_of(c.caster)) return "cast";
+    if (!c.target || p.point_entity(0) != index_of(c.caster) || p.point_entity(1) != index_of(c.target)) return nullptr;
+    if (p.name == locking) return "locking";
+    if (p.name == locked) return "locked";
+    if (p.name == grab) return "grab";
+    return nullptr;
+}
+
 int recent(const game::World& w, Cue* out, int max, double now, double within) {
     static thread_local P::Particle ps[128];
     const int n = P::recent(ps, 128, now, within);
@@ -69,10 +87,11 @@ int recent(const game::World& w, Cue* out, int max, double now, double within) {
 }
 
 bool aimed_at_you(const game::World& w, uint32_t caster, uint32_t token, double now, double within, Cue& out) {
+    out = {};
     Cue cs[32];
     const int n = recent(w, cs, 32, now, within);
     for (int i = 0; i < n; ++i)
-        if (cs[i].you && cs[i].caster == caster && cs[i].row && cs[i].row->token == token) {
+        if (!cs[i].ended && cs[i].you && cs[i].caster == caster && cs[i].row && cs[i].row->token == token) {
             out = cs[i];
             return true;
         }

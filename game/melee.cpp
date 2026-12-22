@@ -138,14 +138,30 @@ bool swing(uintptr_t pawn, Swing& out) {
             a.stuns = mem::rv<uint8_t>(ad + F::parry_stuns) != 0;
             a.wait_ground = mem::rv<uint8_t>(ad + F::wait_ground) != 0;
             a.timeout = mem::rv<float>(ad + timeout);
-            a.cone = mem::rv<float>(ad + F::cone_half_width);
-            a.known = std::isfinite(a.timeout) && a.timeout > 0 && a.timeout < 5;
+            a.known = std::isfinite(a.timeout) && a.timeout > 0 && a.timeout < 5 &&
+                      F::cone_half_width.usable() && mem::read(ad + F::cone_half_width, &a.cone, sizeof a.cone);
         }
     }
 
-    // The attacker's facing, from its server pawn.
-    if (F::eye_angles.usable())
-        if (const uintptr_t sp = server::from_handle(out.pawn)) out.facing = mem::rv<V3>(sp + F::eye_angles);
+    // The attacker's facing, from its server pawn: the view angles the
+    // strike is aimed by (pitch and yaw; game/layout kMeleeViewSig). The
+    // eye angles differ from those by the third-person camera's parallax,
+    // so they stand in only when that field isn't found.
+    if (out.phase == Phase::Dashing) {
+        const uintptr_t sp = server::from_handle(out.pawn);
+        const int view = server::shapes().melee_view;
+        float pitch_yaw[2];
+        if (sp && view >= 0 && mem::read(sp + view, pitch_yaw, sizeof pitch_yaw) && std::isfinite(pitch_yaw[0]) &&
+            std::isfinite(pitch_yaw[1]) && std::fabs(pitch_yaw[0]) <= 90)
+            out.facing = {pitch_yaw[0], pitch_yaw[1], 0};
+        else if (!sp || !F::eye_angles.usable() || !mem::read(sp + F::eye_angles, &out.facing, sizeof out.facing))
+            out.attack.known = false;
+        if (out.kind == Kind::HeavyAir || out.kind == Kind::Heavy) {
+            const auto& dir = out.kind == Kind::HeavyAir ? F::air_dir : F::goal_dir;
+            if (!dir.usable() || !mem::read(ability + dir, &out.dash_dir, sizeof out.dash_dir))
+                out.attack.known = false;
+        }
+    }
 
     // The hits it has queued.
     const int pend = server::shapes().pending;

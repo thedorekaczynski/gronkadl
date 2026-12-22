@@ -365,6 +365,16 @@ inline constexpr const char* kMeleeTimeoutSig =
     "48 8D 97 ? ? ? ? 48 8D 4C 24 ? E8 ? ? ? ? 0F 2F 83 ? ? ? ?";
 inline constexpr int kTimeoutState = 40, kTimeoutField = 57;
 
+// server.dll: the melee's forward vector for the melee weapon slot, from the
+// pawn's view angles of the command it runs (roll left out), which aim the
+// strike's sphere and cone:
+//   push rbx; sub rsp,30h; movsd xmm0,[rcx+view]; mov rbx,rdx;
+//   mov eax,[rcx+view+8]
+// The movsd displacement (kMeleeViewField) is the pitch and yaw. The angles
+// have no schema field and aren't sent to clients.
+inline constexpr const char* kMeleeViewSig = "40 53 48 83 EC 30 F2 0F 10 81 ? ? ? ? 48 8B DA 8B 81 ? ? ? ?";
+inline constexpr int kMeleeViewField = 10;
+
 // The hits a melee has chosen and not yet dealt: a vector on the ability
 // (count int32 at +0, elements at +8), 0x40 bytes each. The function that
 // adds one logs kMeleeLagcompText (when the victim's latency is clamped),

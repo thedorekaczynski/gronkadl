@@ -1,59 +1,44 @@
 #pragma once
-// features/parry/lunge - a heavy melee's lunge stepped forward a tick at a
-// time, the way the server moves it (server.dll, the HoldMelee dash update,
-// vtable slot 415 of CCitadel_Ability_HoldMelee), to say whether it can
-// catch us and when. Pure. Numbers from melee_data.generated.h.
-//
-// How the server moves a heavy:
-//   - its speed is the movement curve at the time since the lunge started,
-//     times the attacker's melee travel scale (MODIFIER_VALUE_MELEE_TRAVEL_
-//     DISTANCE_PERCENTAGE: Melee Charge +50 %, Crushing Fists +60 %, Runed
-//     Gauntlets +150 %);
-//   - its direction turns toward where the attacker is looking, at most
-//     m_flHeavyMeleeMaxTurnRate degrees a second times the turn curve at the
-//     fraction of the lunge gone (full for the first 60 %, then down to a
-//     quarter): an attacker can steer a lunge onto you, or off you;
-//   - it triggers on contact (an enemy within m_flCollisionDistance) or at
-//     the curve's end, and hits who is within MeleeAttackLength and
-//     MeleeHalfAngle in front of the attacker then.
-//
-// Two answers: the worst case (the attacker steers onto our path as hard
-// as the turn limit allows and looks at us at the trigger) and the likely
-// one (it keeps steering toward where it looks now). What the attacker
-// looks at once it triggers isn't sent ahead, so the worst case decides
-// whether a parry is worth it, and the likely one is reported.
-#include "core/base.h"
+// Heavy dash motion. The attack checks use combat/incoming for both
+// observed server dashes and those timed from sound.
+#include "features/combat/incoming.h"
+#include "features/parry/heard.h"
 
 namespace gk::parry::lunge {
 
-// The heavy speed curve (units a second) at `t` seconds into the lunge,
-// and the turn scale at fraction `f` of it.
-float speed(float t);
-float turn_scale(float f);
-float duration();   // the lunge's timeout, seconds
+float speed(float t, bool air = false);
+float turn_scale(float fraction);
+float duration();
+float travel_of(const game::Hero& h);
 
 struct Attacker {
-    V3 feet{};              // at the moment a press sent now would land
-    V3 velocity{};          // units a second
-    float view_yaw = 0;     // degrees, where it looks
-    float t = 0;            // seconds into the lunge then; negative: it starts in -t
-    float travel = 1;       // the melee travel scale: 1 + the items' percentage / 100
-    float reach = 0;        // the attack's length, units (0: the VData's)
+    V3 feet{}, velocity{}, center{0, 0, 36};
+    float view_yaw = 0, pitch = 0;
+    float t = 0;           // seconds into the lunge at the snapshot, negative while charging
+    float travel = 1;
+    float reach = 0;       // zero selects the base property
+    bool air = false;
+    V3 dash_dir{};         // stored launch direction (air) or current goal (ground)
 };
+
+// From the snapshot through the last step of the movement curve.
+bool path(const Attacker& a, float tick, combat::Track& out);
+
 struct Target {
-    V3 feet{};
-    V3 velocity{};
-    float radius = 16;      // our hull's half width
+    V3 feet{}, velocity{};
+    combat::incoming::Body body{};
 };
 
 struct Verdict {
-    bool reachable = false; // it can catch us, steering as hard as it may
-    bool likely = false;    // it catches us on its current heading
-    float trigger = -1;     // seconds from then: the soonest it can trigger with us caught (worst case)
-    float end = 0;          // seconds from then: the lunge's timeout
-    float closest = 0;      // the closest it comes on its current heading, units
+    bool reachable = false;
+    float trigger = -1, end = 0;
+    combat::incoming::Impact impact{};
 };
-// `tick` is the step, seconds.
 Verdict predict(const Attacker& a, const Target& me, float tick);
+
+// From a sound's arrival and the latest pawn snapshots to the hit window
+// at command arrival. The caller still checks the path against the map.
+combat::incoming::Danger from_sound(const Heard& cue, Attacker at, Target me, double now, float rtt,
+                                    float delay_max, float tick);
 
 } // namespace gk::parry::lunge

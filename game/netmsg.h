@@ -60,6 +60,7 @@ struct Message {
     int id;
     const uint8_t* data;   // its protobuf bytes, valid during the event
     uint32_t size;
+    double received = 0;   // core clock before copying and decoding this event
 };
 // The game's main thread, inside the channel's processing, once a message
 // in Known is read. Subscribers copy what they keep.

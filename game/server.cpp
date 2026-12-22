@@ -145,6 +145,12 @@ Shapes find(mem::Module m) {
     s.pending = find_pending(m);
     if (s.pending < 0) { s.why = "the pending-hit vector wasn't found"; return s; }
 
+    // Optional: without it the melee's facing falls back to the eye angles.
+    if (const uintptr_t view = mem::scan_unique(m, L::kMeleeViewSig, &found)) {
+        const int d = disp32(view + L::kMeleeViewField);
+        if (d >= 0x100 && d < 0x10000) s.melee_view = d;
+    }
+
     s.serial_mask = serial_mask(m, &s.why);
     s.rewind_window = rewind_window(m);
     return s;

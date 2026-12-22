@@ -19,6 +19,7 @@ namespace {
 namespace L = gk::game::layout;
 
 template <class T> void put(std::vector<uint8_t>& b, size_t at, T v) { memcpy(&b[at], &v, sizeof v); }
+template <class T> T get(const std::vector<uint8_t>& b, size_t at) { T v{}; memcpy(&v, &b[at], sizeof v); return v; }
 void put_bytes(std::vector<uint8_t>& b, size_t at, std::initializer_list<int> bytes) {
     for (int v : bytes) b[at++] = (uint8_t)v;
 }
@@ -116,6 +117,112 @@ GK_TEST(81, "command: binding and writing one") {
     put<uintptr_t>(f.ring, 5 * L::kCommandStride + L::kCommandMessage + L::kMessageBase, 0);
     bound = command::bind(f.entry(5), c, &why);
     check(!bound, "nor does a command with no base message", "%s", why);
+}
+
+GK_SIM_TEST(87, "command: a player owns every transition of the parry key") {
+    FakeCommand f;
+    f.number(0, 1);
+    f.wire(0);
+    Command c;
+    using Input = Command::Input;
+    constexpr uint64_t key = 1ull << 42;
+    check(command::bind(f.entry(0), c) && c.input(key) == Input::Idle, "another key is independent");
+    for (int i = 0; i < 3; ++i) {
+        for (bool native : {true, false}) {
+            auto& storage = native ? f.ring : f.buttons;
+            const size_t at = (native ? L::kCommandNativeButtons : L::kButtonWords) + 8 * i;
+            put(storage, at, key | 1);
+            const auto before = storage;
+            check(c.input(key) == Input::Active && storage == before, "preserve each plane of both records");
+            put<uint64_t>(storage, at, 1);
+        }
+    }
+    std::vector<uint8_t> step(0x38);
+    put(step, L::kSubtickButton, key);
+    uintptr_t elements[] = {2, (uintptr_t)step.data(), 0};
+    put<int32_t>(f.base, L::kBaseSubticks + L::kRepeatedCount, 1);
+    put(f.base, L::kBaseSubticks + L::kRepeatedElements, (uintptr_t)elements);
+    check(c.input(key) == Input::Active, "a subtick edge alone owns the key");
+    put<int32_t>(f.base, L::kBaseSubticks + L::kRepeatedCount, 2);
+    const auto before = f.buttons;
+    check(c.input(key) == Input::Unknown && !c.hold_attack() && f.buttons == before,
+          "invalid second step leaves previous input alone");
+    check(!c.set_move(1, 0) && f.buttons == before && !c.moved, "invalid list stops movement before edits");
+    put<int32_t>(f.base, L::kBaseSubticks + L::kRepeatedCount, 65);
+    check(c.input(key) == Input::Unknown, "out of bounds count");
+    c.button_msg = 0;
+    check(c.input(key) == Input::Unknown, "missing record");
+}
+
+GK_SIM_TEST(87, "command: a press holds and presses the key in both records, or changes nothing") {
+    FakeCommand f;
+    f.number(0, 1);
+    f.wire(0);
+    Command c;
+    constexpr uint64_t key = 1ull << 42;
+    std::vector<uint8_t> step(0x38);
+    put(step, L::kSubtickButton, uint64_t(8));
+    uintptr_t elements[] = {2, (uintptr_t)step.data(), 0};
+    put<int32_t>(f.base, L::kBaseSubticks + L::kRepeatedCount, 1);
+    put(f.base, L::kBaseSubticks + L::kRepeatedElements, (uintptr_t)elements);
+    check(command::bind(f.entry(0), c), "binds");
+    c.writable = true;
+    const auto step_before = step;
+    check(c.press_key(key), "the press writes");
+    bool planes = true;
+    for (int i = 0; i < 2; ++i)
+        planes = planes && (get<uint64_t>(f.ring, L::kCommandNativeButtons + 8 * i) & key) &&
+                 (get<uint64_t>(f.buttons, L::kButtonWords + 8 * i) & key);
+    check(planes, "held and pressed planes of both records");
+    check(!(get<uint64_t>(f.ring, L::kCommandNativeButtons + 16) & key) &&
+              !(get<uint64_t>(f.buttons, L::kButtonWords + 16) & key), "the third plane untouched");
+    check(get<uint64_t>(f.buttons, L::kButtonWords) & 1, "the attack already held stays");
+    check((get<uint32_t>(f.ring, L::kCommandMessage + L::kMessageHasBits) & L::kMessageHasBase) &&
+              (get<uint32_t>(f.base, L::kBaseHasBits) & L::kBaseHasButtons) &&
+              (get<uint32_t>(f.buttons, L::kButtonHasBits) & L::kButtonHasHeldPressed) == L::kButtonHasHeldPressed,
+          "the has-bits that make them count");
+    check(step == step_before && get<int32_t>(f.base, L::kBaseSubticks + L::kRepeatedCount) == 1,
+          "subtick steps left as they were");
+    check(get<int32_t>(f.base, L::kBaseClientTick) == 4242, "client tick left as it was");
+
+    FakeCommand g;
+    g.number(0, 1);
+    g.wire(0);
+    Command d;
+    check(command::bind(g.entry(0), d), "binds again");
+    d.writable = true;
+    d.base = 0x10;   // unreadable has-bits
+    const auto ring = g.ring;
+    const auto buttons = g.buttons;
+    check(!d.press_key(key) && g.ring == ring && g.buttons == buttons, "an unreadable record leaves both untouched");
+}
+
+GK_SIM_TEST(87, "command: a bare release edge is told apart from held keys and taps") {
+    FakeCommand f;
+    f.number(0, 1);
+    f.wire(0);
+    Command c;
+    constexpr uint64_t key = 1ull << 42;
+    check(command::bind(f.entry(0), c) && !c.released_only(key), "an idle key is no release");
+    put(f.ring, L::kCommandNativeButtons + 8, key);
+    check(c.released_only(key), "the changed plane alone, native record");
+    put<uint64_t>(f.ring, L::kCommandNativeButtons + 8, 0);
+    put(f.buttons, L::kButtonWords + 8, key | 1);
+    check(c.released_only(key), "the changed plane alone, message record");
+    put(f.ring, L::kCommandNativeButtons, key);
+    check(!c.released_only(key), "held in the other record is a press");
+    put<uint64_t>(f.ring, L::kCommandNativeButtons, 0);
+    put(f.buttons, L::kButtonWords + 16, key);
+    check(!c.released_only(key), "the third plane is no bare release");
+    put<uint64_t>(f.buttons, L::kButtonWords + 16, 0);
+    std::vector<uint8_t> step(0x38);
+    put(step, L::kSubtickButton, key);
+    uintptr_t elements[] = {2, (uintptr_t)step.data(), 0};
+    put<int32_t>(f.base, L::kBaseSubticks + L::kRepeatedCount, 1);
+    put(f.base, L::kBaseSubticks + L::kRepeatedElements, (uintptr_t)elements);
+    check(!c.released_only(key), "a subtick step is the player's tap");
+    put<uint64_t>(step, L::kSubtickButton, 1);
+    check(c.released_only(key), "a step for another key leaves it a bare release");
 }
 
 GK_TEST(87, "command: holding the attack back takes it out of every plane and subtick step") {

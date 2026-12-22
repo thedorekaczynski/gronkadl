@@ -42,7 +42,7 @@ struct Field {
 // A message's fields in order.
 class Reader {
 public:
-    Reader(const uint8_t* data, size_t size) : p_(data), end_(data + size) {}
+    Reader(const uint8_t* data, size_t size) : p_(data), end_(data ? data + size : nullptr), bad_(!data && size != 0) {}
     // The next field; false at the end, or at a malformed one (then bad()).
     bool next(Field& f);
     bool bad() const { return bad_; }

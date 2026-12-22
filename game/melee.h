@@ -93,6 +93,7 @@ struct Swing {
     float reach = 0;              // MeleeAttackLength, units (the VData's base)
     float half_angle = 0;         // MeleeHalfAngle, degrees (the VData's base)
     V3 facing{};                  // the server pawn's eye angles (pitch, yaw, roll)
+    V3 dash_dir{};                // air launch or ground goal, independent of strike facing
     int pending = 0;              // hits queued now (the first kMaxPending kept)
     static constexpr int kMaxPending = 8;
     Pending hits[kMaxPending];

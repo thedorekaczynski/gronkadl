@@ -196,6 +196,13 @@ GK_SIM_TEST(113, "particles: created, attached, moved, released and destroyed") 
     check(n == 2 && got[0].destroyed && got[0].ended == 12.0, "ended with its entity");
     check(pt::recent(got, 8, 20.0, 2) == 0, "nothing created in the last 2 s");
 
+    check(pt::recent(got, 8, 9.0, 5) == 0, "future cues are ignored");
+    m = message(k, 4, k.release, {0x80});
+    check(!pt::decode(m.data(), m.size(), k, u), "truncated release cannot end a live particle");
+    m = message(k, 4, k.create, c);
+    put_sub(m, k.release, {});
+    check(!pt::decode(m.data(), m.size(), k, u), "mixed operations cannot reuse fields");
+
     // Malformed or slotless messages are refused.
     std::vector<uint8_t> none;
     put_sub(none, k.create, c);
@@ -262,6 +269,28 @@ GK_SIM_TEST(113, "cues: an enemy's cast particle names the hero it is aimed at")
     s.entity = 11;
     check(cu::read(s, heroes, 3, me, c) && c.caster == heroes[2].handle && c.target == 0 && !c.you,
           "Death Slam cast: the caster, no target");
+    check(cu::slam_phase(s, c) && !strcmp(cu::slam_phase(s, c), "cast"), "cast identifies no victim");
+    s.points = 2;
+    s.point[0].point = 0; s.point[0].entity = 11;
+    s.point[1].point = 1; s.point[1].entity = 9;
+    const char* names[] = {"particles/abilities/lash/lash_ultimate_lock_on_cable.vpcf",
+                           "particles/abilities/lash/lash_ultimate_locked_cable_taut.vpcf",
+                           "particles/abilities/lash/lash_ultimate_throw_target_cable.vpcf"};
+    const char* phases[] = {"locking", "locked", "grab"};
+    for (int i = 0; i < 3; ++i) {
+        s.name = pt::hash(names[i]);
+        s.first = pt::named(s.name, s.named);
+        check(cu::read(s, heroes, 3, me, c) && c.you && cu::slam_phase(s, c) &&
+              !strcmp(cu::slam_phase(s, c), phases[i]), "cable phase", "%s", phases[i]);
+    }
+    s.point[1].point = 2;
+    check(!cu::slam_phase(s, c), "the wrong target socket is not a grab");
+    s.point[1].point = 1;
+    heroes[1].handle = me;
+    check(cu::read(s, heroes, 3, me, c) && c.you, "the local pawn is counted once");
+    heroes[0].slot[3].kit = slam;
+    s.point[1].entity = 5;
+    check(!cu::read(s, heroes, 3, me, c), "two possible casters are ambiguous");
     pt::Particle u;
     u.name = 0x1234ull;
     u.entity = 5;

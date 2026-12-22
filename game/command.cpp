@@ -207,18 +207,84 @@ bool set_bits32(uintptr_t at, uint32_t bits) {
     uint32_t back = 0;
     return mem::write(at, &v, sizeof v) && mem::read(at, &back, sizeof back) && back == v;
 }
+// Validate the complete list before any edit. A broken later entry
+// must not strip earlier input or clear the command's button records.
+struct Steps {
+    int count = 0;
+    uintptr_t at[64]{};
+    bool read(uintptr_t base) {
+        const uintptr_t list = base + layout::kBaseSubticks;
+        if (!mem::read(list + layout::kRepeatedCount, &count, sizeof count) || count < 0 || count > 64) return false;
+        if (!count) return true;
+        uintptr_t elements = 0;
+        if (!mem::read(list + layout::kRepeatedElements, &elements, sizeof elements) || !elements ||
+            !mem::read(elements + sizeof(uintptr_t), at, count * sizeof(uintptr_t))) return false;
+        for (int i = 0; i < count; ++i) if (!at[i]) return false;
+        return true;
+    }
+};
+// Holds and presses `key` in both button records. Every word is read
+// before any write, so an unreadable one leaves the command as it was. The
+// message record (what the server reads) is written before the native one
+// (what prediction runs), and each write is read back.
+bool press_planes(uintptr_t entry, uintptr_t base, uintptr_t button_msg, uint64_t key) {
+    const uintptr_t words[4] = {button_msg + layout::kButtonWords, button_msg + layout::kButtonWords + 8,
+                                entry + layout::kCommandNativeButtons, entry + layout::kCommandNativeButtons + 8};
+    const uintptr_t has[3] = {entry + layout::kCommandMessage + layout::kMessageHasBits,
+                              base + layout::kBaseHasBits, button_msg + layout::kButtonHasBits};
+    uint64_t v[4];
+    uint32_t h = 0;
+    for (int i = 0; i < 4; ++i) if (!mem::read(words[i], &v[i], sizeof v[i])) return false;
+    for (uintptr_t at : has) if (!mem::read(at, &h, sizeof h)) return false;
+    for (int i = 0; i < 4; ++i) {
+        const uint64_t next = v[i] | key;
+        uint64_t back = 0;
+        if (!mem::write(words[i], &next, sizeof next) || !mem::read(words[i], &back, sizeof back) || back != next)
+            return false;
+    }
+    return true;
+}
 } // namespace
 
-bool Command::press_key(uint64_t key) {
-    if (!writable || !base || !entry || !button_msg) return false;
-    for (int i = 0; i < 2; ++i) {
-        for (uintptr_t at : {entry + layout::kCommandNativeButtons + i * 8, button_msg + layout::kButtonWords + i * 8}) {
-            uint64_t v = 0, back = 0;
-            if (!mem::read(at, &v, sizeof v)) return false;
-            v |= key;
-            if (!mem::write(at, &v, sizeof v) || !mem::read(at, &back, sizeof back) || back != v) return false;
-        }
+Command::Input Command::input(uint64_t key) const {
+    if (!key || !entry || !base || !button_msg) return Input::Unknown;
+    for (uintptr_t at : {entry + layout::kCommandNativeButtons, button_msg + layout::kButtonWords}) {
+        uint64_t planes[3];
+        if (!mem::read(at, planes, sizeof planes)) return Input::Unknown;
+        if ((planes[0] | planes[1] | planes[2]) & key) return Input::Active;
     }
+    Steps steps;
+    if (!steps.read(base)) return Input::Unknown;
+    for (int i = 0; i < steps.count; ++i) {
+        uint64_t mask = 0;
+        if (!mem::read(steps.at[i] + layout::kSubtickButton, &mask, sizeof mask)) return Input::Unknown;
+        if (mask & key) return Input::Active;
+    }
+    return Input::Idle;
+}
+
+bool Command::released_only(uint64_t key) const {
+    if (!key || !entry || !base || !button_msg) return false;
+    bool changed = false;
+    for (uintptr_t at : {entry + layout::kCommandNativeButtons, button_msg + layout::kButtonWords}) {
+        uint64_t planes[3];
+        if (!mem::read(at, planes, sizeof planes)) return false;
+        if ((planes[0] | planes[2]) & key) return false;
+        changed |= (planes[1] & key) != 0;
+    }
+    if (!changed) return false;
+    Steps steps;
+    if (!steps.read(base)) return false;
+    for (int i = 0; i < steps.count; ++i) {
+        uint64_t mask = 0;
+        if (!mem::read(steps.at[i] + layout::kSubtickButton, &mask, sizeof mask) || (mask & key)) return false;
+    }
+    return true;
+}
+
+bool Command::press_key(uint64_t key) {
+    if (!writable || !base || !entry || !button_msg || !key) return false;
+    if (!press_planes(entry, base, button_msg, key)) return false;
     return set_bits32(entry + layout::kCommandMessage + layout::kMessageHasBits, layout::kMessageHasBase) &&
            set_bits32(base + layout::kBaseHasBits, layout::kBaseHasButtons) &&
            set_bits32(button_msg + layout::kButtonHasBits, layout::kButtonHasHeldPressed) &&
@@ -230,15 +296,7 @@ bool Command::press_reload() { return press_key(layout::kReloadKey); }
 
 bool Command::press_ability(int slot) {
     if (!writable || !base || !entry || !button_msg || slot < 0 || slot > 3) return false;
-    const uint64_t key = layout::kAbilityKey[slot];
-    for (int i = 0; i < 2; ++i) {
-        for (uintptr_t at : {entry + layout::kCommandNativeButtons + i * 8, button_msg + layout::kButtonWords + i * 8}) {
-            uint64_t v = 0, back = 0;
-            if (!mem::read(at, &v, sizeof v)) return false;
-            v |= key;
-            if (!mem::write(at, &v, sizeof v) || !mem::read(at, &back, sizeof back) || back != v) return false;
-        }
-    }
+    if (!press_planes(entry, base, button_msg, layout::kAbilityKey[slot])) return false;
     return set_bits32(entry + layout::kCommandMessage + layout::kMessageExecute, 1u << slot) &&
            set_bits32(entry + layout::kCommandMessage + layout::kMessageHasBits,
                       layout::kMessageHasBase | layout::kMessageHasExecute) &&
@@ -274,21 +332,16 @@ bool Command::hold_attack() {
 
 bool Command::hold_key(uint64_t key) {
     if (!writable || !base || !entry || !key) return false;
+    Steps steps;
+    if (!steps.read(base)) return false;
     // Every plane of both button records: held, pressed, released.
     for (int i = 0; i < 3; ++i) {
         if (!clear_bits(entry + layout::kCommandNativeButtons + i * 8, key)) return false;
         if (button_msg && !clear_bits(button_msg + layout::kButtonWords + i * 8, key)) return false;
     }
     // The subtick steps' edges.
-    int n = 0;
-    uintptr_t elements = 0;
-    if (!mem::read(base + layout::kBaseSubticks + layout::kRepeatedCount, &n, sizeof n) ||
-        !mem::read(base + layout::kBaseSubticks + layout::kRepeatedElements, &elements, sizeof elements) || n < 0 ||
-        n > 64 || (n && !elements))
-        return false;
-    for (int i = 0; i < n; ++i) {
-        uintptr_t step = 0;
-        if (!mem::read(elements + (uintptr_t)(i + 1) * 8, &step, sizeof step) || !step) return false;
+    for (int i = 0; i < steps.count; ++i) {
+        const uintptr_t step = steps.at[i];
         if (!clear_bits(step + layout::kSubtickButton, key)) return false;
     }
     if (button_msg) mem::read(button_msg + layout::kButtonWords, &buttons, sizeof buttons);
@@ -298,6 +351,8 @@ bool Command::hold_key(uint64_t key) {
 bool Command::set_move(float f, float l) {
     if (!writable || !base || !entry || !std::isfinite(f) || !std::isfinite(l) || std::fabs(f) > 1 || std::fabs(l) > 1)
         return false;
+    Steps steps;
+    if (!steps.read(base)) return false;
     // The keys: the game moves on an axis only while its key is held, by the
     // amount in forwardmove/leftmove (measured live, features/developer/
     // movetest.cpp: the value alone, or the key alone, moved nothing). So
@@ -314,15 +369,8 @@ bool Command::set_move(float f, float l) {
     }
     if (button_msg && !mem::read(button_msg + layout::kButtonWords, &buttons, sizeof buttons)) return false;
     // Their subtick steps: no analog delta, no key edge.
-    int n = 0;
-    uintptr_t elements = 0;
-    if (!mem::read(base + layout::kBaseSubticks + layout::kRepeatedCount, &n, sizeof n) ||
-        !mem::read(base + layout::kBaseSubticks + layout::kRepeatedElements, &elements, sizeof elements) || n < 0 ||
-        n > 64 || (n && !elements))
-        return false;
-    for (int i = 0; i < n; ++i) {
-        uintptr_t step = 0;
-        if (!mem::read(elements + (uintptr_t)(i + 1) * 8, &step, sizeof step) || !step) return false;
+    for (int i = 0; i < steps.count; ++i) {
+        const uintptr_t step = steps.at[i];
         const float zero[2] = {0, 0};
         float back[2] = {1, 1};
         if (!mem::write(step + layout::kSubtickAnalog, zero, sizeof zero) ||

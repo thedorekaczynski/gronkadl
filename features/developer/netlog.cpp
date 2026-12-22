@@ -461,6 +461,9 @@ void particles(const game::World& w) {
         constexpr uint8_t kTold = P::Role::Enemy | P::Role::Warning | P::Role::Cast | P::Role::Target;
         if (!read && !(row && (row->roles & kTold) && enemy_code(w, row->owner))) continue;
         g_logged[g_logged_at++ % kLogged] = {p.index, p.time};
+        if (const char* phase = combat::cues::slam_phase(p, cue))
+            GK_INFO("[netlog] Death Slam %s at %.6f, caster 0x%X, target 0x%X%s, particle %u",
+                    phase, p.time, cue.caster, cue.target, cue.you ? " (you)" : "", p.index);
         char points[160] = "";
         for (int k = 0; k < p.points; ++k) {
             const P::Point& q = p.point[k];

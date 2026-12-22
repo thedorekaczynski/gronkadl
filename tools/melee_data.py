@@ -11,6 +11,7 @@ triggers it on contact. Written to features/parry/melee_data.generated.h.
 """
 import argparse
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import ability_study  # noqa: E402
 import source2  # noqa: E402
+import schema  # noqa: E402
 
 OUT = ROOT / "features" / "parry" / "melee_data.generated.h"
 METRE = 39.37
@@ -79,12 +81,32 @@ def f(v: float) -> str:
     return (t if ("." in t or "e" in t) else t + ".0") + "f"
 
 
+def trace_width(game: Path) -> float:
+    """AttackData_t defaults: parry flags, then the width and a zero float."""
+    image = schema.Image(schema.module_path(game, "server.dll"))
+    fields, = [dict(r["fields"]) for r in schema.records(image).values() if r["name"] == "AttackData_t"]
+    flags, width = fields["bIsHeavyAttack"], fields["m_flTraceConeHalfWidth"]
+    start, size = image.sections[".text"]
+    pattern = (re.escape(bytes([0xc7, 0x41, flags, 0, 1, 0, 1, 0x48, 0xc7, 0x41, width])) +
+               b"(.{4})" + re.escape(b"\x48\x83\xc1"))
+    matches = re.findall(pattern, image.data[start:start + size], re.S)
+    if len(matches) != 1:
+        raise SystemExit("AttackData_t trace width initializer changed")
+    return struct.unpack("<f", matches[0])[0]
+
+
 def render(game: Path) -> str:
     text = (ability_study.DATA / "abilities.vdata").read_text(encoding="utf-8")
     melee = block(text, "citadel_hold_melee")
     attacks = sub(melee, "m_mapAttacks")
     heavy = sub(attacks, "EAttackType_Heavy")
+    air = sub(attacks, "EAttackType_HeavyAir")
+    width = trace_width(game)
+    up = [float(v) for v in re.search(r"m_AirMeleeUpScale = \[ (.*?) \]", melee)[1].split(",")]
+    air_move, _, air_hi = curve(sub(air, "m_MovementSpeedCurve"))
     move, move_lo, move_hi = curve(sub(heavy, "m_MovementSpeedCurve"))
+    if air_hi[0] != move_hi[0] or len(up) != 4:
+        raise SystemExit("heavy air movement changed")
     turn, turn_lo, turn_hi = curve(sub(melee, "m_HeavyTurnSpeedCurve"))
     turn_rate = number(melee, "m_flHeavyMeleeMaxTurnRate")
     collision = number(melee, "m_flCollisionDistance")
@@ -107,6 +129,10 @@ struct CurvePoint {{ float x, y, in, out; }};
 
 // The heavy lunge's speed (units a second) by seconds into it.
 {points("kHeavySpeed", move)}
+{points("kAirSpeed", air_move)}
+inline constexpr float kAirUpScale[] = {{{", ".join(map(f, up))}}};
+inline constexpr float kHeavyWidth = {f(number(heavy, "m_flTraceConeHalfWidth", width))};
+inline constexpr float kAirWidth = {f(number(air, "m_flTraceConeHalfWidth", width))};
 inline constexpr float kHeavySpeedDomain = {f(move_hi[0])};   // seconds: the curve's end, the lunge's timeout
 
 // The heavy lunge's turn rate scale by the fraction of the lunge gone.

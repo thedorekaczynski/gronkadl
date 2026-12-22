@@ -1,6 +1,7 @@
 #include "game/protobuf.h"
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 
 namespace gk::game::pb {
@@ -82,7 +83,7 @@ double Field::f64() const {
 }
 
 bool Reader::next(Field& f) {
-    if (bad_ || p_ >= end_) return false;
+    if (bad_ || p_ == end_) return false;
     uint64_t tag = 0;
     const uint8_t* p = varint(p_, end_, tag);
     f = Field{};
@@ -137,13 +138,12 @@ bool valid(const uint8_t* data, size_t size) {
 bool find(const uint8_t* data, size_t size, uint32_t number, Field& out) {
     Reader r(data, size);
     Field f;
-    bool got = false;
+    Field last;
     while (r.next(f))
-        if (f.number == number) {
-            out = f;
-            got = true;
-        }
-    return got && !r.bad();
+        if (f.number == number) last = f;
+    if (!last.number || r.bad()) return false;
+    out = last;
+    return true;
 }
 
 bool vec(const Field& f, V3& out) {
@@ -153,7 +153,7 @@ bool vec(const Field& f, V3& out) {
     Field c;
     while (r.next(c)) {
         if (c.number > 3) continue;
-        if (c.wire != Wire::I32) return false;
+        if (c.wire != Wire::I32 || !std::isfinite(c.f32())) return false;
         if (c.number == 1) v.x = c.f32();
         else if (c.number == 2) v.y = c.f32();
         else if (c.number == 3) v.z = c.f32();
@@ -180,6 +180,7 @@ File file(mem::Module m, const char* name, const char** why) {
     if (n == 0 || n > 120) return fail("no file name");
     // The name as a string of its own: a zero on each side (the descriptor
     // also holds it, but not between zeros).
+    bool malformed = false;
     uint8_t key[128];
     key[0] = 0;
     memcpy(key + 1, name, n);
@@ -198,12 +199,12 @@ File file(mem::Module m, const char* name, const char** why) {
             if (!mem::read(data, head, n + 2) || head[0] != 0x0A || head[1] != n || memcmp(head + 2, name, n) != 0)
                 continue;
             File f{(const uint8_t*)data, (uint32_t)size};
-            if (!valid(f.data, f.size)) return fail("its descriptor doesn't read as protobuf");
+            if (!valid(f.data, f.size)) { malformed = true; continue; }
             if (why) *why = nullptr;
             return f;
         }
     }
-    return fail("no descriptor table names the file");
+    return fail(malformed ? "its descriptor doesn't read as protobuf" : "no descriptor table names the file");
 }
 
 uint32_t field(const File& f, const char* message, const char* name) {
@@ -277,6 +278,8 @@ void describe(const File& f, const char* message, const uint8_t* data, size_t si
         else put("#%u ", v.number);
         const bool is_vec = strstr(tn, "CMsgVector") || strstr(tn, "CMsgQAngle");
         V3 p{};
+        // A packed numeric field carries bytes. Its length is not a scalar.
+        if (v.wire == Wire::Len && type != 9 && type != 11 && type != 12) type = 0;
         switch (type) {
         case 1: put("%.2f", v.f64()); break;                                       // double
         case 2: put("%.2f", v.f32()); break;                                       // float

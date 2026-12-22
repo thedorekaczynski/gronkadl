@@ -1,5 +1,4 @@
 #include "game/hits.h"
-#include "core/clock.h"
 #include "game/enums.h"
 #include "game/items.h"
 #include "game/netmsg.h"
@@ -34,7 +33,7 @@ void received(const netmsg::Message& m) {
     }
     Hit h;
     if (!g_numbers.ok() || !ability_damage.usable() || !decode(m.data, m.size, g_numbers, h)) return;
-    h.time = now();
+    h.time = m.received;
     add(h, ability_damage);
 }
 GK_SUBSCRIBE(netmsg::on_message, received, 0);

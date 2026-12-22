@@ -1,5 +1,4 @@
 #include "game/fired.h"
-#include "core/clock.h"
 #include "game/netmsg.h"
 #include "platform/event.h"
 #include <windows.h>
@@ -30,7 +29,7 @@ void received(const netmsg::Message& m) {
     if (m.known == netmsg::Known::FireBullets) {
         Shot s;
         if (!g_fire.ok() || !decode(m.data, m.size, g_fire, s)) return;
-        s.time = now();
+        s.time = m.received;
         add(s);
         return;
     }

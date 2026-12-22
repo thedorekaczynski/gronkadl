@@ -120,6 +120,15 @@ GK_TEST(102, "server: a copy whose AddToTail grows by another size is refused") 
     check(!s.ok() && strstr(s.why, "pending"), "refused", "%s", s.why);
 }
 
+GK_TEST(102, "server: the view angles the melee aims by, in the installed server") {
+    Image img;
+    if (!img.load_server()) { skip(kNoServer); return; }
+    const server::Shapes s = server::find(img.m);
+    if (!s.ok()) { skip("the shapes aren't found in the installed server"); return; }
+    check(s.melee_view >= 0x100 && !(s.melee_view & 3), "a pawn field, aligned", "0x%X", s.melee_view);
+    printf("        melee view at pawn+0x%X\n", s.melee_view);
+}
+
 GK_TEST(102, "server: the networked handle's serial, from every encoder") {
     Image img;
     if (!img.load_server()) { skip(kNoServer); return; }

@@ -2,9 +2,12 @@
 // connect and when, and when the parry is pressed.
 #include "features/combat/incoming.h"
 #include "features/parry/logic.h"
+#include "features/parry/heard.h"
 #include "features/parry/lunge.h"
 #include "game/items.h"
+#include "game/sounds.h"
 #include "tools/tests/test.h"
+#include "tools/tests/fake_los.h"
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -211,7 +214,7 @@ inc::Swing dash(float elapsed, V3 target, V3 attacker_vel = {}, V3 target_vel = 
     s.facing = {0, 0, 0};
     c.attacker = line({0, 0, 0}, attacker_vel);
     c.target = line(target, target_vel);
-    c.eye = 64;
+    s.attack.cone = 48;
     c.delay_max = .16f;
     return c;
 }
@@ -225,19 +228,54 @@ inc::Body me() {
 bool near(float a, float b, float eps = .02f) { return std::fabs(a - b) <= eps; }
 } // namespace
 
-GK_SIM_TEST(103, "incoming: a cone reaches what's in front, within its length and angle") {
-    const V3 eye{0, 0, 64}, fwd{1, 0, 0};
-    check(inc::reaches(eye, fwd, 197, 30, {150, 0, 16}, {150, 0, 56}, 16), "straight ahead, in reach");
-    check(!inc::reaches(eye, fwd, 197, 30, {-150, 0, 16}, {-150, 0, 56}, 16), "behind: no");
-    check(!inc::reaches(eye, fwd, 197, 30, {260, 0, 16}, {260, 0, 56}, 16), "past its length and our radius: no");
-    check(inc::reaches(eye, fwd, 197, 30, {205, 0, 48}, {205, 0, 72}, 16), "just past its length, within our radius");
-    // 40 degrees off at 150 u: outside 30 degrees plus asin(16/150) (6 degrees).
-    const float a = 40 * 3.14159265f / 180;
-    const V3 off{150 * std::cos(a), 150 * std::sin(a), 64};
-    check(!inc::reaches(eye, fwd, 197, 30, off, off, 16), "40 degrees off: no");
-    const float b = 34 * 3.14159265f / 180;
-    const V3 edge{150 * std::cos(b), 150 * std::sin(b), 64};
-    check(inc::reaches(eye, fwd, 197, 30, edge, edge, 16), "34 degrees off: within the angle and our radius");
+GK_SIM_TEST(103, "incoming: both the sphere and the trace frustum must touch our bounds") {
+    const auto hit = [](V3 feet, float pitch = 0, float range = 196.85f) {
+        return inc::overlaps({0, 0, 36}, {pitch, 0, 0}, range, 30, 48, feet, me());
+    };
+    check(hit({212, 0, 0}) && !hit({213, 0, 0}), "nearest hull face crosses five metres");
+    check(hit({66, 0, 0}, 0, 50) && !hit({67, 0, 0}, 0, 50), "contact adds no attacker radius");
+    check(hit({20, 60, 0}) && !hit({20, 80, 0}), "wide near ring, even at close range");
+    check(!hit({-17, 0, 0}), "entire hull behind the near plane");
+    check(!hit({100, 0, 150}) && hit({100, 0, 150}, -55), "a pitched swing reaches above");
+    check(!hit({100, 0, -150}) && hit({100, 0, -150}, 55), "a pitched swing reaches below");
+    check(!hit({0, 0, 250}, -90), "straight up but beyond the sphere");
+    check(!hit({100, 90, 100}), "lateral and vertical offsets share one radial budget");
+    check(!hit({0, 0, NAN}) && !hit({10, 0, 0}, NAN), "unknown geometry cannot press");
+}
+
+GK_SIM_TEST(103, "incoming: level swings against a vertical sweep of standing hulls") {
+    // At y=0 the box and both 16-sided rings have a vertex in the XZ plane.
+    // Independently intersect their vertical intervals and the sphere.
+    int mismatches = 0, tested = 0;
+    for (float range : {50.f, 196.85f}) {
+        const float slope = std::tan(3.14159265f / 6) - 48 / range;
+        for (int x = -30; x <= 225; x += 3) {
+            const float lo = std::max(0.f, x - 16.f), hi = std::min(range, x + 16.f);
+            const float width = 48 + slope * (slope > 0 ? hi : lo);
+            for (int z = -240; z <= 240; z += 3) {
+                const float dz = std::max(0.f, std::fabs(float(z)) - 36.f);
+                const bool expected = lo <= hi && dz <= width && lo*lo + dz*dz <= range*range;
+                const bool got = inc::overlaps({0,0,36}, {}, range, 30, 48, {float(x),0,float(z)}, me());
+                mismatches += expected != got;
+                ++tested;
+            }
+        }
+    }
+    check(!mismatches, "height and range sweep", "%d differences over %d cases", mismatches, tested);
+}
+
+GK_SIM_TEST(103, "incoming: cover across either the strike or the dash blocks a prediction") {
+    const V3 start{0, 0, 36};
+    const inc::Impact hit{{160, 0, 36}, {260, 0, 36}};
+    fake::reset();
+    fake::attach_ready(hit.target);
+    check(inc::clear_path(kHim, start, hit), "both segments clear");
+    fake::wall({50, -50, 0}, {60, 50, 100});
+    check(!inc::clear_path(kHim, start, hit), "cannot travel through cover");
+    fake::wall({200, -50, 0}, {210, 50, 100});
+    check(!inc::clear_path(kHim, hit.origin, hit), "cannot strike through cover");
+    game::los::reset();
+    check(!inc::clear_path(kHim, start, hit), "an unavailable trace does not confirm a strike");
 }
 
 GK_SIM_TEST(103, "incoming: a hit queued on us is sure, with the server's deadline") {
@@ -319,7 +357,9 @@ GK_SIM_TEST(103, "parry: pressed in time, held while it can't reach, never twice
     d.parryable = true;
     d.earliest = .2f;
     d.latest = .36f;
-    check(gk::parry::decide(&d, 1, own, 100, kTick, -1, .12f).act == Act::Press, "a dash in 0.2 s: press");
+    check(gk::parry::decide(&d, 1, own, 100, kTick, -1, .12f).act == Act::Wait, "recheck a steering dash");
+    d.earliest = 2 * kTick;
+    check(gk::parry::decide(&d, 1, own, 100, kTick, -1, .12f).act == Act::Press, "two ticks to contact");
     check(gk::parry::decide(&d, 1, own, 100, kTick, 600, .12f).act == Act::Press,
           "a press before the map clock reset cannot suppress a new parry");
     check(gk::parry::decide(&d, 1, own, 100, 0, -1, .12f).act == Act::Unknown, "missing tick prevents a press");
@@ -383,6 +423,61 @@ GK_SIM_TEST(106, "parry: a heavy heard by its sounds is parried just before its 
           "pressed %.3f s after the charge, up %.3f to %.3f, needs %.3f to %.3f", pressed, up, up + active, lunge, last);
 }
 
+GK_SIM_TEST(106, "parry: a ground heavy must reach the flying target at the strike") {
+    namespace L = parry::lunge;
+    L::Attacker a;
+    L::Target target;
+    for (float tick : {1.f / 32, 1.f / 64, 1.f / 128}) {
+        target.feet = {60, 0, 400};
+        check(!L::predict(a, target, tick).reachable, "ground melee underneath a flying hero");
+        target.feet = {400, 0, 0};
+        target.velocity = {0, 0, 900};
+        check(!L::predict(a, target, tick).reachable, "ascending out of reach before timeout");
+        target.feet.z = 360;
+        target.velocity.z = -900;
+        check(L::predict(a, target, tick).reachable, "descending into the actual strike");
+        target.velocity = {};
+        target.feet = {-60, 0, 0};
+        check(!L::predict(a, target, tick).reachable, "a nearby heavy facing away");
+    }
+}
+
+GK_SIM_TEST(106, "parry: an air lunge keeps its launch direction and scales only its climb") {
+    namespace L = parry::lunge;
+    L::Attacker a;
+    a.air = true;
+    a.pitch = 60;
+    a.feet = {0, 0, 240};
+    L::Target victim;
+    victim.feet = {150, 0, 0};
+    combat::Track track;
+    check(L::path(a, kTick, track), "air path available");
+    const auto end = track.at(L::duration());
+    check(near(end.x, 125, 5) && near(end.z, 23, 5), "dive travels forward and down", "%.1f %.1f", end.x, end.z);
+    check(L::predict(a, victim, kTick).reachable, "a dive into the victim");
+    a.dash_dir = {0, 1, 0};
+    check(!L::predict(a, victim, kTick).reachable, "turning the view cannot redirect an air dash");
+    a.dash_dir = {};
+    a.pitch = -45;
+    a.feet = {};
+    check(L::path(a, kTick, track) && near(track.at(L::duration()).z, 18, 2), "upward travel is limited");
+    a.air = false;
+    check(L::path(a, kTick, track) && track.at(L::duration()).z == 0, "ground travel stays flat");
+    a.view_yaw = NAN;
+    check(!L::predict(a, victim, kTick).reachable, "unreadable facing");
+    a.view_yaw = 0;
+    a.t = L::duration() + kTick;
+    check(!L::predict(a, victim, kTick).reachable, "expired attack");
+}
+
+GK_SIM_TEST(106, "parry: an unconfirmed charge expires at launch") {
+    float e = 0, l = 0;
+    check(!parry::heard_window(10, 0, 10.4, .05f, .16f, e, l), "no phantom chase after cancellation");
+    check(parry::heard_window(10, 10.65, 10.7, .05f, .16f, e, l), "a late dash has its own clock");
+    check(!parry::heard_window(11, 0, 10, .05f, .16f, e, l), "future cue");
+    check(!parry::heard_window(10, 9, 10, .05f, .16f, e, l), "dash older than charge");
+}
+
 GK_SIM_TEST(106, "parry: the heavy lunge as the server moves it") {
     namespace L = parry::lunge;
     // The curve covers 268 u in its 0.4 s.
@@ -399,23 +494,22 @@ GK_SIM_TEST(106, "parry: the heavy lunge as the server moves it") {
     a.view_yaw = 0;
     // Straight at us from 300 u, standing still: contact before the timeout.
     L::Verdict v = L::predict(a, me, tick);
-    check(v.reachable && v.likely && v.trigger > 0 && v.trigger < v.end, "straight at us from 300 u: caught on contact",
+    check(v.reachable && v.trigger > 0 && v.trigger < v.end, "straight at us from 300 u: caught on contact",
           "trigger %.3f end %.3f", v.trigger, v.end);
     // From 400 u it stops 132 u short: caught at the timeout, in its reach.
     me.feet = {400, 0, 0};
     v = L::predict(a, me, tick);
-    check(v.reachable && v.likely && v.trigger >= v.end, "from 400 u: caught at the timeout", "trigger %.3f", v.trigger);
-    // Looking 90 degrees away: it can still steer onto us (worst case), but
-    // on its heading it misses.
+    check(v.reachable && v.trigger >= v.end, "from 400 u: caught at the timeout", "trigger %.3f", v.trigger);
+    // A possible future turn cannot justify a press.
     a.view_yaw = 90;
     v = L::predict(a, me, tick);
-    check(v.reachable && !v.likely, "looking away: can steer onto us, won't on its heading", "closest %.0f", v.closest);
+    check(!v.reachable, "looking away: no predicted strike");
     // From 600 u it can't reach a target standing still: 268 u of travel
     // and 197 u of attack.
     a.view_yaw = 0;
     me.feet = {600, 0, 0};
     v = L::predict(a, me, tick);
-    check(!v.reachable && !v.likely, "600 u away: out of reach");
+    check(!v.reachable, "600 u away: out of reach");
     // Crushing Fists' +60 % travel brings it into reach.
     a.travel = 1.6f;
     v = L::predict(a, me, tick);
@@ -434,7 +528,7 @@ GK_SIM_TEST(106, "parry: the heavy lunge as the server moves it") {
     a.velocity = {800, 0, 0};
     a.view_yaw = 0;
     v = L::predict(a, me, tick);
-    check(!v.likely, "late in a lunge heading past us: it misses on its heading");
+    check(!v.reachable, "late in a lunge heading past us: it misses on its heading");
     // Before it starts: the press waits for the lunge.
     a = {};
     me.feet = {60, 0, 0};
@@ -500,4 +594,71 @@ GK_SIM_TEST(106, "parry: the press leads the soonest hit by half the parry's spa
     const float e = .2f, l = .76f;
     lead = parry::press_lead(e, l, .75f, tick);
     check(e - lead <= e && e - lead + .75f >= l, "the parry covers the soonest and the latest", "lead %.3f", lead);
+}
+
+GK_SIM_TEST(106, "parry: concurrent charge sounds stay with their pawn and serial") {
+    parry::HeardBook book;
+    book.record(70, 10, true, false, {});
+    book.record(134, 10.1, true, false, {});
+    check(book.record(70, 10.35, false, true, {0, 1, 0}) == 10, "first attacker kept its charge");
+    check(book.record(134, 10.45, false, false, {}) == 10.1, "second attacker kept its charge");
+    book.record(70, 10.2, true, false, {});
+    book.record(70, NAN, true, false, {});
+    check(book.entries[0].air && book.entries[0].launch.y == 1 && book.entries[0].lunge == 10.35,
+          "older or invalid cues cannot overwrite an air launch");
+    book.record(70, 12, true, false, {});
+    check(!book.record(70 | (1u << 15), 12.35, false, false, {}), "a reused index cannot inherit the charge");
+    check(!book.record(70, 14, false, false, {}), "an expired charge cannot identify another lunge");
+}
+
+GK_SIM_TEST(106, "parry: a press accounts for at most one observed start") {
+    const parry::Feedback sent{18, 0, 10, 10.9};
+    auto f = sent;
+    check(!f.observe(18, 0, 10.01) && f.observe(18, 15, 10.1), "first start visible after the press");
+    check(!f.observe(18, 16, 10.3), "another start is not attributed to the same press");
+    f = sent;
+    check(!f.observe(19, 15, 10.1) && !f.observe(18, 16, 10.2), "pawn changes cancel pending feedback");
+    f = sent;
+    check(!f.observe(18, 15, 11), "late starts are not counted");
+    f = sent;
+    check(!f.observe(18, 15, 9.99), "clock rollback cancels pending feedback");
+    f = sent;
+    f.previous = 8;
+    check(!f.observe(18, 8, 10.1) && f.observe(18, 10, 10.2), "old parry is not the new start");
+}
+
+GK_SIM_TEST(106, "parry: decoded heavy charge predicts contact across round trips and heights") {
+    // Fixed32 sound hash and varint entity in a minimal sound message.
+    namespace snd = game::sounds;
+    const uint32_t hash = snd::hash("Player.Melee.Hold.Shared");
+    const uint8_t wire[] = {13, uint8_t(hash), uint8_t(hash >> 8), uint8_t(hash >> 16), uint8_t(hash >> 24), 16, 70};
+    snd::Sound sound;
+    check(snd::decode(wire, sizeof wire, {1, 2}, sound) && sound.hash == 558424367u && sound.entity == 70,
+          "charge and attacker decode together");
+    parry::HeardBook book;
+    book.record(sound.entity, 10, true, false, {});
+    const auto& charge = book.entries[0];
+    const parry::Own own{true, 0, .75f, 0};
+    for (float rtt : {.02f, .11f, .20f}) {
+        for (float z : {0.f, 400.f}) {
+            parry::lunge::Target me;
+            me.feet = {60, 0, z};
+            me.body.measured = true;
+            parry::PressGate gate;
+            int presses = 0;
+            float arrival = -1;
+            for (int k = 0; k < 32; ++k) {
+                const double t = 10.0 + k * kTick;
+                const auto hit = parry::lunge::from_sound(charge, {}, me, t, rtt, .16f, kTick);
+                if (!hit.coming() || hit.earliest > parry::press_lead(hit.earliest, hit.latest, own.active, kTick)) continue;
+                if (!gate.open(t, 1) || parry::decide(&hit, 1, own, 100 + k * kTick, kTick, -1, .12f).act != Act::Press) continue;
+                gate.pressed(t, 1, own.active, rtt + 4 * kTick);
+                arrival = k * kTick + rtt;
+                ++presses;
+            }
+            check(z > 0 ? presses == 0 : presses == 1 && arrival <= parry::kHoldToLunge + kTick,
+                  "one timely press at ground level, none overhead", "z %.0f, RTT %.3f, presses %d, arrival %.3f",
+                  z, rtt, presses, arrival);
+        }
+    }
 }

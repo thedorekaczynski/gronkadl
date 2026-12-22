@@ -73,6 +73,7 @@ ANCHORS = (
     ("kRewindWindowSig", "server.dll", "unique"),
     ("kServerClockSig", "server.dll", "unique"),
     ("kMeleeTimeoutSig", "server.dll", "unique"),
+    ("kMeleeViewSig", "server.dll", "unique"),
     ("kNetHandleEncoderSig", "server.dll", "all"),
 )
 

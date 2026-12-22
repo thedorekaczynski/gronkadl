@@ -16,7 +16,7 @@
 //   - An attack that can't be parried (m_bCanBeParried off) is reported but
 //     never marked parryable.
 // The facing at the trigger is taken as the attacker's facing now, and we
-// are taken as a vertical capsule of our hull's size.
+// use the collision bounds for the victim.
 #include "core/base.h"
 #include "features/combat/intercept.h"
 #include "game/melee.h"
@@ -28,6 +28,12 @@ namespace gk::combat::incoming {
 enum class From : uint8_t { None, Queued, Dash, Punch, Heard };   // Heard: from its sounds (features/parry)
 const char* from_name(From f);
 
+struct Impact {
+    V3 origin{}, target{};       // predicted collision centres at the trigger
+    float gap = 0, reach = 0;    // nearest distance to the hull and attack length
+    bool contact = false;
+};
+
 struct Danger {
     From from = From::None;
     uint32_t attacker = 0;        // the attacker's pawn handle
@@ -36,6 +42,7 @@ struct Danger {
     float earliest = 0;           // seconds from now: the soonest the damage can be dealt
     float latest = 0;             // seconds from now: the latest it will be
     game::melee::Kind kind = game::melee::Kind::None;
+    Impact impact{};
     bool coming() const { return from != From::None; }
 };
 
@@ -44,6 +51,11 @@ struct Body {
     uint32_t handle = 0;
     float radius = 16;            // the hull's horizontal half width
     float low = 0, high = 72;     // the hull's bottom and top above the feet
+    float half_y = 16;
+    gk::Point shift{};
+    bool measured = false;
+    V3 center() const { return {shift.x, shift.y, (low + high) * .5f}; }
+    V3 extent() const { return {radius, half_y, (high - low) * .5f}; }
 };
 
 // One swing, given both paths (feet, from now). Pure.
@@ -51,7 +63,7 @@ struct Swing {
     game::melee::Swing swing;
     Track attacker;               // the attacker's feet
     Track target;                 // our feet
-    float eye = 64;               // the attacker's eye above its feet
+    V3 center{0, 0, 36};          // collision centre relative to the attacker
     float land_in = -1;           // seconds until the attacker lands; -1 on the ground or unknown
     float delay_max = .16f;       // citadel_melee_hit_delay_max_time
 };
@@ -63,9 +75,11 @@ Danger assess(const game::melee::Punch& p, const Track& target, const Body& me);
 // Our hull, from the pawn's collision bounds; a standing hero's size when
 // they don't read.
 Body body_of(const game::LocalPlayer& lp);
-// Whether a cone (from `eye`, along `dir`, `length` long, `half_angle`
-// degrees) reaches a capsule from `low` to `high` of `radius`. Pure.
-bool reaches(V3 eye, V3 dir, float length, float half_angle, V3 low, V3 high, float radius);
+// Both the sphere and the trace frustum must touch the victim's bounds.
+// Contact uses the short collision distance, a strike uses the full length.
+bool overlaps(V3 origin, V3 facing, float reach, float half_angle, float width,
+              V3 feet, const Body& body, Impact* impact = nullptr);
+bool clear_path(uint32_t attacker, V3 start, const Impact& hit);
 
 // Game thread: every enemy hero's melee and punch against the local player,
 // the most urgent first (sure before predicted, then the soonest).

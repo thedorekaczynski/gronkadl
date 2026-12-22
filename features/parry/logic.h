@@ -8,6 +8,7 @@
 // earliest. A press is held back while the earliest is further off than
 // the parry lasts.
 #include "features/combat/incoming.h"
+#include "features/parry/melee_data.generated.h"
 #include "features/combat/threats.h"
 #include "game/modifiers.h"
 
@@ -65,7 +66,7 @@ struct Decision {
 // after. `earliest` and `latest` are seconds from a press sent now
 // reaching the server, `rtt` the round trip. False when it's over, or the
 // charge is too old to still become a lunge.
-constexpr float kHoldToLunge = .355f, kLunge = .4f;
+constexpr float kHoldToLunge = .355f, kLunge = melee_data::kHeavySpeedDomain;
 bool heard_window(double hold, double lunge, double now, float rtt, float delay_max, float& earliest, float& latest);
 
 // How long before the soonest a hit can be queued (`earliest`, seconds) a
@@ -91,6 +92,16 @@ struct PressGate {
     uint64_t key = 0;    // what it answered; 0 for nothing kept
     bool open(double now, uint64_t key) const;
     void pressed(double now, uint64_t key, float active, float lag);
+};
+
+// Match at most one new start to a press. Visibility is measured on the
+// monotonic client clock. Only a locally hosted match has a server sample.
+struct Feedback {
+    uint32_t pawn = 0;
+    float previous = 0;
+    double sent = 0, expires = 0;
+    float server = -1, expected = 0;
+    bool observe(uint32_t current, float start, double time);
 };
 
 // `now` server time; `tick` seconds a tick; `pressed_at` when we last

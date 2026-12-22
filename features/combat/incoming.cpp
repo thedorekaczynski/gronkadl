@@ -1,10 +1,15 @@
 #include "features/combat/incoming.h"
 #include "features/combat/forecast.h"
+#include "features/parry/lunge.h"
+#include "game/server.h"
 #include "core/mem.h"
+#include "game/angles.h"
+#include "game/los.h"
 #include "game/convars.h"
 #include "game/entities.h"
 #include "game/fields.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace gk::combat::incoming {
@@ -15,10 +20,11 @@ constexpr float kPi = 3.14159265f;
 constexpr double kAhead = 1.5;          // seconds of path: past any dash, its hit and a landing
 constexpr float kScanRange = 900;       // an attacker farther than this can't reach in a dash
 
-V3 direction(V3 angles) {
-    const float p = angles.x * kPi / 180, y = angles.y * kPi / 180;
-    return {std::cos(p) * std::cos(y), std::cos(p) * std::sin(y), -std::sin(p)};
+V3 cross(V3 a, V3 b) {
+    return {a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x};
 }
+
+bool finite(V3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
 float horizontal(V3 a, V3 b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
@@ -38,19 +44,74 @@ const char* from_name(From f) {
     }
 }
 
-bool reaches(V3 eye, V3 dir, float reach, float half_angle, V3 low, V3 high, float radius) {
-    // Three points along the capsule's axis: its foot, middle and head.
-    const V3 pts[3] = {low, (low + high) * .5f, high};
-    const float limit = half_angle * kPi / 180;
-    for (const V3& p : pts) {
-        const V3 to = p - eye;
-        const float d = length(to);
-        if (d <= radius) return true;
-        if (d > reach + radius) continue;
-        const float angle = std::acos(std::clamp(dot(to, dir) / d, -1.f, 1.f));
-        if (angle <= limit + std::asin(std::min(1.f, radius / d))) return true;
+bool overlaps(V3 origin, V3 facing, float reach, float half_angle, float width,
+              V3 feet, const Body& body, Impact* impact) {
+    const V3 center = feet + body.center(), e = body.extent(), d = center - origin;
+    if (!finite(d) || !finite(e) || !finite(facing) || !(e.x > 0 && e.y > 0 && e.z > 0 &&
+        reach > 0 && width >= 0 && half_angle > 0 && half_angle < 90) || !std::isfinite(reach + width)) return false;
+    const V3 nearest{std::max(0.f, std::fabs(d.x) - e.x), std::max(0.f, std::fabs(d.y) - e.y),
+                     std::max(0.f, std::fabs(d.z) - e.z)};
+    const float gap = length(nearest);
+    if (impact) *impact = {origin, center, gap, reach};
+    if (gap > reach) return false;
+
+    // The server intersects the results of two shape queries by entity.
+    // Keep the box intact for the second query, even outside the sphere.
+    const V3 f = game::forward({facing.x, facing.y});
+    const V3 yaw = game::forward({0, facing.y});
+    const V3 side{-yaw.y, yaw.x, 0}, up = cross(f, side);
+    const float end = reach * std::tan(half_angle * kPi / 180);
+    constexpr int sides = 16;
+    static const auto circle = [] {
+        std::array<gk::Point, sides> points{};
+        for (int i = 0; i < sides; ++i) {
+            const float a = i * (2 * kPi / sides);
+            points[i] = {std::cos(a), std::sin(a)};
+        }
+        return points;
+    }();
+    V3 points[2 * sides];
+    for (int i = 0; i < sides; ++i) {
+        const V3 radial = side * circle[i].x + up * circle[i].y;
+        points[i] = radial * width;
+        points[i + sides] = f * reach + radial * end;
     }
-    return false;
+    // Separating axes for two convex polyhedra: both sets of face normals
+    // and every pair of edge directions. Opposite rim edges are parallel.
+    const auto apart = [&](V3 axis) {
+        const float mid = dot(axis, d);
+        const float r = std::fabs(axis.x)*e.x + std::fabs(axis.y)*e.y + std::fabs(axis.z)*e.z;
+        // Roundoff at a shared face must not separate touching shapes.
+        const float eps = 1e-4f * length(axis);
+        bool below = true, above = true;
+        for (V3 p : points) {
+            const float v = dot(axis, p);
+            below &= v < mid - r - eps;
+            above &= v > mid + r + eps;
+            if (!below && !above) return false;
+        }
+        return true;
+    };
+    constexpr V3 axes[] = {{1,0,0}, {0,1,0}, {0,0,1}};
+    if (apart(f)) return false;
+    for (V3 axis : axes) if (apart(axis)) return false;
+    for (int i = 0; i < sides; ++i) {
+        const V3 rim = points[sides + (i+1)%sides] - points[sides+i];
+        const V3 edge = points[sides+i] - points[i];
+        if (apart(cross(rim, edge))) return false;
+        for (V3 axis : axes)
+            if (apart(cross(axis, edge)) || (i < sides/2 && apart(cross(axis, rim)))) return false;
+    }
+    return true;
+}
+
+bool clear_path(uint32_t attacker, V3 start, const Impact& hit) {
+    // Trace back from our predicted position. The command trace skips us.
+    using game::los::Seen;
+    if (game::los::segment(hit.target, hit.origin, attacker) != Seen::Visible) return false;
+    // The end of a predicted lunge can be on our side of a wall. Check
+    // the travel as well, starting outside the attacker's current hull.
+    return distance(start, hit.origin) <= 1 || game::los::segment(hit.origin, start, attacker) == Seen::Visible;
 }
 
 // Our hull, from the pawn's collision bounds; a standing hero's size when
@@ -59,11 +120,18 @@ Body body_of(const game::LocalPlayer& lp) {
     namespace f = game::fields;
     Body b;
     b.handle = lp.pawn;
-    if (!lp.entity) return b;
+    if (!lp.entity || !f::entity::collision.usable() || !f::collision::mins.usable() ||
+        !f::collision::maxs.usable()) return b;
     const uintptr_t coll = lp.entity + f::entity::collision;
-    const V3 mins = mem::rv<V3>(coll + f::collision::mins), maxs = mem::rv<V3>(coll + f::collision::maxs);
+    V3 mins, maxs;
+    if (!mem::read(coll + f::collision::mins, &mins, sizeof mins) ||
+        !mem::read(coll + f::collision::maxs, &maxs, sizeof maxs) || !finite(mins) || !finite(maxs)) return b;
     const float h = maxs.z - mins.z, r = (maxs.x - mins.x) * .5f;
-    if (std::isfinite(h) && std::isfinite(r) && h >= 1 && h < 1000 && r >= 1 && r < 200) {
+    if (std::isfinite(h) && std::isfinite(r) && h >= 1 && h < 1000 && r >= 1 && r < 200 &&
+        maxs.y > mins.y && maxs.y - mins.y < 400) {
+        b.measured = true;
+        b.half_y = (maxs.y - mins.y) * .5f;
+        b.shift = {(mins.x + maxs.x) * .5f, (mins.y + maxs.y) * .5f};
         b.radius = r;
         b.low = mins.z;
         b.high = maxs.z;
@@ -81,7 +149,7 @@ Danger assess(const Swing& c, const Body& me) {
     // Queued on us: sure, with the server's deadline.
     for (int i = 0; i < s.pending && i < M::Swing::kMaxPending; ++i) {
         const M::Pending& p = s.hits[i];
-        if (p.victim != me.handle) continue;
+        if (!me.handle || p.victim != me.handle || !std::isfinite(p.deadline)) continue;
         const float in = std::max(0.f, p.deadline - s.now);
         if (d.from == From::None || in < d.earliest) {
             d.from = From::Queued;
@@ -90,27 +158,33 @@ Danger assess(const Swing& c, const Body& me) {
             d.earliest = d.latest = in;
         }
     }
-    if (d.sure || s.phase != M::Phase::Dashing || !s.attack.known) return d;
+    if (d.sure || s.phase != M::Phase::Dashing || !s.attack.known ||
+        !std::isfinite(s.state_start + s.dash_start + s.now + s.min_dash + s.collision + s.attack.timeout) ||
+        !(s.attack.timeout > 0 && s.min_dash >= 0 && s.collision >= 0)) return d;
 
     // A dash: when it triggers.
     float trigger = std::max(0.f, s.state_start + s.attack.timeout - s.now);
     if (s.attack.wait_ground && c.land_in > trigger) trigger = c.land_in;
     const float contact_from = std::max(0.f, s.dash_start + s.min_dash - s.now);
-    if (s.collision > 0 && c.attacker.n > 1 && c.target.n > 1) {
-        for (float t = contact_from; t < trigger; t += c.attacker.dt) {
-            if (distance(c.attacker.at(t), c.target.at(t)) <= s.collision + me.radius) {
-                trigger = t;
-                break;
-            }
+    if (c.attacker.n < 1 || c.target.n < 1 || !(c.attacker.dt > 0) ||
+        !std::isfinite(trigger) || !std::isfinite(contact_from)) return d;
+    const auto touches = [&](float t, float range, Impact* hit) {
+        return overlaps(c.attacker.at(t) + c.center, s.facing, range, s.half_angle, s.attack.cone,
+                        c.target.at(t), me, hit);
+    };
+    const double span = std::min(c.attacker.span(), c.target.span());
+    bool contact = false;
+    for (int i = 0; s.collision > 0 && i < c.attacker.n; ++i) {
+        const float t = contact_from + i * c.attacker.dt;
+        if (t >= trigger || t > span) break;
+        if (touches(t, s.collision, nullptr)) {
+            trigger = t;
+            contact = true;
+            break;
         }
     }
-    if (c.attacker.n < 1 || c.target.n < 1 || trigger > c.attacker.span() || s.reach <= 0) return d;
-
-    // Who it catches then.
-    const V3 eye = c.attacker.at(trigger) + V3{0, 0, c.eye};
-    const V3 feet = c.target.at(trigger);
-    const V3 low = feet + V3{0, 0, me.low + me.radius}, high = feet + V3{0, 0, std::max(me.low + me.radius, me.high - me.radius)};
-    if (!reaches(eye, direction(s.facing), s.reach, s.half_angle, low, high, me.radius)) return d;
+    if (trigger > span || !touches(trigger, s.reach, &d.impact)) return d;
+    d.impact.contact = contact;
     d.from = From::Dash;
     d.parryable = s.attack.parryable;
     d.earliest = trigger;
@@ -141,14 +215,22 @@ int scan(const game::World& w, Danger* out, int max, int* seen) {
     if (!w.in_match || !w.local.valid || !out || max <= 0) return 0;
     const game::LocalPlayer& lp = w.local;
     const Body me = body_of(lp);
-    // Our path: as we move now, on the ground.
+    const float tick = game::server::interval();
+    if (!(tick > 0 && tick < 1)) return 0;
+    game::motion::Rules rules = live_rules();
+    rules.tick = tick;
+    // Our path, by the game's movement: a jump or a fall arcs under gravity
+    // and stops on the floor. A straight line only when that can't be had.
     Track mine;
-    mine.n = std::min(Track::kMax, (int)(kAhead / mine.dt) + 1);
-    for (int i = 0; i < mine.n; ++i) {
-        const float t = i * mine.dt;
-        mine.p[i] = lp.origin + V3{lp.velocity.x * t, lp.velocity.y * t, 0};
+    const game::Hero* self = nullptr;
+    for (int i = 0; i < w.heroes && !self; ++i)
+        if (w.hero[i].handle == lp.pawn) self = &w.hero[i];
+    if (!self || !forecast(*self, lp.origin, kAhead, rules, mine) || mine.n < 1) {
+        mine = {};
+        mine.dt = tick;
+        mine.n = std::min(Track::kMax, (int)(kAhead / mine.dt) + 1);
+        for (int i = 0; i < mine.n; ++i) mine.p[i] = lp.origin + lp.velocity * (i * mine.dt);
     }
-    const game::motion::Rules rules = live_rules();
     const float delay_max = game::convars::get_or("citadel_melee_hit_delay_max_time", .16f);
     int n = 0;
     for (int i = 0; i < w.heroes; ++i) {
@@ -161,15 +243,32 @@ int scan(const game::World& w, Danger* out, int max, int* seen) {
             if (seen) ++*seen;
             // Idle, charging or attacking: only its queued hits count, and
             // those need no path. A dash needs the attacker's.
-            if (c.swing.phase == M::Phase::Dashing) forecast(h, h.origin, kAhead, rules, c.attacker);
+            if (c.swing.phase == M::Phase::Dashing && me.measured && finite(h.mins) && finite(h.maxs) &&
+                h.maxs.z > h.mins.z && c.swing.attack.known) {
+                const auto& s = c.swing;
+                if (s.kind == M::Kind::Heavy || s.kind == M::Kind::HeavyAir) {
+                    parry::lunge::Attacker a;
+                    a.feet = h.origin;
+                    a.velocity = h.velocity;
+                    a.dash_dir = s.dash_dir;
+                    a.view_yaw = s.facing.y;
+                    a.pitch = s.facing.x;
+                    a.air = s.kind == M::Kind::HeavyAir;
+                    a.travel = parry::lunge::travel_of(h);
+                    a.t = s.now - s.dash_start;
+                    if (!a.air || length(a.dash_dir) > .5f) parry::lunge::path(a, tick, c.attacker);
+                } else {
+                    forecast(h, h.origin, kAhead, rules, c.attacker);
+                }
+            }
             c.target = mine;
-            c.eye = h.has_head ? std::max(32.f, h.head.z - h.origin.z) : h.maxs.z * .9f;
+            c.center = (h.mins + h.maxs) * .5f;
             c.delay_max = delay_max;
             if (!h.ground && h.has_floor)
                 for (int k = 0; k < c.attacker.n; ++k)
                     if (c.attacker.p[k].z <= h.floor + 1) { c.land_in = k * c.attacker.dt; break; }
             const Danger d = assess(c, me);
-            if (d.coming() && n < max) out[n++] = d;
+            if (d.coming() && n < max && (d.sure || clear_path(h.handle, h.origin + c.center, d.impact))) out[n++] = d;
         }
         M::Punch p;
         if (M::punch(pawn, p)) {

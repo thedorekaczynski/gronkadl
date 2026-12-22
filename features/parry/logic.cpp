@@ -4,6 +4,16 @@
 
 namespace gk::parry {
 
+bool Feedback::observe(uint32_t current, float start, double time) {
+    if (!pawn || pawn != current || !(sent <= time && time <= expires) || start < previous) {
+        pawn = 0;
+        return false;
+    }
+    if (!(start > previous && start > 0) || !std::isfinite(start)) return false;
+    pawn = 0;
+    return true;
+}
+
 Knockdown knockdown(uint32_t pawn, const game::modifiers::DelayedStun* timers, int n, float clock, float tick) {
     static const auto* item = game::threats::by_id("upgrade_target_stun");
     Knockdown next;
@@ -66,9 +76,11 @@ int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float 
 bool heard_window(double hold, double lunge, double now, float rtt, float delay_max, float& earliest, float& latest) {
     if (!(hold > 0 || lunge > 0) || !std::isfinite(now) || !(rtt >= 0 && rtt < 1) || !(delay_max >= 0 && delay_max < 1))
         return false;
-    // A charge whose lunge never came (released, cancelled, a slower charge
-    // than any heard) is let go once its lunge would be over.
-    if (lunge <= 0 && now - hold > kHoldToLunge + kLunge + delay_max) return false;
+    if (!std::isfinite(hold) || !std::isfinite(lunge) || hold < 0 || lunge < 0 ||
+        hold > now || lunge > now || (lunge > 0 && lunge < hold)) return false;
+    // A charge can warn of immediate contact. Once the expected launch
+    // has passed, require its own cue before extrapolating a moving dash.
+    if (lunge == 0 && now - hold > kHoldToLunge) return false;
     const double start = (lunge > 0 ? lunge : hold + kHoldToLunge) - rtt;
     earliest = (float)(start - now);
     latest = earliest + kLunge + delay_max;
@@ -144,6 +156,12 @@ Decision decide(const combat::incoming::Danger* d, int n, const Own& own, float 
     // A press now is up from the next tick for `active`.
     if (x.latest < tick) { out.act = Act::Late; return out; }
     if (x.earliest + 2 * tick > own.active) { out.act = Act::Wait; return out; }
+    // Keep rechecking aim and movement until two commands remain.
+    // A confirmed victim or a spell follows its own deadline.
+    if (x.from == combat::incoming::From::Dash && x.earliest > 2 * tick) {
+        out.act = Act::Wait;
+        return out;
+    }
     out.act = Act::Press;
     return out;
 }
