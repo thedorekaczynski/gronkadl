@@ -296,8 +296,8 @@ GK_SIM_TEST(103, "incoming: a hit queued on us is sure, with the server's deadli
 GK_SIM_TEST(103, "incoming: a dash triggers at its timeout and catches us in front") {
     const inc::Danger d = inc::assess(dash(.1f, {150, 0, 0}), me());
     check(d.from == inc::From::Dash && !d.sure, "a predicted dash", "%s", inc::from_name(d.from));
-    check(near(d.earliest, .2f) && near(d.latest, .36f), "triggers 0.2 s from now, dealt by 0.16 s after", "%.3f %.3f",
-          d.earliest, d.latest);
+    check(near(d.earliest, .2f) && near(d.latest, d.earliest + 11 * kTick, .001f),
+          "triggers 0.2 s from now, dealt on the first tick 0.16 s after", "%.3f %.3f", d.earliest, d.latest);
     check(!inc::assess(dash(.1f, {400, 0, 0}), me()).coming(), "out of reach: nothing");
     check(!inc::assess(dash(.1f, {-150, 0, 0}), me()).coming(), "behind it: nothing");
     inc::Swing charge = dash(.1f, {150, 0, 0});
@@ -466,6 +466,10 @@ GK_SIM_TEST(106, "parry: an air lunge keeps its launch direction and scales only
     a.view_yaw = NAN;
     check(!L::predict(a, victim, kTick).reachable, "unreadable facing");
     a.view_yaw = 0;
+    a.pitch = 0;
+    a.t = L::duration() + .5f * kTick;
+    check(L::path(a, kTick, track) && track.n == 1 && L::predict(a, victim, kTick).reachable,
+          "the tick after the curve ends still strikes, from where it stopped");
     a.t = L::duration() + kTick;
     check(!L::predict(a, victim, kTick).reachable, "expired attack");
 }

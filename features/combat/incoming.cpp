@@ -188,7 +188,10 @@ Danger assess(const Swing& c, const Body& me) {
     d.from = From::Dash;
     d.parryable = s.attack.parryable;
     d.earliest = trigger;
-    d.latest = trigger + std::max(0.f, c.delay_max);
+    // The hit is dealt on the first tick at or after its delay, which the
+    // server caps at delay_max.
+    const float dt = c.attacker.dt;
+    d.latest = trigger + dt * std::ceil(std::max(0.f, c.delay_max) / dt - 1e-4f);
     return d;
 }
 

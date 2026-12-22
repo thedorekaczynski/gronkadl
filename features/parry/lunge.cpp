@@ -33,6 +33,9 @@ bool finite(V3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfi
 
 // Air movement keeps the launch direction. Only its vertical component
 // is remapped, so normalizing the result would overstate climb and travel.
+// The game's remap has its own branch for equal pitches, not mirrored here:
+// a data change to that fails the build instead of dividing by zero.
+static_assert(md::kAirUpScale[0] != md::kAirUpScale[1], "m_AirMeleeUpScale's two pitches are equal");
 V3 air_step(V3 dir) {
     const auto& up = md::kAirUpScale;
     const float pitch = -std::atan2(dir.z, std::hypot(dir.x, dir.y)) * kDeg;
@@ -65,7 +68,10 @@ float duration() { return md::kHeavySpeedDomain; }
 
 bool path(const Attacker& a, float tick, combat::Track& out) {
     out = {};
-    const float end = duration() - a.t;
+    // The server tests the timeout only once the elapsed time is past the
+    // curve's end: a dash is still on its last position for one tick more.
+    float end = duration() - a.t;
+    if (end < 0 && end > -tick) end = 0;
     if (!(tick > 0 && tick < 1 && end >= 0 && end <= (combat::Track::kMax - 1) * tick &&
           a.travel > 0 && std::isfinite(a.travel + a.view_yaw + a.pitch)) ||
         !finite(a.feet) || !finite(a.velocity) || !finite(a.dash_dir)) return false;
