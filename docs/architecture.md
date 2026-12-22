@@ -5,6 +5,18 @@ overlay and a menu and edits the player's own commands. This page is how it is
 put together: the layers, the threads, how it finds things in the game, how it
 survives game updates, and how it is tested.
 
+## Remote matches
+
+In a **remote match**, another machine hosts the match server. In the local
+sandbox, the game runs a **listen server** in the client process. A server
+can also run in a separate process on the same machine. Finding no match
+server in the client process alone leaves the host location unknown.
+
+A **bot match** has bots as all opponents. Use **remote bot match** only
+when both the host location and the opposing roster are known. Public
+matchmaking describes how players joined. It tells you neither where the
+server runs nor who controls each opponent.
+
 ## Layers
 
 Each layer uses only the layers above it.
@@ -51,7 +63,7 @@ Each layer uses only the layers above it.
 | `spread` | the spread of a gun's next shot, in degrees, from the client's own functions: the sum of the scaled current spread, the penalty and the fire spread, through the wrapper a shot is fired from (0 for a perfect first shot at rest); each bullet's pitch and yaw move by up to that much, so it is the cone's edge |
 | `server` | the match's server, when this process hosts it (the sandbox or a map loaded from the console is a listen server: `server.dll` runs beside the client). Its entity system by the client's own signature, checked by the server's identity at the local pawn's index carrying the client's handle (the same index, and the server's serial cut to the bits the network sends: the server keeps a wider serial than it sends, its mask read from every networked-handle encoder in `server.dll`, which must agree); the ability clock (the globals' current time less the game rules' paused ticks, pinned while paused) from the one function the server's abilities read their time through. Its offsets resolve from its own schema scope once it is loaded (`schema::resolve_module`) |
 | `net` | the network clock as the client sees it, in any match: the tick length (the local pawn's simulation time over its tick base), how many ticks after its client tick a command runs (the controller's predicted `m_nTickBase`), and the commands in flight (the newest the server says it ran, `m_nLastCommandNumberProcessed`), each the most over the last half second since CreateMove sometimes reads a snapshot's value before prediction runs again |
-| `lagcomp` | the server's rewind for a shot (docs/lagcomp.md): the command's `client_tick` while it lies within the window (200 ms, read from the server's own test) of the server's tick less latency, no further back than `sv_maxunlag`, each player put back a tick and the lerp before it; how many ticks a command's tick may be moved back (`deepest`) and the tick the others go back to (`target`). From the match's `server.dll` when this process hosts it; elsewhere rebuilt from the client (`net`, the window from the loaded `server.dll`'s code, the lerp the hideout's server kept or the server's own formula) |
+| `lagcomp` | the server's rewind for a shot (docs/lagcomp.md): the command's `client_tick` while it lies within the window (200 ms, read from the server's own test) of the server's tick less latency, no further back than `sv_maxunlag`, each player put back a tick and the lerp before it; how many ticks a command's tick may be moved back (`deepest`) and the tick the others go back to (`target`). Read from the listen server when available. In remote matches, rebuilt from the client (`net`, the window from the loaded `server.dll`'s code, the lerp the hideout's server kept or the server's own formula) |
 | `melee` | every hero's melee (`CCitadel_Ability_HoldMelee`) and Puddle Punch read from the server, since the client is sent another player's melee state not at all (LocalPlayerOwnerAndObserversExclusive): the state, the attack type and its `AttackData_t` from the hero's VData (its timeout found in the code that tests it), and the hits it has queued (the vector found from the function that fills it); our own parry from the client |
 | `outline` | the game's own outline pass for player pawns ([docs/chams.md](chams.md)): the function that answers how each pawn is outlined this frame (a mode, a colour, an edge width, how far up the fill reaches), found as the one that reads `citadel_player_outline_enemies` and checked by its one caller; `on_decide` hands each answer to features on the game's main thread; the fill material's slot in the client's precache table, and the fill material's text at another strength |
 | `material` | materials made at runtime from KeyValues3 text by the engine itself: tier0's `LoadKV3` by its exported name, the material system's create (`VMaterialSystem2_001`, its slot by shape); the text and name stay on the process heap and a made material is never released |

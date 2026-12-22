@@ -41,7 +41,7 @@ In a sandbox match (64 ticks a second, lerp 0) a command's tick runs 3 to 4
 ticks behind the server's tick when it is built. That leaves about 7 ticks
 (109 ms) to move back with 2 ticks to spare (`lagcomp::deepest`).
 
-## A match hosted elsewhere
+## Remote matches
 
 With no server in this process, `lagcomp::rules` rebuilds the same rules
 from the client (`Rules::from_server` false):

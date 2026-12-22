@@ -6,9 +6,11 @@ active reload, a crosshair with the live spread, and per-hero ability
 assists, on its own
 D3D11 renderer and menu (no ImGui).
 
-**Sandbox only.** The game is launched with `-insecure` (VAC off for the
-session) and the DLL is loaded into a local bot match. Nothing here is used in
-online, ranked or any real match.
+**Sandbox only.** The supported setup is a local bot match with `-insecure`.
+The technical docs also describe [remote matches](docs/architecture.md#remote-matches).
+A remote match runs on another machine. Either host arrangement can have
+bot opponents, so server location alone cannot identify a bot match.
+Remote matches, public matchmaking and ranked play are outside the supported setup.
 
 ## Build
 

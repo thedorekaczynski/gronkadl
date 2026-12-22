@@ -110,11 +110,11 @@ bound can reject a dash that would succeed at full speed.
 
 ## What the client can see
 
-A match the game hosts itself (the sandbox, a map loaded from the console)
-runs its server in the same process, and `game/server` reads it. A match
-hosted elsewhere doesn't, and the client is sent less:
+In the local sandbox, `game/server` reads the listen server in the client
+process. In [remote matches](architecture.md#remote-matches), the client
+has only the data the server sends it.
 
-| Source | Hosted here | Hosted elsewhere |
+| Source | Listen server | Remote matches |
 |---|---|---|
 | An enemy's cast in its delay or channel (`game/casting`) | from the server's own ability | not sent: the client copy of an enemy ability keeps its cast fields at zero |
 | A projectile or ability bullet in flight | client entities, `GE_FireBullets` | the same |
@@ -125,7 +125,7 @@ hosted elsewhere doesn't, and the client is sent less:
 | Static Charge, Sticky Bomb, Lethal Venom, Binding Word | Active pawn modifiers | The same modifiers when available |
 | Concussive Combustion, Radiant Daggers | Server ability timers and ground points | No prediction without those fields |
 
-Elsewhere the scan can use observed countdowns, projectiles, ability
+In remote matches the scan can use observed countdowns, projectiles, ability
 bullets and tracked items. Casts that land without a projectile (a unit
 target, an area around the caster, a lock-on) aren't seen before they land.
 For Knockdown the initial application starts a visible countdown before
@@ -145,9 +145,9 @@ process is already in the server's time.
 ## When a hit lands
 
 - Cursed Relic, Rusted Barrel, Disarming Hex and the other tracked items:
-  with the server here, the server projectile's selected pawn, matched by
-  index and serial; a missing or different target skips the cast. Elsewhere,
-  the projectile's heading: a homing projectile turns toward its target
+  on a listen server, the scan matches the projectile's selected pawn by
+  index and serial. A missing or different target skips the cast. In remote
+  matches the scan uses heading. A homing projectile turns toward its target
   every tick, so once the middle of its last samples is within 10 degrees
   of you, and the nearest teammate's at least 8 degrees further off, you
   are taken as the victim (`threats::heading_on`, `Danger::inferred`). From
