@@ -46,8 +46,28 @@ Pending checkout(uint32_t pawn, const game::modifiers::Checkout& timer, float cl
 // Particle times use the monotonic clock. Lead includes command travel.
 combat::incoming::Danger portal(const game::particles::Particle* ps, int n, const game::World& w,
                                 const combat::incoming::Body& body, double now, float lead, float tick);
-Pending slam(const game::particles::Particle* ps, int n, const game::World& w, double now,
-             float lead, float tick, float window);
+
+// Lash's Death Slam on us (docs/dodge.md, Lash and Death Slam). The grab
+// needs a full lock: it comes when the lock fills (the taut cable, the
+// locking rope's appearance plus TimeToGainLockonStack while the lock runs
+// unbroken) at the soonest and at the channel's end at the latest. The
+// parry's cooldown outlasts the channel, so there is one Counterspell window
+// per slam, and the press puts its start kSlamEarly ticks before the lock
+// fills: from the locking rope on us, or from the taut cable once it shows
+// with no press yet, while the channel can still grab. `press` is due when
+// a press should go out now (its `left` at least a tick, its `applied` the
+// rope's time); `lock_in` is the seconds from that press arming the window
+// to the lock filling, negative when it has filled. `answered` is the last
+// slam pressed for: one press per slam. Particle times use the monotonic
+// clock; `lead` is how far ahead a command sent now runs.
+constexpr int kSlamEarly = 2;
+struct Slam {
+    Pending press;
+    float lock_in = 0;
+    bool taut = false;
+};
+Slam slam(const game::particles::Particle* ps, int n, const game::World& w, double now, float lead, float tick,
+          float window, const Pending& answered);
 
 // Our parry, in server time.
 struct Own {

@@ -249,10 +249,14 @@ sound. An impact sound matched 34 of 38 damage reports by victim and tick.
 The landing can also damage someone who was never lifted.
 
 **Protection.** The [Counterspell reference](https://deadlock.wiki/Counter_spell)
-describes blocking the pull. The 55 ticks between the earliest and latest
-observed grabs exceed the item's 0.8 s base window. No Counterspell proc
-coincided with a grab in this sample. These measurements do not establish
-a reliable parry time or a successful ordinary melee parry.
+describes blocking the pull. The grab needs a full lock, so it never comes
+before the taut cable. In 24 recordings, 66 of 79 grabs came within the
+item's 0.8 s base window of the lock filling, and the rest 51 to 103 ticks
+after it, when the caster held the channel. Two recorded Counterspell
+blocks had the window open 4 and 10 ticks after the lock filled, with the
+heal on the grab tick. See [Lash and Death Slam](../dodge.md#lash-and-death-slam)
+for the press timing. None of this establishes an ordinary melee parry
+against the grab.
 
 **Cast check.** `CCitadel_Ability_Lash_Ultimate` refuses it while rooted (IMMOBILIZED), then runs the common check.
 

@@ -78,7 +78,7 @@ void say(const char* fmt, auto... args) {
 Probe spell_status{"Parry", "Counterspell"};
 Pending g_answered;      // the last Knockdown pressed for: one press each
 Pending g_checked_out;   // the last Hotel Guest checkout pressed for
-Pending g_slam;
+Pending g_slam;          // the last Death Slam pressed for
 
 // Keep the last actionable observation per attacker, even after its
 // prediction expires. The damage callback can run between commands.
@@ -316,9 +316,11 @@ void counterspell(game::Command& c) {
     static const auto* lash = game::threats::by_id("citadel_ability_lash_ultimate");
     const double sample = now();
     game::particles::Particle ropes[32];
-    const int nr = lash ? game::particles::for_ability(lash->token, ropes, 32, sample, lash->lock + tick) : 0;
+    // The taut cable lasts until the grab, up to the channel's end.
+    const int nr = lash ? game::particles::for_ability(lash->token, ropes, 32, sample, lash->channel + tick) : 0;
     const float lead = hosted ? 0.f : std::fmax(net.lead_s(), net.round_trip());
-    const auto rope = slam(ropes, nr, w, sample, lead, tick, duration.v);
+    const auto slammed = slam(ropes, nr, w, sample, lead, tick, duration.v, g_slam);
+    const Pending& rope = slammed.press;
     const auto scan = dodge::dangers(c, w);
     const combat::threats::Danger* d = nullptr;
     // Ordered by deadline. A hit already answered by a dash or guard
@@ -364,9 +366,11 @@ void counterspell(game::Command& c) {
         spell_status.set("pressed for Knockdown in %.2f s", anvil.left);
     } else if (timer == &rope) {
         g_slam = rope;
-        GK_INFO("[parry] Counterspell pressed for Lash's Death Slam, earliest lock in %.3f s, %.3f s window",
-                rope.left, duration.v);
-        spell_status.set("pressed for Death Slam, earliest lock in %.2f s", rope.left);
+        GK_INFO("[parry] Counterspell pressed for Lash's Death Slam from the %s: the window opens %.3f s %s the "
+                "lock fills, %.3f s window", slammed.taut ? "taut cable" : "locking rope", std::fabs(slammed.lock_in),
+                slammed.lock_in >= 0 ? "before" : "after", duration.v);
+        spell_status.set("pressed for Death Slam, lock %s %.2f s", slammed.lock_in >= 0 ? "in" : "filled",
+                         std::fabs(slammed.lock_in));
     } else if (timer) {
         g_checked_out = hotel;
         GK_INFO("[parry] Counterspell pressed for Hotel Guest's checkout: %.3f s left of %.2f s, %.3f s window",

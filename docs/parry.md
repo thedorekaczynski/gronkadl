@@ -210,7 +210,7 @@ The log can only cover reports that reach the client and survive rotation.
 The optional [Counterspell check](dodge.md#counterspell) runs alongside
 melee parry. [Knockdown](dodge.md#knockdown) uses the countdown on your
 hero, so it can work without seeing the enemy's cast.
-[Death Slam](dodge.md#lash-and-death-slam) uses the locking rope on your hero.
+[Death Slam](dodge.md#lash-and-death-slam) uses the locking rope and taut cable on your hero.
 The candidate list records the effects that still need
 individual confirmation. Owning the item alone does not establish
 whether it can be used or what part of an effect it blocks.

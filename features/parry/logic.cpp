@@ -94,26 +94,42 @@ inc::Danger portal(const pt::Particle* ps, int n, const game::World& w, const in
     return best;
 }
 
-Pending slam(const pt::Particle* ps, int n, const game::World& w, double now, float lead, float tick, float window) {
+Slam slam(const pt::Particle* ps, int n, const game::World& w, double now, float lead, float tick, float window,
+          const Pending& answered) {
     static const auto* ability = game::threats::by_id("citadel_ability_lash_ultimate");
-    if (!ps || !ability || !ability->spell_blockable() || !w.local.pawn ||
+    if (!ps || !ability || !ability->spell_blockable() || !w.local.pawn || !(ability->lock > 0) ||
+        !(ability->channel > ability->lock) ||
         !(tick > 0 && tick < .1f && lead >= 0 && lead < 1 && window > 2*tick && window < 5)) return {};
-    // Newest first. A taut rope or grab supersedes the warning. A rope
-    // removed during the search is no longer a reason to spend the item.
+    // Newest first: the taut cable replaces the locking rope the tick the
+    // lock fills, and the grab's rope replaces the taut one. A rope removed
+    // without a taut one means the lock was lost; a taut one removed, that
+    // the slam on us is over.
     for (int i = 0; i < n; ++i) {
         const auto& p = ps[i];
         combat::cues::Cue c;
         if (!combat::cues::read(p, w.hero, w.heroes, w.local.pawn, c) || !c.you) continue;
         const char* phase = combat::cues::slam_phase(p, c);
         if (!phase) continue;
-        if (std::strcmp(phase, "locking") || c.ended || !(p.time > 0 && now >= p.time)) return {};
+        const bool taut = !std::strcmp(phase, "locked");
+        if ((!taut && std::strcmp(phase, "locking")) || c.ended || !(p.time > 0 && now >= p.time)) return {};
         for (int j = 0; j < w.heroes; ++j)
             if (w.hero[j].handle == c.caster && !w.hero[j].alive) return {};
-        const float left = ability->lock - float(now - p.time) - lead;
-        // Favour the earliest grab while leaving most of the window for
-        // a delayed release. Never act on the generic search or a teammate.
-        if (!(left >= tick && left <= std::fmin(.15f, window * .25f))) return {};
-        return {w.local.pawn, c.caster, float(p.time), left};
+        const float since = float(now - p.time);
+        // Seconds from a press sent now arming the window to the lock
+        // filling: the grab's soonest. Negative once it has filled.
+        const float lock_in = (taut ? 0.f : ability->lock) - since - lead;
+        // The rope appears a cast delay into the channel, so the channel
+        // (and the latest grab) ends `channel` after it.
+        const float rope_at = float(p.time) - (taut ? ability->lock : 0.f);
+        if (answered.pawn == w.local.pawn && answered.serial == c.caster &&
+            std::fabs(rope_at - answered.applied) < ability->channel) return {};
+        if (lock_in > kSlamEarly * tick) return {};
+        // The press is late. From the taut cable: any part of the window
+        // before the channel ends still counts. From the rope: the taut
+        // one shows a round trip after the lock fills; a rope still locking
+        // well past that is a paused lock, so the taut cable decides.
+        if (taut ? since + lead + tick >= ability->channel - ability->lock : lock_in < -(lead + 4 * tick)) return {};
+        return {{w.local.pawn, c.caster, rope_at, std::fmax(lock_in, tick)}, lock_in, taut};
     }
     return {};
 }

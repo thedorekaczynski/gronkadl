@@ -480,7 +480,7 @@ GK_SIM_TEST(103, "parry: a paired Puddle Punch uses the portal surface, radius a
     check(!predict().coming(), "no orientation");
 }
 
-GK_SIM_TEST(103, "parry: Counterspell times Death Slam from a live locking rope on us only") {
+GK_SIM_TEST(103, "parry: Counterspell opens its window as Death Slam's lock on us fills") {
     namespace P = game::particles;
     static game::World w;
     w.local.pawn = 90;
@@ -489,39 +489,75 @@ GK_SIM_TEST(103, "parry: Counterspell times Death Slam from a live locking rope 
     h.handle = 78;
     h.enemy = h.alive = true;
     h.slot[3].kit = game::kit::ability("citadel_ability_lash_ultimate");
+    const auto* ability = game::threats::by_id("citadel_ability_lash_ultimate");
+    const bool timed = ability && near(ability->lock, .7f, .001f) && near(ability->channel, 2.3f, .001f);
+    check(timed, "lock and channel");
+    if (!timed) return;
+    // Server ticks from the lock filling (the taut cable) to the grab, in
+    // 24 recordings: 79 grabs. 103 is the channel's end.
+    const int grabs[] = {0,0,0,2,2,2,2,2,4,5,6,6,6,6,7,7,7,8,8,8,10,11,11,11,11,11,11,12,12,12,12,12,12,14,14,14,
+                         14,14,15,15,15,15,16,16,16,16,16,17,18,18,18,18,21,21,24,25,27,27,27,27,31,32,32,35,37,48,51,
+                         56,57,63,63,63,67,67,67,67,103,103,103};
     P::Particle ps[2]{};
     auto& p = ps[1];
-    p.name = P::hash("particles/abilities/lash/lash_ultimate_lock_on_cable.vpcf");
-    p.first = P::named(p.name, p.named);
-    p.entity = 78;
-    p.time = 10;
-    p.points = 3;
-    p.point[0] = {0,78};
-    p.point[1] = {1,90};
-    p.point[2] = {2,90};
-    auto at = [&](double dt) { return parry::slam(ps, 2, w, 10+dt, .1f, kTick, .8f); };
-    check(!at(.1).serial && !at(.65).serial, "neither the beginning nor an expired estimate");
-    auto rope = at(.48);
-    check(rope.due(kTick, .8f, {}) && !at(.5).due(kTick, .8f, rope), "one press while still locking");
-    for (int grab : {49,60,72})
-        check(.58f < grab*kTick && .58f + .8f > grab*kTick, "window spans a recorded grab", "%d", grab);
+    const auto cable = [](P::Particle& q, const char* path, double time) {
+        q = {};
+        q.name = P::hash(path);
+        q.first = P::named(q.name, q.named);
+        q.entity = 78;
+        q.time = time;
+        q.points = 3;
+        q.point[0] = {0,78};
+        q.point[1] = {1,90};
+        q.point[2] = {2,90};
+    };
+    cable(p, "particles/abilities/lash/lash_ultimate_lock_on_cable.vpcf", 10);
+    const float lead = .1f;
+    auto at = [&](double dt, const parry::Pending& answered = {}) {
+        return parry::slam(ps, 2, w, 10+dt, lead, kTick, .8f, answered);
+    };
+    check(!at(.1).press.serial && !at(.5).press.serial, "not while the lock is far from full");
+    // Step the commands until the first press.
+    parry::Slam first;
+    double when = 0;
+    for (double dt = 0; dt < 1 && !first.press.serial; dt += kTick)
+        if (at(dt).press.due(kTick, .8f, {})) first = at(dt), when = dt;
+    check(first.press.serial == 78 && !first.taut && first.lock_in > 0 && first.lock_in <= parry::kSlamEarly * kTick,
+          "pressed from the locking rope, its window opening at most two ticks before the lock fills",
+          "%.4f s", first.lock_in);
+    check(near(float(when + lead + first.lock_in), .7f, .001f), "the lock fills TimeToGainLockonStack after the rope");
+    int covered = 0;
+    for (int g : grabs) covered += g * kTick + first.lock_in < .8f;
+    check(covered == 66, "the window covers 66 of the 79 recorded grabs", "%d", covered);
+    check(!at(when + kTick, first.press).press.serial, "one press per slam");
+    const auto late = at(.66);
+    check(late.press.due(kTick, .8f, {}) && late.lock_in < 0, "a late press still goes out");
+    check(!at(.8).press.serial, "a rope still locking past a round trip is a paused lock");
     p.point[1].entity = p.point[2].entity = 76;
-    check(!at(.48).serial, "someone else's rope");
+    check(!at(when).press.serial, "someone else's rope");
     p.point[1].entity = p.point[2].entity = 90;
     p.ended = 10.3;
-    check(!at(.48).serial, "left the search");
+    check(!at(when).press.serial, "the lock was lost");
     p.ended = 0;
     h.enemy = false;
-    check(!at(.48).serial, "friendly Lash");
+    check(!at(when).press.serial, "friendly Lash");
     h.enemy = true;
     h.alive = false;
-    check(!at(.48).serial, "Lash died before the grab");
+    check(!at(when).press.serial, "Lash died before the grab");
     h.alive = true;
-    ps[0] = p;
-    ps[0].time += .4;
-    ps[0].name = P::hash("particles/abilities/lash/lash_ultimate_throw_target_cable.vpcf");
-    ps[0].first = P::named(ps[0].name, ps[0].named);
-    check(!at(.48).serial, "grab supersedes a warning");
+
+    // The taut cable shows with no press yet: press at once, while the
+    // channel can still grab.
+    p.ended = 10.72;
+    cable(ps[0], "particles/abilities/lash/lash_ultimate_locked_cable_taut.vpcf", 10.72);
+    const auto taut = at(.75);
+    check(taut.press.due(kTick, .8f, {}) && taut.taut && taut.lock_in < 0, "pressed from the taut cable");
+    check(!at(.75, first.press).press.serial, "not again for a slam already pressed for");
+    check(at(2.1).press.serial && !at(2.3).press.serial, "until the channel ends");
+    ps[0].ended = 10.9;
+    check(!at(.95).press.serial, "the slam on us is over");
+    cable(ps[0], "particles/abilities/lash/lash_ultimate_throw_target_cable.vpcf", 10.74);
+    check(!at(.75).press.serial, "grabbed already");
 }
 
 GK_SIM_TEST(103, "parry: pressed in time, held while it can't reach, never twice") {

@@ -329,22 +329,40 @@ question from the initial grab.
 | Response | What it does |
 |---|---|
 | Melee parry | Watches melee and Puddle Punch. Death Slam has no entry in that path. |
-| Counterspell | A separate check watches for the enemy's locking rope on your hero. It times a single press for the earliest grab. |
+| Counterspell | A separate check watches for the enemy's locking rope and taut cable on your hero. It times a single press so the window opens as the lock fills. |
 | Dash dodge | The individual lock has no predicted exit. |
 | Hero defensive abilities | Offline tests model lock and reacquisition. The individual lock deadline is unknown, so the command scan excludes it. |
 
 The [recorded stages](abilities/lash.md#4-death-slam-citadel_ability_lash_ultimate)
 separate the channel, grab, throw and landing. The enemy cast alone
-identifies no victim. The locking cable must connect Lash to your pawn.
-Its creation starts the estimated lock interval from the ability data.
-Counterspell aims to start up to 150 ms before that interval ends,
-allowing at most a quarter of the item window for that margin. A
-cancelled rope, a taut cable or a grab ends the opportunity. The taut
-cable can precede the grab by only a few ticks.
+identifies no victim. The cables must connect Lash to your pawn.
 
-Recorded Counterspell success effects on the grab tick, while other
-targets were lifted, support this timing. A delayed release can outlast
-the window. This check makes no prediction for the landing damage.
+The server grabs a target only with a full lock, so the grab comes when
+the lock fills at the soonest and when the channel ends at the latest.
+Each locked target's lock is its own: the locking rope (the target
+modifier's `m_LockingOnParticle`) appears when the lock starts, and the
+taut cable (`m_LockedOnParticle`) replaces it the tick the lock fills,
+`TimeToGainLockonStack` (0.7 s, 45 ticks) later while Lash keeps you in
+sight. A lock that is lost removes the rope, and a new lock starts a new
+one. The grab's rope replaces the taut cable on the grab tick.
+
+The melee parry's cooldown outlasts the channel, so one Counterspell
+window answers one slam. Counterspell sends the press so the window opens
+two ticks before the lock fills: from the rope's arrival, the lock time,
+and how far ahead a command runs. When that moment has passed, a press
+still goes out while it can help: from the rope until a round trip after
+the lock should have filled, and from the taut cable until the channel
+ends. A rope still locking past that is a paused lock, and the taut cable
+decides. A removed rope or taut cable, or a grab, ends the chance.
+
+Measured in recordings at 64 ticks per second: the taut cable followed
+the rope by 45 ticks in 85 of 90 locks (47, 47, 49 and 70 in four
+paused ones, and one lost and restarted). Of 79 grabs after a lock
+filled, 66 came within the 0.8 s window from that moment. The other 13
+came 51 to 103 ticks after it: the caster held the channel. Counterspell
+blocks were recorded with the window opened 4 and 10 ticks after the lock
+filled and the grab 27 and 15 ticks after it. This check makes no
+prediction for the landing damage.
 
 ## Targeted attacks in the installed table
 
