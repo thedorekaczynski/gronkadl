@@ -120,6 +120,7 @@ void build(game::World& w) {
     slot(haze, 0, 96, 104.4f);    // Sleep Dagger: 4.4 s of 8 left (another player's: the server would say only the ult)
     slot(haze, 3, 40, 162);       // the ultimate: 62 s left
     haze.unspent = 1250;
+    haze.drop = {game::souls::Known::Exact, 640};   // a kill on her drops a bag of 640
     haze.slot[0].tiers = 2;       // two upgrades on the first, one on the second
     haze.slot[1].tiers = 1;
     // Items held: Knockdown and Silence Wave on Haze, Spirit Sap on Abrams.
@@ -152,12 +153,15 @@ void build(game::World& w) {
     w.unit[w.units - 3].from = 100.5f;
     w.unit[w.units - 3].until = 103.5f;
     // Souls a trooper left on the ground, and an enemy Grey Talon's owl overhead.
+    // Soul bags float as high as they are big: scale x 7 + 8 over the floor.
     auto& drop = w.unit[w.units++];
-    drop = unit(game::UnitKind::SoulDrop, {540, -245, 9}, true, 0);
+    drop = unit(game::UnitKind::SoulDrop, {540, -245, 25}, true, 0);
     drop.drop_value = 425;
+    drop.drop_radius = game::souls::bag_radius(2.4f);
     auto& friendly = w.unit[w.units++];
-    friendly = unit(game::UnitKind::SoulDrop, {500, 210, 9}, false, 0);
+    friendly = unit(game::UnitKind::SoulDrop, {500, 210, 18}, false, 0);
     friendly.drop_value = 180;
+    friendly.drop_radius = game::souls::bag_radius(1.5f);
     const V3 ground[] = {{700, -340, 6}, {735, -310, 6}};
     for (const V3& o : ground) w.unit[w.units++] = unit(game::UnitKind::GroundOrb, o, false, 0);
     w.unit[w.units++] = unit(game::UnitKind::GroundOrb, {700, 190, 6}, true, 0);

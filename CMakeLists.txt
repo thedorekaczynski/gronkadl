@@ -72,7 +72,7 @@ add_library(gk_game OBJECT
   game/heroes.cpp game/hitboxes.cpp game/rig.cpp game/rig_plans.cpp game/skeleton.cpp game/roster.cpp game/players.cpp game/world.cpp
   game/frame.cpp game/game.cpp
   game/command.cpp game/angles.cpp game/trace.cpp game/los.cpp game/kit.cpp game/enums.cpp game/modifiers.cpp
-  game/modifier_values.cpp game/abilities.cpp
+  game/modifier_values.cpp game/abilities.cpp game/souls.cpp
   game/convars.cpp game/weapon.cpp game/bullet_speed.cpp game/ballistics.cpp game/motion.cpp game/vdata.cpp
   game/properties.cpp game/camera.cpp game/minimap.cpp game/spread.cpp game/chat.cpp game/orders.cpp
   game/server.cpp game/melee.cpp game/items.cpp game/console.cpp game/casting.cpp game/threats.cpp game/lagcomp.cpp

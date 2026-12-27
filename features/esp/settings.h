@@ -32,7 +32,9 @@ inline cfg::Bool portrait{"esp.portrait", "Hero portrait", false, "The hero's pi
 inline cfg::Bool abilities{"esp.abilities", "Ability cooldowns", true, "Their abilities, dimmed while on cooldown."};
 inline cfg::Bool upgrades{"esp.abilities.upgrades", "Upgrade pips", true,
                           "Under each ability, a mark for each of its three upgrades: lit once bought."};
-inline cfg::Bool unspent{"esp.unspent", "Unspent souls", false, "The current spendable balance when known."};
+inline cfg::Bool unsecured{"esp.unsecured", "Unsecured souls", false,
+                           "The souls a kill on them drops in a soul bag. Shown when the game sends the amount "
+                           "and a bag would drop."};
 inline cfg::Bool distance{"esp.distance", "Distance", false, "How far the hero is from you, in metres."};
 inline cfg::Bool status{"esp.status", "Invulnerable, invisible", true,
                         "A word over the hero while they can't be hurt (Invulnerable, Bullet immune, Spirit immune) "
@@ -66,8 +68,8 @@ inline Spot spot[layout::kElements] = {
     // Over the names.
     {{"esp.layout.status.side", "Status side", layout::Top, {"Left", "Right", "Top", "Bottom"}},
      {"esp.layout.status.order", "Status order", 2, {.lo = 0, .hi = 9}}},
-    {{"esp.layout.unspent.side", "Unspent souls side", layout::Bottom, {"Left", "Right", "Top", "Bottom"}},
-     {"esp.layout.unspent.order", "Unspent souls order", 4, {.lo = 0, .hi = 9}}},
+    {{"esp.layout.unsecured.side", "Unsecured souls side", layout::Bottom, {"Left", "Right", "Top", "Bottom"}},
+     {"esp.layout.unsecured.order", "Unsecured souls order", 4, {.lo = 0, .hi = 9}}},
 };
 static_assert(sizeof spot / sizeof spot[0] == layout::kElements, "a saved spot for every element");
 
@@ -76,7 +78,9 @@ inline cfg::Bool troopers{"esp.troopers", "Troopers", false};
 inline cfg::Color trooper_color{"esp.color.trooper", "Trooper colour", rgb(0x4d9bf0)};
 inline cfg::Bool orbs{"esp.orbs", "Air orbs", false, "The soul orbs that float up: shoot one to secure or deny it."};
 inline cfg::Color orb_color{"esp.color.orb", "Air orb colour", rgb(0x8be9ff)};
-inline cfg::Bool soul_drops{"esp.soul_drops", "Dropped souls", false, "Show the soul count on bags dropped by players on either team."};
+inline cfg::Bool soul_drops{"esp.soul_drops", "Dropped souls", false,
+                            "A circle around each soul bag a player dropped, as big as the bag a punch takes, "
+                            "with its souls."};
 inline cfg::Color drop_color{"esp.color.soul_drop", "Dropped souls colour", rgb(0x83efd4)};
 inline cfg::Bool ground_orbs{"esp.ground_orbs", "Ground orbs", false,
                              "The souls a trooper leaves on the ground: its team collects them by walking close."};

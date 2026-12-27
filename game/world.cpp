@@ -15,6 +15,7 @@
 #include "game/rules.h"
 #include "game/server.h"
 #include "game/skeleton.h"
+#include "game/souls.h"
 #include "game/states.h"
 #include "core/clock.h"
 #include "core/mem.h"
@@ -427,6 +428,10 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
             !mem::read(e + pickup::vacuum_target, &target, sizeof target) || ents::from_handle(target) ||
             !mem::read(e + pickup::reward, &u.drop_value, sizeof u.drop_value) || u.drop_value <= 0) return false;
         u.kind = UnitKind::SoulDrop;
+        float scale = 0;
+        if (f::node::scale.usable() && mem::read(node + f::node::scale, &scale, sizeof scale) && std::isfinite(scale) &&
+            scale > .1f && scale < 50)
+            u.drop_radius = souls::bag_radius(scale);
         break;
     }
     case roster::Kind::GroundOrb: u.kind = UnitKind::GroundOrb; break;
@@ -665,6 +670,15 @@ void build(double time, bool in_match) {
             props += pool[pooled].kind == UnitKind::Crate || pool[pooled].kind == UnitKind::Sinner;
             ++pooled;
         }
+    }
+    // What a kill on each drops: your own pile from your pawn, everyone
+    // else's from the particle they carry it in (game/souls.h).
+    const int minutes = rules::minutes(w.ability_clock);
+    for (int i = 0; i < w.heroes; ++i) {
+        Hero& h = w.hero[i];
+        const souls::Pile pile = w.local.valid && h.handle == w.local.pawn ? souls::own(w.local.entity)
+                                                                           : souls::carried((int)(h.handle & 0x3FFF));
+        h.drop = souls::drop(pile, h.unspent, minutes);
     }
     if (pooled > kMaxUnits) keep_nearest(pool, pooled, w.local.valid ? w.local.origin : V3{});
     w.units = pooled < kMaxUnits ? pooled : kMaxUnits;

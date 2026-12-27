@@ -54,6 +54,7 @@ game::Hero sample(const game::kit::Hero& k, float clock) {
     // The first ability: 8 s cooldowns, ready for 2 s between.
     const float start = std::floor(clock / 10) * 10;
     h.unspent = 1250;
+    h.drop = {game::souls::Known::Exact, 640};
     h.slot[0].cooling = true;
     h.slot[0].cooldown_start = start;
     h.slot[0].cooldown_end = start + 8;

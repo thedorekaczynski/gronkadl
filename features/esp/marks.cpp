@@ -95,6 +95,23 @@ void orb(gfx::Renderer& r, Rect b, Color c, int style) {
     }
 }
 
+void ring(gfx::Renderer& r, Point center, float radius, Color c) {
+    radius = std::max(radius, 2.f);
+    r.circle(center, radius, alpha(kRim, c.a), 3.f);
+    r.circle(center, radius, c, 1.5f);
+}
+
+bool sphere(const game::Frame& f, V3 center, float radius, Point& at, float& pixels) {
+    Rect b;
+    const V3 half{radius, radius, radius};
+    if (!game::box_to_screen(f, center - half, center + half, b)) return false;
+    at = b.center();
+    // The cube around the sphere projects a little wider than the sphere:
+    // its narrower side is the closer fit.
+    pixels = std::min(b.w, b.h) * .5f;
+    return true;
+}
+
 bool figure(gfx::Renderer& r, const game::Frame& f, const game::Hero& h, Color c, float t) {
     bool all = true;
     for (int i = 0; i < h.segments; ++i) {

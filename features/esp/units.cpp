@@ -88,12 +88,23 @@ void draw_units(gfx::Renderer& r, const game::Frame& f, Counts& n) {
             break;
         }
         case game::UnitKind::SoulDrop: {
-            if (!soul_drops || !game::available_soul_drop(u) ||
-                game::range_to(w, u.origin) > orb_range || !game::unit_rect(f, u, b)) continue;
+            if (!soul_drops || !game::available_soul_drop(u) || game::range_to(w, u.origin) > orb_range) continue;
+            // Around the bag, as big as the sphere a punch takes it by; the
+            // unit's box when its scale didn't read.
+            Point at;
+            float radius = 0;
+            if (u.drop_radius > 0) {
+                if (!mark::sphere(f, u.origin, u.drop_radius, at, radius)) continue;
+            } else {
+                if (!game::unit_rect(f, u, b)) continue;
+                at = b.center();
+                radius = std::min(b.w, b.h) * .5f;
+            }
+            radius = std::max(radius, 4.f);
             char label[32];
             snprintf(label, sizeof label, "%d soul%s", u.drop_value, u.drop_value == 1 ? "" : "s");
-            mark::orb(r, b, drop_color, orb_style);
-            mark::label(r, b.center().x, b.b() + 3, label, drop_color, ui::F_Caption);
+            mark::ring(r, at, radius, drop_color);
+            mark::label(r, at.x, at.y + radius + 3, label, drop_color, ui::F_Caption);
             ++n.drops;
             break;
         }

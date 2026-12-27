@@ -82,6 +82,30 @@ Match match() {
     return m;
 }
 
+int whole_minutes(int state, int pregame, float start, float clock) {
+    if (state < pregame) return 0;
+    if (!std::isfinite(start) || !std::isfinite(clock) || clock <= 0 || start < 0) return -1;
+    const float seconds = clock - start;
+    return seconds > 0 ? (int)(seconds / 60) : 0;
+}
+
+int minutes(float clock) {
+    namespace f = fields::rules;
+    const enums::Value* pregame = nullptr;
+    for (const auto& phase : phases)
+        if (!std::strcmp(phase.name, "pregame")) pregame = &phase.value;
+    if (!f::of_proxy.usable() || !f::game_state.usable() || !f::game_start.usable() || !pregame || !pregame->usable())
+        return -1;
+    const uintptr_t px = proxy();
+    const uintptr_t r = px ? mem::rv<uintptr_t>(px + f::of_proxy) : 0;
+    int state = 0;
+    float start = 0;
+    if (r < 0x10000 || !mem::read(r + f::game_state, &state, sizeof state) ||
+        !mem::read(r + f::game_start, &start, sizeof start))
+        return -1;
+    return whole_minutes(state, pregame->get(), start, clock);
+}
+
 float Pause::ability_time(float simulation, float interval) const {
     if (!known || paused || total_ticks < 0 || !std::isfinite(simulation) || simulation <= 0) return NAN;
     if (!total_ticks) return simulation;

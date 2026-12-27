@@ -23,8 +23,14 @@ void metres_text(float m, char (&out)[16]) {
     else snprintf(out, sizeof out, "%.0f m", m);
 }
 
-void soul_text(char (&buf)[32], int value) {
-    snprintf(buf, sizeof buf, "%d soul%s", value, value == 1 ? "" : "s");
+// What a kill drops in the hero's soul bag: "240 souls", "2000+ souls".
+// False when it isn't known or no bag would drop.
+bool bag_text(const game::Hero& h, char (&buf)[32]) {
+    using game::souls::Known;
+    if (h.drop.known == Known::No || h.drop.souls <= 0) return false;
+    snprintf(buf, sizeof buf, "%d%s soul%s", h.drop.souls, h.drop.known == Known::AtLeast ? "+" : "",
+             h.drop.souls == 1 ? "" : "s");
+    return true;
 }
 
 // What can't hurt them and whether they're hidden: "Invulnerable",
@@ -106,13 +112,10 @@ void items_for(gfx::Renderer& r, const game::Hero& h, Rect b, float metres, floa
     ab.across = {row.x, row.y};
     ab.along = {column.x, column.y};
 
-    auto& balance = out[L::Unspent];
-    balance.on = text && unspent && h.unspent >= 0;
-    if (balance.on) {
-        char buf[32];
-        soul_text(buf, h.unspent);
-        balance.across = balance.along = {r.text_width(buf, ui::F_Caption), r.font_height(ui::F_Caption)};
-    }
+    auto& bag = out[L::Unsecured];
+    char souls[32];
+    bag.on = text && unsecured && bag_text(h, souls);
+    if (bag.on) bag.across = bag.along = {r.text_width(souls, ui::F_Caption), r.font_height(ui::F_Caption)};
     L::Item& far = out[L::Distance];
     far.on = text && distance && metres >= 0;
     if (far.on) {
@@ -155,11 +158,10 @@ void draw_elements(gfx::Renderer& r, const game::Hero& h, Rect b, Color frame, f
         const Rect a = p.rect[L::Abilities];
         mark::abilities(r, {a.x, a.y}, tile_size(b), h, clock, p.vertical[L::Abilities], upgrades);
     }
-    if (p.shown[L::Unspent]) {
-        const Rect t = p.rect[L::Unspent];
+    if (p.shown[L::Unsecured]) {
+        const Rect t = p.rect[L::Unsecured];
         char buf[32];
-        soul_text(buf, h.unspent);
-        mark::label(r, t.center().x, t.y, buf, rgb(0x83efd4), ui::F_Caption);
+        if (bag_text(h, buf)) mark::label(r, t.center().x, t.y, buf, drop_color, ui::F_Caption);
     }
     if (p.shown[L::Distance]) {
         const Rect t = p.rect[L::Distance];

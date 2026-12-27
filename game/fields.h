@@ -119,6 +119,7 @@ inline Offset dormant{"CGameSceneNode", "m_bDormant", 0x103};
 inline Offset model_state{"CSkeletonInstance", "m_modelState", 0x140};
 inline Offset model{"CModelState", "m_hModel", 0xA0};             // inside m_modelState
 inline Offset model_name{"CModelState", "m_ModelName", 0xA8};     // inside m_modelState
+inline Offset scale{"CGameSceneNode", "m_flScale", 0xC4};       // sent; a soul bag's grows with its souls
 // uint8, sent: the index of the model's hitbox set in use (game/hitboxes.h).
 inline Offset hitbox_set{"CSkeletonInstance", "m_nHitboxSet", 0x40C};
 } // namespace node
@@ -132,6 +133,9 @@ inline Offset ability_component{"C_CitadelPlayerPawn", "m_CCitadelAbilityCompone
 // CPlayer_MovementServices*: the pawn's movement, with the newest command
 // number the server says it ran (movement::last_command).
 inline Offset movement_services{"C_BasePlayerPawn", "m_pMovementServices", 0xEC0};
+// int32[ECurrencyCount], sent only to the pawn's own player and those
+// watching them (game/souls.h).
+inline Offset currencies{"C_CitadelPlayerPawn", "m_nCurrencies", 0x1244};
 } // namespace pawn
 
 namespace movement {
@@ -316,6 +320,7 @@ namespace rules {
 inline Offset of_proxy{"C_CitadelGameRulesProxy", "m_pGameRules", 0x5F0};
 inline Offset winning_team{"C_CitadelGameRules", "m_iWinningTeam", 0xC0};
 inline Offset game_state{"C_CitadelGameRules", "m_eGameState", 0x74};
+inline Offset game_start{"C_CitadelGameRules", "m_flGameStartTime", 0x60};
 inline Offset minimap_mins{"C_CitadelGameRules", "m_vMinimapMins", 0x84};
 inline Offset minimap_maxs{"C_CitadelGameRules", "m_vMinimapMaxs", 0x90};
 inline Offset paused_ticks{"C_GameRules", "m_nTotalPausedTicks", 0x30};

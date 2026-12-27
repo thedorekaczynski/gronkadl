@@ -31,6 +31,12 @@ float label(gfx::Renderer& r, float x, float y, std::string_view s, Color c, int
 
 void orb(gfx::Renderer& r, Rect b, Color c, int style);
 
+// A ring with a dark rim under it, at least 4 px across.
+void ring(gfx::Renderer& r, Point center, float radius, Color c);
+// The circle a sphere of `radius` world units at `center` covers on screen;
+// false when it is behind the camera.
+bool sphere(const game::Frame& f, V3 center, float radius, Point& at, float& pixels);
+
 // The hero's stick figure; false if any line was behind the camera.
 bool figure(gfx::Renderer& r, const game::Frame& f, const game::Hero& h, Color c, float thickness);
 

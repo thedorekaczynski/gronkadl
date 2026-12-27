@@ -365,6 +365,7 @@ void apply(const Update& u, double now) {
     ReleaseSRWLockExclusive(&g_lock);
     if (raise == Created) on_create.emit(copy);
     else if (raise == Pointed) on_point.emit(copy);
+    on_update.emit(u);
 }
 
 int for_ability(uint32_t token, Particle* out, int max, double now, double within) {

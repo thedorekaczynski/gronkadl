@@ -166,6 +166,10 @@ struct Particle {
 // of one created lately is attached or moved.
 inline Event<const Particle&> on_create{"particle created"};
 inline Event<const Particle&> on_point{"particle control point"};
+// Every decoded message, after the list below has it: for what follows a
+// particle longer than the list keeps one (game/souls). The game's main
+// thread.
+inline Event<const Update&> on_update{"particle message"};
 
 // Kept as they arrive: the last 512 created. Any thread: those created in
 // the last `within` seconds before `now`, newest first.

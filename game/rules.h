@@ -41,4 +41,15 @@ struct Pause {
 // second while it isn't known.
 Pause pause();
 
+// Whole minutes of match time, as the server counts them for its rules that
+// grow by the minute (the soul bag minimum): 0 before the pre-game wait,
+// then the game's time less m_flGameStartTime, in whole minutes. `clock` is
+// the ability clock (World::ability_clock); that the server's own count
+// leaves paused time out the same way isn't shown. -1 when unknown. Any
+// thread.
+int minutes(float clock);
+// The count itself, from the game state, the start time and the clock;
+// `pregame` is EGameState_PreGameWait's value. Pure.
+int whole_minutes(int state, int pregame, float start, float clock);
+
 } // namespace gk::game::rules

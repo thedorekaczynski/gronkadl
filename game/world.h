@@ -16,6 +16,7 @@
 #include "core/base.h"
 #include "game/abilities.h"
 #include "game/modifiers.h"
+#include "game/souls.h"
 #include "game/weapon.h"
 #include <cstdint>
 
@@ -67,6 +68,11 @@ struct Hero {
     bool has_body = false;
     char name[24]{};                   // "Abrams"
     int unspent = -1;                  // spendable souls, unknown until read
+    // What a kill on the hero drops in its soul bag, its unsecured souls
+    // (game/souls.h): Exact, AtLeast when it holds 2000 or more and has more
+    // to spend, unknown when the server isn't saying. Exact 0 when a kill
+    // drops no bag.
+    souls::Pile drop;
     char player[32]{};                 // the player's name
     bool takes_damage = true;          // m_bTakesDamage: false while nothing can hurt them
     modifiers::States states;          // silenced, invulnerable, scoped...: unknown when not read
@@ -115,6 +121,7 @@ struct Unit {
     // otherwise or unreadable.
     int state = -1;
     int drop_value = -1;               // confirmed pickup value only, independent of player balances
+    float drop_radius = 0;             // a soul bag's punch sphere (souls::bag_radius at its scale); 0 unread
     int souls_per_hit = 0;             // a Sinner's Sacrifice's m_nGoldToGiveOnDamage
     V3 origin{}, mins{}, maxs{};
     bool has_bottle = false;           // hyperline trooper with a readable carrier pose

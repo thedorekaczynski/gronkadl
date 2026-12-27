@@ -46,6 +46,7 @@ Each layer uses only the layers above it.
 | `heroes`, `kit` | model name to hero; every released hero's abilities, and every active item the shop sells, with their names and icons from the game's own data (an item's is the shop's own, in colour) (`kit.generated.h`); marks drawn for what the game has no icon of (the cone) |
 | `rig`, `rig_plans`, `skeleton` | which bones make a hero's figure, for any anatomy; a per-model cache that reads only the bones drawn |
 | `hitboxes` | each released hero's head hitbox from its model (`hitboxes.generated.h`, written by `tools/hitboxes.py`): of the first hitbox set's shapes in a head hit group, the one with the most room around its centre. A hero's head point is that centre, placed by its bone's current transform the way the game places a hitbox (position + scale x the bone's rotation of the centre); the head bone's joint, at the bottom of the skull, when the model isn't in the table (a skin, a form), its bone isn't there, another hitbox set is in use (`m_nHitboxSet`) or the bone doesn't read as a transform |
+| `souls` | each hero's unsecured souls and what a kill on them drops in a soul bag: your own from your pawn, everyone else's from the particle they carry them in (Unsecured souls) |
 | `roster`, `world`, `frame` | which entities are worth reading; the `World` snapshot built each tick (each hero's slots and, ten times a second, every shop item it holds); the render thread's view of it with the matrix read that frame |
 | `players` | everyone in the match from their controllers: name, Steam id, hero, team, match stats, and what their camera is on (who is watching you) |
 | `screen`, `angles` | where a hero is on screen (only parts that don't swing set the box); view-angle maths |
@@ -193,8 +194,8 @@ way to look a new field up.
 
 `python tools/build_watch.py` reads Steam's build id from the app manifest
 beside the game. On a build it hasn't checked, it runs `gk_tests` and the
-`--check` of schema, items, threats, game_art, melee_data, particles and
-hitboxes against it, and compares each check with the last build's run:
+`--check` of schema, items, threats, game_art, melee_data, particles,
+hitboxes and souls against it, and compares each check with the last build's run:
 **off** (failing now), **moved** (still
 passing, at another address or slot: found again by name or shape), **changed**
 (still passing, another count or value) and **passing again**. Only the cases
@@ -249,6 +250,52 @@ leaves air orbs alone. Ground drops cannot be shot.
 Grey Talon's Guided Owl in flight is `C_Citadel_Projectile_Guided_Arrow`,
 a networked projectile of its own class: ESP marks an enemy's where it is.
 
+## Unsecured souls
+
+Souls from jungle troopers and their orbs, breakables, world pickups and soul
+bags come in unsecured (the game's "Haunted Souls"). They count in the
+balance (`m_iGold`), and the pawn's currency slot `EDeathPenaltyGold`
+(`m_nCurrencies`) says how many of them are still unsecured. Lane troopers
+and hero kills are secured at once. Once a second some of the pile secures:
+a fixed amount growing with the match minutes, a share of the pile, more for
+a hero behind the enemy team's average net worth. A purchase lowers only the
+balance; when the refund window closes, the pile is cut to what is left, so
+secured souls go first.
+
+A death drops min(balance, pile) and clears the pile. A soul bag
+(`citadel_pickup_soulbag`) spawns only when that is more than
+`citadel_player_neutral_gold_drop_min` plus
+`citadel_player_neutral_gold_drop_min_increase_per_minute` for each whole
+match minute; it holds exactly that, and taking it makes those souls the
+taker's unsecured souls. The bag is taken by a heavy punch on a sphere of
+`m_flCollisionRadius` (7 units), and the server scales the bag from 1 to 8.5
+by its souls (the scene node's `m_flScale`, which every client is sent); it
+raises the bag by that scale times the radius, plus 8, so it clears the floor.
+Dropped souls draws a circle as big as that sphere around each bag.
+
+`m_nCurrencies` is sent only to the pawn's own player and those watching
+them, so `game/souls` reads only your own there. Every other hero's comes
+from the particle each hero holding unsecured souls wears,
+`particles/generic/holding_gold_neutral.vpcf`, which the server creates with
+no recipient filter (every player, no visibility test): its control point 1
+is set to the pile remapped from 0..2000 to 1..5, clamped, each time the pile
+changes. Exact below 2000, "2000 or more" there. The server destroys the
+particle when the pile runs out and while the hero is obscured or invisible
+to enemies, so after a destroy the pile is unknown until it is made again;
+one made before the DLL loaded can't be tied to its hero until its next one.
+Those slots are followed past the particle list `game/particles` keeps,
+which drops the oldest.
+
+The ESP's Unsecured souls shows what a kill would drop in a bag, when the
+pile and the balance are known and a bag would spawn. The match minutes are
+counted on the ability clock less `m_flGameStartTime`, from the pre-game
+wait on; that the server leaves paused time out the same way isn't shown.
+`tools/souls.py` reads the particle's range from the server's code next to
+its path, the bag minimum's defaults from their registrations and the
+bag's radius from `scripts/misc.vdata` into `game/souls.generated.h`, with a
+`--check`. The bag minimum's convars belong to the server: a server that
+changes them isn't seen.
+
 ## Hexed heroes
 
 Every hero is named from the player data's `m_nHeroID` first, and from its
@@ -292,11 +339,13 @@ All from the installed game, through ValveResourceFormat's CLI
 | `hero_models.py` | `%APPDATA%\gronkadl\hero-models\<hero>.ghm`, a cache (about 300 MB, not committed) | the ESP preview |
 | `rig_fixture.py` | `tools/tests/rigs.generated.h`: every hero model's skeleton | `gk_tests` (rig selection on every real model) |
 | `hitboxes.py` | `game/hitboxes.generated.h`: each released hero model's head hitbox (bone, shape, its ends or bounds and radius in the bone's space, hit group, the set's index) | `game/hitboxes`, the head aim point |
+| `souls.py` | `game/souls.generated.h`: the carry particle's path and range, the soul bag minimum's defaults, the bag's radius (Unsecured souls) | `game/souls` |
 | `ability_study.py` | `docs/abilities/<hero>.md`: each ability's data, with a hand-written study kept between runs | people |
 | `fa_icons.py`, `vendor.py` | the icon font, Figtree and nlohmann/json, from curl downloads | the build |
 
-`game_art.py --check`, `hitboxes.py --check` and `hero_models.py` (without
-`--apply`) say whether the outputs still match the installed game.
+`game_art.py --check`, `hitboxes.py --check`, `souls.py --check` and
+`hero_models.py` (without `--apply`) say whether the outputs still match the
+installed game.
 
 A model keeps its hitbox sets in its first embedded mesh (mesh 0's data block,
 the first `MDAT`), in the order `m_nHitboxSet` indexes them. A `CHitBox` is in

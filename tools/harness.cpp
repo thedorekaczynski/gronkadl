@@ -1742,7 +1742,7 @@ int main(int argc, char** argv) {
         // ESP over the made-up match (tools/scene): what the game would show.
         {"esp", [] {
             esp_scene(true);
-            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::unspent, &esp::distance,
+            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::unsecured, &esp::distance,
                                  &esp::troopers, &esp::orbs, &esp::ground_orbs, &esp::soul_drops, &esp::owl,
                                  &esp::portrait, &esp::abilities})
                 b->set(true);
@@ -1773,7 +1773,7 @@ int main(int argc, char** argv) {
             ui::show_menu(true); B.frames(30);
             go("Visuals", "Players", "ESP");
             B.shot("esp-menu");
-            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::unspent, &esp::distance, &esp::troopers,
+            for (cfg::Bool* b : {&esp::skeleton, &esp::player_name, &esp::health_text, &esp::unsecured, &esp::distance, &esp::troopers,
                                  &esp::orbs, &esp::ground_orbs, &esp::soul_drops, &esp::owl, &esp::portrait,
                                  &esp::abilities, &esp::enemies_only})
                 b->reset();
