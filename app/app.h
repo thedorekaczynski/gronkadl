@@ -8,6 +8,7 @@
 //   command.cpp CreateMove: the command the game just built, on its thread
 //   hooks.cpp   MinHook, and counting the threads inside our detours
 //   minimap.cpp the game's minimap update
+//   screen_fx.cpp the whiteout panel's and the post-process controller's updates
 #pragma once
 #include "gfx/input.h"
 #include <windows.h>
@@ -35,6 +36,12 @@ bool command_installed();
 // Resolves once, like the command seam.
 bool minimap_install();
 bool minimap_installed();
+
+// ---- screen_fx.cpp ----
+// Hooks the whiteout panel's update and the post-process controller's
+// update once client.dll and the schema are in. Looks once.
+bool screen_fx_install();
+bool screen_fx_tried();
 
 // ---- netmsg.cpp ----
 // Hooks CNetChan::ProcessMessages once game/netmsg has found it, to read

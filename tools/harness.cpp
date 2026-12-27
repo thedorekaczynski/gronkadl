@@ -22,6 +22,7 @@
 #include "game/angles.h"
 #include "game/frame.h"
 #include "game/properties.h"
+#include "game/survival.h"
 #include "game/world.h"
 #include "script/host.h"
 #include "script/net.h"
@@ -568,6 +569,8 @@ void scripts_on(bool on) {
     scene::abilities(g_script_world, g_script_values);
     scene::as_haze(g_script_world, g_script_values);
     game::properties::publish(g_script_values);
+    // The made-up heroes have no entities to read saves from: none held.
+    game::fake_saves(&game::kNoSaves);
     g_script_world.time = now();
     game::world::publish(g_script_world);
     const scene::Camera c = scene::camera();
@@ -619,6 +622,7 @@ void scripts_off() {
     g_script_steps = false;
     script::net::fake(nullptr);
     game::players::fake(nullptr);
+    game::fake_saves(nullptr);
     game::fake_frame(nullptr, nullptr);
     game::World empty;
     game::world::publish(empty);
@@ -739,6 +743,29 @@ int main(int argc, char** argv) {
             B.click(B.center("Limit headshots", 'g')); B.frames(20); B.shot("heads-gear");
             B.key(VK_ESCAPE); B.frames(10);
         }},
+        // Every kind but heroes behind one row: the gear, and the row saying
+        // what is on once some are.
+        {"aim-targets", [] {
+            go("Combat", "Aim", "General");
+            B.click(B.center("Others", 'g')); B.frames(20); B.shot("aim-targets-gear");
+            B.click(B.center("Deadheads", 't')); B.click(B.center("Ghouls", 't'));
+            B.key(VK_ESCAPE); B.frames(20);
+            if (!aim::deadheads || !aim::ghouls) {
+                ++failures;
+                fprintf(stderr, "  ! Deadheads or Ghouls missing from the Others gear\n");
+            }
+            fits("Aim targets"); B.shot("aim-targets-on");
+            aim::troopers.set(true);
+            aim::orbs.set(true);
+            B.frames(20); fits("Aim targets, all"); B.shot("aim-targets-all");
+            B.click(B.center("Heroes", 'g')); B.frames(20); B.shot("aim-heroes-gear");
+            B.key(VK_ESCAPE); B.frames(10);
+            aim::deadheads.reset();
+            aim::ghouls.reset();
+            aim::troopers.reset();
+            aim::orbs.reset();
+        }},
+        {"screen", [] { go("Visuals", "World"); B.shot("screen"); fits("World, screen effects"); }},
         {"select", [] {
             go("Combat", "Aim", "General");
             const Rect r = B.item("Aim point");
@@ -1706,16 +1733,9 @@ int main(int argc, char** argv) {
             esp::enemies_only.set(false);
             esp::abilities.set(true);
             esp::portrait.set(true);
-            esp::parry_timer.set(true);
             ui::show_menu(false); B.frames(20);
-            const auto timer = B.shot("esp-roster");
-            world.hero[0].parry_end = 0;
-            B.frames(3);
-            if (B.shot("esp-parry-ready") == timer) {
-                ++failures;
-                fprintf(stderr, "  ! clearing a parry left the same view\n");
-            }
-            esp::parry_timer.reset(); esp::portrait.reset();
+            B.shot("esp-roster");
+            esp::portrait.reset();
             esp::abilities.reset(); esp::enemies_only.reset();
             esp_scene(false);
         }},

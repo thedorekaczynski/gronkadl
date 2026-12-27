@@ -21,6 +21,11 @@ bool located();              // the signature resolved
 uintptr_t from_handle(uint32_t handle);
 // The entity's own handle (from its identity), 0 when unreadable.
 uint32_t handle_of(uintptr_t entity);
+// The handle the game's own code writes for the entity (its stat context
+// builder, its damage-info filler): handle_of with the serial one lower
+// while bit 0 of the identity's m_flags is set, as those compute it. 0 when
+// unreadable. Any thread.
+uint32_t ref_handle(uintptr_t entity);
 
 // The C++ class (RTTI, "C_CitadelPlayerPawn") and the entity's registered
 // class name ("citadel_pickup_assigned_gold"); null when unreadable. The

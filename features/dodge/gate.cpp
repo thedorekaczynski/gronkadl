@@ -1,5 +1,6 @@
 #include "features/dodge/gate.h"
 #include "game/states.h"
+#include <cmath>
 
 namespace gk::dodge::gate {
 
@@ -14,9 +15,14 @@ Why check(const Status& s) {
     if (m.has(st::movement_abilities_restricted)) return Why::Restricted;
     if (m.has(st::dash_disabled) || m.has(st::dash_disabled_debuff)) return Why::Disabled;
     if (m.has(st::ground_dashing) || m.has(st::air_dashing)) return Why::Dashing;
-    if (!m.has(st::infinite_stamina) && (s.stamina < 0 || s.stamina < 1.f + (float)s.keep)) return Why::NoStamina;
+    if (!m.has(st::infinite_stamina) && (!std::isfinite(s.stamina) || s.stamina < 1.f + (float)s.keep)) return Why::NoStamina;
     if (!s.on_ground && s.air_dashed && !m.has(st::unlimited_air_dashes)) return Why::AirUsed;
     return Why::Ready;
+}
+
+bool can_chain(const Status& s) {
+    return check(s) == Why::Ready && (s.on_ground || s.states.has(st::unlimited_air_dashes)) &&
+           (s.states.has(st::infinite_stamina) || s.stamina >= 2.f + float(s.keep));
 }
 
 const char* why_name(Why w) {

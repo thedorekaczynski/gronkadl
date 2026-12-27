@@ -31,12 +31,15 @@ struct Dash {
     // both lengths and keeps the lesser room. Active sources bound the
     // loss across upgrade levels. Air dashes aren't cut.
     float cut = 0;
+    // Consider a second dash in the same direction after the first ends.
+    // Only the first press is committed. The next needs a fresh decision.
+    bool twice = false;
 };
 
 // Where you are and how you move, now.
 struct Me {
     V3 feet{};
-    V3 velocity{};                 // flat: heights barely change before it lands
+    V3 velocity{};                 // current velocity, including climb and descent
     float yaw = 0;                 // degrees: where you look, which the keys are relative to
     incoming::Body body;
 };

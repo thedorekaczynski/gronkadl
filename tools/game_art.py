@@ -61,11 +61,15 @@ ICON = 64          # ability and hero icons, square
 ITEM_ICON = 64     # active items' shop icons, square
 CARD_H = 144       # hero cards keep their aspect at this height
 PAD = 2            # around every cell, filled with its edge (no bleeding when filtered)
-ATLAS_W = 1024
-ATLAS_MAX_H = 2048 # the renderer's image pages are 2048 square
+# The renderer's image pages are 2048 square and an image keeps a 1 px gutter
+# on each side (gfx/images.cpp), so neither side may pass 2046. The atlas is
+# the narrowest of these widths whose packing fits that height.
+ATLAS_MAX = 2046
+ATLAS_WIDTHS = (1024, 1280, 1536, 1792, ATLAS_MAX)
 
 LOC_HEROES = "game/citadel/resource/localization/citadel_gc_hero_names/citadel_gc_hero_names_english.txt"
 LOC_ABILITIES = "game/citadel/resource/localization/citadel_heroes/citadel_heroes_english.txt"
+LOC_ITEMS = "game/citadel/resource/localization/citadel_gc_mod_names/citadel_gc_mod_names_english.txt"
 VPK = "game/citadel/pak01_dir.vpk"
 
 
@@ -77,9 +81,17 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def item_files(game: Path) -> list[Path]:
+    """The base shop and any installed event catalogs, in lookup order."""
+    base = game / LOC_ITEMS
+    events = base.parents[1].glob("citadel_*_items/*_english.txt")
+    return [base, *sorted(events)]
+
+
 def inputs_of(game: Path) -> dict:
-    return {name: sha256(game / rel) for name, rel in
-            (("pak01_dir.vpk", VPK), ("hero names", LOC_HEROES), ("ability names", LOC_ABILITIES))}
+    paths = {"pak01_dir.vpk": game / VPK, "hero names": game / LOC_HEROES, "ability names": game / LOC_ABILITIES}
+    paths.update({p.name: p for p in item_files(game)})
+    return {name: sha256(path) for name, path in paths.items()}
 
 
 def table_hash() -> str:
@@ -111,8 +123,16 @@ def image_path(value: str) -> str:
 def tokens(path: Path) -> dict[str, str]:
     """A localization file: "key" "text" pairs, first one wins."""
     out: dict[str, str] = {}
-    for k, v in re.findall(r'^\s*"([^"\n]+)"\s+"([^"\n]*)"', path.read_text(encoding="utf-8-sig"), re.M):
-        out.setdefault(k, v)
+    for k, v in re.findall(r'^\s*"([^"\n]+)"[ \t]+"((?:\\.|[^"\\\n])*)"', path.read_text(encoding="utf-8-sig"), re.M):
+        out.setdefault(k, v.replace(r'\"', '"'))
+    return out
+
+
+def item_tokens(game: Path) -> dict[str, str]:
+    out = {}
+    for path in item_files(game):
+        for key, value in tokens(path).items():
+            out.setdefault(key, value)
     return out
 
 
@@ -250,22 +270,31 @@ def padded(img: Image.Image) -> Image.Image:
     return out
 
 
-def pack(items: list[tuple[str, Image.Image]]):
-    """Shelf packing, tallest first. Returns the atlas and name -> (x, y, w, h)."""
-    order = sorted(items, key=lambda it: (-it[1].height, it[0]))
+def shelves(order: list[tuple[str, Image.Image]], width: int):
+    """Shelf packing at this width: name -> (x, y, w, h), and the height used."""
     cells = {}
     x = y = row = 0
     for name, img in order:
         w, h = img.width + 2 * PAD, img.height + 2 * PAD
-        if x + w > ATLAS_W:
+        if x + w > width:
             x, y, row = 0, y + row, 0
         cells[name] = (x + PAD, y + PAD, img.width, img.height)
         x += w
         row = max(row, h)
-    height = y + row
-    if height > ATLAS_MAX_H:
-        raise SystemExit(f"the atlas is {height} px tall; the renderer's pages are {ATLAS_MAX_H}")
-    atlas = Image.new("RGBA", (ATLAS_W, height))
+    return cells, y + row
+
+
+def pack(items: list[tuple[str, Image.Image]]):
+    """Shelf packing, tallest first, at the narrowest width that fits one image
+    page. Returns the atlas and name -> (x, y, w, h)."""
+    order = sorted(items, key=lambda it: (-it[1].height, it[0]))
+    for width in ATLAS_WIDTHS:
+        cells, height = shelves(order, width)
+        if height <= ATLAS_MAX:
+            break
+    else:
+        raise SystemExit(f"the atlas is {height} px tall at {width} wide; an image page holds {ATLAS_MAX}")
+    atlas = Image.new("RGBA", (width, height))
     for name, img in order:
         cx, cy, _, _ = cells[name]
         atlas.paste(padded(img), (cx - PAD, cy - PAD))
@@ -361,7 +390,7 @@ def actives_of(abilities_text: str, game: Path) -> list[dict]:
     import items as item_data  # here, not at the top: tools/items.py imports this module
     import source2
     data = source2.KV3.parse(abilities_text)
-    names = tokens(game / item_data.LOC_ITEMS)
+    names = item_tokens(game)
     out = []
     for i in item_data.items_of(data, {}, names):
         if not (i["active"] and i["sold"]):

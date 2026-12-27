@@ -56,7 +56,6 @@ void players() {
         ui::toggle(upgrades);
         ui::end_gear();
     }
-    ui::toggle_color(parry_timer, parry_color, ui::Icon::shield_check);
     ui::toggle(status, ui::Icon::shield);
     ui::end_disabled();
     ui::column(-1);

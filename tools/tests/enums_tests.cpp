@@ -52,13 +52,18 @@ GK_TEST(86, "enums: every declared value is the installed client's") {
 GK_TEST(86, "enums: the other declared values are the installed client's") {
     Image img;
     if (!img.load()) { skip("no installed Deadlock found (set GK_CLIENT_DLL)"); return; }
-    const char* seen[16] = {};
-    int prefixes = 0;
+    constexpr int kPrefixes = 32;
+    const char* seen[kPrefixes] = {};
+    int prefixes = 0, unchecked = 0;
     for (const enums::Value* v = enums::Value::first(); v; v = v->next()) {
         if (!strcmp(v->prefix(), states::kPrefix)) continue;
         bool done = false;
         for (int i = 0; i < prefixes; ++i) done |= !strcmp(seen[i], v->prefix());
-        if (done || prefixes == 16) continue;
+        if (done) continue;
+        if (prefixes == kPrefixes) {
+            ++unchecked;
+            continue;
+        }
         seen[prefixes++] = v->prefix();
         const enums::Table t = enums::read(img.m, v->prefix());
         check(t.ok, "its records are found", "%s: %s", v->prefix(), t.why);
@@ -77,6 +82,7 @@ GK_TEST(86, "enums: the other declared values are the installed client's") {
         check(wrong == 0, "every declared value matches", "%s: %d declared, %d wrong", v->prefix(), declared, wrong);
     }
     check(prefixes > 0, "there are some to check", "%d prefixes", prefixes);
+    check(unchecked == 0, "and every prefix is checked", "%d values past the first %d prefixes", unchecked, kPrefixes);
 }
 
 GK_TEST(86, "enums: a broken record is missing, not misread") {

@@ -97,6 +97,49 @@ static bool active(uintptr_t entity, Visit visit) {
     return true;
 }
 
+void Spirit::apply(const items::SpiritRule& rule) {
+    using E = items::SpiritEffect;
+    switch (rule.effect) {
+        case E::Immune: immune = true; break;
+        case E::Resist: resist_changed = true; break;
+    }
+}
+
+bool spirit(uintptr_t entity, Spirit& out) {
+    Spirit s;
+    const auto rules = items::spirit_rules();
+    if (!active(entity, [&](uintptr_t p, uint32_t token) {
+        for (const auto& rule : rules)
+            if (rule.item == token && mem::rtti_is(p, rule.modifier)) s.apply(rule);
+        return true;
+    })) return false;
+    out = s;
+    return true;
+}
+
+int cast_bonuses(uintptr_t entity, uint32_t ability, int& bound) {
+    namespace m = f::modifier;
+    bound = 0;
+    int count = 0, n = 0;
+    uintptr_t data = 0, mods[512];
+    if (!m::cast_bonus_ability.usable() || !list(entity, count, data) ||
+        (count && !mem::read(data, mods, count * sizeof(uintptr_t))))
+        return -1;
+    // Every modifier, whatever its subclass or flags: none is passed over
+    // unread.
+    for (int i = 0; i < count; ++i) {
+        const uintptr_t p = mods[i];
+        if (!p) continue;
+        if (p < 0x10000) return -1;
+        if (!mem::rtti_is(p, "CModifier_Upgrade_ArcaneSurge_AbilityWatcher")) continue;
+        uint32_t buffed = 0;
+        if (!mem::read(p + m::cast_bonus_ability, &buffed, sizeof buffed)) return -1;
+        ++n;
+        if (buffed == ability) ++bound;
+    }
+    return n;
+}
+
 float ground_dash_cut(uintptr_t entity, uint32_t pawn) {
     float cut = 0;
     int sources = 0;
@@ -146,6 +189,72 @@ int timed_effects(uintptr_t entity, TimedEffect* out, int cap) {
         return true;
     });
     return ok ? n : -1;
+}
+
+int checkout(uintptr_t entity, uint32_t token, Checkout& out) {
+    namespace m = f::modifier;
+    out = {};
+    if (!token || !m::serial.usable() || !m::applied.usable() || !m::duration.usable() || !m::ability.usable())
+        return -1;
+    struct Seen {
+        uintptr_t p;
+        uint32_t ability;
+        float applied;
+        bool victim;
+    } seen[16];
+    int n = 0;
+    bool full = true;
+    const bool ok = active(entity, [&](uintptr_t p, uint32_t t) {
+        if (t != token) return true;
+        // Exact classes: the victim's own class may derive from the plain one.
+        const char* name = mem::rtti_name(p);
+        if (!name) return false;
+        const bool victim = !std::strcmp(name, "CCitadel_Modifier_Doorman_Hotel_Victim");
+        if (!victim && std::strcmp(name, "CCitadel_Modifier_Base") != 0) return true;
+        Seen s{p, 0, 0, victim};
+        if (!mem::read(p + m::ability, &s.ability, sizeof s.ability) ||
+            !mem::read(p + m::applied, &s.applied, sizeof s.applied) || !std::isfinite(s.applied)) return false;
+        if (n == 16) full = false;
+        else seen[n++] = s;
+        return true;
+    });
+    if (!ok || !full) return -1;
+    int found = 0;
+    for (int i = 0; i < n; ++i) {
+        if (!seen[i].victim) continue;
+        for (int k = 0; k < n; ++k) {
+            const Seen& s = seen[k];
+            // Applied in the same server tick, by the same ability.
+            if (s.victim || s.ability != seen[i].ability || std::fabs(s.applied - seen[i].applied) > 1e-3f) continue;
+            Checkout c{0, s.ability, s.applied, 0};
+            if (found++ || !mem::read(s.p + m::serial, &c.serial, sizeof c.serial) ||
+                !mem::read(s.p + m::duration, &c.duration, sizeof c.duration) || !std::isfinite(c.duration)) {
+                out = {};
+                return -1;
+            }
+            out = c;
+        }
+    }
+    return found;
+}
+
+int has(uintptr_t entity, const char* cls) {
+    int count = 0;
+    uintptr_t data = 0, mods[512];
+    if (!cls || !f::modifier::disabled.usable() || !list(entity, count, data) ||
+        (count && !mem::read(data, mods, count * sizeof(uintptr_t))))
+        return -1;
+    for (int i = 0; i < count; ++i) {
+        const uintptr_t p = mods[i];
+        if (!p) continue;
+        if (p < 0x10000) return -1;
+        const char* name = mem::rtti_name(p);
+        if (!name || std::strcmp(name, cls) != 0) continue;
+        uint8_t disabled = 0;
+        if (!mem::read(p + f::modifier::disabled, &disabled, sizeof disabled)) return -1;
+        if (!disabled) return 1;
+    }
+    return 0;
 }
 
 bool barrier(uintptr_t entity, float& out) {

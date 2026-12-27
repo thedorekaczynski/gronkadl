@@ -49,9 +49,9 @@ Upgrades: T1: Damage 30, HealAmount 30; T2: PauseStaminaRegen 1, AbilityCooldown
 | m_mapWeaponInfos.primary.m_flBulletRadiusVsWorld | 1.5 |
 
 Modifiers:
-- `modifier_icegrenade_debuff` (m_IceGrenadeSlowModifier)
-- `modifier_base_aura` (m_EnemyAuraModifier)
-- `modifier_citadel_ice_grenade_chill` (m_EnemyAuraModifier.m_modifierProvidedByAura)
+- `modifier_icegrenade_debuff` (m_IceGrenadeSlowModifier): MODIFIER_STATE_COLD
+- `modifier_base_aura` (m_EnemyAuraModifier): MODIFIER_STATE_COLD
+- `modifier_citadel_ice_grenade_chill` (m_EnemyAuraModifier.m_modifierProvidedByAura): MODIFIER_STATE_COLD
 - `modifier_base_aura` (m_FriendlyAuraModifier)
 - `modifier_citadel_basic_health_regen` (m_FriendlyAuraModifier.m_modifierProvidedByAura)
 
@@ -182,7 +182,7 @@ Upgrades: T1: MaxSlowPercent 20, MaxFireRateSlowPercent 25; T2: DPS 20, DPS scal
 
 Modifiers:
 - `modifier_base` (m_IceBeamModifier)
-- `modifier_icebeam_stacking_slow` (m_BuildupModifier): MODIFIER_STATE_SLOWED
+- `modifier_icebeam_stacking_slow` (m_BuildupModifier): MODIFIER_STATE_COLD, MODIFIER_STATE_SLOWED
 
 <!-- study:ability_icebeam -->
 _Not studied yet._
@@ -234,13 +234,13 @@ Upgrades: T1: AbilityCooldown -30; T2: AbilityDuration 1.5, FireRateSlow 20; T3:
 | m_mapWeaponInfos.primary.m_flBulletSpeed | 10000.0 (254.0 m/s) |
 
 Modifiers:
-- `modifier_ice_dome` (m_IceDomeModifier): MODIFIER_STATE_COMMAND_RESTRICTED, MODIFIER_STATE_SINCLAIR_TAX_ULT_ACTIVE, MODIFIER_STATE_SLOWED
+- `modifier_ice_dome` (m_IceDomeModifier): MODIFIER_STATE_COLD, MODIFIER_STATE_COMMAND_RESTRICTED, MODIFIER_STATE_SINCLAIR_TAX_ULT_ACTIVE, MODIFIER_STATE_SLOWED
 - `modifier_base_aura` (m_IceDomeModifier.m_FriendlyAuraModifier)
 - `modifier_ice_dome_friendly` (m_IceDomeModifier.m_FriendlyAuraModifier.m_modifierProvidedByAura)
-- `modifier_base_aura` (m_IceDomeModifier.m_EnemyAuraModifier): MODIFIER_STATE_SLOWED
-- `modifier_icedome_auramodifier_base` (m_IceDomeModifier.m_EnemyAuraModifier.m_modifierProvidedByAura): MODIFIER_STATE_SLOWED
-- `modifier_base_aura` (m_IceDomeModifier.m_EnemyFreezeAuraModifier): MODIFIER_STATE_COMMAND_RESTRICTED
-- `modifier_base` (m_IceDomeModifier.m_EnemyFreezeAuraModifier.m_modifierProvidedByAura): MODIFIER_STATE_COMMAND_RESTRICTED
+- `modifier_base_aura` (m_IceDomeModifier.m_EnemyAuraModifier): MODIFIER_STATE_COLD, MODIFIER_STATE_SLOWED
+- `modifier_icedome_auramodifier_base` (m_IceDomeModifier.m_EnemyAuraModifier.m_modifierProvidedByAura): MODIFIER_STATE_COLD, MODIFIER_STATE_SLOWED
+- `modifier_base_aura` (m_IceDomeModifier.m_EnemyFreezeAuraModifier): MODIFIER_STATE_COLD, MODIFIER_STATE_COMMAND_RESTRICTED
+- `modifier_base` (m_IceDomeModifier.m_EnemyFreezeAuraModifier.m_modifierProvidedByAura): MODIFIER_STATE_COLD, MODIFIER_STATE_COMMAND_RESTRICTED
 
 <!-- study:ability_ice_dome -->
 _Not studied yet._

@@ -145,6 +145,7 @@ void worker() {
         config::autosave_tick();
         if (!command_installed()) command_install();   // once client.dll is in; tries once
         if (!minimap_installed()) minimap_install();   // the same, after the schema
+        if (!screen_fx_tried()) screen_fx_install();   // the same
         if (!netmsg_installed()) netmsg_install();     // once game/netmsg has looked
         if (!outline_installed()) outline_install();   // once client.dll is up
         scene_install();

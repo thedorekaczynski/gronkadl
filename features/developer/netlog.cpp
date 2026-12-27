@@ -359,17 +359,8 @@ void states(const game::World& w) {
 
 // ---- hits on you ----
 
-game::hits::Numbers g_numbers{};
-bool g_looked = false;
-
-void message(const game::netmsg::Message& m) {
-    if (!netlog || m.known != game::netmsg::Known::Damage) return;
-    if (!g_looked) {
-        g_looked = true;
-        g_numbers = game::hits::numbers(game::netmsg::proto("citadel_usermessages.proto"));
-    }
-    game::hits::Hit h;
-    if (!g_numbers.ok() || !game::hits::decode(m.data, m.size, g_numbers, h)) return;
+void message(const game::hits::Hit& h) {
+    if (!netlog) return;
     const game::World& w = game::world::for_command();
     if (!w.local.valid || h.victim != game::hits::index_of(w.local.pawn)) return;
     const char* attacker = "?";
@@ -381,7 +372,7 @@ void message(const game::netmsg::Message& m) {
             "health %d", w.clock, attacker, h.attacker, k ? k->name : t ? t->id : "no ability", h.ability_id, h.type,
             h.damage, h.pre, h.absorbed, h.health_new);
 }
-GK_SUBSCRIBE(game::netmsg::on_message, message, 0);
+GK_SUBSCRIBE(game::hits::on_hit, message, 0);
 
 void interest(const ev::Tick&) {
     if (netlog) game::roster::want(game::roster::Kind::Projectile);

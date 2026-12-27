@@ -70,6 +70,7 @@ struct Swing {
 Danger assess(const Swing& s, const Body& me);
 
 // One punch, given our path. Pure.
+bool punch_overlap(const game::melee::Punch& p, V3 feet, const Body& me, Impact& impact);
 Danger assess(const game::melee::Punch& p, const Track& target, const Body& me);
 
 // Our hull, from the pawn's collision bounds; a standing hero's size when

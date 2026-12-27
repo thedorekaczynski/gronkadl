@@ -21,8 +21,13 @@ inline cfg::Choice mode{"aim.mode", "Mode", PSilent, {"pSilent", "Observe"},
 
 // ---- targets ----
 inline cfg::Bool heroes{"aim.targets.heroes", "Heroes", true};
-inline cfg::Bool troopers{"aim.targets.troopers", "Troopers", false};
-inline cfg::Bool orbs{"aim.targets.orbs", "Soul orbs", false, "Ranked after heroes and troopers."};
+inline cfg::Bool troopers{"aim.targets.troopers", "Troopers", false,
+                          "Ranked after heroes and Graves' summons, whatever the priority."};
+inline cfg::Bool orbs{"aim.targets.orbs", "Soul orbs", false, "Ranked after everything else."};
+inline cfg::Bool deadheads{"aim.targets.deadheads", "Deadheads", false,
+                           "The skulls Graves' Jar of Dead sends after you. Ranked after heroes."};
+inline cfg::Bool ghouls{"aim.targets.ghouls", "Ghouls", false,
+                        "The zombies Graves raises with Borrowed Decree and Grasping Hands. Ranked after heroes."};
 inline cfg::Bool enemies_only{"aim.enemies_only", "Enemies only", true};
 inline cfg::Bool skip_invisible{"aim.skip_invisible", "Skip invisible heroes", true,
                                 "Leaves out a hero hidden from you (Shadow Weave, Smoke Bomb, an invisibility item) "

@@ -71,13 +71,15 @@ struct Hero {
     // Its four signature slots: what sits there and the cooldown, re-read ten
     // times a second (game/abilities). Cooldowns are in World::clock's time.
     abilities::Slot slot[4]{};
-    float parry_end = 0;   // game time, zero if ready or unknown
     // Every shop item it holds (game/items), by the token of its name (the
     // items table's id), read with the slots: the client's entity for each,
-    // else the match server's. -1 when unread.
+    // else the match server's, and the player data's list. -1 when unread.
+    // `items_listed`: the player data's list was read, so an item missing
+    // here isn't held, in any match.
     static constexpr int kMaxItems = 16;
     uint32_t item[kMaxItems]{};
     int8_t items = -1;
+    bool items_listed = false;
     int segments = 0;                  // the stick figure, world space; 0 when the rig didn't check out
     Segment segment[kMaxSegments]{};
 };
@@ -86,8 +88,13 @@ struct Hero {
 // (roster::want): the scripts' game.world.
 // game/roster's kinds: Orb is the air orb, GroundOrb the ground orb, Owl
 // Grey Talon's Guided Owl in flight, Projectile any other ability's entity
-// projectile in flight (read while something asks: roster::want).
-enum class UnitKind : uint8_t { Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile, SoulDrop, MidBoss };
+// projectile in flight (read while something asks: roster::want). Deadhead
+// and Ghoul are Graves' skulls and zombies; like troopers, they are dropped
+// when dormant or dead. A Deadhead's box is empty when its collision box
+// doesn't read (its point is its origin).
+enum class UnitKind : uint8_t {
+    Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile, SoulDrop, MidBoss, Deadhead, Ghoul
+};
 
 struct Unit {
     uint32_t handle = 0;
@@ -158,10 +165,6 @@ inline bool available_soul_drop(const Unit& u) {
 
 inline bool own_ground_orb(const Unit& u, const LocalPlayer& local) {
     return u.kind == UnitKind::GroundOrb && local.valid && local.team > 0 && local.team == u.team;
-}
-
-inline float parry_remaining(const Hero& h, float clock) {
-    return h.alive && !h.dormant && clock > 0 && h.parry_end > clock && std::isfinite(h.parry_end) ? h.parry_end - clock : 0;
 }
 
 struct World {

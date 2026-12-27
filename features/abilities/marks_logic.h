@@ -56,11 +56,11 @@ float charge(const Snipe& s, float scope_start, float clock);
 // Damage = Damage, plus LowHealthEnemyDamageBonus while health x 100 / max
 // health < LowHealthEnemyThresholdPct (strict).
 float snipe_damage(float damage, float low_bonus, float low_pct, int health, int max_health, float margin = 0);
-// The server's other damage terms, as factors: `before` multiplies the hit
-// before the barrier (the caster's ALL_DAMAGE_MULTIPLIER, the target's
-// damage taken increase and ability damage reduction), `after` what is left
-// past the barrier (the target's ALL_DAMAGE_TAKEN_REDUCTION). 1 when there
-// are none; the client reads none of them yet.
+// The server's other damage terms, as factors (game/damage.h's steps 0 and
+// 4): `before` multiplies the hit before the barrier (the caster's
+// ALL_DAMAGE_MULTIPLIER for the ability's hit on that target, as the game
+// sums it), `after` what is left past the barrier (2 - the target's
+// ALL_DAMAGE_TAKEN_REDUCTION sum). Both read by game/modifier_values.
 struct Terms {
     float before = 1, after = 1;
 };
@@ -86,7 +86,7 @@ struct LethalWindow {
 };
 
 // Whole percent shown by the mark and required for an automatic body shot.
-float kill_charge(const Snipe& s, float outgoing, float resist, float barrier, int health, float margin);
+float kill_charge(const Snipe& s, float outgoing, float resist, float barrier, int health, float margin, Terms terms = {});
 inline bool scope_ready(const Snipe& s, float start, float clock, double age) {
     return start > 0 && clock >= start + s.min_scope && age <= .1;
 }

@@ -88,7 +88,7 @@ struct Numbers {
     uint32_t index, create, destroy, involving, release, ent, transform, fallback, named;
     uint32_t c_name, c_attach, c_entity, c_modifiers, c_team;   // CreateParticle
     uint32_t e_point, e_entity, e_attach, e_attachment;         // UpdateParticleEnt
-    uint32_t t_point, t_position;                               // UpdateParticleTransform
+    uint32_t t_point, t_position, t_orientation;                // UpdateParticleTransform
     uint32_t f_point, f_position;                               // UpdateParticleFallback
     uint32_t i_entity;                                          // DestroyParticleInvolving
     uint32_t d_now;                                             // DestroyParticle.destroy_immediately
@@ -113,6 +113,7 @@ struct Update {
     int attachment = 0;    // Entity: the model attachment
     V3 position{};         // Position
     bool now = false;      // Destroy, Named: destroy_immediately
+    V3 forward{};          // transform's rotated X axis, zero if not sent
 };
 // One message. False for a malformed one or one with no slot; a
 // sub-message this doesn't read is Kind::Other.
@@ -126,6 +127,7 @@ struct Point {
     int entity = -1;       // attached to this entity, or -1
     bool positioned = false;
     V3 position{};         // set to this position (the last one sent)
+    V3 forward{};
 };
 
 struct Particle {
@@ -144,6 +146,8 @@ struct Particle {
     // The rows naming it, null when the game's data doesn't.
     const Named* first = nullptr;
     int named = 0;
+    // Match the data field even if an update renames its particle asset.
+    bool has_field(const char* ability, const char* field) const;
     // The entity a control point is attached to; -1 when none is.
     int point_entity(int cp) const;
     // Whether `entity` is the particle's, its owner's or a control point's.
@@ -162,6 +166,8 @@ inline Event<const Particle&> on_point{"particle control point"};
 // Kept as they arrive: the last 512 created. Any thread: those created in
 // the last `within` seconds before `now`, newest first.
 int recent(Particle* out, int max, double now, double within);
+// Only the named ability, including released effects still playing out.
+int for_ability(uint32_t token, Particle* out, int max, double now, double within);
 void clear();
 
 // One decoded message applied to the list, at `now`: a create adds one (and

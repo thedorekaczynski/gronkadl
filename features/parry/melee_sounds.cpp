@@ -9,10 +9,11 @@
 //     m_strMeleeDashSound) when the heavy lunge starts.
 // Each one from a hero within kRange writes a "[melee]" line: the hero, how
 // far, how far its view is turned from you, and for a lunge, how long after
-// its hold sound, and "Player.Melee.Parry.Shared" says a parry blocked one.
+// its hold sound. "Player.Melee.Parry.Shared" is the parry's cast sound
+// (citadel_ability_melee_parry's m_strCastSound): a parry started, blocked
+// or not; a block plays "Player.Melee.Parry.Success.Shared".
 // Enemies' charges and lunges are kept (heard.h) for auto parry. Damage
-// reports on you come with their own lines (Developer / Combat / Network
-// log), so they can be lined up.
+// reports on you have their own [melee] lines in parry.cpp.
 #include "features/parry/heard.h"
 #include "core/clock.h"
 #include "core/log.h"
@@ -117,6 +118,13 @@ void on_sound(const game::sounds::Sound& s) {
 GK_SUBSCRIBE(game::sounds::on_sound, on_sound, 0);
 
 } // namespace
+
+bool finish_swing(uint32_t handle, double time) {
+    AcquireSRWLockExclusive(&g_lock);
+    const bool matched = g_heard.landed(handle, time);
+    ReleaseSRWLockExclusive(&g_lock);
+    return matched;
+}
 
 int heard(Heard* out, int max, double within) {
     const double t = now();

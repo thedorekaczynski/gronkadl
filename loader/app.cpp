@@ -233,6 +233,25 @@ void App::carry_out(Request r) {
 
 std::wstring App::copy_for(const BuildItem& b, std::string& why) { return live_copy(b.path, why); }
 
+// A copy and its .pdb take about 130 MB, so only the newest few stay next to
+// `current`. A copy still in the game is locked: it stays, and so does its .pdb.
+static void prune_copies(const std::wstring& dir, const std::wstring& current) {
+    constexpr size_t kOlderCopies = 4;
+    std::vector<std::pair<int64_t, std::wstring>> older;   // when it was built, its path without the extension
+    WIN32_FIND_DATAW fd{};
+    HANDLE h = FindFirstFileW((dir + L"\\gronkadl*.dll").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        const std::wstring path = dir + L"\\" + fd.cFileName;
+        if (sys::lower(path) != sys::lower(current))
+            older.emplace_back(sys::file_mtime(path), path.substr(0, path.size() - 4));
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    std::sort(older.rbegin(), older.rend());
+    for (size_t i = kOlderCopies; i < older.size(); ++i)
+        if (DeleteFileW((older[i].second + L".dll").c_str())) DeleteFileW((older[i].second + L".pdb").c_str());
+}
+
 // The game loads a copy, named by its hash, so the build's own file is never
 // locked and the copy says which build is in the game.
 std::wstring live_copy(const std::wstring& dll, std::string& why) {
@@ -252,6 +271,7 @@ std::wstring live_copy(const std::wstring& dll, std::string& why) {
         const std::wstring pdb = dll.substr(0, dll.size() - 4) + L".pdb";
         if (sys::exists(pdb)) CopyFileW(pdb.c_str(), (copy.substr(0, copy.size() - 4) + L".pdb").c_str(), FALSE);
     }
+    prune_copies(dir, copy);
     return copy;
 }
 

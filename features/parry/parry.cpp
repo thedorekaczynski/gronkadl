@@ -6,7 +6,8 @@
 // own). With the match's server in this process (a match the game hosts:
 // the sandbox, a map loaded from the console) every enemy's melee is read
 // from it. In a match hosted elsewhere, a heavy melee is known by its
-// sounds instead (heard.h): the charge, then the lunge 0.35 s later, and
+// sounds instead (heard.h), and Puddle Punch by its portal particles.
+// The charge and then the lunge 0.35 s later warn of the heavy, and
 // the parry leads predicted contact. A light melee makes no sound
 // before it hits, so it isn't parried there.
 // Our own parry is read from the client, in the server's time. One press
@@ -24,9 +25,11 @@
 #include "game/abilities.h"
 #include "game/entities.h"
 #include "game/fields.h"
+#include "game/hits.h"
 #include "game/items.h"
 #include "game/modifiers.h"
 #include "game/orders.h"
+#include "game/particles.h"
 #include "game/properties.h"
 #include "game/roster.h"
 #include "game/states.h"
@@ -40,6 +43,7 @@
 #include "platform/events.h"
 #include "platform/probe.h"
 #include <cmath>
+#include <mutex>
 
 namespace gk::parry {
 namespace {
@@ -72,10 +76,95 @@ void say(const char* fmt, auto... args) {
 }
 
 Probe spell_status{"Parry", "Counterspell"};
-Knockdown g_answered;
+Pending g_answered;      // the last Knockdown pressed for: one press each
+Pending g_checked_out;   // the last Hotel Guest checkout pressed for
+Pending g_slam;
+
+// Keep the last actionable observation per attacker, even after its
+// prediction expires. The damage callback can run between commands.
+struct Observation {
+    uint32_t pawn = 0, attacker = 0;
+    bool punch = false;
+    double at = 0;
+    char reason[96]{};
+};
+Observation g_recent[32]{};
+std::mutex g_observations;
+game::enums::Value melee_damage{"ECitadelDamageType::", "CITADEL_DAMAGETYPE_MELEE", 3};
+
+void record(uint32_t pawn, uint32_t attacker, bool punch, const char* reason) {
+    std::lock_guard lock(g_observations);
+    auto* slot = g_recent;
+    for (auto& o : g_recent) {
+        if (o.attacker == attacker && o.punch == punch) { slot = &o; break; }
+        if (o.at < slot->at) slot = &o;
+    }
+    const double t = now();
+    if (slot->attacker == attacker && slot->pawn == pawn && slot->punch == punch && t - slot->at < .6 &&
+        !strcmp(slot->reason, "pressed")) return;
+    *slot = {pawn, attacker, punch, t};
+    snprintf(slot->reason, sizeof slot->reason, "%s", reason);
+}
+
+// Several abilities (Grapple Arm among them) also deal melee type damage.
+// Only the hero's ordinary melee closes its sound cue: the
+// CCitadel_Ability_HoldMelee it holds, by its designer name. Without that
+// entity, the names the game's VData gives every hero's melee.
+bool own_melee(const game::Hero& h, uint32_t ability_id) {
+    if (const uintptr_t pawn = game::ents::from_handle(h.handle)) {
+        game::abilities::Held held[game::abilities::kMax];
+        const int n = game::abilities::list(pawn, held, game::abilities::kMax);
+        for (int i = 0; i < n; ++i)
+            if (!strcmp(held[i].cls, "CCitadel_Ability_HoldMelee") && held[i].name[0])
+                return game::properties::ability_id(held[i].name) == ability_id;
+    }
+    const auto* hero = game::kit::hero_named(h.name);
+    if (!hero) return false;
+    char id[96];
+    snprintf(id, sizeof id, "citadel_ability_melee_%s", hero->code);
+    return ability_id == game::properties::ability_id(id) ||
+           ability_id == game::properties::ability_id(id + sizeof("citadel_") - 1) ||
+           ability_id == game::properties::ability_id("citadel_hold_melee");
+}
+
+void landed(const game::hits::Hit& hit) {
+    if (!melee_damage.usable() || hit.type != melee_damage) return;
+    const auto& w = game::world::for_command();
+    if (!w.local.valid || !w.local.pawn || hit.victim != game::hits::index_of(w.local.pawn)) return;
+    const game::Hero* h = nullptr;
+    for (int i = 0; i < w.heroes; ++i)
+        if (game::hits::index_of(w.hero[i].handle) == hit.attacker) h = &w.hero[i];
+    const auto* ability = hit.ability_id ? game::threats::by_token(hit.ability_id) : nullptr;
+    const auto* kit = ability ? game::kit::ability(ability->id) : nullptr;
+    const bool punch = ability && !strcmp(ability->id, "viscous_telepunch");
+    bool retired = false;
+    if (h && h->enemy && !kit && hit.ability_id && (hit.damage > 0 || hit.absorbed > 0) &&
+        own_melee(*h, hit.ability_id))
+        retired = finish_swing(h->handle, hit.time);
+    Observation last{};
+    if (h && (punch || !kit)) {
+        std::lock_guard lock(g_observations);
+        for (const auto& o : g_recent)
+            if (o.pawn == w.local.pawn && o.attacker == h->handle && o.punch == punch &&
+                hit.time >= o.at && hit.time - o.at < .7) last = o;
+    }
+    const float separation = h && !h->dormant ? distance(h->origin, w.local.origin) / 39.37f : -1.f;
+    GK_INFO("[melee] on you at clock %.4f by %s, %s (%08x), damage %d, absorbed %.1f, health %d, "
+            "snapshot distance %.1f m, last parry observation: %s, age %.0f ms%s",
+            w.clock, h ? h->name : "unknown", kit ? kit->name : "melee", hit.ability_id, hit.damage,
+            hit.absorbed, hit.health_new, separation, last.at ? last.reason : "none",
+            last.at ? (hit.time - last.at) * 1000 : -1., retired ? ", swing closed" : "");
+}
+GK_SUBSCRIBE(game::hits::on_hit, landed, 0);
 
 void reset_spell(const char*) {
     g_answered = {};
+    g_checked_out = {};
+    g_slam = {};
+    {
+        std::lock_guard lock(g_observations);
+        for (auto& o : g_recent) o = {};
+    }
     g_pressed_at = -1;
     g_gate = {};
     g_manual_until = 0;
@@ -220,24 +309,42 @@ void counterspell(game::Command& c) {
     game::modifiers::DelayedStun timers[16];
     const int n = game::modifiers::delayed_stuns(me.entity, timers, 16);
     const auto anvil = knockdown(me.pawn, timers, n, clock, tick);
+    // Hotel Guest's checkout: its timer on us, read from our own modifiers,
+    // so it works whoever hosts the match.
+    static const auto* hotel_guest = game::threats::by_id("ability_doorman_hotel");
+    game::modifiers::Checkout stay;
+    const int in_hotel = hotel_guest ? game::modifiers::checkout(me.entity, hotel_guest->token, stay) : -1;
+    const auto hotel = in_hotel > 0 ? checkout(me.pawn, stay, clock, tick) : Pending{};
+    static const auto* lash = game::threats::by_id("citadel_ability_lash_ultimate");
+    const double sample = now();
+    game::particles::Particle ropes[32];
+    const int nr = lash ? game::particles::for_ability(lash->token, ropes, 32, sample, lash->lock + tick) : 0;
+    const float lead = hosted ? 0.f : std::fmax(net.lead_s(), net.round_trip());
+    const auto rope = slam(ropes, nr, w, sample, lead, tick, duration.v);
     const auto scan = dodge::dangers(c, w);
     const combat::threats::Danger* d = nullptr;
     // Ordered by deadline. A hit already answered by a dash or guard
     // must not hide the next actionable one.
-    for (int i = 0; i < scan.n; ++i) {
+    for (int i = 0; i < scan.n && !d; ++i) {
         const auto& x = scan.d[i];
-        if (!hosted && (!x.threat || !x.threat->timed())) continue;
         if (spell_pick(&x, 1, tick, duration.v) < 0 || dodge::ledger().taken(x, dodge::kBySpell, now())) continue;
         d = &x;
-        break;
     }
-    const bool use_anvil = anvil.due(tick, duration.v, g_answered) && (!d || anvil.left <= d->earliest);
-    if (!use_anvil && !d) {
+    // A timer's hit, whichever ends first, unless a spell lands sooner.
+    const bool anvil_due = anvil.due(tick, duration.v, g_answered);
+    const bool hotel_due = hotel.due(tick, duration.v, g_checked_out);
+    const Pending* timer = anvil_due && (!hotel_due || anvil.left <= hotel.left) ? &anvil
+                         : hotel_due ? &hotel : nullptr;
+    if (rope.due(tick, duration.v, g_slam) && (!timer || rope.left < timer->left)) timer = &rope;
+    if (timer && d && d->earliest < timer->left) timer = nullptr;
+    if (!timer && !d) {
         if (n < 0) return spell_status.set("modifier list unavailable");
         if (anvil.serial) return spell_status.set("Knockdown in %.2f s", anvil.left);
+        if (hotel.serial) return spell_status.set("Hotel Guest checkout in %.2f s", hotel.left);
+        if (in_hotel < 0) return spell_status.set("Hotel Guest timer unreadable");
         return spell_status.set(own.cooldown_end > clock ? "parry cooling down" : "equipped, watching");
     }
-    const float latest = use_anvil ? anvil.left : d->latest;
+    const float latest = timer ? timer->left : d->latest;
     const auto state = spell_state(e != 0, cooldown, disabled, protected_now,
                                    game::orders::check(own.entity) == game::orders::kSuccess,
                                    clock, own.start, own.cooldown_end, duration.v, latest, tick);
@@ -251,20 +358,33 @@ void counterspell(game::Command& c) {
     if (!c.press_key((uint64_t)held_key.wide())) return spell_status.set("press failed");
     g_gate.pressed(t, 0, std::fmax(own.active, duration.v),
                    std::fmax(kRetry, (hosted ? 0.f : net.round_trip()) + 4 * tick));
-    sent(me.pawn, own.start, hosted ? clock : -1, use_anvil ? anvil.left : d->earliest);
+    sent(me.pawn, own.start, hosted ? clock : -1, timer ? timer->left : d->earliest);
     c.defended = true;
-    if (use_anvil) {
+    if (timer == &anvil) {
         g_answered = anvil;
         GK_INFO("[parry] Counterspell pressed for Knockdown, %.3f s left, %.3f s window", anvil.left, duration.v);
         spell_status.set("pressed for Knockdown in %.2f s", anvil.left);
+    } else if (timer == &rope) {
+        g_slam = rope;
+        GK_INFO("[parry] Counterspell pressed for Lash's Death Slam, earliest lock in %.3f s, %.3f s window",
+                rope.left, duration.v);
+        spell_status.set("pressed for Death Slam, earliest lock in %.2f s", rope.left);
+    } else if (timer) {
+        g_checked_out = hotel;
+        GK_INFO("[parry] Counterspell pressed for Hotel Guest's checkout: %.3f s left of %.2f s, %.3f s window",
+                hotel.left, stay.duration, duration.v);
+        spell_status.set("pressed for Hotel Guest checkout in %.2f s", hotel.left);
     } else {
-        dodge::ledger().answer(*d, dodge::kBySpell, now());
-        spell_status.set("pressed for %s in %.2f s", d->kit ? d->kit->name : d->threat->id, d->earliest);
+        dodge::ledger().answer(*d, dodge::kBySpell, t);
+        const char* name = d->kit ? d->kit->name : d->threat->id;
+        GK_INFO("[parry] Counterspell pressed for %s, %.3f s left, %.3f s window, %s", name, d->earliest,
+                duration.v, d->inferred ? "tracked heading" : d->line ? "in flight" : "target or timer");
+        spell_status.set("pressed for %s in %.2f s", name, d->earliest);
     }
 }
 GK_SUBSCRIBE(game::on_command, counterspell, ev::order::combat + 3);
 
-// A match hosted elsewhere: heavy melees by their sounds.
+// A match hosted elsewhere: heavy sounds and paired portal particles.
 void heard_path(game::Command& c, const game::World& w) {
     const game::net::Clock clk = game::net::clock();
     if (!clk.known || clk.tick != c.tick) return say("waiting for the command clock");
@@ -275,7 +395,9 @@ void heard_path(game::Command& c, const game::World& w) {
     if (pause.paused || !pause.known) return say("the match's pause time can't be read");
     const float now_s = w.clock - pause.total_ticks * tick;
     if (!(tick > 0) || !(now_s > 0)) return say("the clock doesn't read yet");
-    const float rtt = clk.round_trip();
+    // A predicted acknowledgement can be only one command behind while
+    // commands are still running several ticks ahead of enemy snapshots.
+    const float rtt = std::fmax(clk.lead_s(), clk.round_trip());
     const float delay_max = game::convars::get_or("citadel_melee_hit_delay_max_time", .16f);
     game::melee::Parry mine;
     Own own;
@@ -299,7 +421,11 @@ void heard_path(game::Command& c, const game::World& w) {
             if (w.hero[k].handle == sound.handle) h = &w.hero[k];
         if (!h || !h->enemy || !h->alive || h->dormant || !(h->maxs.z > h->mins.z)) continue;
         V3 angles;
-        if (!view_angles(h->handle, angles)) continue;
+        if (!view_angles(h->handle, angles)) {
+            if (sound.lunge > 0 && t - sound.lunge < kLunge)
+                record(w.local.pawn, h->handle, false, "view angles unavailable");
+            continue;
+        }
         lunge::Attacker at;
         at.feet = h->origin;
         at.center = (h->mins + h->maxs) * .5f;
@@ -310,50 +436,78 @@ void heard_path(game::Command& c, const game::World& w) {
         at.air = !h->ground;
         const lunge::Target me{w.local.origin, w.local.velocity, body};
         const auto hit = lunge::from_sound(sound, at, me, t, rtt, delay_max, tick);
-        if (!hit.coming() || (best.coming() && best.earliest <= hit.earliest)) continue;
-        if (!inc::clear_path(h->handle, h->origin + at.center, hit.impact)) continue;
+        if (!hit.coming()) {
+            if (sound.lunge > 0 && t - sound.lunge < kLunge - rtt)
+                record(w.local.pawn, h->handle, false, "no predicted contact before deadline");
+            continue;
+        }
+        if (best.coming() && best.earliest <= hit.earliest) {
+            record(w.local.pawn, h->handle, false, "another attack predicted first");
+            continue;
+        }
+        if (!inc::clear_path(h->handle, h->origin + at.center, hit.impact)) {
+            record(w.local.pawn, h->handle, false, "path blocked or unknown");
+            continue;
+        }
+        if (best.coming()) record(w.local.pawn, best.attacker, false, "another attack predicted first");
         best = hit;
         who = h;
         travel = at.travel;
         cue = sound.hold > 0 ? sound.hold : sound.lunge;
     }
+    if (puddle_punch.get()) {
+        static const auto* ability = game::threats::by_id("viscous_telepunch");
+        game::particles::Particle ps[16];
+        const int count = ability ? game::particles::for_ability(ability->token, ps, 16, t, 1.) : 0;
+        const auto punch = portal(ps, count, w, body, t, rtt, tick);
+        if (punch.coming() && (!best.coming() || punch.earliest < best.earliest)) {
+            if (best.coming()) record(w.local.pawn, best.attacker, false, "Puddle Punch predicted first");
+            best = punch;
+        }
+    }
     if (!best.coming()) {
         p_seen.set("no predicted hit");
-        return say("from sounds (heavy melee only): idle; %d pressed, %d parries started", g_presses, g_parries);
+        return say("watching for heavy melee and Puddle Punch; %d pressed, %d parries started", g_presses, g_parries);
     }
     const auto& hit = best.impact;
-    p_seen.set("%s %s in %.3f s, hull %.0f of %.0f u, height %+.0f u, travel %.2fx", who->name,
-               game::melee::kind_name(best.kind), best.earliest, hit.gap, hit.reach, hit.target.z - hit.origin.z, travel);
+    const bool punch = best.from == inc::From::Punch;
+    const char* name = punch ? "Viscous" : who->name;
+    const char* action = punch ? "Puddle Punch" : game::melee::kind_name(best.kind);
+    p_seen.set("%s %s in %.3f s, hull %.0f of %.0f u, height %+.0f u", name, action, best.earliest,
+               hit.gap, hit.reach, hit.target.z - hit.origin.z);
+    auto note = [&](const char* reason) {
+        record(w.local.pawn, best.attacker, punch, reason);
+        say("%s %s: %s", name, action, reason);
+    };
     // Up a little before the soonest it can catch us (press_lead), so its
     // 0.75 s spans the rest of the lunge and the hit's delay with room either
     // side; no earlier, so a lunge steered off us before then costs nothing.
     const float lead = press_lead(best.earliest, best.latest, own.known ? own.active : .75f, tick);
-    if (best.earliest > lead)
-        return say("heard %s's heavy: watching, pressing in %.2f s", who->name, best.earliest - lead);
+    if (best.earliest > lead) return note("watching");
     best.earliest = std::fmax(0.f, best.earliest);
     // One press per heavy, known by its attacker and its charge sound: a
     // second press would restart the parry (logic.h, PressGate).
-    const uint64_t heavy = (uint64_t(best.attacker) << 32) | uint32_t(uint64_t(cue * 1000));
-    if (!g_gate.open(t, heavy))
-        return say("pressed for %s's heavy %.2f s ago; %d pressed, %d parries started", who->name, t - g_gate.at,
-                   g_presses, g_parries);
+    const uint64_t heavy = punch ? 0 : (uint64_t(best.attacker) << 32) | uint32_t(uint64_t(cue * 1000));
+    if (!g_gate.open(t, heavy)) return note("previous press");
     const Decision d = decide(&best, 1, own, now_s, tick, -1, kRetry);
-    if (d.act != Act::Press)
-        return say("heard %s heavy: %s; %d pressed, %d parries started", who->name, act_name(d.act), g_presses,
-                   g_parries);
+    if (d.act != Act::Press) return note(act_name(d.act));
     char why[48];
-    if (refused(mine.entity, why, sizeof why)) return say("heard %s heavy; parry can't be cast: %s", who->name, why);
-    if (!c.press_key((uint64_t)held_key.wide())) return say("the press didn't write");
+    if (refused(mine.entity, why, sizeof why)) return note(why);
+    if (!c.press_key((uint64_t)held_key.wide())) return note("press failed");
     // A parry shows only a round trip after its press.
     g_gate.pressed(t, heavy, own.active, std::fmax(kRetry, rtt + 4 * tick));
     c.defended = true;
     sent(w.local.pawn, own.start, -1, best.earliest);
     g_next_probe = 0;
-    GK_INFO("[parry] pressed from sounds: %s %s, %s in %.3f s, hull %.1f of %.1f u, height %+.1f u, "
-            "travel %.2fx, round trip %.0f ms", who->name, game::melee::kind_name(best.kind),
-            hit.contact ? "contact" : "timeout", best.earliest, hit.gap, hit.reach, hit.target.z - hit.origin.z,
-            travel, rtt * 1000);
-    say("pressed for %s's heavy, landing by %.3f s", who->name, best.latest);
+    record(w.local.pawn, best.attacker, punch, "pressed");
+    if (punch)
+        GK_INFO("[parry] pressed for Viscous Puddle Punch, in %.3f s, hull %.1f of %.1f u, lead %.0f ms",
+                best.earliest, hit.gap, hit.reach, rtt * 1000);
+    else
+        GK_INFO("[parry] pressed from sounds: %s %s, %s in %.3f s, hull %.1f of %.1f u, height %+.1f u, "
+                "travel %.2fx, lead %.0f ms", name, action, hit.contact ? "contact" : "timeout", best.earliest,
+                hit.gap, hit.reach, hit.target.z - hit.origin.z, travel, rtt * 1000);
+    say("pressed for %s %s, landing by %.3f s", name, action, best.latest);
 }
 
 void on_command(game::Command& c) {
@@ -397,6 +551,7 @@ void on_command(game::Command& c) {
         n = k;
     }
     const Decision d = decide(dangers, n, own, now_s, tick, g_pressed_at, kRetry);
+    if (d.danger.coming()) record(w.local.pawn, d.danger.attacker, d.danger.from == inc::From::Punch, act_name(d.act));
     if (d.danger.from == inc::From::Dash) {
         const auto& hit = d.danger.impact;
         p_seen.set("%s %s in %.3f s, hull %.0f of %.0f u, height %+.0f u", game::melee::kind_name(d.danger.kind),
@@ -419,6 +574,7 @@ void on_command(game::Command& c) {
     g_gate.pressed(t, 0, own.active, std::fmax(kRetry, 4 * tick));
     c.defended = true;
     sent(w.local.pawn, own.start, now_s, d.danger.earliest);
+    record(w.local.pawn, d.danger.attacker, d.danger.from == inc::From::Punch, "pressed");
     g_next_probe = 0;
     const auto& hit = d.danger.impact;
     if (d.danger.from == inc::From::Dash)

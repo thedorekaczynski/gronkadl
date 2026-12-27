@@ -34,8 +34,8 @@ sound starts its own clock.
 ## Predicting a heavy
 
 Both paths use the same movement curves and overlap tests. The sound path
-steps from the attacker snapshot through the command's round trip. It
-accounts for half a round trip of lead on the local position. Both heroes
+uses the larger of command lead and estimated round trip to advance the
+attacker snapshot. It adjusts the local position by half that lead. Both heroes
 keep moving during the charge. With the server's entities, our own path
 steps through the game's movement (`features/combat/forecast`): a jump
 arcs under gravity and stops on the floor it left. The sound path projects
@@ -57,12 +57,16 @@ third-person camera's offset, about a degree.
 - Travel is multiplied by 1 plus the sum of the attacker's item
   `MeleeDistanceScale` percentages. At base speed a full ground dash
   covers about 268 units and a level air dash about 250 units. The
-  strike has its own range after movement stops.
+  strike has another 197 units of reach. A ground heavy launched from
+  10.4 m away can therefore connect even at base travel distance.
 
 The prediction follows observed aim. It is recomputed each command so a
 turn can change the decision. The sound path leads predicted contact by
 half the spare parry time, bounded by two ticks and 0.1 s. The generated
 curves, lengths and trace widths are checked by `tools/melee_data.py --check`.
+If the command would arrive after predicted contact, a confirmed lunge
+can still warrant a press while a full tick fits inside the remaining
+hit delay. A charge sound alone cannot use that extra time.
 
 Auto parry reads the ability's cooldown, including reductions such as
 Rebuttal. Light attacks have no advance sound cue, so they require
@@ -135,6 +139,26 @@ rules' `m_nTotalPausedTicks` times the tick interval, held at
 (1 << 42). In its VData the parry lasts `m_flActiveTime` (0.75 s) from the
 press and its cooldown is 4.5 s. A started parry sets `m_flParryStartTime`.
 
+## Puddle Punch
+
+The server checks for a parry on entry into the attack state. A block
+skips the damage and launch. With server state available, the end of
+windup gives the deadline. The portal can be well outside melee range
+of its caster.
+
+In a remote match the world warning gives the portal position, surface
+normal and radius. The later cast identifies Viscous. Auto parry requires
+one matching enemy cast, allowing four ticks of timing error and one
+percent of radius drift. It uses the newer radius, projects the local
+collision box along its current velocity and checks the cylinder pointing
+out of the portal. This works with floor, wall and ceiling placements.
+A missing direction, ambiguous pairing or destroyed cue prevents a press.
+
+The phase lengths come from the installed ability data. Round each up
+to a whole tick with at least one tick per state. At 64 Hz the current
+enemy warning, self warning and windup take 29, 1 and 13 ticks. A late
+cast can leave too little time to deliver a command.
+
 ## What auto parry does
 
 Each command, on the game thread (`features/parry`):
@@ -148,8 +172,8 @@ Each command, on the game thread (`features/parry`):
      both shapes at the trigger. A dash that requires landing can wait
      for the ground. Damage follows within the configured delay limit.
    - a charge alone can still be cancelled.
-   - for Puddle Punch, check the windup and attack states and the cylinder
-     where the punch comes out (`Radius`, `PunchHalfHeight`).
+   - for [Puddle Punch](#puddle-punch), check the portal cylinder before
+     the attack starts.
 3. Decide (`features/parry/logic`). The parry must cover the hit window.
    For predicted server dashes, keep checking until two ticks before
    contact or timeout. Skip attacks that cannot be parried, are already
@@ -171,23 +195,30 @@ fields, enumerators, the convar) or by the shape of the code that uses it
 (`docs/architecture.md`, "Finding things in the game"), and `gk_tests` runs
 each search against the installed `server.dll`.
 
-## Counterspell and the cooldown display
+## Reading a miss
+
+Each decoded melee damage report on the current hero writes a `[melee]`
+line independently of the optional network log. It gives the attacking
+hero when known, ability token, health and barrier damage, distance in
+the latest snapshot and the last recent observation for that attacker.
+An unknown distance reads as -1. Snapshot distance can differ from both
+launch and contact. A press and a visible parry start are separate events.
+The log can only cover reports that reach the client and survive rotation.
+
+## Counterspell
 
 The optional [Counterspell check](dodge.md#counterspell) runs alongside
 melee parry. [Knockdown](dodge.md#knockdown) uses the countdown on your
-hero, so it can work without seeing the enemy's cast. The candidate list records the effects that still need
+hero, so it can work without seeing the enemy's cast.
+[Death Slam](dodge.md#lash-and-death-slam) uses the locking rope on your hero.
+The candidate list records the effects that still need
 individual confirmation. Owning the item alone does not establish
 whether it can be used or what part of an effect it blocks.
 
-Under Visuals / Players / ESP, Parry cooldown uses the observed end time.
-The light blue label disappears on readiness, death, dormancy or missing
-timing data. An early cooldown reset removes the label.
-
 ## What the code doesn't show
 
-- Whether a parry stops Puddle Punch. The setting says so on its page.
-- The order of Puddle Punch's portal telegraphs, so only its windup and
-  attack are acted on.
+- Whether portal geometry alone predicts every victim. Obstacles can
+  still stop the server's separate trace, and you can change direction.
 - Whether the victim collision box exactly matches the physics shapes.
   Centre traces approximate cover. Future steering, terrain,
   slows and collisions with other victims can change a prediction.

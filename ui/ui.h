@@ -165,6 +165,9 @@ void console(const std::string* lines, int n, int rows);
 
 // ---- read-only rows --------------------------------------------------------------------
 void stat(const char* label, const char* fmt, ...);
+// The same with an icon before the label, in line with the rows around it,
+// and a tooltip: a summary row whose gear holds what it sums up.
+void stat_icon(Icon icon, const char* label, const char* help, const char* fmt, ...);
 void stat_tone(const char* label, Tone tone, const char* fmt, ...);
 void note(const char* fmt, ...);
 void callout(Tone tone, const char* fmt, ...);

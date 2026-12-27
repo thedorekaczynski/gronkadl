@@ -1,14 +1,18 @@
 // features/combat/damage and features/abilities/marks_logic: spirit damage
 // in the server's order, and the rules behind the hero cards' marks.
+#include "features/abilities/hero_values.h"
 #include "features/abilities/marks_logic.h"
 #include "features/combat/damage.h"
+#include "game/rules.h"
 #include "tools/tests/test.h"
 #include <cmath>
+#include <cstring>
 
 using namespace gk;
 using namespace gk::test;
 namespace cb = gk::combat;
 namespace mk = gk::abilities::marks;
+namespace hv = gk::abilities::values;
 
 namespace {
 bool near(float a, float b, float eps = .01f) { return std::fabs(a - b) <= eps; }
@@ -122,10 +126,139 @@ GK_TEST(59, "marks: Assassinate's charge and the charge a kill needs") {
           "%.3f / %.3f", plain, reduced);
     check(near(weaker, .9f / .75f), "a 0.75 multiplier before it scales the need by 1 / 0.75", "%.3f", weaker);
     check(std::isinf(mk::charge_needed(raw, false, 0, 0, 30, 150, 0, {1, 0})), "no damage past the barrier: never");
+    check(std::isinf(mk::kill_charge(raw, 0, 0, 30, 150, 0, {1, .35f})) &&
+          std::isinf(mk::kill_charge(raw, 0, 0, 30, 150, 0, {.88f, 1})),
+          "kill estimates include both factors");
     s.min_scope = .2f;
     check(near(mk::charge(s, 10, 10.1f), .5f), "MinScopeTimeToShoot 0.2: the minimum at 0.1 s");
     check(near(mk::charge(s, 10, 10.7f), .75f), "and 75 % at 0.7 s");
     check(near(mk::time_for(s, .75f), .7f) && near(mk::time_for(s, .4f), .2f), "its wait comes first");
+}
+
+GK_TEST(59, "marks: Assassinate's kill charge with the caster's multiplier and the target's reduction") {
+    // A body shot of 180, a margin of 15, 150 health: 165 / 180 needs 92 %.
+    mk::Snipe s;
+    s.damage = 180;
+    check(mk::kill_charge(s, 0, 0, 0, 150, 15) == .92f, "nothing else: 92 %", "%.4f",
+          mk::kill_charge(s, 0, 0, 0, 150, 15));
+    // The server at 92 %: 180 x 0.92 x 0.70 = 115.92, 115 dealt; 180 x 0.92 x
+    // 0.85 = 140.76, 140 dealt. Neither takes 165.
+    check((int)(180 * .92f * .70f) == 115 && (int)(180 * .92f * .85f) == 140, "what the server deals at 92 %");
+    const float inhibited = mk::charge_needed(s, false, 0, 0, 0, 150, 15, {.70f, 1});
+    check(near(inhibited, 165.f / 126) && std::isinf(mk::kill_charge(s, 0, 0, 0, 150, 15, {.70f, 1})),
+          "an ALL_DAMAGE_MULTIPLIER of 0.70 (Inhibitor): 1.31 needed, never lethal", "%.4f", inhibited);
+    const float banner = mk::charge_needed(s, false, 0, 0, 0, 150, 15, {1, .85f});
+    check(near(banner, 165.f / .85f / 180) && std::isinf(mk::kill_charge(s, 0, 0, 0, 150, 15, {1, .85f})),
+          "an ALL_DAMAGE_TAKEN_REDUCTION of 15 (Standard Bearer): 1.08 needed, never lethal", "%.4f", banner);
+    // A bonus raises the hit: 1.2 x 180 = 216, 165 / 216 = 76.4 %, shown 77.
+    check(mk::kill_charge(s, 0, 0, 0, 150, 15, {1.2f, 1}) == .77f, "a multiplier over 1 lowers the need", "%.4f",
+          mk::kill_charge(s, 0, 0, 0, 150, 15, {1.2f, 1}));
+}
+
+GK_TEST(59, "marks: Assassinate calls nothing lethal that the server's terms don't confirm") {
+    hv::Snipe v;
+    v.s.damage = 180;
+    v.s.min_charge = .5f;
+    v.s.full_time = 1;
+    v.charge = .92f;
+    v.can_damage = true;
+    game::Hero h;
+    h.health = 150;
+    h.max_health = 4000;
+    h.states.words = 12;   // read, none set
+    hv::Target t;
+    t.read = true;
+    t.saves = gk::game::kNoSaves;
+    t.multiplier_why = t.left_why = nullptr;
+    const auto run = [&](const float* measured = nullptr) { return hv::assess(v, h, t, 0, 0, 0, 15, measured); };
+
+    hv::Estimate k = run();
+    check(k.known && k.lethal && k.need == .92f, "nothing else: lethal at 92 %", "%.4f", k.need);
+    t.multiplier = .70f;
+    k = run();
+    check(k.known && !k.lethal && std::isinf(k.need) && k.terms.before == .70f,
+          "Inhibitor's 0.70 on the caster: never lethal at 92 %");
+    v.charge = 1;
+    k = run();
+    check(k.known && !k.lethal, "nor at a full charge: 126 of 165");
+    t.multiplier = 1;
+    v.charge = .92f;
+    t.left = .85f;
+    k = run();
+    check(k.known && !k.lethal && k.terms.after == .85f, "Standard Bearer's 15 on the target: never lethal at 92 %");
+
+    // What can't be confirmed is unknown, never lethal, and says which part.
+    const auto unknown_as = [&](const char* why) {
+        const hv::Estimate e = run();
+        return !e.known && !e.lethal && e.why && !std::strcmp(e.why, why);
+    };
+    t.left = 1;
+    t.left_why = "their damage taken reduction is unreadable";
+    check(unknown_as(t.left_why), "the target's reduction unread: unknown", "%s", run().why);
+    t.left_why = "their damage taken reduction is filtered for prediction";
+    check(unknown_as(t.left_why), "the target's reduction filtered: unknown, said apart", "%s", run().why);
+    t.left_why = nullptr;
+    t.multiplier_why = "your damage multiplier is unreadable";
+    check(unknown_as(t.multiplier_why), "the caster's multiplier on them unread: unknown", "%s", run().why);
+    t.multiplier_why = nullptr;
+    v.unconfirmed = "a next-cast bonus is on Assassinate";
+    check(unknown_as(v.unconfirmed), "a next-cast bonus bound to Assassinate: unknown", "%s", run().why);
+    v.unconfirmed = nullptr;
+    v.no_clock = "the match is paused";
+    check(unknown_as(v.no_clock), "no running clock: unknown, with the reason", "%s", run().why);
+    v.no_clock = nullptr;
+    v.can_damage = false;
+    check(unknown_as("your damage is stopped or unreadable"), "the caster's damage stopped or unread: unknown", "%s",
+          run().why);
+    v.can_damage = true;
+    t.immune = true;
+    check(unknown_as("they can't be killed now"), "an item's immunity on the target: unknown", "%s", run().why);
+    t.immune = false;
+    t.read = false;
+    check(unknown_as("their modifiers are unreadable"), "the target's modifiers unread: unknown, said as such", "%s",
+          run().why);
+    t.read = true;
+    h.states.words = 0;
+    check(unknown_as("their states are unreadable"), "the target's states unread: unknown, said as such", "%s",
+          run().why);
+    h.states.words = 12;
+    check(run().known, "all read again: known");
+
+    // A measured resist (10 % here) holds only when nothing since could have
+    // changed it and no reduction past the barrier would be counted twice.
+    const float measured = 10;
+    k = run(&measured);
+    check(k.known && k.measured && k.resist == 10, "a measured resist is used", "%.1f", k.resist);
+    t.left = .85f;
+    k = run(&measured);
+    check(k.known && !k.measured && k.resist == 0, "not with a reduction past the barrier");
+    t.left = 1;
+    t.resist_changed = true;
+    k = run(&measured);
+    check(k.known && !k.measured, "not after a temporary resist change");
+}
+
+GK_TEST(59, "marks: Assassinate uses running time for the scope and the charge") {
+    game::rules::Pause p{true};
+    mk::Snipe s;
+    s.damage = 600;
+    check(p.ability_time(10, 0) == 10, "no paused ticks need no interval");
+    p.total_ticks = 96 * 64;
+    const float clock = p.ability_time(106.25f, 1.f / 64);
+    const float charge = mk::charge(s, 10, clock);
+    check(clock == 10.25f && charge == .625f, "a quarter second scoped after a long pause", "%.3f", charge);
+    check(charge < mk::kill_charge(s, 0, 10, 0, 450, 15), "a partial charge cannot claim full damage");
+    check(mk::charge(s, 10, p.ability_time(107, 1.f / 64)) == 1, "a full second of running time");
+    s.min_scope = .5f;
+    check(!mk::scope_ready(s, 10, clock, 0), "a pause cannot cover the minimum scope time");
+    check(p.ability_time(106.25f, 1.f / 32) != clock && p.ability_time(202.25f, 1.f / 32) == clock,
+          "uses the supplied tick length");
+    check(!std::isfinite(p.ability_time(3, 1.f / 64)) && !std::isfinite(p.ability_time(110, NAN)) &&
+          !std::isfinite(p.ability_time(110, 0)) && !std::isfinite(p.ability_time(INFINITY, 1.f / 64)),
+          "impossible paused time, missing tick length or missing simulation time");
+    p.paused = true;
+    check(!std::isfinite(p.ability_time(110, 1.f / 64)) &&
+          !std::isfinite(game::rules::Pause{}.ability_time(110, 1.f / 64)), "paused or unknown");
 }
 
 GK_TEST(59, "marks: Assassinate's sweep against a hero's bones") {

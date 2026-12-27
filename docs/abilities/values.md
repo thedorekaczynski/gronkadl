@@ -123,6 +123,14 @@ and sets +0x3C so it never runs again:
 The stat calculator resolves the handle at +0x10 and works on that entity's
 `m_pModifierProp`: the same modifiers the client keeps for that hero.
 
+The part from +0x10 is what the modifier value sums get. Where the game sums
+them for a hit (the server's damage code, the client's read of the damage
+taken reduction), a filler writes that part from the hit's damage info, at
+these offsets into it: the attacker at +0, the ability at +4, the unit hit at
++8, the damage at +0x10 and the damage info itself at +0x28. The damage
+multiplier also gets the id at +0xC
+([Assassinate](hornet.md#4-assassinate-citadel_ability_hornet_snipe)).
+
 ### The ability's id and VData
 
 An ability's id is the string token of its VData name (MurmurHash2 of the

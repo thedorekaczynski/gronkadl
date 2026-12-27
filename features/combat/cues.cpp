@@ -64,15 +64,12 @@ bool read(const P::Particle& p, const game::Hero* heroes, int n, uint32_t me, Cu
 
 const char* slam_phase(const P::Particle& p, const Cue& c) {
     if (!c.row || c.name != p.name || std::strcmp(c.row->ability, "citadel_ability_lash_ultimate")) return nullptr;
-    static const auto cast = P::hash("particles/abilities/lash/lash_final_strike_cast_enemy.vpcf");
-    static const auto locking = P::hash("particles/abilities/lash/lash_ultimate_lock_on_cable.vpcf");
-    static const auto locked = P::hash("particles/abilities/lash/lash_ultimate_locked_cable_taut.vpcf");
-    static const auto grab = P::hash("particles/abilities/lash/lash_ultimate_throw_target_cable.vpcf");
-    if (p.name == cast && !c.target && p.entity == index_of(c.caster)) return "cast";
+    const auto has = [&](const char* field) { return p.has_field(c.row->ability, field); };
+    if (!c.target && p.entity == index_of(c.caster) && has("m_UltimateCastEnemyParticle")) return "cast";
     if (!c.target || p.point_entity(0) != index_of(c.caster) || p.point_entity(1) != index_of(c.target)) return nullptr;
-    if (p.name == locking) return "locking";
-    if (p.name == locked) return "locked";
-    if (p.name == grab) return "grab";
+    if (has("m_TargetModifier.m_LockingOnParticle")) return "locking";
+    if (has("m_TargetModifier.m_LockedOnParticle")) return "locked";
+    if (has("m_GrappleEnemyModifier.m_RopeParticle")) return "grab";
     return nullptr;
 }
 

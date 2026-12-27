@@ -182,29 +182,10 @@ bool swing(uintptr_t pawn, Swing& out) {
     return out.known;
 }
 
-bool Punch::attack_window(float& from, float& until) const {
-    if (!known || !state) return false;
-    // m_flNextStateTime ends the current state. Only the windup and the
-    // attack are used: the windup leads into the attack (by their names and
-    // the VData's lengths); the order of the portal telegraphs before them
-    // isn't read from the code, so they open no window.
-    if (state == punch_state::windup) {
-        from = next;
-        until = next + attack;
-        return true;
-    }
-    if (state == punch_state::attack) {
-        from = now;
-        until = next;
-        return until > now;
-    }
-    return false;
-}
-
 bool punch(uintptr_t pawn, Punch& out) {
     out = {};
     if (!pawn || !server::ready()) return false;
-    for (const schema::Offset* o : {&F::punch_at, &F::punch_state, &F::punch_next})
+    for (const schema::Offset* o : {&F::punch_at, &F::punch_normal, &F::punch_state, &F::punch_next})
         if (!o->usable()) return false;
     const uintptr_t ability = server_ability(pawn, kPunchClass);
     if (!ability) return false;
@@ -212,9 +193,10 @@ bool punch(uintptr_t pawn, Punch& out) {
     if (!std::isfinite(now)) return false;
     out.now = now;
     out.pawn = ents::handle_of(pawn);
-    out.state = mem::rv<int32_t>(ability + F::punch_state);
+    out.state = mem::rv<uint8_t>(ability + F::punch_state);
     out.next = mem::rv<float>(ability + F::punch_next);
     out.at = mem::rv<V3>(ability + F::punch_at);
+    out.normal = mem::rv<V3>(ability + F::punch_normal);
     if (const uintptr_t vd = server::vdata(ability)) {
         if (F::punch_telegraph.usable()) out.telegraph = mem::rv<float>(vd + F::punch_telegraph);
         if (F::punch_self.usable()) out.self_telegraph = mem::rv<float>(vd + F::punch_self);
@@ -225,27 +207,6 @@ bool punch(uintptr_t pawn, Punch& out) {
     }
     out.known = std::isfinite(out.next) && out.windup >= 0 && out.attack > 0;
     return out.known;
-}
-
-float observed_cooldown(float clock, float start, float end, float parry_start, bool cooling) {
-    if (!(clock > 0 && end > clock) || !std::isfinite(end)) return 0;
-    // The internal flag may be absent on another hero. A current cooldown
-    // interval is sufficient. Never fabricate an end from a parry animation.
-    if (start > 0 && start <= clock) return end;
-    return start == 0 && cooling && parry_start > 0 && parry_start <= clock ? end : 0;
-}
-
-float parry_deadline(uintptr_t pawn, float clock) {
-    namespace a = fields::ability;
-    if (!pawn || !a::cooldown_end.usable() || !fields::entity::owner.usable()) return 0;
-    const auto e = abilities::find(pawn, kParryClass);
-    if (!e || ents::from_handle(mem::rv<uint32_t>(e + fields::entity::owner)) != pawn) return 0;
-    const float end = mem::rv<float>(e + a::cooldown_end);
-    if (!(end > clock)) return 0;
-    const float start = a::cooldown_start.usable() ? mem::rv<float>(e + a::cooldown_start) : 0;
-    const float parry_start = fields::parry::start.usable() ? mem::rv<float>(e + fields::parry::start) : 0;
-    return observed_cooldown(clock, start, end, parry_start,
-                             a::cooling.usable() && mem::rv<uint8_t>(e + a::cooling) == 1);
 }
 
 bool parry(uintptr_t local_pawn, Parry& out) {

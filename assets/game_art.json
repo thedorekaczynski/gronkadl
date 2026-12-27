@@ -1,18 +1,20 @@
 {
  "inputs": {
-  "pak01_dir.vpk": "05b333f3942faf1372c7931d64e4222a79569c5bb082e159ba7db8a43f99b9cd",
+  "pak01_dir.vpk": "92aa8a00a9a9e2a96968b115ada0358691c908b334f0f6bd8f042ab52e522c9a",
   "hero names": "daa5aa4808bf2ecbc299b4f1e6b459fc6d1ee6d47886bad8054812388f0fcf5c",
-  "ability names": "bc5cbb0a7f96f7b51f3676e3213dced048aa8185624c0438ffb5277bc998b03c"
+  "ability names": "49b138786a14899f1ad263f349592185e48723c61efa8e93b999755ae18c9b9d",
+  "citadel_gc_mod_names_english.txt": "4c235a5dcc910e05aab2ad8e48dc7ba722825764c7531e93778abb732d9669d3",
+  "citadel_christmas_items_english.txt": "78c938cba358079f6d9e20441c90a156bbe01a197bc78004c41686026aed5ac0"
  },
- "atlas_sha256": "0da6754496c7124c0f50cd008bdcc99cfc76fd0386473ee379f9083f3eb1a3fa",
- "table_sha256": "4b02f0db9a532462abbf278d4c89757dcb7c7d8cb3d1f4af32bb9b2e503f34ce",
+ "atlas_sha256": "5756a35c6a57d9a863bc9a76ad714e99520cb74398836dce4e984587cdfe567f",
+ "table_sha256": "4ecc8f56c8ed31afb626d0c88ab82ae5e331eee8fc3abe15c2a96aa989e67dd1",
  "atlas": [
-  1024,
-  2032
+  1280,
+  1748
  ],
  "heroes": 44,
  "abilities": 179,
- "items": 50,
+ "items": 80,
  "kit": {
   "Abrams": {
    "abilities": [

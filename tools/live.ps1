@@ -63,6 +63,15 @@ function Invoke-Inject {
     Copy-Item $dll $copy
     $pdb = [IO.Path]::ChangeExtension($dll, 'pdb')
     if (Test-Path $pdb) { Copy-Item $pdb ([IO.Path]::ChangeExtension($copy, 'pdb')) }
+    # Only the four newest older copies stay (as in loader/app.cpp). One still in
+    # the game is locked: it stays, and so does its .pdb.
+    Get-ChildItem $dir -Filter 'gronkadl*.dll' | Where-Object Name -ne (Split-Path $copy -Leaf) |
+        Sort-Object LastWriteTime -Descending | Select-Object -Skip 4 | ForEach-Object {
+            Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+            if (-not (Test-Path $_.FullName)) {
+                Remove-Item ([IO.Path]::ChangeExtension($_.FullName, 'pdb')) -Force -ErrorAction SilentlyContinue
+            }
+        }
     & $injector deadlock.exe $copy
     Start-Sleep -Seconds 4
     if (Test-Path $log) { Get-Content $log -Tail 30 }

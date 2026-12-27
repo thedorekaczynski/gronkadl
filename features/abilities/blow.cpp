@@ -3,8 +3,9 @@
 // It locks no target: the leap leaves along your view when the cast
 // completes and turns toward your view as it flies; the slash at the end
 // hits everyone in a sphere ahead. An enemy is executed when their health
-// x 100 / max health < EnemyHealthPercent and nothing makes them immune
-// (invulnerable, spirit invulnerable, no incoming damage).
+// x 100 / max health < EnemyHealthPercent and nothing keeps them alive
+// (invulnerable, spirit invulnerable, no incoming damage, unkillable, a
+// ready save: game/survival.h).
 //
 //   pSilent: your press goes to an enemy in reach it executes, the nearest
 //     to the crosshair: the command's aim points at them from the press
@@ -19,7 +20,8 @@
 #include "features/combat/sight.h"
 #include "features/combat/targets.h"
 #include "game/command.h"
-#include "game/states.h"
+#include "game/entities.h"
+#include "game/survival.h"
 #include "platform/events.h"
 #include "platform/probe.h"
 #include <cstdarg>
@@ -52,9 +54,12 @@ void probe(const char* fmt, ...) {
     p_blow.set("%s", buf);
 }
 
-bool immune(const game::Hero& h) {
-    return !h.states.known() || h.states.has(game::states::invulnerable) ||
-           h.states.has(game::states::tech_invulnerable) || h.states.has(game::states::no_incoming_damage);
+// Executed for sure: nothing read keeps them alive (game/survival.h).
+// Unknown is no.
+bool executes(const game::World& w, const game::Hero& h, float pct) {
+    if (!marks::executable(h.health, h.max_health, pct, false)) return false;
+    const game::Saves s = game::saves(h, game::ents::from_handle(h.handle), w.clock);
+    return game::survival(h, game::HitKind::Execute, s).dies();
 }
 
 void on_command(game::Command& c) {
@@ -92,7 +97,7 @@ void on_command(game::Command& c) {
         if (t[k].index < 0 || t[k].index >= w.heroes) continue;
         const game::Hero& h = w.hero[t[k].index];
         if (length(h.origin - w.local.origin) > b.reach) continue;
-        if (!marks::executable(h.health, h.max_health, b.pct, immune(h))) continue;
+        if (!executes(w, h, b.pct)) continue;
         if (h.handle == g.target) held = k;
         if (pick < 0 || t[k].off < t[pick].off) pick = k;
     }

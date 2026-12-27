@@ -47,6 +47,14 @@ From scripts/abilities.vdata:
   invulnerable  through: its target flags carry PENETRATE_INVULNERABLE, so
              its targeting takes an invulnerable unit; ignores: a modifier
              it applies carries MODIFIER_ATTRIBUTE_IGNORE_INVULNERABLE
+  spell block  no_spell_block: its behaviours carry DONT_TRIGGER_SPELL_BLOCK,
+             so Counterspell never blocks it; gated: GATED names the
+             modifier the server applies first, and everything else it does
+             depends on that one being created (the server's code, not the
+             data). The data has to keep that modifier an ordinary debuff
+             (no IGNORE_INVULNERABLE, debuff type not NO) and the ability
+             without DONT_TRIGGER_SPELL_BLOCK or PENETRATE_INVULNERABLE, or
+             the tool stops: the gate is the code's order, checked by hand.
 
 Lengths are engine units (the data's metres x 39.37). Every number is the
 VData's base, before spirit power, items and upgrades.
@@ -136,6 +144,10 @@ DELIVERY_OVERRIDES = {
     # launches the owner and grants a barrier. The recast only descends.
     # Other movement casts can affect enemies, including Phantom Strike.
     "upgrade_rocket_booster": "None",
+    # The enemy search affects the wake-up cooldown. Only the owner sleeps.
+    "upgrade_long_winters_nap": "None",
+    # The blast is a spread of pellets along the aim. The launch is the owner's.
+    "upgrade_popgun": "Aimed",
     # SELF with an ALL mask. Stealth, sprint and the upgraded dispel affect Haze.
     "ability_smoke_bomb": "None",
     # Ava swaps form and builds speed. The self target does not emit a pulse.
@@ -156,6 +168,38 @@ TRACKED = {
     "upgrade_glitch", "upgrade_greater_withering_whip", "upgrade_withering_whip",
     "upgrade_containment", "upgrade_focus_lens", "upgrade_rupture", "upgrade_spirit_sap",
 }
+
+# Abilities whose first modifier gates the rest, by the field holding it.
+# Hotel Guest: the cast tick's OnChannelStart applies m_FreezeModifier to the
+# victim and returns before any other hotel step when the creation is
+# prevented (invulnerable, a spell block, unstoppable against its
+# COMMAND_RESTRICTED); the later modifiers carry IGNORE_INVULNERABLE but are
+# never applied without it.
+GATED = {"ability_doorman_hotel": "m_FreezeModifier"}
+
+
+def gated(name: str, b: dict, bits: set[str], flags: set[str]) -> bool:
+    """Whether GATED's gate still holds in the data; stops the tool when it doesn't."""
+    field = GATED.get(name)
+    if not field:
+        return False
+    gate = b.get(field)
+    problems = []
+    if not isinstance(gate, dict) or not str(gate.get("_class", "")).startswith("modifier_"):
+        problems.append(f"{field} is not a modifier")
+    else:
+        if "MODIFIER_ATTRIBUTE_IGNORE_INVULNERABLE" in str(gate.get("m_nAttributes", "")):
+            problems.append(f"{field} lands through invulnerability")
+        if str(gate.get("m_eDebuffType", "")).endswith("_NO"):
+            problems.append(f"{field} is not a debuff")
+    if "DONT_TRIGGER_SPELL_BLOCK" in bits:
+        problems.append("it no longer triggers a spell block")
+    if "PENETRATE_INVULNERABLE" in flags:
+        problems.append("its targeting takes invulnerable heroes")
+    if problems:
+        raise SystemExit(f"{name}: GATED no longer holds: " + "; ".join(problems) +
+                         ". Check the server's code again and update GATED.")
+    return True
 
 
 # Only the delayed phase of these abilities has a usable observation.
@@ -298,6 +342,8 @@ def row(a: dict, b: dict) -> dict:
     states, ignores = set(), False
     named = set()
     for m in modifiers(b):
+        if m.get("_class") in ("modifier_ugly_sweater_wearer", "modifier_long_winters_nap_asleep"):
+            continue
         states |= strip(m.get("m_nEnabledStateMask"), "MODIFIER_STATE_")
         if "MODIFIER_ATTRIBUTE_IGNORE_INVULNERABLE" in str(m.get("m_nAttributes", "")):
             ignores = True
@@ -308,6 +354,21 @@ def row(a: dict, b: dict) -> dict:
     radii = [v for v in (prop(b, k) for k in RADII) if v] + [v / 2 for v in (prop(b, k) for k in WIDTHS) if v]
     reach = [v for v in (prop(b, k) for k in REACH) if v]
     after = [v for v in (prop(b, k) for k in AFTER) if v and v > 0]
+    if b.get("m_eChristmasBrokerTier"):
+        # The trigger area of a placed trap and its time to arm are not
+        # the radius and flight time of its delivery projectile.
+        if prop(b, "ImpactDelay"):
+            after.append(prop(b, "ImpactDelay"))
+        if prop(b, "TetherRadius") and "Tether" not in effects:
+            effects.append("Tether")
+        if prop(b, "BlastRange"):
+            reach.append(prop(b, "BlastRange"))
+        if prop(b, "MaxWidth"):
+            radii.append(prop(b, "MaxWidth") / 2)
+        if (prop(b, "KnockUpDuration") or prop(b, "AirTime")) and "Lift" not in effects:
+            effects.append("Lift")
+        if prop(b, "SlowPercent") and "Slow" not in effects:
+            effects.append("Slow")
     if a["id"] in TIMED:
         _, _, time_key, radius_key = TIMED[a["id"]]
         after = [prop(b, time_key) or 0]
@@ -330,7 +391,8 @@ def row(a: dict, b: dict) -> dict:
                 lock=max(prop(b, "TimeToGainLockonStack") or 0, 0), cone=max(prop(b, "LockonConeAngle") or 0, 0),
                 after=max(after) if after else 0, effects=effects,
                 unit_pick=delivery in ("Projectile", "Bullet") and ("USE_INSTANT_CAST_UNIT_TARGET_UI" in bits or loc == "UNIT"),
-                through="PENETRATE_INVULNERABLE" in flags, ignores=ignores)
+                through="PENETRATE_INVULNERABLE" in flags, ignores=ignores,
+                no_spell_block="DONT_TRIGGER_SPELL_BLOCK" in bits, gated=gated(a["id"], b, bits, flags))
 
 
 DASH_CUT = "MODIFIER_VALUE_MOVEMENT_GROUND_DASH_REDUCTION_PERCENT"
@@ -382,12 +444,13 @@ def table(rows: list[dict], cut: tuple[float, str], sources: dict[str, float]) -
     for r in rows:
         flags = [f for f, on in (("Movement", r["movement"]), ("Channelled", r["channelled"]),
                                  ("Ultimate", r["ultimate"]), ("Through", r["through"]),
-                                 ("Ignores", r["ignores"]), ("Item", r["item"]), ("UnitPick", r["unit_pick"])) if on]
+                                 ("Ignores", r["ignores"]), ("Item", r["item"]), ("UnitPick", r["unit_pick"]),
+                                 ("NoSpellBlock", r["no_spell_block"]), ("Gated", r["gated"])) if on]
         fl = " | ".join(f"Flag::{f}" for f in flags) or "0"
         ef = " | ".join(f"Effect::{e}" for e in r["effects"]) or "0"
         model = prediction(r)
         suffix = "" if model == "Unsupported" else f", Prediction::{model}"
-        lines.append(f"    {{\"{r['id']}\", 0x{r['token']:08X}u, Delivery::{r['delivery']}, uint8_t({fl}), "
+        lines.append(f"    {{\"{r['id']}\", 0x{r['token']:08X}u, Delivery::{r['delivery']}, uint16_t({fl}), "
                      f"{num(r['delay'])}, {num(r['channel'])}, {num(r['range'])}, {num(r['radius'])}, "
                      f"{num(r['speed'])}, {num(r['size'])}, {num(r['tracking'])}, {num(r['lock'])}, "
                      f"{num(r['cone'])}, {num(r['after'])}, uint16_t({ef}){suffix}}},")
@@ -408,7 +471,7 @@ def audit_line(owner: str, name: str, r: dict) -> str:
     """Report model eligibility. Actual timing, local state and preferences still apply."""
     model = prediction(r)
     dash = model in ("Direct", "ArmedBlast", "Stake", "Charge", "Sticky", "Combustion", "Escape", "Daggers")
-    guard = model != "Unsupported" and not (r["through"] or r["ignores"])
+    guard = model != "Unsupported" and not ((r["through"] or r["ignores"]) and not r["gated"])
     reason = {
         "Direct": "Observed straight flight",
         "TrackedItem": "Tracked flight toward victim",
@@ -487,7 +550,7 @@ def build(game: Path, cli: Path, audit: Path | None = None) -> str:
         raise SystemExit("no abilities: has the format changed?")
     # Every active item the shop sells that can reach an enemy hero.
     n_kit = len(rows)
-    for i in items.items_of(data, {}, game_art.tokens(game / items.LOC_ITEMS) if audit else {}):
+    for i in items.items_of(data, {}, game_art.item_tokens(game) if audit else {}):
         if not (i["active"] and i["sold"]):
             continue
         r = row({"id": i["name"]}, data[i["name"]])

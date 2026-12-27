@@ -180,6 +180,19 @@ bool stat(uintptr_t pawn, int stat_id, float& out);
 bool stat_ready();
 const char* stat_status();
 
+// The context the game's stat code builds for `pawn` and ability `id` (0
+// for none): the pawn's handle and the id in a modifier part (where it
+// sits is the reader's to say: game/modifier_values takes it from the
+// game's own code), the rest the game's defaults, kContextSize bytes (the
+// builder's last stores are checked to end there). It names no ability
+// entity and no unit hit; game/modifier_values writes those where the
+// game's own filler does. False when the builder wasn't found or refused
+// the pawn (no modifier property). Game thread.
+struct Context {
+    alignas(16) uint8_t bytes[0x60]{};
+};
+bool context(uintptr_t pawn, uint32_t id, Context& out);
+
 // ---- every ability's numbers, for a thread other than the game's ----
 // Built on the game's thread four times a second while something reads them
 // (want() within the last second): each ability in the heroes' slots, every

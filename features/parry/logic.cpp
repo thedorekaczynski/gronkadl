@@ -1,8 +1,122 @@
 #include "features/parry/logic.h"
+#include "features/combat/cues.h"
 #include <cstring>
 #include <cmath>
 
 namespace gk::parry {
+
+namespace {
+namespace pt = game::particles;
+namespace inc = combat::incoming;
+namespace md = melee_data;
+
+const pt::Point* position(const pt::Particle& p, int cp) {
+    for (int i = 0; i < p.points; ++i)
+        if (p.point[i].point == cp && p.point[i].positioned) return &p.point[i];
+    return nullptr;
+}
+
+float radius(const pt::Particle& p) {
+    const auto* cp = position(p, 2);
+    if (!cp) return 0;
+    const V3 v = cp->position;
+    return v.x > 0 && v.x == v.y && v.x == v.z && std::isfinite(v.x) ? v.x : 0;
+}
+
+// A caster's scaling can change during the telegraph. Bound the drift
+// relative to the advertised size so a different upgrade cannot cross-pair.
+bool same_size(float warning, float cast) {
+    return warning > 0 && cast > 0 && std::fabs(warning - cast) <= .01f * warning;
+}
+} // namespace
+
+inc::Danger portal(const pt::Particle* ps, int n, const game::World& w, const inc::Body& body,
+                   double now, float lead, float tick) {
+    if (!ps || !body.measured || !w.local.pawn || !(tick > 0 && tick < .1f && lead >= 0 && lead < 1)) return {};
+    constexpr auto ability = "viscous_telepunch";
+    // Each state advances at most once per tick, including a zero-length
+    // self telegraph. At 64 Hz the three transitions take 29 + 1 + 13 ticks.
+    const auto phase = [tick](float s) { return std::fmax(1.f, std::ceil(s / tick)) * tick; };
+    const float first = phase(md::kPortalTime), rest = phase(md::kSelfTime) + phase(md::kPunchWindup);
+    inc::Danger best;
+    for (int i = 0; i < n; ++i) {
+        const auto& p = ps[i];
+        if (p.destroyed || p.attach != pt::kWorldOrigin || !(now >= p.time && p.time > 0) ||
+            !p.has_field(ability, "m_PortalParticle")) continue;
+        const auto* at = position(p, 0);
+        const auto* axis = position(p, 1);
+        if (!at || !axis || !(distance(at->position, axis->position) < 1)) continue;
+        game::melee::Punch punch;
+        punch.at = at->position;
+        punch.normal = axis->forward;
+        punch.radius = radius(p);
+        punch.half_height = md::kPunchHeight;
+        if (!punch.radius) continue;
+        // The warning has no owner. Pair it only with one consistent cast,
+        // including its actual, possibly upgraded radius. Release lets a
+        // particle play out. A destroy cancels it.
+        const pt::Particle* paired = nullptr;
+        for (int j = 0; j < n; ++j) {
+            const auto& c = ps[j];
+            if (c.destroyed || !c.has_field(ability, "m_CastParticle") || !(c.time <= now && c.time > p.time) ||
+                std::fabs(c.time - p.time - first) > 4 * tick || !same_size(punch.radius, radius(c))) continue;
+            if (paired) { paired = nullptr; break; }
+            paired = &c;
+        }
+        combat::cues::Cue owner;
+        if (!paired || paired->entity < 0 || paired->point_entity(3) != paired->entity ||
+            !combat::cues::read(*paired, w.hero, w.heroes, w.local.pawn, owner) || owner.target ||
+            (int)(owner.caster & 0x3fff) != paired->entity) continue;
+        punch.radius = radius(*paired);
+        // A single cast could also fit two nearby warnings of equal size.
+        for (int j = 0; j < n; ++j) {
+            const auto& q = ps[j];
+            if (j != i && !q.destroyed && q.attach == pt::kWorldOrigin && q.has_field(ability, "m_PortalParticle") &&
+                std::fabs(paired->time - q.time - first) <= 4 * tick && same_size(radius(q), punch.radius)) {
+                paired = nullptr;
+                break;
+            }
+        }
+        if (!paired) continue;
+        const float expected = float(p.time + first + rest - now);
+        const float left = std::fmin(expected, float(paired->time + rest - now)) - lead;
+        if (!(left >= tick) || (best.coming() && best.earliest <= left)) continue;
+        const V3 feet = w.local.origin + w.local.velocity * (left + .5f * lead);
+        inc::Impact impact;
+        if (!inc::punch_overlap(punch, feet, body, impact)) continue;
+        best.from = inc::From::Punch;
+        best.attacker = owner.caster;
+        best.parryable = true;
+        best.earliest = left;
+        best.latest = std::fmax(expected, float(paired->time + rest - now)) + tick;
+        best.impact = impact;
+    }
+    return best;
+}
+
+Pending slam(const pt::Particle* ps, int n, const game::World& w, double now, float lead, float tick, float window) {
+    static const auto* ability = game::threats::by_id("citadel_ability_lash_ultimate");
+    if (!ps || !ability || !ability->spell_blockable() || !w.local.pawn ||
+        !(tick > 0 && tick < .1f && lead >= 0 && lead < 1 && window > 2*tick && window < 5)) return {};
+    // Newest first. A taut rope or grab supersedes the warning. A rope
+    // removed during the search is no longer a reason to spend the item.
+    for (int i = 0; i < n; ++i) {
+        const auto& p = ps[i];
+        combat::cues::Cue c;
+        if (!combat::cues::read(p, w.hero, w.heroes, w.local.pawn, c) || !c.you) continue;
+        const char* phase = combat::cues::slam_phase(p, c);
+        if (!phase) continue;
+        if (std::strcmp(phase, "locking") || c.ended || !(p.time > 0 && now >= p.time)) return {};
+        for (int j = 0; j < w.heroes; ++j)
+            if (w.hero[j].handle == c.caster && !w.hero[j].alive) return {};
+        const float left = ability->lock - float(now - p.time) - lead;
+        // Favour the earliest grab while leaving most of the window for
+        // a delayed release. Never act on the generic search or a teammate.
+        if (!(left >= tick && left <= std::fmin(.15f, window * .25f))) return {};
+        return {w.local.pawn, c.caster, float(p.time), left};
+    }
+    return {};
+}
 
 bool Feedback::observe(uint32_t current, float start, double time) {
     if (!pawn || pawn != current || !(sent <= time && time <= expires) || start < previous) {
@@ -14,9 +128,9 @@ bool Feedback::observe(uint32_t current, float start, double time) {
     return true;
 }
 
-Knockdown knockdown(uint32_t pawn, const game::modifiers::DelayedStun* timers, int n, float clock, float tick) {
+Pending knockdown(uint32_t pawn, const game::modifiers::DelayedStun* timers, int n, float clock, float tick) {
     static const auto* item = game::threats::by_id("upgrade_target_stun");
-    Knockdown next;
+    Pending next;
     if (!pawn || !timers || !item || !(item->after > 0 && tick > 0 && clock > 0) ||
         !std::isfinite(clock) || !std::isfinite(tick)) return next;
     for (int i = 0; i < n; ++i) {
@@ -32,7 +146,18 @@ Knockdown knockdown(uint32_t pawn, const game::modifiers::DelayedStun* timers, i
     return next;
 }
 
-bool Knockdown::due(float tick, float window, const Knockdown& answered) const {
+Pending checkout(uint32_t pawn, const game::modifiers::Checkout& c, float clock, float tick) {
+    // The timer's own length decides when it ends: the data makes it
+    // AbilityDuration, not reducible.
+    if (!pawn || !c.serial || c.serial == UINT32_MAX || !(tick > 0 && clock > 0) || !std::isfinite(clock) ||
+        !std::isfinite(tick) || !(c.applied > 0 && c.applied <= clock) || !(c.duration > 0 && c.duration < 30) ||
+        !std::isfinite(c.duration)) return {};
+    const float left = c.duration - (clock - c.applied);
+    if (!(left >= tick)) return {};
+    return {pawn, c.serial, c.applied, left};
+}
+
+bool Pending::due(float tick, float window, const Pending& answered) const {
     // Put expiry in the middle of the window. A late first observation
     // still works if a full command tick remains.
     return serial && tick > 0 && window > 2 * tick && window < 5 && left >= tick && left <= .5f * window &&
@@ -56,15 +181,19 @@ int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float 
     for (int i = 0; i < n; ++i) {
         const auto& d = dangers[i];
         const auto* t = d.threat;
-        if (!t || t->through_invulnerable() ||
-            !(d.earliest >= tick && d.latest >= d.earliest && d.latest <= duration - tick)) continue;
-        // Never consume a parry on a cast cone. These locks are confirmed
-        // by the server, and the two straight attacks must already be flying.
+        if (!t || t->through_invulnerable() || !t->spell_blockable()) continue;
+        if (!(d.earliest >= tick && d.latest >= d.earliest && d.latest <= duration - tick)) continue;
+        // The scanner marks inferred victims only after comparing the
+        // projectile's recent motion against us and the nearest teammate.
         const bool flying = d.stage == combat::threats::Stage::Flying;
-        const bool item = d.selected && flying && t->has(T::Flag::Item) && t->delivery == T::Delivery::Homing;
+        const bool tracked = d.inferred && d.attacker && d.victim && d.attacker != d.victim &&
+                             d.source && d.distance > 0 && std::isfinite(d.distance);
+        const bool item = (d.selected || tracked) && flying && t->has(T::Flag::Item) &&
+                          t->prediction == T::Prediction::TrackedItem && t->delivery == T::Delivery::Homing;
         const bool lift = d.selected && d.stage == combat::threats::Stage::Casting && !strcmp(t->id, "citadel_ability_psychic_lift");
-        const bool shot = flying && d.line && d.sure &&
-            (!strcmp(t->id, "ability_sleep_dagger") || !strcmp(t->id, "citadel_ability_hook"));
+        const bool shot = flying && d.line && d.sure && t->sidesteppable() &&
+            (t->has(T::Flag::Ultimate) || t->does(T::Effect::Sleep | T::Effect::Restrict |
+             T::Effect::Immobilize | T::Effect::NoMovement | T::Effect::NoDash));
         const bool timed = t->timed() && d.stage == combat::threats::Stage::Impact && d.sure &&
                            d.source && (d.selected || d.area) && d.latest <= duration * .5f;
         if (!(item || lift || shot || timed) || (pick >= 0 && dangers[pick].earliest <= d.earliest)) continue;

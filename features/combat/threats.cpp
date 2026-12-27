@@ -331,6 +331,14 @@ bool heading_on(const float* off_you, const float* off_mate, int n) {
     return mate[b / 2] >= mid + kHeadingApart;
 }
 
+bool accepts_shot(const T::Threat& t, const game::fired::Shot& s) {
+    if (!s.as_bullet || s.removed || !t.predictable()) return false;
+    if (t.delivery == T::Delivery::Bullet) return true;
+    // Grapple Arm has both records. Its actual launch carries the bullet
+    // flag and the hook subclass even when no projectile entity appears.
+    return t.sidesteppable() && s.subclass && s.subclass == t.token;
+}
+
 bool from_shot(const T::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out) {
     out = {};
     if (!s.as_bullet || s.removed || !(age >= 0) || !std::isfinite(age)) return false;
@@ -357,12 +365,11 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
     Victim me;
     me.handle = lp.pawn;
     me.body = incoming::body_of(lp);
-    // Our path: as we move now, flat; heights change too little in three
-    // seconds of running to move a hit.
+    // Preserve climb and descent. The dash planner uses the same velocity.
     me.path.n = std::min(Track::kMax, (int)(kAhead / me.path.dt) + 1);
     for (int i = 0; i < me.path.n; ++i) {
         const float t = i * me.path.dt;
-        me.path.p[i] = lp.origin + V3{lp.velocity.x * t, lp.velocity.y * t, 0};
+        me.path.p[i] = lp.origin + lp.velocity * t;
     }
     // How much older than the command's run what the client sees is: the
     // commands' lead, and a tick of interpolation.
@@ -389,7 +396,7 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
     // slots.
     game::fired::Shot shots[48];
     const double t_now = now();
-    const int ns = game::fired::recent(shots, 48, t_now, kAhead);
+    const int ns = game::fired::recent(shots, 48, t_now, kAhead, true);
     for (int i = 0; i < ns; ++i) {
         const game::fired::Shot& s = shots[i];
         if (!s.as_bullet || s.removed || s.shooter < 0) continue;
@@ -412,7 +419,7 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
                     if (h->item[k] == s.subclass) t = sub;
             }
         }
-        if (!t || !t->predictable() || t->delivery != T::Delivery::Bullet) continue;
+        if (!t || !accepts_shot(*t, s)) continue;
         Danger d;
         const float elapsed = float(t_now - s.time) + seen_age;
         if (t->prediction == T::Prediction::Stake) {
@@ -474,6 +481,9 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
             continue;
         }
         if (t->delivery != T::Delivery::Projectile && t->delivery != T::Delivery::Homing) continue;
+        if (t->sidesteppable() && std::any_of(out, out + n, [&](const Danger& x) {
+                return x.line && x.attacker == u.owner && x.threat == t;
+            })) continue;
         Flying f;
         bool inferred = false;
         if (t && t->delivery == T::Delivery::Homing && t->has(T::Flag::Item)) {

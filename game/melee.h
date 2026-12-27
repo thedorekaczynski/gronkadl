@@ -105,8 +105,7 @@ struct Swing {
 bool swing(uintptr_t pawn, Swing& out);
 
 // Puddle Punch: Viscous's punch through a portal, from its state machine
-// (ETelepunchState: the portal telegraphs, windup, attack). Whether a parry
-// stops it isn't proven from the code.
+// (ETelepunchState: the portal telegraphs, windup, attack).
 struct Punch {
     bool known = false;
     uint32_t pawn = 0;
@@ -114,13 +113,13 @@ struct Punch {
     float now = 0;                // server time when read
     float next = 0;               // m_flNextStateTime
     V3 at{};                      // m_vecTeleportPosition: where the punch comes out
+    V3 normal{0, 0, 1};           // the surface normal pointing out of the portal
     float telegraph = 0, self_telegraph = 0, windup = 0, attack = 0;   // the VData's phase lengths
     float radius = 0, half_height = 0;             // Radius, PunchHalfHeight (the VData's base), units
     // Telegraphing, winding up or attacking.
     bool coming() const { return known && state > 0 && state <= punch_state::attack; }
-    // The attack phase in server time, once it is the next state (windup) or
-    // under way (attack); false before then, or when it's over.
-    bool attack_window(float& from, float& until) const;
+    // The hit and parry check run once, on entry into Attack.
+    bool winding_up() const { return known && state == punch_state::windup && next > now; }
 };
 bool punch(uintptr_t pawn, Punch& out);
 
@@ -133,8 +132,5 @@ struct Parry {
     float cooldown_end = 0;       // m_flCooldownEnd
 };
 bool parry(uintptr_t local_pawn, Parry& out);
-// A remote cooldown does not require the local parry's active duration.
-float parry_deadline(uintptr_t pawn, float clock);
-float observed_cooldown(float clock, float start, float end, float parry_start, bool cooling);
 
 } // namespace gk::game::melee

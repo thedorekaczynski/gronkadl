@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 
 using namespace gk;
@@ -138,6 +139,18 @@ GK_TEST(99, "ability values with no entity: a broken shape is refused") {
         *(uint8_t*)(mods + L::kContextModifiersDisp) += 8;
         const pr::Views other = pr::locate(img.c);
         check(!other.formula(), "a context from another field is refused", "%s", other.formula_why);
+    }
+
+    // The builder writing past the room a context has here, on either path.
+    for (const char* end_shape : {L::kContextEnd, L::kContextEndNone}) {
+        img.duplicate();
+        const uintptr_t end = mem::find_in(img.in_copy(v.build_context), bn, end_shape);
+        check(end != 0, "the builder's last stores end its context", "");
+        if (!end) continue;
+        *(uint8_t*)(end + L::kContextEndWide) += 0x10;
+        *(uint8_t*)(end + L::kContextEndLast) += 0x10;
+        const pr::Views longer = pr::locate(img.c);
+        check(!longer.formula(), "a builder that writes 0x10 bytes more is refused", "%s", longer.formula_why);
     }
 
     // The refresh no longer marking itself done: our view would be rebuilt

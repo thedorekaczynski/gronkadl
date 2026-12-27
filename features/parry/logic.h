@@ -12,6 +12,8 @@
 #include "features/combat/threats.h"
 #include "game/modifiers.h"
 
+namespace gk::game::particles { struct Particle; }
+
 namespace gk::parry {
 
 enum class SpellState { Unavailable, Ready, Covered };
@@ -21,14 +23,31 @@ SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protecte
 // First supported spell reaching us during one confirmed parry window.
 int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration);
 
-// A pending Knockdown belongs to the victim. Recompute it on each command
-// so a dispel, expired timer or new pawn cannot leave a scheduled press.
-struct Knockdown {
+// A hit that lands when a timer on us runs out: Knockdown's stun, Hotel
+// Guest's checkout. Recompute it on each command so a dispel, expired timer
+// or new pawn cannot leave a scheduled press. Due when the end sits in the
+// middle of a Counterspell window pressed now; one press per timer.
+struct Pending {
     uint32_t pawn = 0, serial = 0;
     float applied = 0, left = 0;
-    bool due(float tick, float window, const Knockdown& answered) const;
+    bool due(float tick, float window, const Pending& answered) const;
 };
-Knockdown knockdown(uint32_t pawn, const game::modifiers::DelayedStun* timers, int n, float clock, float tick);
+Pending knockdown(uint32_t pawn, const game::modifiers::DelayedStun* timers, int n, float clock, float tick);
+
+// Hotel Guest's checkout hit (docs/dodge.md, Hotel Guest): Damage, plus
+// LateCheckoutDamage when we stay until the end, dealt the tick the hotel's
+// timer on us (game/modifiers' checkout) runs out. It is spirit damage from
+// an enemy ultimate with no bypass, so a Counterspell up then zeroes it.
+// Reaching the exit first removes the timer, and its smaller hit lands at
+// once: that one has no warning. `clock` is the ability clock.
+Pending checkout(uint32_t pawn, const game::modifiers::Checkout& timer, float clock, float tick);
+
+// The two portal particles identify the position and caster separately.
+// Particle times use the monotonic clock. Lead includes command travel.
+combat::incoming::Danger portal(const game::particles::Particle* ps, int n, const game::World& w,
+                                const combat::incoming::Body& body, double now, float lead, float tick);
+Pending slam(const game::particles::Particle* ps, int n, const game::World& w, double now,
+             float lead, float tick, float window);
 
 // Our parry, in server time.
 struct Own {

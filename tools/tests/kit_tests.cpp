@@ -51,7 +51,8 @@ GK_TEST(60, "kit: ids are unique, every picture is inside the atlas") {
     for (const kit::Hero& h : kit::heroes()) id_bad += h.id <= 0 || kit::hero_by_id(h.id) != &h;
     check(id_bad == 0 && !kit::hero_by_id(0), "every hero has its own hero id, and 0 is nobody", "%d bad", id_bad);
     check(outside == 0, "every icon, portrait and card lies inside the atlas", "%d outside", outside);
-    check(kit::atlas_h() <= 2048 && kit::atlas_w() <= 2048, "the atlas fits one image page", "%dx%d", kit::atlas_w(), kit::atlas_h());
+    // A page is 2048 square and gfx/images.cpp keeps a 1 px gutter on each side.
+    check(kit::atlas_h() <= 2046 && kit::atlas_w() <= 2046, "the atlas fits one image page", "%dx%d", kit::atlas_w(), kit::atlas_h());
 
     // The PNG that ships is the one the table was cut from.
     const std::string png = slurp(GK_SOURCE_DIR "/assets/game_art.png");

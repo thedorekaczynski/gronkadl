@@ -1,9 +1,14 @@
 // features/parry/melee_data.generated.h - written by tools/melee_data.py from
-// the installed game's citadel_hold_melee (scripts/abilities.vdata). Don't edit:
+// citadel_hold_melee and viscous_telepunch (scripts/abilities.vdata). Don't edit:
 // rerun the tool; its --check says when the game's numbers moved.
 #pragma once
 
 namespace gk::parry::melee_data {
+
+inline constexpr float kPortalTime = 0.45f;
+inline constexpr float kSelfTime = 0.0f;
+inline constexpr float kPunchWindup = 0.2f;
+inline constexpr float kPunchHeight = 216.535f;
 
 // A CPiecewiseCurve point: x, y, the slope coming in and going out.
 struct CurvePoint { float x, y, in, out; };

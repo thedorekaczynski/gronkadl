@@ -12,7 +12,9 @@
 
 namespace gk::game::roster {
 
-enum class Kind : uint8_t { Hero, Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile, SoulDrop, MidBoss, Count };
+enum class Kind : uint8_t {
+    Hero, Trooper, Orb, Crate, Sinner, GroundOrb, Owl, Projectile, SoulDrop, MidBoss, Deadhead, Ghoul, Count
+};
 constexpr int kKinds = static_cast<int>(Kind::Count);
 
 // Crate variants, and a Sinner's Sacrifice in a hideout.
@@ -48,6 +50,13 @@ struct Entry {
 //   Owl      C_Citadel_Projectile_Guided_Arrow: Grey Talon's Guided Owl
 //            (ability_guided_arrow) in flight.
 //   MidBoss  C_NPC_MidBoss, entity "npc_super_neutral": the Mid-Boss.
+//   Deadhead CNecro_HauntingSkullEntity, entity "npc_necro_hauntingskull":
+//            a skull Graves' Jar of Dead sends out (a C_BaseModelEntity,
+//            not a projectile), on its caster's team, with health.
+//   Ghoul    CNPC_NecroSkele (no C_ prefix), entity "npc_necro_skele": a
+//            zombie Graves raises (Borrowed Decree, Grasping Hands), an NPC
+//            like a trooper, on its caster's team. Only Graves' code makes
+//            either class.
 //   Projectile  any other C_CitadelProjectile or class derived from it (by
 //            its RTTI bases, not its name): an ability's entity projectile
 //            in flight, Telekinesis' homing orb, Nox Nostra's bats.
@@ -65,7 +74,9 @@ inline constexpr const char* kClasses[] = {"C_CitadelPlayerPawn",
                                            "C_Citadel_BreakableProp",
                                            "C_NPC_Neutral_SinnersSacrifice",
                                            "C_Citadel_Projectile_Guided_Arrow",
-                                           "C_NPC_MidBoss"};
+                                           "C_NPC_MidBoss",
+                                           "CNecro_HauntingSkullEntity",
+                                           "CNPC_NecroSkele"};
 
 // Any thread, every tick it matters: keep finding this kind. A kind nobody
 // asked for in the last second is dropped from discovery.
@@ -76,7 +87,10 @@ void tick(uintptr_t local_pawn);
 std::span<const Entry> entries();
 void forget();
 
-struct Stats { int walked, heroes, troopers, orbs, ground_orbs, crates, sinners, owls, projectiles, drops; float ms; };
+struct Stats {
+    int walked, heroes, troopers, orbs, ground_orbs, crates, sinners, owls, projectiles, drops, deadheads, ghouls;
+    float ms;
+};
 Stats stats();
 
 } // namespace gk::game::roster

@@ -71,11 +71,12 @@ add_library(gk_game OBJECT
   game/engine.cpp game/schema.cpp game/entities.cpp game/local.cpp game/projection.cpp game/screen.cpp game/view.cpp
   game/heroes.cpp game/rig.cpp game/rig_plans.cpp game/skeleton.cpp game/roster.cpp game/players.cpp game/world.cpp
   game/frame.cpp game/game.cpp
-  game/command.cpp game/angles.cpp game/trace.cpp game/los.cpp game/kit.cpp game/enums.cpp game/modifiers.cpp game/abilities.cpp
+  game/command.cpp game/angles.cpp game/trace.cpp game/los.cpp game/kit.cpp game/enums.cpp game/modifiers.cpp
+  game/modifier_values.cpp game/abilities.cpp
   game/convars.cpp game/weapon.cpp game/bullet_speed.cpp game/ballistics.cpp game/motion.cpp game/vdata.cpp
   game/properties.cpp game/camera.cpp game/minimap.cpp game/spread.cpp game/chat.cpp game/orders.cpp
   game/server.cpp game/melee.cpp game/items.cpp game/console.cpp game/casting.cpp game/threats.cpp game/lagcomp.cpp
-  game/protobuf.cpp game/netmsg.cpp game/fired.cpp game/hits.cpp game/sounds.cpp game/particles.cpp game/rules.cpp game/net.cpp game/outline.cpp game/material.cpp game/scene.cpp game/midboss.cpp)
+  game/protobuf.cpp game/netmsg.cpp game/fired.cpp game/hits.cpp game/sounds.cpp game/particles.cpp game/rules.cpp game/net.cpp game/outline.cpp game/material.cpp game/scene.cpp game/midboss.cpp game/screen_fx.cpp game/survival.cpp)
 target_link_libraries(gk_game PUBLIC gk_platform gk_minhook)   # gk_minhook: hde64, to decode the trace chain
 
 # Luau (MIT), the script VM: the compiler and VM of release 0.750, vendored in
@@ -125,7 +126,7 @@ set_source_files_properties(${GK_ROOT}/assets/assets.rc PROPERTIES OBJECT_DEPEND
 
 # The DLL: app/ is the entry, the hooks and the worker; everything else links in.
 add_library(gronkadl SHARED
-  app/main.cpp app/render.cpp app/input.cpp app/hooks.cpp app/command.cpp app/minimap.cpp app/netmsg.cpp app/outline.cpp app/scene.cpp app/los.cpp app/outside.cpp assets/assets.rc
+  app/main.cpp app/render.cpp app/input.cpp app/hooks.cpp app/command.cpp app/minimap.cpp app/screen_fx.cpp app/netmsg.cpp app/outline.cpp app/scene.cpp app/los.cpp app/outside.cpp assets/assets.rc
   $<TARGET_OBJECTS:gk_features>)
 target_link_libraries(gronkadl PRIVATE gk_ui gk_game gk_script gk_minhook)
 
@@ -143,7 +144,7 @@ set(GK_COMBAT_LOGIC
   features/aim/hand.cpp features/trigger/logic.cpp features/combat/sight.cpp features/esp/layout.cpp
   features/combat/intercept.cpp features/combat/forecast.cpp features/combat/lead.cpp
   features/combat/sure.cpp features/combat/damage.cpp features/abilities/cast_logic.cpp
-  features/abilities/marks_logic.cpp features/minimap/logic.cpp features/reload/logic.cpp
+  features/abilities/marks_logic.cpp features/abilities/hero_values.cpp features/minimap/logic.cpp features/reload/logic.cpp
   features/combat/incoming.cpp features/parry/logic.cpp features/parry/lunge.cpp features/combat/threats.cpp features/combat/counter.cpp
   features/combat/sidestep.cpp features/combat/landing.cpp features/combat/timed.cpp features/combat/guards.cpp features/dodge/gate.cpp features/dodge/outcome_logic.cpp features/combat/history.cpp
   features/combat/backtrack.cpp features/chams/logic.cpp features/combat/cues.cpp features/midboss/logic.cpp)

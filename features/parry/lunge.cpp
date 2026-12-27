@@ -145,15 +145,30 @@ combat::incoming::Danger from_sound(const Heard& cue, Attacker at, Target me, do
     me.feet = me.feet - me.velocity * (.5f * rtt);
     const auto v = predict(at, me, tick);
     const float until = v.trigger - rtt;
-    if (!v.reachable || !(until >= 0 && until <= latest)) return {};
+    if (!v.reachable || !(until <= latest)) return {};
+    // Contact can be queued before our command arrives. Only a confirmed
+    // launch can use the remaining delay, and only while a tick still fits.
+    if (until < 0) {
+        if (!(cue.lunge > 0 && until + delay_max >= tick)) return {};
+        latest = std::fmin(latest, until + delay_max);
+    }
     inc::Danger hit;
     hit.from = inc::From::Heard;
     hit.attacker = cue.handle;
     hit.parryable = true;
     hit.kind = at.air ? game::melee::Kind::HeavyAir : game::melee::Kind::Heavy;
-    hit.earliest = until;
+    hit.earliest = std::fmax(0.f, until);
     hit.latest = latest;
     hit.impact = v.impact;
+    // At launch the two snapshots can be at different stages of the
+    // lunge. If the full strike already reaches us and the predicted path
+    // also hits, cover it now while the parry can span the remaining dash.
+    // A charge by itself still waits for predicted contact.
+    if (cue.lunge > 0 && hit.earliest > 0 &&
+        inc::overlaps(at.feet + at.center, {at.pitch, at.view_yaw, 0}, at.reach > 0 ? at.reach : md::kAttackLength,
+                      md::kHalfAngle, at.air ? md::kAirWidth : md::kHeavyWidth, me.feet, me.body)) {
+        hit.earliest = 0;
+    }
     return hit;
 }
 

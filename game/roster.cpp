@@ -20,6 +20,7 @@ double g_next_walk = 0;
 std::atomic<double> g_wanted[kKinds]{};
 Stats g_stats{};
 Probe p_roster{"Game", "Roster"};
+Probe p_summons{"Game", "Roster summons"};
 
 bool wanted(Kind k) { return now() - g_wanted[(int)k].load(std::memory_order_relaxed) < kWantFor; }
 } // namespace
@@ -34,6 +35,8 @@ bool classify(const char* cls, Kind& kind, uint8_t* variant) {
     else if (!strcmp(cls, "C_Citadel_Pickup_AssignedCurrencies")) kind = Kind::GroundOrb;
     else if (!strcmp(cls, "C_Citadel_Projectile_Guided_Arrow")) kind = Kind::Owl;
     else if (!strcmp(cls, "C_NPC_MidBoss")) kind = Kind::MidBoss;
+    else if (!strcmp(cls, "CNecro_HauntingSkullEntity")) kind = Kind::Deadhead;
+    else if (!strcmp(cls, "CNPC_NecroSkele")) kind = Kind::Ghoul;
     else if (!strncmp(cls, "C_Citadel_BreakableProp", 23)) {
         const char* rest = cls + 23;
         kind = Kind::Crate;
@@ -103,13 +106,15 @@ void tick(uintptr_t local_pawn) {
         case Kind::Sinner: ++s.sinners; break;
         case Kind::Owl: ++s.owls; break;
         case Kind::Projectile: ++s.projectiles; break;
+        case Kind::Deadhead: ++s.deadheads; break;
+        case Kind::Ghoul: ++s.ghouls; break;
         default: break;
         }
     s.ms = (float)((now() - t) * 1000);
     g_stats = s;
-    p_roster.set("%d heroes, %d troopers, %d air orbs, %d ground orbs, %d bags, %d crates, %d sinners, %d owls, %d projectiles; walk "
-                 "%.2f ms over %d slots",
-                 s.heroes, s.troopers, s.orbs, s.ground_orbs, s.drops, s.crates, s.sinners, s.owls, s.projectiles, s.ms, s.walked);
+    p_roster.set("%d heroes, %d troopers, %d air orbs, %d ground orbs, %d bags, %d crates, %d sinners, %d owls, %d projectiles",
+                 s.heroes, s.troopers, s.orbs, s.ground_orbs, s.drops, s.crates, s.sinners, s.owls, s.projectiles);
+    p_summons.set("%d Deadheads, %d Ghouls; walk %.2f ms over %d slots", s.deadheads, s.ghouls, s.ms, s.walked);
 }
 
 std::span<const Entry> entries() { return {g_entries, (size_t)g_n}; }

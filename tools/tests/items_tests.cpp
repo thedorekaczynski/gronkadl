@@ -1,8 +1,12 @@
 // game/items: the table written by tools/items.py, against the engine's own
 // name token, and the check every console item name passes.
 #include "game/items.h"
+#include "game/kit.h"
+#include "game/modifiers.h"
 #include "game/properties.h"
+#include "tools/tests/image.h"
 #include "tools/tests/test.h"
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <set>
@@ -26,6 +30,56 @@ GK_SIM_TEST(104, "items: conditional bonuses keep their distinct units") {
     check(has("upgrade_quick_silver", "Damage", 44) &&
           has("upgrade_quick_silver", "AmmoReloadPercent", 100) &&
           has("upgrade_quick_silver", "BonusFireRate", 10), "damage, reload and fire rate");
+}
+
+GK_SIM_TEST(104, "items: shop names and active icons agree") {
+    int missing = 0, different = 0;
+    for (const auto& i : items::all()) {
+        if (!i.sold) continue;
+        if (!i.display[0]) ++missing;
+        if (i.active) {
+            const auto* icon = game::kit::ability(i.name);
+            if (!icon || std::strcmp(icon->name, i.display)) ++different;
+        }
+    }
+    check(!missing, "every purchasable item has a display name", "%d missing", missing);
+    check(!different, "active item icons carry the shop name", "%d different", different);
+    const auto* rounds = items::by_name("upgrade_icicle_rounds");
+    if (rounds) {
+        float cd = 0, damage = 0;
+        check(rounds->broker_tier == 1 && rounds->cost == 0 && !rounds->active &&
+              items::property(*rounds, "AbilityCooldown", cd) && cd == 5 &&
+              items::property(*rounds, "ProcBonusMagicDamage", damage) && damage == 75,
+              "Icicle Rounds uses the Broker price and has a separate effect on cooldown");
+    }
+}
+
+GK_TEST(104, "items: active spirit modifiers are concrete classes in the client") {
+    Image img;
+    if (!img.load()) { skip("no installed Deadlock found"); return; }
+    for (const auto& rule : items::spirit_rules()) {
+        const std::string rtti = std::string(".?AV") + rule.modifier + "@@";
+        check(items::by_id(rule.item) && mem::rtti_vtable(img.m, rtti.c_str()) != 0,
+              "item and modifier class found", "%s", rule.modifier);
+    }
+}
+
+GK_SIM_TEST(104, "items: temporary resist changes and immunity, never a damage factor") {
+    using E = items::SpiritEffect;
+    game::modifiers::Spirit s;
+    s.apply({1, "", E::Resist});
+    check(s.resist_changed && !s.immune, "a stat change only marks a measured hit as possibly stale");
+    s.apply({4, "", E::Immune});
+    check(s.immune, "spirit immunity");
+    // Damage multipliers and reductions are the game's sums (game/modifier_values):
+    // the hand list holds none, so nothing counts them twice.
+    int rules = 0, resist = 0, immune = 0;
+    for (const auto& rule : items::spirit_rules()) {
+        ++rules;
+        resist += rule.effect == E::Resist;
+        immune += rule.effect == E::Immune;
+    }
+    check(rules && rules == resist + immune, "every rule is a resist change or an immunity", "%d rules", rules);
 }
 
 GK_SIM_TEST(104, "items: every row's id is the engine's token of its name") {

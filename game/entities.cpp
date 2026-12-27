@@ -67,6 +67,17 @@ uint32_t handle_of(uintptr_t e) {
     return mem::rv<uint32_t>(id + (fields::identity::name_index - layout::kIdentityHandleBeforeName));
 }
 
+uint32_t ref_handle(uintptr_t e) {
+    const uintptr_t id = mem::rv<uintptr_t>(e + fields::identity::entity);
+    uint32_t handle = 0, flags = 0;
+    if (!plausible(id) || !fields::identity::flags.usable() ||
+        !mem::read(id + (fields::identity::name_index - layout::kIdentityHandleBeforeName), &handle, sizeof handle) ||
+        !mem::read(id + fields::identity::flags, &flags, sizeof flags) || handle == 0xFFFFFFFFu)
+        return 0;
+    // ((serial - (flags & 1)) << 15) | index, the serial above bit 15.
+    return ((handle >> 15) - (flags & 1)) << 15 | (handle & 0x7FFF);
+}
+
 uintptr_t chunk(int index) {
     const uintptr_t sys = system();
     if (!sys || index < 0 || index >= layout::kChunks) return 0;

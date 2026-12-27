@@ -214,7 +214,7 @@ Upgrades: T1: AbilityCooldown -20, StaminaDrain 1; T2: Damage 150, LateCheckoutD
 | m_flDoormanGroundSpeedMax | 30.0 (0.8 m/s) |
 
 Modifiers:
-- `modifier_doorman_hotel_victim` (m_HotelModifier): MODIFIER_STATE_IGNORE_OUT_OF_PLAY_AREA_CHECK, MODIFIER_STATE_INVALID_TELEPORT_TARGET
+- `modifier_doorman_hotel_victim` (m_HotelModifier): MODIFIER_STATE_ESCAPABLE_BY_TELEPORT, MODIFIER_STATE_IGNORE_OUT_OF_PLAY_AREA_CHECK, MODIFIER_STATE_INVALID_TELEPORT_TARGET
 - `modifier_doorman_hotel_teleport_fx` (m_TeleportFXModifier)
 - `modifier_base` (m_DamageModifier)
 - `modifier_base` (m_PreTeleportModifier)
@@ -227,6 +227,43 @@ Modifiers:
 - `modifier_doorman_diminishing_timestop` (m_TimeslowModifier)
 
 <!-- study:ability_doorman_hotel -->
-_Not studied yet._
+**The cast tick decides everything.** AbilityCastDelay is 0, so the cast
+starts the channel at once. On that tick the server applies the freeze
+(`m_FreezeModifier`, `modifier_doorman_hotel_transition_freeze`) to the
+victim for m_flTeleportToHotelDelay (1.0 s by the VData's default); its code
+sets MODIFIER_STATE_COMMAND_RESTRICTED. When that creation is prevented the
+ability stops there: no pre-teleport hold, no teleport effects, no hotel.
+The freeze carries only CANNOT_BE_PURGED and no debuff type, so it is an
+ordinary enemy debuff: invulnerability, unstoppable (against command
+restricted) or an armed Counterspell on the victim prevents it.
+
+**After the freeze.** The pre-teleport hold (no air speed, slow fall), the
+teleport effects and a fade to black from 0.6 s run for the channel. At
+1.0 s the victim is moved into the hotel: m_HotelModifier, m_DamageModifier
+and the imposter all carry IGNORE_INVULNERABLE, so nothing stops them once
+the freeze exists. AbilityDuration 6.5 s later the victim comes back with
+`modifier_doorman_diminishing_timestop` and is hidden for
+m_flPostSourceTeleportHold (0.6 s). A stun on Doorman during the 1 s
+channel interrupts it and releases a victim not yet moved.
+
+**Picking.** A unit target (USE_INSTANT_CAST_UNIT_TARGET_UI,
+CITADEL_UNIT_TARGET_HERO_ENEMY) within AbilityCastRange (7 m) and the
+targeting cone around Doorman's aim. Before the click, Doorman has it
+selected (`m_hSelectedAbility`); a quick cast skips that.
+
+**The checkout hit.** The damage timer (`m_DamageModifier`,
+`damage_timer`, HUD centre) is applied with the hotel modifier for
+AbilityDuration. Its loss is the hit: the server's MODIFIER_LOST handler
+for it starts the trip back (the freeze again, the return
+m_flTeleportToSourceDelay, 0.5 s by default, later) and deals one hit of
+spirit damage, Damage alone when the victim touched the exit (that touch
+removes the timer) or Damage plus LateCheckoutDamage when it ran out,
+which also plays m_strLateHitConfirmSound and can cut Doorman's cooldown
+to LateCheckoutCooldown.
+
+**Countering it.** A block up at the cast stops the whole ultimate; a
+block up at the checkout zeroes the hit. gronkadl lets the hotel happen
+and times Counterspell to the timer's end
+([dodge.md](../dodge.md#hotel-guest)).
 
 <!-- /study -->

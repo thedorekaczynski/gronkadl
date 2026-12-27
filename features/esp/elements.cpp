@@ -27,13 +27,6 @@ void soul_text(char (&buf)[32], int value) {
     snprintf(buf, sizeof buf, "%d soul%s", value, value == 1 ? "" : "s");
 }
 
-bool parry_text(const game::Hero& h, float clock, char (&out)[32]) {
-    const float left = game::parry_remaining(h, clock);
-    if (left <= 0) return false;
-    snprintf(out, sizeof out, "Parry %.1fs", std::ceil(left * 10.f) / 10.f);
-    return true;
-}
-
 // What can't hurt them and whether they're hidden: "Invulnerable",
 // "Bullet immune, invisible"... False when nothing is (or nothing is known).
 bool status_text(const game::Hero& h, char (&out)[48]) {
@@ -128,11 +121,6 @@ void items_for(gfx::Renderer& r, const game::Hero& h, Rect b, float metres, floa
         far.across = far.along = {r.text_width(m, ui::F_Caption), r.font_height(ui::F_Caption)};
     }
 
-    L::Item& timer = out[L::Parry];
-    char countdown[32];
-    timer.on = parry_timer && parry_text(h, clock, countdown);
-    if (timer.on) timer.across = timer.along = {r.text_width(countdown, ui::F_Small), r.font_height(ui::F_Small)};
-
     // Shown at any size: it changes what to shoot.
     L::Item& state = out[L::Status];
     char s[48];
@@ -178,11 +166,6 @@ void draw_elements(gfx::Renderer& r, const game::Hero& h, Rect b, Color frame, f
         char m[16];
         metres_text(metres, m);
         mark::label(r, t.center().x, t.y, m, alpha(name, .75f), ui::F_Caption);
-    }
-    if (p.shown[L::Parry]) {
-        const Rect t = p.rect[L::Parry];
-        char countdown[32];
-        if (parry_text(h, clock, countdown)) mark::label(r, t.center().x, t.y, countdown, parry_color.get(), ui::F_Small);
     }
     if (p.shown[L::Status]) {
         const Rect t = p.rect[L::Status];

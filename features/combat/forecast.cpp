@@ -100,7 +100,10 @@ bool forecast(const game::World& w, const Target& t, double seconds, const game:
     }
     if (t.index < 0 || t.index >= w.units || t.index >= game::kMaxUnits) return false;
     const int n = samples_for(seconds, r.tick);
-    const V3 v = t.kind == Kind::Trooper ? w.unit[t.index].velocity : V3{};
+    // Troopers and Ghouls walk; a Deadhead's is as the server sent it, else
+    // its own move. Orbs are aimed where they are.
+    const bool moves = t.kind == Kind::Trooper || t.kind == Kind::Ghoul || t.kind == Kind::Deadhead;
+    const V3 v = moves ? w.unit[t.index].velocity : V3{};
     if (!n || !finite(t.point) || !finite(v)) return false;
     out.dt = r.tick;
     for (int i = 0; i < n; ++i) {

@@ -1,7 +1,8 @@
 # gronkadl
 
 An overlay and assists for Deadlock (Source 2), for local `-insecure` bot
-matches: ESP, enemies on the game's minimap, silent aim and trigger,
+matches: ESP, enemies on the game's minimap, Eternal Night's darkness
+and Snowblind's whiteout kept off your screen, silent aim and trigger,
 active reload, a crosshair with the live spread, and per-hero ability
 assists, on its own
 D3D11 renderer and menu (no ImGui).
@@ -30,6 +31,11 @@ python tools\hero_dodge.py --export               # review every hero's attacks 
 python tools\build_watch.py [--force|--watch N]   # on a new game build, every check against it: what moved, what is off
 python tools\anchors.py [--check|--fix|--record]  # each code pattern as recorded; a broken one found again by structure
 ```
+
+## Item updates
+
+[Item data](docs/items.md) explains how to compare installed game builds,
+read active item effects and regenerate the shop, icon and threat tables.
 
 ## Offline ability tests
 

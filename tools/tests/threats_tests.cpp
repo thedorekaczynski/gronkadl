@@ -56,6 +56,20 @@ GK_SIM_TEST(105, "threats: owner movement stays in the shop and out of the dodge
           strike->does(th::Effect::Disarm), "Phantom Strike still disarms an enemy");
 }
 
+GK_SIM_TEST(105, "threats: Broker effects belong to the correct phase and recipient") {
+    if (const auto* nap = game::items::by_name("upgrade_long_winters_nap"))
+        check(nap->active && game::kit::ability(nap->name) && !th::by_id(nap->name),
+              "an enemy check on waking does not send sleep to that enemy");
+    if (const auto* drop = th::by_id("upgrade_icicle_drop"))
+        check(about(drop->after, 1.f) && drop->does(th::Effect::Immobilize) &&
+              drop->prediction == th::Prediction::Unsupported, "impact delay alone cannot predict a hit");
+    if (const auto* snare = th::by_id("upgrade_christmas_snare"))
+        check(snare->does(th::Effect::Tether), "Christmas Snare tethers");
+    if (const auto* sweater = th::by_id("upgrade_ugly_sweater"))
+        check(sweater->does(th::Effect::Immobilize) && !sweater->does(th::Effect::NoMovement),
+              "the wearer's silence on movement abilities stays with the wearer");
+}
+
 GK_SIM_TEST(105, "threats: the rows read as the game's data says") {
     // Wraith's Telekinesis: on the hero picked as the cast starts, when its
     // 0.45 s delay ends (the server's code; its data's tracking projectile is

@@ -3,6 +3,11 @@
 namespace gk::aim {
 
 bool better(const combat::Target& a, const combat::Target& b, Priority p) {
+    // A hero before a summon, a summon before a trooper, a trooper before an
+    // orb, whatever the priority: lowest health never picks a 20-health
+    // skull over a hero.
+    const int ra = combat::rank(a.kind), rb = combat::rank(b.kind);
+    if (ra != rb) return ra < rb;
     if (p != ByCrosshair) {
         if ((a.health > 0) != (b.health > 0)) return a.health > 0;
         if (a.health > 0 && a.health != b.health) return p == ByLowestHealth ? a.health < b.health : a.health > b.health;

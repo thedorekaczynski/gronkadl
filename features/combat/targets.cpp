@@ -35,21 +35,6 @@ V3 point_on(const Hero& h, Point p, V3 eye, Angles view, bool deny_head, bool* h
     return points[best];
 }
 
-bool bullet_immune(const Hero& h) {
-    namespace st = game::states;
-    const auto& s = h.states;
-    return s.known() && (s.has(st::invulnerable) || s.has(st::bullet_invulnerable) || s.has(st::ignore_bullets) ||
-                         s.has(st::out_of_game) || s.has(st::no_incoming_damage));
-}
-
-bool spirit_immune(const Hero& h) {
-    namespace st = game::states;
-    const auto& s = h.states;
-    return s.known() && (s.has(st::invulnerable) || s.has(st::tech_invulnerable) ||
-                         s.has(st::tech_damage_invulnerable) || s.has(st::untargetable) || s.has(st::out_of_game) ||
-                         s.has(st::no_incoming_damage));
-}
-
 bool invisible(const Hero& h) { return h.states.known() && h.states.has(game::states::invisible); }
 
 int gather(const World& w, V3 eye, Angles view, const Filter& f, Target* out, int max) {
@@ -80,22 +65,31 @@ int gather(const World& w, V3 eye, Angles view, const Filter& f, Target* out, in
         }
     for (int i = 0; i < w.units; ++i) {
         const Unit& u = w.unit[i];
-        if (u.kind != UnitKind::Trooper && u.kind != UnitKind::Orb) continue;   // crates, Sinner's Sacrifices
-        const bool trooper = u.kind == UnitKind::Trooper;
-        if (trooper ? !f.troopers || (f.enemies_only && !u.enemy) || u.health <= 0
-                    : !f.orbs || game::rising(u, w.clock)) continue;
+        Kind kind = Kind::Trooper;
+        bool asked = false, sided = true;   // sided: enemies_only applies
+        const char* name = "";
+        switch (u.kind) {
+        case UnitKind::Trooper: kind = Kind::Trooper; asked = f.troopers; name = "Trooper"; break;
+        case UnitKind::Orb: kind = Kind::Orb; asked = f.orbs; sided = false; name = "Soul orb"; break;
+        case UnitKind::Deadhead: kind = Kind::Deadhead; asked = f.deadheads; name = "Deadhead"; break;
+        case UnitKind::Ghoul: kind = Kind::Ghoul; asked = f.ghouls; name = "Ghoul"; break;
+        default: continue;   // crates, Sinner's Sacrifices, pickups, projectiles
+        }
+        if (!asked || (sided && f.enemies_only && !u.enemy)) continue;
+        if (kind == Kind::Orb ? game::rising(u, w.clock) : u.health <= 0) continue;
         Target t;
         t.handle = u.handle;
-        t.kind = trooper ? Kind::Trooper : Kind::Orb;
+        t.kind = kind;
         t.index = i;
         t.lo = u.origin + u.mins;
         t.hi = u.origin + u.maxs;
-        // Both are aimed at their box's centre: a trooper's origin is inside
-        // its hitbox (the carrier's bottle bone is no better), and an
-        // orb's box is symmetric about it.
-        t.point = (t.lo + t.hi) * .5f;
+        // A trooper's and a Ghoul's origin is inside its hitbox and the box's
+        // centre is no worse (the carrier's bottle bone is no better); an
+        // orb's box is symmetric about it. A Deadhead's one hitbox is a
+        // sphere at its origin.
+        t.point = kind == Kind::Deadhead ? u.origin : (t.lo + t.hi) * .5f;
         t.health = u.health;
-        t.name = trooper ? "Trooper" : "Soul orb";
+        t.name = name;
         add(t);
     }
     return n;
@@ -104,6 +98,8 @@ int gather(const World& w, V3 eye, Angles view, const Filter& f, Target* out, in
 void want(const Filter& f) {
     if (f.troopers) game::roster::want(game::roster::Kind::Trooper);
     if (f.orbs) game::roster::want(game::roster::Kind::Orb);
+    if (f.deadheads) game::roster::want(game::roster::Kind::Deadhead);
+    if (f.ghouls) game::roster::want(game::roster::Kind::Ghoul);
 }
 
 } // namespace gk::combat

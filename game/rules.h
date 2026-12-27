@@ -25,6 +25,11 @@ struct Pause {
     int total_ticks = 0;     // m_nTotalPausedTicks
     int start_tick = 0;      // m_nPauseStartTick
     bool paused = false;     // m_bGamePaused
+
+    // Simulation time on the running ability clock. NaN while paused or
+    // when the conversion is unknown. An unpaused match with no pauses
+    // needs no tick length.
+    float ability_time(float simulation, float interval) const;
 };
 // Any thread. Finds the proxy by walking the entities at most once a
 // second while it isn't known.

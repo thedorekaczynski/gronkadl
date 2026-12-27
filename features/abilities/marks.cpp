@@ -12,8 +12,10 @@
 //     (ready, in its range and in sight, sure with Sure hits only, and with
 //     Only when it kills, its Damage takes their health), aimed the way its
 //     cast assist would aim it (cast_aim.h), with the assist off too.
-// An enemy that can't be hurt now gets none. A grey icon with "?" is a mark
-// whose numbers didn't read.
+// An enemy that can't be hurt now gets none, and no kill mark goes on one
+// that can't die (unkillable, or a ready save: game/survival.h).
+// A grey icon with "?" is a mark whose numbers didn't read, or whose kill
+// depends on a save that couldn't be read.
 // Spirit damage goes through combat/damage (your amplification, their
 // resist, their barrier). Their resist is what your own recent spirit hits
 // on them measured (game/hits) when those agree, else the client's stat
@@ -38,6 +40,7 @@
 #include "game/frame.h"
 #include "game/properties.h"
 #include "game/states.h"
+#include "game/survival.h"
 #include "platform/events.h"
 #include "platform/notice.h"
 #include "platform/probe.h"
@@ -135,7 +138,7 @@ int ready_slots(const game::World& w, const game::Command& c, const ab::Slot (&s
 // Whether `r`'s cast from `eye` lands on the hero at `index` now: 1 yes, 0
 // no, -1 can't tell (its damage or their resist didn't read).
 int lands(const game::World& w, V3 eye, const ab::Slot& sl, const Ready& r, int index, bool spirit_known,
-          float out_pct, float resist, float barrier) {
+          float out_pct, float resist, float barrier, const game::Survival& fate) {
     const combat::Target* t = nullptr;
     for (int k = 0; k < r.n && !t; ++k)
         if (r.seen[k].index == index) t = &r.seen[k];
@@ -147,9 +150,12 @@ int lands(const game::World& w, V3 eye, const ab::Slot& sl, const Ready& r, int 
         casting::blocked(w, eye, aim, t->handle, r.delay)) return 0;
     int verdict = 1;
     if (r.m->ready_kills) {
+        // Unkillable or a ready save: no hit kills them, whatever it deals.
+        if (fate.spared()) return 0;
         if (!r.damage_known || !spirit_known) verdict = -1;
         else if (!combat::kills(combat::spirit_hit(r.damage, out_pct, resist, barrier), w.hero[index].health, 0))
             return 0;
+        else if (fate.fate == game::Fate::Unknown) verdict = -1;
     }
     // The costliest last: every way they could move.
     if (r.m->sure && sl.kit->aim == kit::Aim::Projectile) {
@@ -204,12 +210,22 @@ void build(const game::World& w, const game::Command& c) {
                          values::blow(slots[s_blow].entity, blow);
     values::Snipe snipe;
     const bool sniping = snipe_esp && s_snipe >= 0 && !slots[s_snipe].locked &&
-                         values::snipe(slots[s_snipe].entity, w.clock, snipe);
-    const bool snipe_ready = sniping && values::ready(slots[s_snipe], w.clock);
+                         values::snipe(slots[s_snipe].entity, w, snipe);
+    const bool snipe_ready = sniping && !snipe.no_clock && values::ready(slots[s_snipe], snipe.clock);
 
     float out_pct = 0;
     const bool out_known = combat::outgoing(w.local.entity, out_pct);
     int marked = 0, unknown = 0;
+    // The first reason something is unknown, for the probe.
+    const char* unknown_why = nullptr;
+    const auto note = [&](const char* why) {
+        ++unknown;
+        if (!unknown_why) unknown_why = why;
+    };
+    const auto unknown_on = [&](HeroMarks& m, const kit::Ability* kit, const char* why) {
+        add(m, kit, kUnknown, "?");
+        note(why);
+    };
     float closest = INFINITY;
     for (int i = 0; i < w.heroes; ++i) {
         const game::Hero& h = w.hero[i];
@@ -221,6 +237,7 @@ void build(const game::World& w, const game::Command& c) {
         const uintptr_t pawn = game::ents::from_handle(h.handle);
         float resist = 0, barrier = 0;
         const bool defense_known = pawn && combat::resist_and_barrier(pawn, resist, barrier);
+        const float stat_resist = resist;
         // Your own recent spirit hits on them, when they agree, over the stat.
         if (float taken = 0; defense_known && combat::measured_resist(h, w.local.pawn, now(), taken)) resist = taken;
         const bool spirit_known = out_known && defense_known;
@@ -230,52 +247,70 @@ void build(const game::World& w, const game::Command& c) {
                 p_spirit.set("%s, %.1f m, %.2f%% resist, %.1f barrier, %d HP", h.name, dist / kM, resist, barrier, h.health);
             else p_spirit.set("%s, defense unknown", h.name);
         }
-        const bool immune = !h.states.known() || combat::spirit_immune(h);
+        // Whether a hit can kill them at all (game/survival.h): immune,
+        // unkillable, or a ready save leaves them standing.
+        const game::Saves saves = game::saves(h, pawn, w.clock);
+        const game::Survival spirit = game::survival(h, game::HitKind::Spirit, saves);
+        const game::Survival exec = game::survival(h, game::HitKind::Execute, saves);
+        const bool spared = spirit.spared();
 
-        if (blowing && dist <= blow.reach && marks::executable(h.health, h.max_health, blow.pct, immune))
-            add(m, slots[s_blow].kit, kReady);
+        if (blowing && dist <= blow.reach && !exec.spared() &&
+            marks::executable(h.health, h.max_health, blow.pct, false)) {
+            if (exec.dies()) add(m, slots[s_blow].kit, kReady);
+            else unknown_on(m, slots[s_blow].kit, exec.why);
+        }
         if (owl) {
             const bool near = owl_wide || dist <= owl_range.get() * kM;
             const bool known = spirit_known && h.states.known();
             const int gap = known ? marks::owl_gap(combat::spirit_hit(owl_dmg, out_pct, resist, barrier),
                                                    h.health, h.max_health, owl_pct) : -1;
-            const int level = marks::owl_level(gap, owl_buffer.get(), owl_ready, known, immune, near);
+            int level = marks::owl_level(gap, owl_buffer.get(), owl_ready, known, spared, near);
+            // Lethal only when nothing unread could keep them alive.
+            if (level == 2 && !spirit.dies()) {
+                level = 0;
+                if (owl_esp) unknown_on(m, slots[s_owl].kit, spirit.why);
+            }
             const bool alert = owl_notify && g_seen.update(h.handle, level, L.time);
             if (level) {
                 owl_status(m, slots[s_owl].kit, h.name[0] ? h.name : "Enemy", level, gap,
                            dist / kM, owl_distance, owl_esp, alert);
-            } else if (owl_esp && near && (!spirit_known || !h.states.known())) ++unknown;
+            } else if (owl_esp && near && (!spirit_known || !h.states.known()))
+                note(!spirit_known ? "your amplification or their spirit resist or barrier is unreadable"
+                                   : "their states are unreadable");
         }
-        if (sniping && !immune && dist <= std::min(snipe_range.get() * kM, snipe.range)) {
-            if (!spirit_known) { add(m, slots[s_snipe].kit, kUnknown, "?"); ++unknown; }
+        if (sniping && !spared && h.states.known() && dist <= std::min(snipe_range.get() * kM, snipe.range)) {
+            if (!spirit_known)
+                unknown_on(m, slots[s_snipe].kit, "your amplification or their spirit resist or barrier is unreadable");
             else {
                 // The same charge the trigger fires at (snipe.cpp): body
                 // damage, your margin on top of their health.
-                marks::Snipe s = snipe.s;
-                s.damage = marks::snipe_damage(s.damage, snipe.low_bonus, snipe.low_pct, h.health, h.max_health, snipe_margin.get());
-                const float need = marks::kill_charge(s, out_pct, resist, barrier, h.health, snipe_margin.get());
-                const bool ready = snipe_ready && snipe.charge >= need &&
-                                   marks::scope_ready(s, snipe.scope_start, w.clock, now() - w.time);
+                const auto shot = values::estimate(snipe, h, pawn, w.local.pawn, out_pct, stat_resist, barrier,
+                                                   snipe_margin.get(), now());
+                const bool ready = snipe_ready && shot.lethal &&
+                                   marks::scope_ready(snipe.s, snipe.scope_start, snipe.clock, now() - w.time);
+                if (!shot.known) unknown_on(m, slots[s_snipe].kit, shot.why);
                 // Past a full charge it can't kill: no mark.
-                if (need <= 1) add(m, slots[s_snipe].kit, ready ? kReady : kNotYet, "%.0f%%", need * 100);
+                else if (shot.need <= 1)
+                    add(m, slots[s_snipe].kit, ready ? kReady : kNotYet, "%.0f%%", shot.need * 100);
             }
         }
-        for (int k = 0; k < n_ready && !immune; ++k) {
+        const bool hittable = h.states.known() && !combat::spirit_immune(h);
+        for (int k = 0; k < n_ready && hittable; ++k) {
             const ab::Slot& sl = slots[armed[k].slot];
-            const int v = lands(w, c.eye, sl, armed[k], i, spirit_known, out_pct, resist, barrier);
+            const int v = lands(w, c.eye, sl, armed[k], i, spirit_known, out_pct, resist, barrier, spirit);
             if (v > 0) add(m, sl.kit, kReady);
-            else if (v < 0) {
-                add(m, sl.kit, kUnknown, "?");
-                ++unknown;
-            }
+            else if (v < 0)
+                unknown_on(m, sl.kit, armed[k].m->ready_kills && spirit.fate == game::Fate::Unknown
+                                          ? spirit.why
+                                          : "a damage value, your amplification or their spirit resist or barrier is unreadable");
         }
         if (m.n) {
             ++L.n;
             ++marked;
         }
     }
-    p_marks.set("%d marked%s%s", marked, unknown ? "; spirit resist or barrier unreadable on " : "",
-                unknown ? "some" : "");
+    if (unknown) p_marks.set("%d marked; %d unknown, first: %s", marked, unknown, unknown_why);
+    else p_marks.set("%d marked", marked);
     marks_live.publish();
 }
 

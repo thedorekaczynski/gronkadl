@@ -90,7 +90,7 @@ std::string describe(const Permission& p) {
     case Perm::SteamName: return "Read and change your public Steam display name across all games";
     case Perm::GameStats:
         return "See each hero's stats and items as your game has them (spirit power, resists, barrier, fire rate, "
-               "the items they hold) and how much of your spirit damage each enemy took";
+               "the items they hold), how much of your spirit damage each enemy took, and whether a hit can kill them";
     }
     return "?";
 }

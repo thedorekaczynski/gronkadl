@@ -69,6 +69,8 @@ ANCHORS = (
     ("kViewRemoveSig", "client.dll", "all"),
     ("kViewEvaluateSig", "client.dll", "unique"),
     ("kTraceSite", "client.dll", "unique"),
+    ("kDamageMultiplierSig", "client.dll", "all"),
+    ("kTakenReductionSig", "client.dll", "all"),
     ("kEntitySystemSig", "server.dll", "first"),
     ("kRewindWindowSig", "server.dll", "unique"),
     ("kServerClockSig", "server.dll", "unique"),
@@ -83,7 +85,9 @@ UNW_FLAG_CHAININFO = 4
 
 # ---- the code's own patterns -------------------------------------------------------------------
 
-PATTERN = re.compile(r'inline constexpr const char\*\s+(k\w+)\s*=\s*((?:\s*"[^"]*")+)\s*;')
+# The literal (group 2) starts right after the '=', so a rewrite replaces the
+# whitespace before it too and literal() decides the line breaks.
+PATTERN = re.compile(r'inline constexpr const char\*\s+(k\w+)\s*=((?:\s*"[^"]*")+)\s*;')
 # A whole-module search: mem::scan, scan_unique, scan_all, or a find_in up to
 # the module's end (find_in inside a function already found isn't an anchor).
 USE = re.compile(r"mem::scan(?:_unique|_all)?\([^;]*?(?:\bL|\blayout)::(k\w+)"
@@ -516,7 +520,9 @@ def run(game: Path, fix: bool, check_only: bool, module_override: dict | None = 
     out = text
     if fix:
         for (name, _), h in healed.items():
-            if h["sure"]:
+            # The same pattern found again where it was: only the function
+            # around it changed, which --record takes, not layout.h.
+            if h["sure"] and h["pattern"].split() != pats[name][0].split():
                 m = next(m for m in PATTERN.finditer(out) if m.group(1) == name)
                 out = out[:m.start(2)] + literal(h["pattern"]) + out[m.end(2):]
     return broken, healed, out
@@ -568,7 +574,7 @@ def selftest(game: Path) -> int:
             raw = mod.data[begin + off:begin + off + n]
             for j in range(n - 1, 0, -1):
                 pos = begin + off + j
-                if pos - site < len(old) and not old[pos - site].startswith("?") and rel < 0 and mnem.startswith("mov") \
+                if 0 <= pos - site < len(old) and not old[pos - site].startswith("?") and rel < 0 and mnem.startswith("mov") \
                         and 0x88 <= raw[j - 1] <= 0x8B and (raw[j] >> 6) == 3:
                     target = pos
                     break

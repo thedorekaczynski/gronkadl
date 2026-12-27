@@ -12,6 +12,7 @@
 #include "game/stats.h"
 #include "game/players.h"
 #include "game/roster.h"
+#include "game/survival.h"
 #include "game/world.h"
 #include "core/clock.h"
 #include "lua.h"
@@ -738,6 +739,8 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
     w.time = now();
     game::world::publish(w);
     script::net::fake(scene::coingecko);
+    // The made-up heroes have no entities to read saves from: none held.
+    game::fake_saves(&game::kNoSaves);
 
     script::start_manual(dir.string());
     run_host(.2);
@@ -813,6 +816,17 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
               "lethal-dagger: Sleep Dagger's icon over the one enemy it kills", "%zu marks",
               fr ? fr->markers.size() : 0);
     }
+    // The same damage, with Cheat Death ready on everyone: nobody dies to it.
+    static constexpr game::Saves cheat_death{0, 0, 1, 0, 0};
+    game::fake_saves(&cheat_death);
+    run_host(.5);
+    if (dagger && dagger->box) {
+        std::lock_guard lk(dagger->box->mu);
+        const auto& fr = dagger->box->frame;
+        check(fr && fr->markers.empty(), "lethal-dagger: no icon over an enemy whose Cheat Death is ready", "%zu marks",
+              fr ? fr->markers.size() : 0);
+    }
+    game::fake_saves(&game::kNoSaves);
 
     // Reloaded mid-match: on_unload("reload"), then picked up again.
     for (const std::string& f : files) script::reload(f);
@@ -835,6 +849,7 @@ GK_TEST(97, "script host: every shipped script runs without an error") {
     check(tailed && rows.size() == 1, "and logged the match once, through the reload", "%zu", rows.size());
 
     script::net::fake(nullptr);
+    game::fake_saves(nullptr);
     values = {};
     game::properties::publish(values);
     script::step(now());
@@ -985,7 +1000,10 @@ GK_TEST(99, "script host: game.stats, items, the spirit damage formula and icon 
           "    elseif h.name == 'Abrams' then\n"
           "      local hit = game.spirit_hit(100, h)\n"
           "      local owns = false\n"
-          "      for _, item in ipairs(h.items) do if item.id == 'upgrade_tech_purge' then owns = true end end\n"
+          "      for _, item in ipairs(h.items) do\n"
+          "        if item.id == 'upgrade_tech_purge' then owns = true; assert(item.broker_tier == nil) end\n"
+          "        if item.broker_tier then print('broker', item.name, item.broker_tier, item.cost) end\n"
+          "      end\n"
           "      local t = h.spirit_taken\n"
           "      if t and hit then print('taken', h.health, hit.source, string.format('%.3f %.1f %d %d', t.multiplier,\n"
           "        hit.to_health, t.hits, t.agree))\n"
@@ -1060,6 +1078,11 @@ GK_TEST(99, "script host: game.stats, items, the spirit damage formula and icon 
         stats->value[k] = 0;
         stats->barrier = 20;
         publish("defense\tfalse\t0\t0\t20\t20\t80", "before purchase, barrier applied once");
+        if (const auto* offer = game::items::by_name("upgrade_icicle_rounds")) {
+            enemy->item[enemy->items++] = offer->id;
+            publish("broker\tIcicle Rounds\t1\t0", "the Broker tier, localized name and actual price");
+            enemy->items = 0;
+        }
         enemy->item[enemy->items++] = armor->id;
         stats->known &= ~(1u << k);
         publish("defense\ttrue\t1\tunknown", "purchase alone cannot supply missing resistance");

@@ -19,6 +19,7 @@
 #include "game/fields.h"
 #include "game/kit.h"
 #include "game/local.h"
+#include "game/modifier_values.h"
 #include "game/orders.h"
 #include "game/properties.h"
 #include "game/world.h"
@@ -38,6 +39,40 @@ Probe p_slot[4] = {{"Abilities", "Slot 1"}, {"Abilities", "Slot 2"}, {"Abilities
 Probe p_formula{"Abilities", "Formula check"};
 Probe p_cast[4] = {{"Abilities", "Can cast, slot 1"}, {"Abilities", "Can cast, slot 2"},
                    {"Abilities", "Can cast, slot 3"}, {"Abilities", "Can cast, slot 4"}};
+Probe p_terms{"Abilities", "Damage terms"};
+
+// One term as read, or why not.
+template <size_t N> void term(char (&to)[N], game::modifier_values::Read r, float v) {
+    using game::modifier_values::Read;
+    switch (r) {
+    case Read::Ok: snprintf(to, N, "%.3f", v); return;
+    case Read::NotFound: snprintf(to, N, "not found"); return;
+    case Read::Filtered: snprintf(to, N, "filtered for prediction"); return;
+    case Read::Unreadable: break;
+    }
+    snprintf(to, N, "unreadable");
+}
+
+// Your own two damage terms as the game sums them (game/modifier_values):
+// your ALL_DAMAGE_MULTIPLIER for a hit of no ability on no one, and what
+// your ALL_DAMAGE_TAKEN_REDUCTION leaves past your barrier of such a hit on
+// you. No damage in either: the hit is only named.
+void damage_terms(uintptr_t pawn) {
+    namespace mv = game::modifier_values;
+    if (!mv::searched()) return;
+    if (!mv::ready()) {
+        p_terms.set("not used: %s", mv::status());
+        return;
+    }
+    mv::Hit hit;
+    hit.attacker = pawn;
+    float multiplier = 0, left = 0;
+    char a[32], b[32];
+    term(a, mv::damage_multiplier(hit, 0, multiplier), multiplier);
+    hit.target = pawn;
+    term(b, mv::damage_left(hit, 0, left), left);
+    p_terms.set("your damage x %s; damage you take past the barrier x %s", a, b);
+}
 
 // Each slot as the game's own cast check answers it (game/orders), next to
 // the cooldown and charges as read: where they disagree, the check knows a
@@ -123,8 +158,10 @@ void on_command(game::Command&) {
     if (!pawn || !game::abilities::signature(pawn, slots)) {
         for (Probe& p : p_slot) p.clear();
         p_formula.clear();
+        p_terms.clear();
         return;
     }
+    damage_terms(pawn);
     formula_check(pawn, slots);
     can_cast(slots);
     for (int s = 0; s < 4; ++s) {

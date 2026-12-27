@@ -23,6 +23,11 @@
 //   isn't known.
 // The target's spirit resist is your own recent spirit hits on them
 // (game/hits) when those agree and still apply, else the stat calculator's.
+// Your ALL_DAMAGE_MULTIPLIER for its hit on them and what their
+// ALL_DAMAGE_TAKEN_REDUCTION leaves past the barrier are the game's own sums
+// (game/modifier_values), asked the way the server asks them for that hit.
+// While either can't be read, or a next-cast bonus is bound to Assassinate
+// (game/modifiers), nothing is called lethal.
 // Each shot's outcome is logged 0.3 s later: their health then, and whether
 // they are alive.
 // Fire when lethal never owns a manual click. Game thread.
@@ -37,7 +42,9 @@
 #include "game/command.h"
 #include "game/entities.h"
 #include "game/frame.h"
+#include "game/hits.h"
 #include "game/net.h"
+#include "game/properties.h"
 #include "game/states.h"
 #include "gfx/renderer.h"
 #include "platform/events.h"
@@ -65,6 +72,7 @@ State g;
 // The last shot, to log what it did.
 struct Result {
     uint32_t handle = 0;
+    uint32_t attacker = 0, ability = 0, command = 0;
     int health = 0;
     double at = -1;
     char name[24]{};
@@ -73,7 +81,15 @@ struct Result {
 Result g_result;
 
 void report_result(const game::World& w) {
-    if (g_result.at < 0 || now() - g_result.at < .3) return;
+    constexpr double window = .3;
+    if (g_result.at < 0 || now() < g_result.at + window) return;
+    game::hits::Hit hit;
+    if (game::hits::unique_hit(game::hits::index_of(g_result.handle), game::hits::index_of(g_result.attacker),
+                               g_result.ability, g_result.at, g_result.at + window, hit))
+        GK_INFO("[assassinate] report for %u on %s: pre %.1f absorbed %.1f damage %d health lost %d hp after %d",
+                g_result.command, g_result.name, hit.pre, hit.absorbed, hit.damage, hit.health_lost, hit.health_new);
+    else
+        GK_INFO("[assassinate] report for %u on %s: no unique damage report", g_result.command, g_result.name);
     const game::Hero* h = nullptr;
     for (int i = 0; i < w.heroes && !h; ++i)
         if (w.hero[i].handle == g_result.handle) h = &w.hero[i];
@@ -126,10 +142,16 @@ void publish_cone(bool on) {
 
 void on_command(game::Command& c) {
     const game::World& w = game::world::for_command();
-    if (!w.in_match || !w.local.valid || !w.local.entity || !c.has_eye) return publish_cone(false);
+    if (!w.in_match || !w.local.valid || !w.local.entity || !c.has_eye) {
+        g.window = {};
+        return publish_cone(false);
+    }
     report_result(w);
     ab::Slot slots[4];
-    if (!ab::signature(w.local.entity, slots)) return publish_cone(false);
+    if (!ab::signature(w.local.entity, slots)) {
+        g.window = {};
+        return publish_cone(false);
+    }
     const int s = values::slot_of(slots, "citadel_ability_hornet_snipe");
     if (s < 0) {
         g = {};
@@ -142,8 +164,14 @@ void on_command(game::Command& c) {
         return publish_cone(false);
     }
     values::Snipe v;
-    if (!values::snipe(slots[s].entity, w.clock, v)) {
-        probe("its values are unreadable");
+    if (!values::snipe(slots[s].entity, w, v)) {
+        g.window = {};
+        probe("waiting for ability values");
+        return publish_cone(false);
+    }
+    if (v.no_clock) {
+        g.window = {};
+        probe("waiting: %s", v.no_clock);
         return publish_cone(false);
     }
     if (v.scope_start == 0) {
@@ -164,8 +192,8 @@ void on_command(game::Command& c) {
     if (g.shot_at > 0 && g.shot_scope == v.scope_start && now() - g.shot_at < .5) return probe("shot sent");
 
     float out_pct = 0;
-    if (!combat::outgoing(w.local.entity, out_pct) || !values::ready(slots[s], w.clock) ||
-        !marks::scope_ready(v.s, v.scope_start, w.clock, now() - w.time)) {
+    if (!combat::outgoing(w.local.entity, out_pct) || !values::ready(slots[s], v.clock) ||
+        !marks::scope_ready(v.s, v.scope_start, v.clock, now() - w.time)) {
         g.window = {};
         return probe("waiting for a ready shot and fresh damage values");
     }
@@ -181,24 +209,16 @@ void on_command(game::Command& c) {
     int n = combat::gather(w, c.eye, cam, flt, t, 32);
 
     // Whether the charge kills a hero now, and the terms that say so.
-    struct Kill {
-        bool lethal = false, measured = false;
-        float need = 0, resist = 0, barrier = 0, damage = 0;
-    };
+    using Kill = values::Estimate;
     auto assess = [&](const game::Hero& h) {
-        Kill k;
         const uintptr_t pawn = game::ents::from_handle(h.handle);
-        const bool immune = !h.states.known() || combat::spirit_immune(h);
-        if (!pawn || immune || !combat::resist_and_barrier(pawn, k.resist, k.barrier)) return k;
-        float m = 0;
-        k.measured = combat::measured_resist(h, w.local.pawn, now(), m);
-        if (k.measured) k.resist = m;
-        marks::Snipe sn = v.s;
-        sn.damage = marks::snipe_damage(sn.damage, v.low_bonus, v.low_pct, h.health, h.max_health, snipe_margin.get());
-        k.need = marks::kill_charge(sn, out_pct, k.resist, k.barrier, h.health, snipe_margin.get());
-        k.damage = sn.damage;
-        k.lethal = h.health > 0 && std::isfinite(k.need) && v.charge >= k.need;
-        return k;
+        float resist = 0, barrier = 0;
+        if (!pawn || !combat::resist_and_barrier(pawn, resist, barrier)) {
+            Kill k;
+            k.why = "their resist or barrier is unreadable";
+            return k;
+        }
+        return values::estimate(v, h, pawn, w.local.pawn, out_pct, resist, barrier, snipe_margin.get(), now());
     };
 
     // `pick`: where your click goes (Trigger: the hero under the crosshair).
@@ -215,8 +235,17 @@ void on_command(game::Command& c) {
             if (t[k].index < 0 || t[k].index >= w.heroes) continue;
             const game::Hero* h = &w.hero[t[k].index];
             const Kill kk = assess(*h);
+            // Lowest health first, but never a hero this can't kill
+            // (game/survival: immune, unkillable, a save ready) before
+            // one it can.
+            const auto spared = [](const Kill& x) {
+                return x.fate == game::Fate::CantDie || x.fate == game::Fate::Saved;
+            };
             const bool better = !pick.ok ||
-                                (lowest ? h->health < pick.h->health || (h->health == pick.h->health && t[k].off < pick.t.off)
+                                (lowest ? spared(kill) != spared(kk)
+                                              ? spared(kill)
+                                              : h->health < pick.h->health ||
+                                                    (h->health == pick.h->health && t[k].off < pick.t.off)
                                         : t[k].off < pick.t.off);
             if (better) { pick = {t[k], h, true}; kill = kk; }
             if (kk.lethal && (!kill_pick.ok || t[k].off < kill_pick.t.off)) { kill_pick = {t[k], h, true}; kill_kill = kk; }
@@ -270,12 +299,18 @@ void on_command(game::Command& c) {
     // Add the pressed edge even if a prior manual press is still held.
     if (fire) {
         if (c.press_attack()) {
-            GK_INFO("[assassinate] command %u %s on %s hp %d/%d damage %.1f outgoing %.1f%% resist %.1f%% (%s) barrier %.1f charge %.3f required %.3f margin %.0f scoped %.3f s",
+            const auto body = combat::spirit_hit(sk.damage * v.charge * sk.terms.before, out_pct, sk.resist, sk.barrier);
+            GK_INFO("[assassinate] command %u %s on %s hp %d/%d damage %.1f outgoing %.1f%% resist %.1f%% (%s) barrier %.1f "
+                    "charge %.3f required %.3f margin %.0f scoped %.3f s paused %.3f s before %.3f after %.3f body estimate %.1f",
                     c.number, mode == SnipeTrigger ? "trigger" : mode == SnipeDynamic ? "dynamic" : "aim", shot.h->name,
                     shot.h->health, shot.h->max_health, sk.damage, out_pct, sk.resist, sk.measured ? "measured" : "stats",
-                    sk.barrier, v.charge, sk.need, snipe_margin.get(), w.clock - v.scope_start);
+                    sk.barrier, v.charge, sk.need, snipe_margin.get(), v.clock - v.scope_start, w.clock - v.clock,
+                    sk.terms.before, sk.terms.after, body.to_health * sk.terms.after);
             g_result = {};
             g_result.handle = shot.h->handle;
+            g_result.attacker = w.local.pawn;
+            g_result.ability = game::properties::ability_id(slots[s].kit->id);
+            g_result.command = c.number;
             g_result.health = shot.h->health;
             g_result.at = t_now;
             snprintf(g_result.name, sizeof g_result.name, "%s", shot.h->name);
@@ -285,8 +320,10 @@ void on_command(game::Command& c) {
         } else return probe("attack write failed");
         return probe("fired at %s: charge %.0f%%, needs %.0f%%", shot.h->name, v.charge * 100, sk.need * 100);
     }
-    if (pick.h)
-        probe("scoped on %s: charge %.0f%%, needs %.0f%%", pick.h->name, v.charge * 100, kill.need * 100);
+    if (pick.h && !kill.known) probe("scoped on %s: no confirmed damage estimate: %s", pick.h->name, kill.why);
+    else if (pick.h)
+        probe("scoped on %s: charge %.0f%%, needs %.0f%% (damage x %.2f, past the barrier x %.2f)", pick.h->name,
+              v.charge * 100, kill.need * 100, kill.terms.before, kill.terms.after);
     else if (off_bones) probe("scoped; no shot: %s", off_bones);
     else probe("scoped; no enemy %s", cone ? "in the cone" : "under the crosshair");
 }

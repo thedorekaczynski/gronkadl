@@ -18,6 +18,9 @@ namespace identity {
 inline Offset entity{"CEntityInstance", "m_pEntity", 0x10};                    // the CEntityIdentity*
 inline Offset name_index{"CEntityIdentity", "m_nameStringTableIndex", 0x14};
 inline Offset designer{"CEntityIdentity", "m_designerName", 0x20};             // "citadel_pickup_assigned_gold"
+// Bit 0: the handle the game's own code writes for the entity has a serial
+// one below the identity's (entities::ref_handle).
+inline Offset flags{"CEntityIdentity", "m_flags", 0x30};
 inline Size size{"CEntityIdentity", 0x70};                                     // the chunk stride
 } // namespace identity
 
@@ -65,8 +68,10 @@ inline Offset z{"CNetworkVelocityVector", "m_vecZ", 0x20};
 namespace modifier_prop {
 inline Offset modifiers{"CModifierProperty", "m_vecModifiers", 0x40};   // CUtlVector<CBaseModifier*>
 inline Offset owner{"CModifierProperty", "m_hOwner", 0x38};
-inline Offset enabled{"CModifierProperty", "m_bvEnabledStateMask", 0x3FEC};
-inline Offset predicted{"CModifierProperty", "m_bvEnabledPredictedStateMask", 0x404C};
+inline Offset enabled{"CModifierProperty", "m_bvEnabledStateMask", 0x40EC};
+inline Offset predicted{"CModifierProperty", "m_bvEnabledPredictedStateMask", 0x414C};
+// Your own pawn's: the client's modifier value sums filter it (game/modifier_values).
+inline Offset predicted_owner{"CModifierProperty", "m_bPredictedOwner", 0x40D1};
 } // namespace modifier_prop
 
 namespace modifier {
@@ -74,11 +79,22 @@ inline Offset serial{"CBaseModifier", "m_nSerialNumber", 0x28};
 inline Offset applied{"CBaseModifier", "m_flLastAppliedTime", 0x2C};
 inline Offset duration{"CBaseModifier", "m_flDuration", 0x34};
 inline Offset caster{"CBaseModifier", "m_hCaster", 0x38};
+inline Offset ability{"CBaseModifier", "m_hAbility", 0x3C};
 inline Offset charge_radius{"CCitadel_Modifier_StaticCharge", "m_flRadius", 0x408};
 inline Offset escape_target{"CCitadel_Modifier_LockDown_Debuff", "m_vEscapeTarget", 0x560};
 inline Offset subclass{"CBaseModifier", "m_nAbilitySubclassID", 0x5C};
 inline Offset disabled{"CBaseModifier", "m_bDisabled", 0x71};
+// The next-cast bonus (game/modifiers' cast_bonuses): the ability it is for.
+inline Offset cast_bonus_ability{"CModifier_Upgrade_ArcaneSurge_AbilityWatcher", "m_hBuffedAbility", 0x140};
 } // namespace modifier
+
+// A hit's CTakeDamageInfo: where the game's own code fills a modifier
+// value sum's context from it (game/modifier_values checks those reads).
+namespace damage_info {
+inline Offset attacker{"CTakeDamageInfo", "m_hAttacker", 0x3C};
+inline Offset ability{"CTakeDamageInfo", "m_hAbility", 0x40};
+inline Offset damage{"CTakeDamageInfo", "m_flDamage", 0x44};
+} // namespace damage_info
 
 // A unit's barrier: the barrier tracker modifier keeps what is left of it.
 namespace barrier {
@@ -89,7 +105,7 @@ inline Offset current{"CCitadel_Modifier_BarrierTracker", "m_flCurrentHealth", 0
 namespace hornet_snipe {
 inline Offset scope_start{"CCitadel_Ability_Hornet_Snipe", "m_flScopeStartTime", 0x1FEC};
 // On its VData: seconds of scope before the charge starts rising.
-inline Offset min_scope{"CAbilityHornetSnipeVData", "m_flMinScopeTimeToShoot", 0x1450};
+inline Offset min_scope{"CAbilityHornetSnipeVData", "m_flMinScopeTimeToShoot", 0x1468};
 } // namespace hornet_snipe
 
 namespace collision {
@@ -137,37 +153,37 @@ namespace weapon {
 // The entity's VData follows its subclass id: client.dll loads [entity+0x390]
 // right after the 0x388 id where it reads a weapon's or an ability's VData.
 inline Offset subclass{"C_BaseEntity", "m_nSubclassID", 0x388};
-inline Offset infos{"CitadelAbilityVData", "m_mapWeaponInfos", 0x180};           // CUtlOrderedMap<symbol, CCitadelWeaponInfo>
+inline Offset infos{"CitadelAbilityVData", "m_mapWeaponInfos", 0x198};           // CUtlOrderedMap<symbol, CCitadelWeaponInfo>
 inline Size info_size{"CCitadelWeaponInfo", 0x918};
-inline Offset shot_number{"CCitadel_Ability_PrimaryWeapon", "m_nShotNumber", 0x1858};   // counts the gun's shots
-inline Offset recoil{"CCitadel_Ability_PrimaryWeapon", "m_angRecoilAngles", 0x18A0};    // pitch, yaw: added to each shot
+inline Offset shot_number{"CCitadel_Ability_PrimaryWeapon", "m_nShotNumber", 0x185C};   // counts the gun's shots
+inline Offset recoil{"CCitadel_Ability_PrimaryWeapon", "m_angRecoilAngles", 0x18A4};    // pitch, yaw: added to each shot
 inline Offset clip{"CCitadel_Ability_PrimaryWeapon", "m_iClip", 0x1830};                // rounds left in the magazine
-inline Offset in_reload{"CCitadel_Ability_PrimaryWeapon", "m_bInReload", 0x185C};
+inline Offset in_reload{"CCitadel_Ability_PrimaryWeapon", "m_bInReload", 0x1860};
 // The spread, in degrees: the client's spread function scales the current
 // spread and adds the penalty and the fire spread (game/spread).
-inline Offset current_spread{"CCitadel_Ability_PrimaryWeapon", "m_currentSpread", 0x18D0};
-inline Offset spread_penalty{"CCitadel_Ability_PrimaryWeapon", "m_flSpreadPenalty", 0x1840};
-inline Offset fire_spread{"CCitadel_Ability_PrimaryWeapon", "m_currentFireSpread", 0x18D8};
+inline Offset current_spread{"CCitadel_Ability_PrimaryWeapon", "m_currentSpread", 0x18D4};
+inline Offset spread_penalty{"CCitadel_Ability_PrimaryWeapon", "m_flSpreadPenalty", 0x1844};
+inline Offset fire_spread{"CCitadel_Ability_PrimaryWeapon", "m_currentFireSpread", 0x18DC};
 // The active reload window (game time): the client's window function reads
 // these while m_bInReload and m_bCanActiveReload (features/reload).
-inline Offset can_active_reload{"CCitadel_Ability_PrimaryWeapon", "m_bCanActiveReload", 0x1868};
-inline Offset delay_start{"CCitadel_Ability_PrimaryWeapon", "m_flNextAttackDelayStartTime", 0x1870};
-inline Offset delay_end{"CCitadel_Ability_PrimaryWeapon", "m_flNextAttackDelayEndTime", 0x1874};
-inline Offset delay_paused{"CCitadel_Ability_PrimaryWeapon", "m_flAttackDelayPauseTotalTime", 0x1878};
+inline Offset can_active_reload{"CCitadel_Ability_PrimaryWeapon", "m_bCanActiveReload", 0x186C};
+inline Offset delay_start{"CCitadel_Ability_PrimaryWeapon", "m_flNextAttackDelayStartTime", 0x1874};
+inline Offset delay_end{"CCitadel_Ability_PrimaryWeapon", "m_flNextAttackDelayEndTime", 0x1878};
+inline Offset delay_paused{"CCitadel_Ability_PrimaryWeapon", "m_flAttackDelayPauseTotalTime", 0x187C};
 // From the gun's VData: where in the reload the window sits (a fraction)
 // and how long it is open (seconds).
-inline Offset reload_timing_start{"CCitadel_Ability_PrimaryWeaponVData", "m_flActionReloadTimingStart", 0x10E8};
-inline Offset reload_timing_duration{"CCitadel_Ability_PrimaryWeaponVData", "m_flActionReloadTimingDuration", 0x10EC};
+inline Offset reload_timing_start{"CCitadel_Ability_PrimaryWeaponVData", "m_flActionReloadTimingStart", 0x1100};
+inline Offset reload_timing_duration{"CCitadel_Ability_PrimaryWeaponVData", "m_flActionReloadTimingDuration", 0x1104};
 // An ability's entity projectiles (C_CitadelProjectile): the same ordered map.
-inline Offset projectiles{"CitadelAbilityVData", "m_mapProjectileInfos", 0x1A8};
+inline Offset projectiles{"CitadelAbilityVData", "m_mapProjectileInfos", 0x1C0};
 inline Size projectile_size{"CCitadelProjectileVData", 0x3D8};
 } // namespace weapon
 
 // An ability's properties (Damage, AbilityCastDelay, Radius) as its VData
 // writes them: text, "8m" in metres.
 namespace ability_property {
-inline Offset map{"CitadelAbilityVData", "m_mapAbilityProperties", 0x3D0};
-inline Size size{"CitadelAbilityProperty_t", 0xF8};
+inline Offset map{"CitadelAbilityVData", "m_mapAbilityProperties", 0x3E8};
+inline Size size{"CitadelAbilityProperty_t", 0x100};
 inline Offset value{"CitadelAbilityProperty_t", "m_strValue", 0x10};   // CUtlString: char*
 inline Offset required_bits{"CitadelAbilityProperty_t", "m_nRequiredUpgradeBits", 0x6A};   // uint16
 } // namespace ability_property
@@ -236,7 +252,7 @@ inline Offset landed{"CCitadel_Ability_Tengu_StoneForm", "m_bLanded", 0x1BD8};
 inline Offset falling{"CCitadel_Ability_Tengu_StoneForm", "m_bFalling", 0x1BD9};
 inline Offset in_stone{"CCitadel_Ability_Tengu_StoneForm", "m_bInStoneForm", 0x1BDA};
 // In its VData: how fast the rise closes on LiftHeight (a constructor default).
-inline Offset rising_time{"CCitadel_Ability_Tengu_StoneFormVData", "m_flRisingTime", 0x1424};
+inline Offset rising_time{"CCitadel_Ability_Tengu_StoneFormVData", "m_flRisingTime", 0x143C};
 } // namespace stone_form
 
 // Shiv's Killing Blow: the leap, from its cast completing until it lands.
@@ -344,6 +360,10 @@ inline Offset ult_cooldown_end{"PlayerDataGlobal_t", "m_flUltimateCooldownEnd", 
 // C_UtlVectorEmbeddedNetworkVar<AbilityUpgradeState_t>: count at +0, the
 // entries at +8 (how client.dll's own lookup reads it).
 inline Offset ability_upgrades{"PlayerDataGlobal_t", "m_vecAbilityUpgradeState", 0x2C0};
+// Every shop item the player holds, sent to everyone (their item entities
+// aren't): C_NetworkUtlVectorBase<CUtlStringToken>, the count at +0 and the
+// tokens at +8; a token is the item's subclass id (the items table's id).
+inline Offset upgrades{"PlayerDataGlobal_t", "m_vecUpgrades", 0xA0};
 } // namespace player_data
 
 // A player's camera, on whichever pawn the controller has now (m_hPawn): the
@@ -362,7 +382,7 @@ inline Offset equipped{"CCitadel_Ability_Nurse_HealingNeedles", "m_bNeedlesOut",
 namespace parry {
 inline Offset start{"CCitadel_Ability_MeleeParry", "m_flParryStartTime", 0x16E4};
 inline Offset active{"CCitadel_Ability_MeleeParry", "m_flParryActiveTime", 0x16E8};
-inline Offset active_time{"CAbilityMeleeParryVData", "m_flActiveTime", 0x1088};
+inline Offset active_time{"CAbilityMeleeParryVData", "m_flActiveTime", 0x10A0};
 } // namespace parry
 
 // ---- the match's server (server.dll), when this process hosts it ----
@@ -372,7 +392,7 @@ namespace server {
 inline constexpr const char* kModule = "server.dll";
 inline Offset subclass{"CBaseEntity", "m_nSubclassID", 0x31C, "server.dll"};
 inline Offset owner{"CBaseEntity", "m_hOwnerEntity", 0x3EC, "server.dll"};
-inline Offset ability_component{"CCitadelPlayerPawn", "m_CCitadelAbilityComponent", 0x10C8, "server.dll"};
+inline Offset ability_component{"CCitadelPlayerPawn", "m_CCitadelAbilityComponent", 0x10D8, "server.dll"};
 inline Offset abilities{"CCitadelAbilityComponent", "m_vecAbilities", 0x80, "server.dll"};
 inline Offset configurable_target{"CCitadelConfigurableTrackedProjectile", "m_hTarget", 0x974, "server.dll"};
 inline Offset tracking_target{"CCitadelTrackedProjectile", "m_hTarget", 0x974, "server.dll"};
@@ -388,9 +408,9 @@ inline Offset rules_pause_start{"CGameRules", "m_nPauseStartTick", 0xDC, "server
 inline Offset rules_paused{"CGameRules", "m_bGamePaused", 0xE0, "server.dll"};
 inline Size identity_size{"CEntityIdentity", 0x70, "server.dll"};
 inline Offset name_index{"CEntityIdentity", "m_nameStringTableIndex", 0x14, "server.dll"};
-inline Offset eye_angles{"CCitadelPlayerPawn", "m_angEyeAngles", 0xE68, "server.dll"};
-inline Offset property_map{"CitadelAbilityVData", "m_mapAbilityProperties", 0x3D0, "server.dll"};
-inline Size property_size{"CitadelAbilityProperty_t", 0xF8, "server.dll"};
+inline Offset eye_angles{"CCitadelPlayerPawn", "m_angEyeAngles", 0xE78, "server.dll"};
+inline Offset property_map{"CitadelAbilityVData", "m_mapAbilityProperties", 0x3E8, "server.dll"};
+inline Size property_size{"CitadelAbilityProperty_t", 0x100, "server.dll"};
 inline Offset property_value{"CitadelAbilityProperty_t", "m_strValue", 0x10, "server.dll"};
 // Where a server entity is: its body component's scene node.
 inline Offset body{"CBaseEntity", "m_CBodyComponent", 0x30, "server.dll"};
@@ -408,6 +428,8 @@ namespace cast {
 inline Offset channelling{"CCitadelBaseAbility", "m_bChanneling", 0x608, "server.dll"};
 inline Offset in_delay{"CCitadelBaseAbility", "m_bInCastDelay", 0x609, "server.dll"};
 inline Offset cooldown_end{"CCitadelBaseAbility", "m_flCooldownEnd", 0x62C, "server.dll"};
+// A cooldown paused (an item's while it's disabled): what is left of it.
+inline Offset stopped_cooldown{"CCitadelBaseAbility", "m_flStoppedCooldownRemaining", 0x630, "server.dll"};
 inline Offset completed{"CCitadelBaseAbility", "m_flCastCompletedTime", 0x638, "server.dll"};
 inline Offset channel_start{"CCitadelBaseAbility", "m_flChannelStartTime", 0x63C, "server.dll"};
 inline Offset delay_start{"CCitadelBaseAbility", "m_flCastDelayStartTime", 0x640, "server.dll"};
@@ -425,11 +447,11 @@ inline Offset air_dir{"CCitadel_Ability_HoldMelee", "m_vAirDashDir", 0x1648, "se
 inline Offset goal_dir{"CCitadel_Ability_HoldMelee", "m_vGoalDir", 0x1670, "server.dll"};
 inline Size hold_melee_size{"CCitadel_Ability_HoldMelee", 0x16A8, "server.dll"};
 
-inline Offset attacks{"CAbilityHoldMelee_VData", "m_mapAttacks", 0x10B0, "server.dll"};
-inline Offset min_dash{"CAbilityHoldMelee_VData", "m_flMinDashTime", 0x10DC, "server.dll"};
-inline Offset collision_distance{"CAbilityMeleeVData", "m_flCollisionDistance", 0x1084, "server.dll"};
-inline Offset heavy_hold{"CAbilityMeleeVData", "m_flHeavyAttackRequiredHoldTime", 0x1088, "server.dll"};
-inline Offset light_max_hold{"CAbilityMeleeVData", "m_flLightAttackMaxHoldTime", 0x108C, "server.dll"};
+inline Offset attacks{"CAbilityHoldMelee_VData", "m_mapAttacks", 0x10C8, "server.dll"};
+inline Offset min_dash{"CAbilityHoldMelee_VData", "m_flMinDashTime", 0x10F4, "server.dll"};
+inline Offset collision_distance{"CAbilityMeleeVData", "m_flCollisionDistance", 0x109C, "server.dll"};
+inline Offset heavy_hold{"CAbilityMeleeVData", "m_flHeavyAttackRequiredHoldTime", 0x10A0, "server.dll"};
+inline Offset light_max_hold{"CAbilityMeleeVData", "m_flLightAttackMaxHoldTime", 0x10A4, "server.dll"};
 
 inline Size attack_data{"AttackData_t", 0x548, "server.dll"};
 inline Offset heavy{"AttackData_t", "bIsHeavyAttack", 0x18, "server.dll"};
@@ -441,12 +463,13 @@ inline Offset wait_ground{"AttackData_t", "m_bWaitForGroundToTrigger", 0xB8, "se
 
 // Puddle Punch (Viscous).
 inline Offset punch_at{"CCitadel_Ability_Viscous_Telepunch", "m_vecTeleportPosition", 0x1E48, "server.dll"};
+inline Offset punch_normal{"CCitadel_Ability_Viscous_Telepunch", "m_vecTeleportPositionNormal", 0x1E54, "server.dll"};
 inline Offset punch_state{"CCitadel_Ability_Viscous_Telepunch", "m_eTelepunchState", 0x1E60, "server.dll"};
 inline Offset punch_next{"CCitadel_Ability_Viscous_Telepunch", "m_flNextStateTime", 0x1E64, "server.dll"};
-inline Offset punch_telegraph{"CCitadel_Ability_Viscous_TelepunchVData", "m_flEnemyPortalTelegraphTime", 0x1540, "server.dll"};
-inline Offset punch_self{"CCitadel_Ability_Viscous_TelepunchVData", "m_flSelfPortalTelegraphTime", 0x1544, "server.dll"};
-inline Offset punch_windup{"CCitadel_Ability_Viscous_TelepunchVData", "m_flWindupTime", 0x1548, "server.dll"};
-inline Offset punch_attack{"CCitadel_Ability_Viscous_TelepunchVData", "m_flAttackTime", 0x154C, "server.dll"};
+inline Offset punch_telegraph{"CCitadel_Ability_Viscous_TelepunchVData", "m_flEnemyPortalTelegraphTime", 0x1558, "server.dll"};
+inline Offset punch_self{"CCitadel_Ability_Viscous_TelepunchVData", "m_flSelfPortalTelegraphTime", 0x155C, "server.dll"};
+inline Offset punch_windup{"CCitadel_Ability_Viscous_TelepunchVData", "m_flWindupTime", 0x1560, "server.dll"};
+inline Offset punch_attack{"CCitadel_Ability_Viscous_TelepunchVData", "m_flAttackTime", 0x1564, "server.dll"};
 } // namespace server
 
 } // namespace gk::game::fields

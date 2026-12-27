@@ -88,6 +88,12 @@ bool projectile_targets(uint32_t projectile, uint32_t victim);
 // Check the slot against the owner and subclass. A missing client slot
 // can still have one unique match on the server pawn.
 uint32_t held_ability(uint32_t pawn, uint32_t slot, uint32_t token);
+// Whether the item `token` that `pawn` (a client handle) holds is off
+// cooldown on the server: 1 ready, 0 cooling or paused, -1 unknown (no
+// server in this process, the item not found once, a time unreadable).
+// The client isn't sent most of an enemy's item entities: this is where
+// their cooldowns are. Any thread (guarded reads).
+int item_ready(uint32_t pawn, uint32_t token);
 bool combustion(uint32_t ability, uint32_t token, float& start, float& end);
 struct Explosions {
     static constexpr int kMax = 16;

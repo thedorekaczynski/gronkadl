@@ -148,6 +148,8 @@ combat::Filter filter() {
     f.heroes = heroes;
     f.troopers = troopers;
     f.orbs = orbs;
+    f.deadheads = deadheads;
+    f.ghouls = ghouls;
     f.enemies_only = enemies_only;
     f.skip_invisible = skip_invisible;
     f.skip_immune = skip_invulnerable ? combat::Immune::Bullets : combat::Immune::Keep;

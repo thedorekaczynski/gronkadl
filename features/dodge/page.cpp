@@ -169,7 +169,7 @@ void dash_card() {
             else ui::stat_tone("Now", ui::Tone::Warn, "Can't dash: %s", gate::why_name(n.why));
         }
         answers_line(kDash);
-        last_line(n, "Dashed");
+        last_line(n, "Tried");
     }
     ui::pop_id();
 }

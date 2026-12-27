@@ -283,6 +283,21 @@ uint32_t held_ability(uint32_t pawn, uint32_t slot, uint32_t token) {
     return found;
 }
 
+int item_ready(uint32_t pawn, uint32_t token) {
+    namespace C = F::cast;
+    if (!ready() || !C::cooldown_end.usable() || !C::stopped_cooldown.usable()) return -1;
+    const uintptr_t e = from_handle(held_ability(pawn, 0, token));
+    if (!e) return -1;
+    float end = 0, stopped = 0;
+    if (!mem::read(e + C::cooldown_end, &end, sizeof end) || !mem::read(e + C::stopped_cooldown, &stopped, sizeof stopped))
+        return -1;
+    const float t = time();
+    if (!std::isfinite(t) || !std::isfinite(end) || !std::isfinite(stopped)) return -1;
+    // The item's own test (its cooldown-ready virtual): nothing paused, and
+    // its cooldown's end reached on the server's ability clock.
+    return stopped <= 0 && t >= end ? 1 : 0;
+}
+
 bool combustion(uint32_t ability, uint32_t token, float& start, float& end) {
     const auto e = from_handle(ability);
     return e && token && F::subclass.usable() && F::fire_start.usable() && F::fire_end.usable() &&

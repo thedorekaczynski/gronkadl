@@ -10,7 +10,8 @@ against it and reports what moved, what was found again and what is off.
 The checks are build\\gk_tests.exe (every resolver against the installed
 binaries) and the --check of tools/schema.py, items.py, threats.py, melee_data.py,
 particles.py and game_art.py. Each run's results go to %APPDATA%\\gronkadl\\builds\\: last.json
-(what the next run compares against) and report-<build>.md.
+(what the next run compares against), report-<build>.md and an item
+snapshot and report. Rechecking a build keeps its previous baseline.
 
 What the report calls
   moved     a check that passed both times, its detail naming another place
@@ -114,7 +115,22 @@ def compare(last: dict, now: dict, game: list) -> dict:
     return out
 
 
-def run_checks(game: Path) -> dict:
+def item_args(folder: Path, build: str, last: dict | None) -> tuple[list[str], str | None]:
+    """Compare with the last successful export, even after a failed extraction or a repeated check."""
+    previous = None
+    if last:
+        candidate = last["build"]
+        if candidate != build and (folder / f"items-{candidate}.json.gz").is_file():
+            previous = candidate
+        elif last.get("item_base") and (folder / f"items-{last['item_base']}.json.gz").is_file():
+            previous = last["item_base"]
+    args = ["--snapshot", str(folder / f"items-{build}.json.gz"), "--audit", str(folder / f"items-{build}.md")]
+    if previous:
+        args.extend(["--against", str(folder / f"items-{previous}.json.gz")])
+    return args, previous
+
+
+def run_checks(game: Path, item_options: list[str]) -> dict:
     exe = ROOT / "build" / "gk_tests.exe"
     if not exe.is_file():
         raise SystemExit("no build\\gk_tests.exe: build first (powershell -File build.ps1)")
@@ -125,8 +141,10 @@ def run_checks(game: Path) -> dict:
     tools = {}
     for name in TOOLS:
         print(f"running {name}.py --check...", flush=True)
-        r = subprocess.run([sys.executable, str(ROOT / "tools" / f"{name}.py"), "--check", "--game", str(game)],
-                           capture_output=True, text=True, errors="replace")
+        cmd = [sys.executable, str(ROOT / "tools" / f"{name}.py"), "--check", "--game", str(game)]
+        if name == "items":
+            cmd.extend(item_options)
+        r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
         lines = [s for s in (r.stdout + r.stderr).splitlines() if s.strip()]
         tools[name] = {"ok": r.returncode == 0, "last": lines[-3:] if lines else []}
     summary = [s for s in t.stdout.splitlines() if "cases," in s]
@@ -140,6 +158,10 @@ def report(build: dict, last: dict | None, now: dict) -> str:
     when = time.strftime("%Y-%m-%d %H:%M", time.localtime(build["updated"])) if build["updated"] else "unknown"
     lines.append(f"Steam updated it {when}. Compared against build {last['build'] if last else '(none)'}.")
     lines += ["", f"gk_tests: {now['tests_summary']}"]
+    if any(s.startswith("Item report:") for s in now["tools"]["items"]["last"]):
+        base = now.get("item_base")
+        label = f"Item changes since build {base}" if base else "Item catalog"
+        lines += ["", f"[{label}](items-{build['build']}.md)", ""]
     for name, r in now["tools"].items():
         lines.append(f"{name}.py --check: {'passed' if r['ok'] else 'FAILED'}" +
                      ("" if r["ok"] else ": " + " / ".join(r["last"])))
@@ -182,7 +204,9 @@ def check_once(game: Path, force: bool) -> int:
     if last and last.get("build") == build["build"] and not force:
         print(f"build {build['build']}: checked already ({folder / ('report-' + build['build'] + '.md')})")
         return 0
-    now = run_checks(game)
+    options, base = item_args(folder, build["build"], last)
+    now = run_checks(game, options)
+    now["item_base"] = base
     text = report(build, last, now)
     out = folder / f"report-{build['build']}.md"
     out.write_text(text, encoding="utf-8")

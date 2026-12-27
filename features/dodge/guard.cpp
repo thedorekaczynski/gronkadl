@@ -31,7 +31,6 @@
 #include "game/states.h"
 #include "game/world.h"
 #include "platform/events.h"
-#include "platform/notice.h"
 #include "platform/probe.h"
 #include <cmath>
 #include <cstdio>
@@ -164,7 +163,6 @@ void run(int i, game::Command& c, const game::World& w, const game::abilities::S
     follow(d[k], g->name, cover.starts + cover.lasts);
     GK_INFO("[dodge] %s against %s", g->name, what);
     p.set("pressed against %s", what);
-    notice::post(notice::Kind::Good, "%s against %s's %s", g->name, hero_name(w, d[k].attacker), what_name(d[k]));
     snprintf(g_now[i].last, sizeof g_now[i].last, "%s's %s", hero_name(w, d[k].attacker), what_name(d[k]));
     g_now[i].last_at = t;
     set_guard_now(i, g_now[i]);

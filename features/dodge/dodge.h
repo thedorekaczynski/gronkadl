@@ -50,7 +50,7 @@ struct Now {
     gate::Why why = gate::Why::Unknown;   // the dash: whether one can go
     float stamina = -1;           // the dash: yours, -1 unread
     bool ready = false;           // a guard: off cooldown
-    char last[112] = "";          // the last press, "left out of Bebop's Grapple Arm"
+    char last[112] = "";          // the last press, "left against Bebop's Grapple Arm"
     double last_at = -1;          // now() of it
 };
 Now dash_now();

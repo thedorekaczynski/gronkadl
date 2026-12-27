@@ -94,12 +94,21 @@ namespace {
 // Every shop item the hero holds: each ability handle's subclass, the token
 // of its name, looked up in the items table. The client's entity first; the
 // client isn't sent every enemy's item entities, so else the match server's.
-int8_t read_items(uintptr_t e, uint32_t (&out)[Hero::kMaxItems]) {
+// Then the player data's list (m_vecUpgrades), which the server sends for
+// every player: with it read, `listed` is set and the list is whole in any
+// match, hosted here or not.
+int8_t read_items(uintptr_t e, uintptr_t controller, uint32_t (&out)[Hero::kMaxItems], bool& listed) {
+    listed = false;
+    int8_t n = 0;
+    const auto add = [&](const items::Item* it) {
+        if (!it || n >= Hero::kMaxItems) return;
+        for (int j = 0; j < n; ++j)
+            if (out[j] == it->id) return;
+        out[n++] = it->id;
+    };
     uint32_t all[64];
     const int k = abilities::handles(e, all);
-    if (k <= 0) return -1;
-    int8_t n = 0;
-    for (int i = 0; i < k && n < Hero::kMaxItems; ++i) {
+    for (int i = 0; i < k; ++i) {
         const items::Item* it = nullptr;
         if (fields::weapon::subclass.usable())
             if (const uintptr_t c = ents::from_handle(all[i]))
@@ -107,13 +116,26 @@ int8_t read_items(uintptr_t e, uint32_t (&out)[Hero::kMaxItems]) {
         if (!it && server::ready() && fields::server::subclass.usable())
             if (const uintptr_t s = server::from_handle(all[i]))
                 it = items::by_id(mem::rv<uint32_t>(s + fields::server::subclass));
-        if (it) out[n++] = it->id;
+        add(it);
     }
-    return n;
+    namespace pd = fields::player_data;
+    if (controller && pd::upgrades.usable()) {
+        const uintptr_t vec = controller + fields::controller::player_data + pd::upgrades;
+        int count = 0;
+        uintptr_t data = 0;
+        uint32_t token[64];
+        if (mem::read(vec, &count, sizeof count) && count >= 0 && count <= 64 &&
+            (count == 0 || (mem::read(vec + 8, &data, sizeof data) && data >= 0x10000 &&
+                            mem::read(data, token, sizeof(uint32_t) * (size_t)count)))) {
+            listed = true;
+            for (int i = 0; i < count; ++i) add(items::by_id(token[i]));
+        }
+    }
+    return k <= 0 && !listed ? int8_t(-1) : n;
 }
 
 void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
-    struct Cached { uint32_t handle; double at; abilities::Slot slot[4]; uint32_t item[Hero::kMaxItems]; int8_t items; float parry_end; };
+    struct Cached { uint32_t handle; double at; abilities::Slot slot[4]; uint32_t item[Hero::kMaxItems]; int8_t items; bool listed; };
     static Cached cache[kMaxHeroes];   // the worker only
     Cached* c = nullptr;
     for (Cached& k : cache)
@@ -121,9 +143,8 @@ void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
     if (!c) {   // the stalest entry goes
         c = &cache[0];
         for (Cached& k : cache) if (k.at < c->at) c = &k;
-        *c = {handle, -1, {}, {}, -1, 0};
+        *c = {handle, -1, {}, {}, -1, false};
     }
-    if (!h.alive || h.dormant) c->parry_end = 0;
     if (g_time - c->at >= .1 || g_time < c->at) {
         abilities::signature(e, c->slot);
         abilities::ultimate(controller, c->slot[3]);
@@ -133,21 +154,30 @@ void read_slots(uint32_t handle, uintptr_t e, uintptr_t controller, Hero& h) {
         // The tiers bought, from the player data the server sends for everyone.
         for (abilities::Slot& s : c->slot)
             s.tiers = s.kit ? (int8_t)properties::upgrade_tiers(controller, properties::ability_id(s.kit->id)) : int8_t(-1);
-        c->parry_end = h.alive && !h.dormant ? melee::parry_deadline(e, g_build.clock) : 0;
-        c->items = read_items(e, c->item);
+        c->items = read_items(e, controller, c->item, c->listed);
         c->at = g_time;
     }
     for (int i = 0; i < 4; ++i) h.slot[i] = c->slot[i];
-    h.parry_end = c->parry_end;
     h.items = c->items;
+    h.items_listed = c->listed;
     for (int i = 0; i < Hero::kMaxItems; ++i) h.item[i] = c->item[i];
+}
+
+bool bounds_sane(V3 mins, V3 maxs) {
+    return finite(mins) && finite(maxs) && maxs.z - mins.z >= 1 && maxs.z - mins.z <= 1000;
+}
+
+// Whether the entity's own collision box reads (not the stand-in below).
+bool read_bounds_sane(uintptr_t e) {
+    const uintptr_t coll = e + f::entity::collision;
+    return bounds_sane(mem::rv<V3>(coll + f::collision::mins), mem::rv<V3>(coll + f::collision::maxs));
 }
 
 void read_bounds(uintptr_t e, V3& mins, V3& maxs) {
     const uintptr_t coll = e + f::entity::collision;
     mins = mem::rv<V3>(coll + f::collision::mins);
     maxs = mem::rv<V3>(coll + f::collision::maxs);
-    if (!finite(mins) || !finite(maxs) || maxs.z - mins.z < 1 || maxs.z - mins.z > 1000) {
+    if (!bounds_sane(mins, maxs)) {
         mins = {-16, -16, 0};   // a standing hero's size, until the real bounds read
         maxs = {16, 16, 72};
     }
@@ -388,7 +418,10 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     case roster::Kind::GroundOrb: u.kind = UnitKind::GroundOrb; break;
     case roster::Kind::Owl: u.kind = UnitKind::Owl; break;
     case roster::Kind::Projectile: u.kind = UnitKind::Projectile; break;
-    default: u.kind = UnitKind::Trooper; break;
+    case roster::Kind::Deadhead: u.kind = UnitKind::Deadhead; break;
+    case roster::Kind::Ghoul: u.kind = UnitKind::Ghoul; break;
+    case roster::Kind::Trooper: u.kind = UnitKind::Trooper; break;
+    default: return false;   // a kind this read doesn't know is left out, not taken for a trooper
     }
     if (u.kind == UnitKind::Orb && !read_window(e, clock, u)) return false;
     // A ground orb already taken: flying to whoever took it.
@@ -399,8 +432,18 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     u.enemy = local_team && u.team != local_team;
     u.health = mem::rv<int>(e + f::entity::health);
     u.max_health = mem::rv<int>(e + f::entity::max_health);
-    if (u.kind == UnitKind::Trooper && u.health <= 0) return false;
-    if (u.kind == UnitKind::Trooper) u.velocity = velocity_of(e, false);
+    const bool summon = u.kind == UnitKind::Deadhead || u.kind == UnitKind::Ghoul;
+    if ((u.kind == UnitKind::Trooper || summon) && u.health <= 0) return false;
+    if (summon && mem::rv<uint8_t>(e + f::entity::life_state) != 0) return false;
+    if (u.kind == UnitKind::Trooper || u.kind == UnitKind::Ghoul) u.velocity = velocity_of(e, false);
+    if (u.kind == UnitKind::Deadhead) {
+        // A skull flies, curls and dashes: as the server sent it, else its
+        // own move since the last build.
+        u.velocity = velocity_of(e, false);
+        const V3 moved = moved_since(r.handle, u.origin, g_time);
+        u.motion = finite(moved) ? moved : V3{};
+        if (!finite(u.velocity) || length(u.velocity) < 1) u.velocity = u.motion;
+    }
     if (u.kind == UnitKind::Projectile || u.kind == UnitKind::Owl) {
         namespace p = f::projectile;
         u.owner = mem::rv<uint32_t>(e + f::entity::owner);
@@ -418,6 +461,10 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
         if (!finite(u.velocity) || length(u.velocity) < 1) u.velocity = moved;
     }
     read_bounds(e, u.mins, u.maxs);
+    // A skull's model has no physics: when its collision box doesn't read,
+    // read_bounds' standing-hero box would be far too big. Its point is its
+    // origin (its one hitbox is a sphere there); the box stays empty.
+    if (u.kind == UnitKind::Deadhead && !read_bounds_sane(e)) u.mins = u.maxs = {};
     return true;
 }
 

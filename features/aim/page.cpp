@@ -5,9 +5,26 @@
 // that isn't on.
 #include "features/aim/settings.h"
 #include "ui/ui.h"
+#include <cstdio>
 
 namespace gk::aim {
 namespace {
+
+// The kinds besides heroes that aim takes, in rank order, on one line: "Ghouls,
+// Troopers", "Deadheads, Ghouls +2", or "Nothing else". The gear lists them all.
+void also_text(char* out, size_t n) {
+    const struct { const cfg::Bool* on; const char* name; } kinds[] = {
+        {&deadheads, "Deadheads"}, {&ghouls, "Ghouls"}, {&troopers, "Troopers"}, {&orbs, "Soul orbs"}};
+    constexpr int kNamed = 2;
+    const char* on[4];
+    int count = 0;
+    for (const auto& k : kinds)
+        if (k.on->get()) on[count++] = k.name;
+    if (!count) snprintf(out, n, "Nothing else");
+    else if (count == 1) snprintf(out, n, "%s", on[0]);
+    else if (count == kNamed) snprintf(out, n, "%s, %s", on[0], on[1]);
+    else snprintf(out, n, "%s, %s +%d", on[0], on[1], count - kNamed);
+}
 
 // Left: the switch and how it aims, then how it moves. Right: who it aims at
 // and what it draws. Both columns fit the menu's default size.
@@ -44,12 +61,24 @@ void general() {
     ui::column(1);
     ui::card("Targets");
     ui::toggle(heroes, ui::Icon::user);
-    ui::toggle(troopers, ui::Icon::trooper);
-    ui::toggle(orbs, ui::Icon::circle_dot);
+    if (ui::gear("Which heroes are left out")) {
+        ui::toggle(skip_invisible, ui::Icon::eye_off);
+        ui::toggle(skip_invulnerable, ui::Icon::shield);
+        ui::end_gear();
+    }
+    // Everything but heroes, behind one row that says what is on.
+    char also[64];
+    also_text(also, sizeof also);
+    ui::stat_icon(ui::Icon::target, "Others", "What aim takes besides heroes. Choose them in the gear.", "%s", also);
+    if (ui::gear("Troopers, soul orbs and Graves' summons")) {
+        ui::toggle(troopers, ui::Icon::trooper);
+        ui::toggle(orbs, ui::Icon::circle_dot);
+        ui::toggle(deadheads, ui::Icon::ghost);
+        ui::toggle(ghouls, ui::Icon::person);
+        ui::end_gear();
+    }
     ui::toggle(enemies_only, ui::Icon::skull);
     ui::toggle(visible_only, ui::Icon::eye);
-    ui::toggle(skip_invisible, ui::Icon::eye_off);
-    ui::toggle(skip_invulnerable, ui::Icon::shield);
 
     ui::card("Overlay");
     ui::toggle_color(show_fov, fov_color, ui::Icon::circle);

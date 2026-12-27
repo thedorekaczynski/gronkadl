@@ -655,3 +655,13 @@ GK_SIM_TEST(106, "counter: Stone Form's cover goes up just before the hit, never
               co::decide(&s, 1, cover, .15f, co::Against::Disables) == 0,
           "Sleep Dagger: a disable, not an ultimate");
 }
+
+GK_SIM_TEST(106, "threats: Hotel Guest's cast is never answered, its gate is recorded") {
+    const T::Threat& hotel = row("ability_doorman_hotel");
+    check(hotel.delivery == T::Delivery::Unit && !hotel.predictable() && hotel.has(T::Flag::Gated) &&
+              hotel.spell_blockable() && hotel.delay == 0,
+          "the row: unit target, no cast delay, gated, blockable, no prediction");
+    check(!hotel.through_invulnerable(), "its gate is stopped by invulnerability, its later modifiers' Ignores or not");
+    const T::Threat& lift = row("citadel_ability_psychic_lift");
+    check(lift.prediction == T::Prediction::SelectedLift && !lift.has(T::Flag::Gated), "Telekinesis isn't gated");
+}

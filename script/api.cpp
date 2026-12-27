@@ -9,6 +9,7 @@
 #include "core/log.h"
 #include "game/chat.h"
 #include "game/damage.h"
+#include "game/entities.h"
 #include "game/hits.h"
 #include "game/items.h"
 #include "game/kit.h"
@@ -17,6 +18,7 @@
 #include "game/properties.h"
 #include "game/stats.h"
 #include "game/roster.h"
+#include "game/survival.h"
 #include "game/world.h"
 #include "platform/notice.h"
 #include "lua.h"
@@ -1385,6 +1387,24 @@ void set_taken(lua_State* L, const game::Hero& h, const game::LocalPlayer& me) {
     lua_setfield(L, -2, "spirit_taken");
 }
 
+// Whether an ability hit that takes all of `h`'s health kills them
+// (game/survival.h) as the `survival` field of the table on top.
+void set_survival(lua_State* L, const game::Hero& h, float clock) {
+    const game::Saves s = game::saves(h, game::ents::from_handle(h.handle), clock);
+    const game::Survival v = game::survival(h, game::HitKind::Spirit, s);
+    lua_createtable(L, 0, 2);
+    set_str(L, "fate", game::fate_name(v.fate));
+    if (v.why && v.why[0]) set_str(L, "why", v.why);
+    lua_setfield(L, -2, "survival");
+}
+
+// The fate set_survival named; Unknown for anything else.
+game::Fate fate_named(const char* name) {
+    for (game::Fate k : {game::Fate::Dies, game::Fate::CantDie, game::Fate::Saved})
+        if (name && !strcmp(name, game::fate_name(k))) return k;
+    return game::Fate::Unknown;
+}
+
 // The shop items a hero holds (game.stats) as the `items` field of the table
 // on top: each its game name, shop name, slot, tier, price and whether it's
 // pressed. Left out while they couldn't be read.
@@ -1395,11 +1415,12 @@ void set_items(lua_State* L, const game::Hero* h) {
     for (int i = 0; i < h->items && i < game::Hero::kMaxItems; ++i) {
         const game::items::Item* it = game::items::by_id(h->item[i]);
         if (!it) continue;
-        lua_createtable(L, 0, 6);
+        lua_createtable(L, 0, 7);
         set_str(L, "id", it->name);
         set_str(L, "name", it->display[0] ? it->display : it->name);
         set_str(L, "slot", game::items::slot_name(it->slot));
         set_num(L, "tier", it->tier);
+        if (it->broker_tier) set_num(L, "broker_tier", it->broker_tier);
         set_num(L, "cost", it->cost);
         set_flag(L, "active", it->active);
         lua_rawseti(L, -2, ++n);
@@ -1462,7 +1483,10 @@ int l_game_world(lua_State* L) {
         if (snap) {
             set_stats(L, snap, h.handle);
             set_items(L, &h);
-            if (h.enemy) set_taken(L, h, me);
+            if (h.enemy) {
+                set_taken(L, h, me);
+                set_survival(L, h, w.clock);
+            }
         }
         lua_rawseti(L, -2, i + 1);
     }
@@ -1551,7 +1575,8 @@ bool taken_of(lua_State* L, int t, float& out) {
 // (game/damage.h). Both are game.world() entries with their stats. The
 // target's measured spirit_taken, when it has one that agrees, stands in for
 // its spirit resist. nil when a stat it needs is unknown. Report the inputs
-// used with the result.
+// used with the result, and the target's survival: `kills` only when
+// nothing keeps them alive.
 int l_game_spirit_hit(lua_State* L) {
     need(L, Perm::GameStats, "game.spirit_hit");
     const double amount = luaL_checknumber(L, 1);
@@ -1587,14 +1612,36 @@ int l_game_spirit_hit(lua_State* L) {
         lua_pushnil(L);
         return 1;
     }
-    lua_createtable(L, 0, 7);
+    lua_createtable(L, 0, 9);
     set_str(L, "source", measured ? "measured" : "stats");
     set_num(L, "spirit_resist", h.resist);
     set_num(L, "barrier", h.barrier);
     set_num(L, "absorbed", std::min(h.barrier, h.dealt));
     set_num(L, "dealt", h.dealt);
     set_num(L, "to_health", h.to_health);
-    if (has_health && std::isfinite(health)) set_flag(L, "kills", h.to_health >= health);
+    // The target's survival from game.world(), copied over: whether reaching
+    // their health kills them at all.
+    game::Fate fate = game::Fate::Unknown;
+    lua_getfield(L, 2, "survival");
+    const bool read = lua_istable(L, -1);
+    if (read) {
+        lua_getfield(L, -1, "fate");
+        fate = fate_named(lua_tostring(L, -1));
+        lua_pop(L, 1);
+        lua_getfield(L, -1, "why");
+        if (lua_type(L, -1) == LUA_TSTRING) lua_setfield(L, -3, "why");   // result.why
+        else lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    if (!read) set_str(L, "why", "their survival isn't read");
+    set_str(L, "fate", game::fate_name(fate));
+    // Kills: reaches their health and nothing keeps them alive. Left out
+    // while either isn't known.
+    if (has_health && std::isfinite(health)) {
+        const bool reaches = h.to_health >= health;
+        if (!reaches || fate == game::Fate::CantDie || fate == game::Fate::Saved) set_flag(L, "kills", false);
+        else if (fate == game::Fate::Dies) set_flag(L, "kills", true);
+    }
     return 1;
 }
 

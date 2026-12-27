@@ -139,6 +139,10 @@ bool from_projectile(const game::threats::Threat* t, const Flying& p, const Vict
 // until its range (the message's max range, else the threat's). Pure.
 bool from_shot(const game::threats::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out);
 
+// A reviewed straight flight may have both a projectile and a weapon
+// record. A matching ability bullet is authoritative for that shot.
+bool accepts_shot(const game::threats::Threat& t, const game::fired::Shot& s);
+
 // Whether a homing projectile's heading is on you: of its last `n` samples,
 // degrees off the line to you (`off_you`) and to the nearest teammate
 // (`off_mate`, negative when none), at least kHeadingSamples read (both

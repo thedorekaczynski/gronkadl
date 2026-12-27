@@ -13,6 +13,7 @@ Watch start(const combat::threats::Danger& d, int attacker_index, float clock, f
     w.used = true;
     w.dash = dash;
     w.attacker = attacker_index;
+    w.source = d.source;
     w.token = d.threat ? d.threat->token : 0;
     w.effects = d.threat ? d.threat->effects : 0;
     w.pressed = clock;
@@ -24,11 +25,14 @@ Watch start(const combat::threats::Danger& d, int attacker_index, float clock, f
     return w;
 }
 
-bool damage(Watch& w, int attacker_index, uint32_t ability, int amount, float clock) {
-    if (!w.used || clock < w.pressed || clock > w.until || attacker_index != w.attacker) return false;
+bool damage(Watch& w, int attacker_index, uint32_t ability, int amount, float clock, float absorbed) {
+    if (!w.used || !(clock >= w.pressed && clock <= w.until) || attacker_index <= 0 || attacker_index != w.attacker) return false;
     // A report names the ability; an unknown projectile's can't be matched.
-    if (!w.token || ability != w.token) return false;
-    w.damage += amount > 0 ? amount : 0;
+    if (!w.token || ability != w.token || amount < 0) return false;
+    if (!(absorbed > 0 && std::isfinite(absorbed))) absorbed = 0;
+    if (!amount && !absorbed) return false;
+    w.damage += amount;
+    w.absorbed += absorbed;
     ++w.hits;
     if (w.hit_at < 0) w.hit_at = clock;
     return true;
@@ -42,21 +46,29 @@ void states(Watch& w, uint16_t effects, const char* first_name, bool cover, bool
     }
     if (cover && w.cover_on < 0) w.cover_on = clock;
     if (!cover && w.cover_on >= 0 && w.cover_off < 0) w.cover_off = clock;
-    // A state of its own showing in its landing window: it reached you.
+    // A new disable is useful evidence, but it carries no caster identity.
     if ((effects & w.effects) && clock >= w.lands - .15f && clock <= w.until && !w.state[0]) {
         snprintf(w.state, sizeof w.state, "%s", first_name ? first_name : "a disable");
-        if (w.hit_at < 0) w.hit_at = clock;
     }
+}
+
+Result result(const Watch& w) {
+    if (w.hits) return Result::Failed;
+    if (w.state[0] || !w.token || w.attacker <= 0) return Result::Unconfirmed;
+    const bool observed = w.dash ? w.went && w.went_at <= w.lands :
+        w.cover_on >= 0 && w.cover_on <= w.lands && (w.cover_off < 0 || w.cover_off > w.lands);
+    return observed ? Result::Clear : Result::Unconfirmed;
 }
 
 void verdict(const Watch& w, char* out, size_t n) {
     if (!out || !n) return;
     size_t at = 0;
-    const bool hit = w.hits || w.state[0];
-    const bool observed = w.dash ? w.went && w.went_at <= w.lands :
-        w.cover_on >= 0 && w.cover_on <= w.lands && (w.cover_off < 0 || w.cover_off > w.lands);
-    at += snprintf(out + at, n - at, "%s against %s: %s", w.by, w.what, hit ? "hit" : observed ? "clear" : "unconfirmed");
+    const auto r = result(w);
+    const bool hit = r == Result::Failed;
+    at += snprintf(out + at, n - at, "%s against %s: %s", w.by, w.what,
+                   hit ? "failed, hit" : r == Result::Clear ? "clear" : "unconfirmed");
     if (w.hits && at < n) at += snprintf(out + at, n - at, ", %d damage in %d report%s", w.damage, w.hits, w.hits == 1 ? "" : "s");
+    if (w.absorbed > 0 && at < n) at += snprintf(out + at, n - at, ", %.1f absorbed", w.absorbed);
     if (w.state[0] && at < n) at += snprintf(out + at, n - at, ", %s", w.state);
     if (hit && w.hit_at >= 0 && at < n)
         at += snprintf(out + at, n - at, " (%+.0f ms from the predicted landing)", (w.hit_at - w.lands) * 1000);

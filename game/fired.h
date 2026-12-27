@@ -63,6 +63,6 @@ void remove(int shooter, uint32_t shot_id);
 void clear();
 // The shots of the last `within` seconds before `now`, newest first. Any
 // thread.
-int recent(Shot* out, int max, double now, double within);
+int recent(Shot* out, int max, double now, double within, bool live_abilities_only = false);
 
 } // namespace gk::game::fired

@@ -50,6 +50,7 @@ pt::Numbers numbers() {
     k.index = 2; k.create = 4; k.destroy = 5; k.involving = 6; k.release = 3; k.ent = 12; k.transform = 30;
     k.fallback = 10; k.named = 26; k.c_name = 1; k.c_attach = 2; k.c_entity = 3; k.c_modifiers = 4; k.c_team = 6;
     k.e_point = 1; k.e_entity = 2; k.e_attach = 3; k.e_attachment = 4; k.t_point = 1; k.t_position = 2;
+    k.t_orientation = 3;
     k.f_point = 1; k.f_position = 2; k.i_entity = 3; k.d_now = 1; k.n_name = 1; k.n_entity = 2; k.n_now = 3;
     return k;
 }
@@ -152,7 +153,7 @@ GK_TEST(113, "particles: the message's fields by name in the installed client") 
     check(k.c_name == 1 && k.c_attach == 2 && k.c_entity == 3 && k.c_modifiers == 4 && k.c_team == 6,
           "CreateParticle's, nested by name", "%u %u %u %u %u", k.c_name, k.c_attach, k.c_entity, k.c_modifiers,
           k.c_team);
-    check(k.e_point == 1 && k.e_entity == 2 && k.t_point == 1 && k.t_position == 2 && k.f_position == 2 &&
+    check(k.e_point == 1 && k.e_entity == 2 && k.t_point == 1 && k.t_position == 2 && k.t_orientation == 3 && k.f_position == 2 &&
               k.i_entity == 3 && k.d_now == 1,
           "the updates'");
     check(k.named == 26 && k.n_name == 1 && k.n_entity == 2 && k.n_now == 3, "the named destroy's",
@@ -191,6 +192,10 @@ GK_SIM_TEST(113, "particles: created, attached, moved, released and destroyed") 
     std::vector<uint8_t> t;
     put_tag(t, k.t_point, 0); put_varint(t, 3);
     put_vec(t, k.t_position, 100, -200, 50);
+    std::vector<uint8_t> q;
+    put_float(q, 2, -.70710677f);
+    put_float(q, 4, .70710677f);
+    put_sub(t, k.t_orientation, q);
     m = message(k, 77, k.transform, t);
     check(pt::decode(m.data(), m.size(), k, u) && u.kind == pt::Kind::Position && u.point == 3 &&
               u.position.x == 100 && u.position.y == -200 && u.position.z == 50,
@@ -202,8 +207,11 @@ GK_SIM_TEST(113, "particles: created, attached, moved, released and destroyed") 
     check(n == 1 && got[0].named >= 1 && !strcmp(got[0].first->owner, "warden"), "kept, named Warden's", "%d", n);
     check(n == 1 && got[0].point_entity(1) == 9 && got[0].involves(9) && got[0].involves(5) && !got[0].involves(6),
           "the victim on control point 1, the caster its owner");
-    check(n == 1 && got[0].points == 2 && got[0].point[1].positioned && got[0].point[1].position.y == -200,
+    check(n == 1 && got[0].points == 2 && got[0].point[1].positioned && got[0].point[1].position.y == -200 &&
+              got[0].point[1].forward.z > .999f,
           "the moved point's position");
+    check(n == 1 && got[0].first && pt::for_ability(got[0].first->token, got, 8, 10.5, 2) == 1 &&
+          pt::for_ability(UINT32_MAX, got, 8, 10.5, 2) == 0, "filter recent effects by ability");
 
     m = message(k, 77, k.release, {});
     check(pt::decode(m.data(), m.size(), k, u) && u.kind == pt::Kind::Release, "a release");

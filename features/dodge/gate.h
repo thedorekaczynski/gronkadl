@@ -39,6 +39,7 @@ enum class Why : uint8_t {
 };
 
 Why check(const Status& s);
+bool can_chain(const Status& s);
 // For people reading: "stunned", "no stamina to spare"...
 const char* why_name(Why w);
 

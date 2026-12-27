@@ -6,11 +6,13 @@
 #include "game/enums.h"
 #include "game/local.h"
 #include "game/minimap.h"
+#include "game/modifier_values.h"
 #include "game/netmsg.h"
 #include "game/players.h"
 #include "game/properties.h"
 #include "game/roster.h"
 #include "game/schema.h"
+#include "game/screen_fx.h"
 #include "game/server.h"
 #include "game/skeleton.h"
 #include "game/orders.h"
@@ -69,6 +71,10 @@ void tick() {
     // The game's own check of whether an ability can be cast now: from the
     // ability's fields and the order reasons, so after the enums.
     if (!orders::searched() && enums::summary().status != enums::Status::NotYet) orders::find(engine::client());
+    // Two modifier values a hit depends on, summed by the game's own code:
+    // their numbers from the enums.
+    if (!modifier_values::searched() && enums::summary().status != enums::Status::NotYet)
+        modifier_values::find(engine::client());
     // The engine's console command queue, for the live console.
     if (!console::searched()) console::find();
     // The chat box's send, for scripts' chat lines.
@@ -109,7 +115,10 @@ void tick() {
 bool in_match() { return g_in_match.load(); }
 
 void shutdown() {
-    // The layer holds no hooks and writes nothing: forgetting is enough.
+    // The layer holds no hooks. What it writes is put back: the particle
+    // names game/screen_fx blanked. Everything else is forgetting.
+    screen_fx::want(false, false);
+    screen_fx::put_back();
     local::forget();
     roster::forget();
     skeleton::forget();

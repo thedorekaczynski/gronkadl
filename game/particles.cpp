@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstring>
 #include <iterator>
 
@@ -21,6 +22,21 @@ int g_count = 0;
 std::atomic<long> g_received{0}, g_decoded{0}, g_created{0}, g_named{0}, g_updates{0}, g_ended{0};
 Numbers g_numbers{};
 bool g_looked = false;
+
+// CMsgQuaternion (x,y,z,w). The portal transform turns +X onto the
+// deployment normal. A missing or broken orientation has no direction.
+V3 direction(const pb::Field& q) {
+    if (q.wire != pb::Wire::Len) return {};
+    pb::Reader reader(q.data, q.size);
+    pb::Field f;
+    float v[4]{};
+    while (reader.next(f))
+        if (f.number >= 1 && f.number <= 4 && f.wire == pb::Wire::I32) v[f.number - 1] = f.f32();
+    const auto [x, y, z, w] = v;
+    const float n = x*x + y*y + z*z + w*w;
+    if (reader.bad() || !(n > .98f && n < 1.02f)) return {};
+    return {1 - 2*(y*y + z*z)/n, 2*(x*y + w*z)/n, 2*(x*z - w*y)/n};
+}
 
 // The newest kept particle in slot `index` not yet ended; -1 when none.
 // Under the lock.
@@ -140,6 +156,7 @@ Numbers numbers(const pb::File& f) {
     const char* t = "CUserMsg_ParticleManager.UpdateParticleTransform";
     k.t_point = pb::field(f, t, "control_point");
     k.t_position = pb::field(f, t, "position");
+    k.t_orientation = pb::field(f, t, "orientation");
     const char* fb = "CUserMsg_ParticleManager.UpdateParticleFallback";
     k.f_point = pb::field(f, fb, "control_point");
     k.f_position = pb::field(f, fb, "position");
@@ -194,6 +211,7 @@ bool decode(const uint8_t* data, size_t size, const Numbers& k, Update& out) {
             bool has_position = false;
             while (s.next(g)) {
                 if (g.number == point && g.wire == pb::Wire::Varint) u.point = g.i32();
+                else if (f.number == k.transform && g.number == k.t_orientation) u.forward = direction(g);
                 else if (g.number == position) {
                     if (!pb::vec(g, u.position)) return false;
                     has_position = true;
@@ -229,6 +247,13 @@ bool decode(const uint8_t* data, size_t size, const Numbers& k, Update& out) {
     if (r.bad() || !has_index) return false;
     out = u;
     return true;
+}
+
+bool Particle::has_field(const char* ability, const char* field) const {
+    for (int i = 0; first && i < named; ++i)
+        if (first[i].hash == name && !strcmp(first[i].ability, ability) && !strcmp(first[i].field, field))
+            return true;
+    return false;
 }
 
 int Particle::point_entity(int cp) const {
@@ -302,6 +327,7 @@ void apply(const Update& u, double now) {
         } else {
             p.point[i].positioned = true;
             p.point[i].position = u.position;
+            p.point[i].forward = u.forward;
         }
         g_updates.fetch_add(1, std::memory_order_relaxed);
         copy = p;
@@ -332,16 +358,25 @@ void apply(const Update& u, double now) {
     else if (raise == Pointed) on_point.emit(copy);
 }
 
-int recent(Particle* out, int max, double now, double within) {
+int for_ability(uint32_t token, Particle* out, int max, double now, double within) {
     int n = 0;
     AcquireSRWLockShared(&g_lock);
     for (int i = 0; i < g_count && n < max; ++i) {
         const Particle& p = g_ring[(g_head - 1 - i + kKept) % kKept];
         if (!(now >= p.time && now - p.time <= within)) continue;
+        if (token) {
+            int j = 0;
+            while (j < p.named && p.first[j].token != token) ++j;
+            if (j == p.named) continue;
+        }
         out[n++] = p;
     }
     ReleaseSRWLockShared(&g_lock);
     return n;
+}
+
+int recent(Particle* out, int max, double now, double within) {
+    return for_ability(0, out, max, now, within);
 }
 
 void clear() {

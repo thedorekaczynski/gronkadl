@@ -12,9 +12,8 @@ namespace {
 inline enums::Value ability_damage{"ECitadelDamageType::", "CITADEL_DAMAGETYPE_ABILITY", 2};
 
 struct Kept {
-    int victim, attacker;
-    float multiplier, health_before, pre;
-    double time;
+    Hit hit;
+    float multiplier, health_before;
 };
 constexpr int kKept = 256;
 SRWLOCK g_lock = SRWLOCK_INIT;
@@ -32,9 +31,10 @@ void received(const netmsg::Message& m) {
         g_numbers = numbers(netmsg::proto("citadel_usermessages.proto"));
     }
     Hit h;
-    if (!g_numbers.ok() || !ability_damage.usable() || !decode(m.data, m.size, g_numbers, h)) return;
+    if (!g_numbers.ok() || !decode(m.data, m.size, g_numbers, h)) return;
     h.time = m.received;
-    add(h, ability_damage);
+    on_hit.emit(h);
+    if (ability_damage.usable()) add(h, ability_damage);
 }
 GK_SUBSCRIBE(netmsg::on_message, received, 0);
 
@@ -63,13 +63,13 @@ bool decode(const uint8_t* data, size_t size, const Numbers& k, Hit& out) {
     Hit h;
     pb::Reader r(data, size);
     pb::Field f;
-    bool pre = false;
+    bool report = false;
     while (r.next(f)) {
         const uint32_t n = f.number;
         if (!n) continue;
-        if (n == k.damage) h.damage = f.i32();
-        else if (n == k.pre && f.wire == pb::Wire::I32) { h.pre = f.f32(); pre = true; }
-        else if (n == k.absorbed && f.wire == pb::Wire::I32) h.absorbed = f.f32();
+        if (n == k.damage && f.wire == pb::Wire::Varint) { h.damage = f.i32(); report = true; }
+        else if (n == k.pre && f.wire == pb::Wire::I32) { h.pre = f.f32(); report = true; }
+        else if (n == k.absorbed && f.wire == pb::Wire::I32) { h.absorbed = f.f32(); report = true; }
         else if (n == k.victim) h.victim = f.i32();
         else if (n == k.attacker) h.attacker = f.i32();
         else if (n == k.ability_id) h.ability_id = f.u32();
@@ -78,7 +78,9 @@ bool decode(const uint8_t* data, size_t size, const Numbers& k, Hit& out) {
         else if (n == k.health_new) h.health_new = f.i32();
         else if (n == k.health_lost) h.health_lost = f.i32();
     }
-    if (r.bad() || !pre) return false;
+    // Missing pre_damage disqualifies a resistance measurement. It need
+    // not hide an otherwise identifiable hit from the victim's log.
+    if (r.bad() || !report || h.victim < 0) return false;
     out = h;
     return true;
 }
@@ -99,7 +101,7 @@ void add(const Hit& h, int ability) {
     float m = 0, before = 0;
     if (!measure(h, ability, m, before)) return;
     AcquireSRWLockExclusive(&g_lock);
-    g_ring[g_next] = {h.victim, h.attacker, m, before, h.pre, h.time};
+    g_ring[g_next] = {h, m, before};
     g_next = (g_next + 1) % kKept;
     if (g_count < kKept) ++g_count;
     ReleaseSRWLockExclusive(&g_lock);
@@ -111,22 +113,39 @@ void clear() {
     ReleaseSRWLockExclusive(&g_lock);
 }
 
+bool unique_hit(int victim, int attacker, uint32_t ability, double from, double until, Hit& out) {
+    if (!ability || victim < 0 || attacker < 0 || !std::isfinite(from) || !std::isfinite(until) || until < from)
+        return false;
+    AcquireSRWLockShared(&g_lock);
+    const Hit* match = nullptr;
+    for (int i = 0; i < g_count; ++i) {
+        const Hit& h = g_ring[i].hit;
+        if (h.victim != victim || h.attacker != attacker || h.ability_id != ability ||
+            !(h.time >= from && h.time <= until)) continue;
+        if (match) { match = nullptr; break; }
+        match = &h;
+    }
+    if (match) out = *match;
+    ReleaseSRWLockShared(&g_lock);
+    return match != nullptr;
+}
+
 bool taken(int victim, int attacker, double t, double within, Taken& out) {
     Taken r;
     float pre = 0;
     AcquireSRWLockShared(&g_lock);
     for (int i = 1; i <= g_count; ++i) {
         const Kept& k = g_ring[(g_next - i + kKept) % kKept];
-        if (t - k.time > within) break;
-        if (k.time > t || k.victim != victim || k.attacker != attacker) continue;
+        if (t - k.hit.time > within) break;
+        if (k.hit.time > t || k.hit.victim != victim || k.hit.attacker != attacker) continue;
         if (!r.hits) {
             r.multiplier = k.multiplier;
             r.health_before = k.health_before;
-            r.time = k.time;
-            pre = k.pre;
+            r.time = k.hit.time;
+            pre = k.hit.pre;
         }
         ++r.hits;
-        if (std::fabs(k.multiplier - r.multiplier) <= rounding(pre) + rounding(k.pre)) ++r.agree;
+        if (std::fabs(k.multiplier - r.multiplier) <= rounding(pre) + rounding(k.hit.pre)) ++r.agree;
     }
     ReleaseSRWLockShared(&g_lock);
     if (!r.hits) return false;

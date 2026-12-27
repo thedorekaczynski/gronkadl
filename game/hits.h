@@ -5,13 +5,18 @@
 // A CCitadelUserMessage_Damage carries the hit before the target's
 // mitigation (pre_damage), what went to health (damage, whole points) and
 // what its barrier took (damage_absorbed), with the victim, the attacker,
-// the damage type (ECitadelDamageType) and the victim's health. For ability
-// damage, (damage + damage_absorbed) / pre_damage is the multiplier the
-// server applied for the target's spirit resistance, with the attacker's
-// resist reduction and the target's damage taken changes in it. Recorded
-// matches show it: Spirit Resilience (30 % TechResist) scales the same
-// attacker's same ability by 0.70 on top of what the target already had,
-// and by 0.55 while the target is below its 50 % health threshold (30 + 15).
+// the damage type (ECitadelDamageType) and the victim's health. The
+// server's builder takes pre_damage from the hit's m_flPreResistDamage, set
+// as its resist step starts (game/damage.h, step 2): the attacker's
+// ALL_DAMAGE_MULTIPLIER, the amplification and the target's damage taken
+// increases are in it already. For ability damage, (damage +
+// damage_absorbed) / pre_damage is the multiplier the server applied from
+// there: the target's spirit resistance, with the attacker's resist
+// reduction in it, and past the barrier its ALL_DAMAGE_TAKEN_REDUCTION.
+// Recorded matches show it: Spirit Resilience (30 % TechResist) scales the
+// same attacker's same ability by 0.70 on top of what the target already
+// had, and by 0.55 while the target is below its 50 % health threshold
+// (30 + 15).
 //
 // Field numbers come from the game's own descriptor
 // (citadel_usermessages.proto), by name. Which hits the client is sent in a
@@ -19,6 +24,7 @@
 // assumed to arrive.
 #include "game/protobuf.h"
 #include "game/world.h"
+#include "platform/event.h"
 #include <cstddef>
 #include <cstdint>
 
@@ -38,11 +44,14 @@ struct Hit {
     int health_lost = 0;      // health_lost
 };
 
+// All decoded reports, before the spirit resistance measurement filters.
+inline Event<const Hit&> on_hit{"damage report"};
+
 // CCitadelUserMessage_Damage's field numbers, by name; 0 for one the
 // descriptor lacks.
 struct Numbers {
     uint32_t damage, pre, absorbed, victim, attacker, ability_id, type, health_max, health_new, health_lost;
-    bool ok() const { return damage && pre && absorbed && victim && attacker && type; }
+    bool ok() const { return damage && victim && attacker && type; }
 };
 Numbers numbers(const pb::File& usermessages);
 // One message's bytes into a Hit (time left 0). Pure.
@@ -76,6 +85,9 @@ void clear();
 // The newest measurement of `attacker`'s hits on `victim` in the last
 // `within` seconds before `now`. Any thread.
 bool taken(int victim, int attacker, double now, double within, Taken& out);
+// One measured hit from this ability in the observation window. Missing
+// or ambiguous reports cannot identify a shot. Any thread.
+bool unique_hit(int victim, int attacker, uint32_t ability, double from, double until, Hit& out);
 
 // Whether a measurement still describes `target` now: false when the target
 // holds an item whose spirit resistance changes at a health threshold

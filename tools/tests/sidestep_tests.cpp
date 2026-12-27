@@ -133,6 +133,43 @@ GK_SIM_TEST(108, "sidestep: two hooks at once, a dash a slow may shorten") {
           "a deeper cut leaves no more room");
 }
 
+GK_SIM_TEST(109, "sidestep: climb out of a shot, descend into it, leave a large area in two dashes") {
+    auto me = standing();
+    auto bola = hook(900);
+    bola.velocity = {-3000,0,0};
+    bola.size = 38;
+    me.velocity.z = 500;
+    check(ss::room(bola, me, {}, {}) > 0, "climbing clear costs no dash");
+    me.feet.z = 150;
+    me.velocity.z = -500;
+    check(ss::room(bola, me, {}, {}) < 0, "descending through the flight path");
+    me = standing();
+    th::Danger area;
+    area.area = true;
+    area.radius = 500;
+    area.earliest = area.latest = 1;
+    ss::Dash dash;
+    check(!ss::best(area, me, dash, 8).clears, "one dash ends inside");
+    dash.twice = true;
+    check(ss::best(area, me, dash, 8).clears, "time for a second dash");
+    const th::Danger* incoming = &area;
+    ss::Pick exit;
+    area.earliest = area.latest = .985f;
+    check(ss::commit(&incoming, 1, me, dash, 8, 1.f/64, exit), "first leg due while both still fit");
+    auto after = me;
+    after.feet.x = dash.distance;
+    const float left = area.earliest - dash.start - dash.duration;
+    area.earliest = area.latest = left;
+    check(ss::commit(&incoming, 1, after, {}, 8, 1.f/64, exit), "second leg still needed on a fresh check");
+    after.feet.x = 550;
+    check(!ss::commit(&incoming, 1, after, {}, 8, 1.f/64, exit), "already out after the first leg");
+    area.earliest = area.latest = .7f;
+    check(!ss::best(area, me, dash, 8).clears, "second movement would be too late");
+    area.earliest = area.latest = 1;
+    dash.cut = .45f;
+    check(!ss::best(area, me, dash, 8).clears, "two slowed dashes still fall short");
+}
+
 GK_SIM_TEST(109, "dash gate: the states that stop a dash, stamina and the one air dash") {
     namespace gate = gk::dodge::gate;
     namespace st = gk::game::states;
@@ -176,4 +213,17 @@ GK_SIM_TEST(109, "dash gate: the states that stop a dash, stamina and the one ai
     check(with(st::unlimited_air_dashes) == gate::Why::Ready, "unlimited air dashes: ready");
     s.on_ground = true;
     check(gate::check(s) == gate::Why::Ready, "landed: ready again");
+    s.keep = 1;
+    check(gate::can_chain(s), "two bars left above reserve");
+    s.stamina = 2.9f;
+    check(!gate::can_chain(s), "reserve would be spent");
+    s.stamina = 3;
+    s.on_ground = false;
+    s.air_dashed = false;
+    check(!gate::can_chain(s), "ordinary air dash cannot chain");
+    const int bit = st::unlimited_air_dashes.get();
+    s.states.bits[bit >> 5] |= 1u << (bit & 31);
+    check(gate::can_chain(s), "flight permitting consecutive air dashes");
+    s.stamina = 1.9f;
+    check(!gate::can_chain(s), "unlimited air dashes still cost stamina");
 }

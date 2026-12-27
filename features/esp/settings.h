@@ -34,8 +34,6 @@ inline cfg::Bool upgrades{"esp.abilities.upgrades", "Upgrade pips", true,
                           "Under each ability, a mark for each of its three upgrades: lit once bought."};
 inline cfg::Bool unspent{"esp.unspent", "Unspent souls", false, "The current spendable balance when known."};
 inline cfg::Bool distance{"esp.distance", "Distance", false, "How far the hero is from you, in metres."};
-inline cfg::Bool parry_timer{"esp.parry", "Parry cooldown", true, "Shows the remaining time until the next parry."};
-inline cfg::Color parry_color{"esp.color.parry", "Parry colour", rgb(0x55d9ff)};
 inline cfg::Bool status{"esp.status", "Invulnerable, invisible", true,
                         "A word over the hero while they can't be hurt (Invulnerable, Bullet immune, Spirit immune) "
                         "or are hidden from you (Invisible)."};
@@ -68,8 +66,6 @@ inline Spot spot[layout::kElements] = {
     // Over the names.
     {{"esp.layout.status.side", "Status side", layout::Top, {"Left", "Right", "Top", "Bottom"}},
      {"esp.layout.status.order", "Status order", 2, {.lo = 0, .hi = 9}}},
-    {{"esp.layout.parry.side", "Parry side", layout::Top, {"Left", "Right", "Top", "Bottom"}},
-     {"esp.layout.parry.order", "Parry order", 3, {.lo = 0, .hi = 9}}},
     {{"esp.layout.unspent.side", "Unspent souls side", layout::Bottom, {"Left", "Right", "Top", "Bottom"}},
      {"esp.layout.unspent.order", "Unspent souls order", 4, {.lo = 0, .hi = 9}}},
 };

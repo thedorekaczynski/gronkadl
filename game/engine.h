@@ -22,6 +22,9 @@ bool call_float(uintptr_t fn, void* a1, void* a2, float& out);
 bool call_float4(uintptr_t fn, void* a1, void* a2, void* a3, void* a4, float& out);
 // A plain function: void* (a1, a2, a3), under the guard.
 bool call3(uintptr_t fn, void* a1, void* a2, void* a3, void** result);
+// void* (a1, a2, int a3, a4, float a5), under the guard: the game's sum of
+// one modifier value (game/modifier_values).
+bool call_sum(uintptr_t fn, void* a1, void* a2, int a3, void* a4, float a5, void** result);
 // void (self, int, const char*, bool, double), under the guard: the engine's
 // console command queue (game/chat).
 bool call_text(uintptr_t fn, void* self, int a1, const char* a2, bool a3, double a4);

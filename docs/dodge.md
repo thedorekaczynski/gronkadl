@@ -90,7 +90,8 @@ trace, exhausted trace budget or removed shot gives no new prediction.
 Both models require the network clock and the caster's radius from the
 client formula, including known upgrades. A player already moving clear
 does not trigger a response. Contact must persist throughout the predicted
-time interval. The victim moves at current horizontal velocity. A shot
+time interval. The victim moves at current velocity, including climb
+and descent. A shot
 trace is a point ray using the visibility filter. Terrain, other bodies,
 changes of direction, vertical motion and unseen modifiers can move the
 real boundary. Validate the stop time, trace and radius in a bot match.
@@ -103,10 +104,18 @@ estimate because an ability can apply several different modifiers. Air
 dashes use full length. The planner checks the entire
 relative flight for a straight shot and horizontal clearance during the
 impact interval for an area. It reserves eight units beyond the body and
-waits while a two-tick delay still leaves an exit. Before pressing it probes
+waits while a delay still leaves an exit. The margin is four command ticks
+for a projectile and two for a fixed area. Before pressing it probes
 the centre and sides of the dash route for obstructions. These rays do not
 simulate a swept player hull, ledges or changes in elevation. The slow
 bound can reject a dash that would succeed at full speed.
+
+If no single dash clears the danger, the planner can test two in the
+same direction. This requires two stamina above the configured reserve
+or infinite stamina. In the air it also requires unlimited air dashes.
+The route check covers both legs. After the first dash, the planner
+reads stamina, movement restrictions, position and remaining danger
+again. It skips the second press if you have already moved clear.
 
 ## What the client can see
 
@@ -122,12 +131,13 @@ has only the data the server sends it.
 | Damage on you, with attacker and ability | `k_EUserMsg_Damage` | the same |
 | Your own states | the client | the same |
 | Knockdown countdown | The delayed stun modifier on your hero | The same local modifier, when available |
+| Death Slam locking rope | Particle attached to Lash and your hero | The same particle, when received |
 | Static Charge, Sticky Bomb, Lethal Venom, Binding Word | Active pawn modifiers | The same modifiers when available |
 | Concussive Combustion, Radiant Daggers | Server ability timers and ground points | No prediction without those fields |
 
 In remote matches the scan can use observed countdowns, projectiles, ability
-bullets and tracked items. Casts that land without a projectile (a unit
-target, an area around the caster, a lock-on) aren't seen before they land.
+bullets and tracked items. A cast without a projectile needs another
+warning, such as the rope that starts a Death Slam lock.
 For Knockdown the initial application starts a visible countdown before
 the stun. Counterspell can still act during that delay.
 
@@ -206,12 +216,19 @@ interval must fit inside protection.
 
 ## Results
 
-Each dash or hero defense logs a `[dodge] result` for its lead attack.
-A matching damage report or a compatible state appearing in the window
-counts as a hit. Clear means the requested defense was observed in time
-and no hit was detected. An unseen or late defense with no detected hit
-is unconfirmed. Other attacks can cause the same state. Missing reports
-can hide hits. These labels alone cannot establish a success rate.
+An input starts an attempt. The HUD waits for the observation window
+to close. A dash follows each attack it tried to avoid. A hero defense
+follows the attack that triggered it. The `[dodge] result` line records
+the outcome in monotonic client time.
+
+- **Failed** means the same attacker and ability dealt health or barrier
+  damage during the window. A dash can start and still fail. Each report
+  goes to the closest predicted landing among matching attempts.
+- **Clear** means the defense was observed in time and no hit was seen.
+  Missing reports can hide hits.
+- **Unconfirmed** covers an unseen or late defense, an unknown attack
+  or a new disable with no matching damage. Several abilities can cause
+  the same disable.
 
 ## Lash and Death Slam
 
@@ -223,15 +240,22 @@ question from the initial grab.
 | Response | What it does |
 |---|---|
 | Melee parry | Watches melee and Puddle Punch. Death Slam has no entry in that path. |
-| Counterspell | The single-impact picker excludes Death Slam. This is a limitation of the picker. Whether the item can stop any individual phase in the game remains unverified. |
+| Counterspell | A separate check watches for the enemy's locking rope on your hero. It times a single press for the earliest grab. |
 | Dash dodge | The individual lock has no predicted exit. |
 | Hero defensive abilities | Offline tests model lock and reacquisition. The individual lock deadline is unknown, so the command scan excludes it. |
 
 The [recorded stages](abilities/lash.md#4-death-slam-citadel_ability_lash_ultimate)
-separate the channel, grab, throw and landing. The recordings show no
-individual lock sound. They cannot establish which events an individual
-client receives in time to act. The response above does not infer a grab
-deadline from the channel sound.
+separate the channel, grab, throw and landing. The enemy cast alone
+identifies no victim. The locking cable must connect Lash to your pawn.
+Its creation starts the estimated lock interval from the ability data.
+Counterspell aims to start up to 150 ms before that interval ends,
+allowing at most a quarter of the item window for that margin. A
+cancelled rope, a taut cable or a grab ends the opportunity. The taut
+cable can precede the grab by only a few ticks.
+
+Recorded Counterspell success effects on the grab tick, while other
+targets were lifted, support this timing. A delayed release can outlast
+the window. This check makes no prediction for the landing damage.
 
 ## Targeted attacks in the installed table
 
@@ -244,9 +268,10 @@ in this version.
 |---|---|---|
 | Tracked item | Cursed Relic, Disarming Hex, Rusted Barrel, Decay, Focus Lens, Slowing Hex, Spirit Sap | Predict contact after launch. Never dash. |
 | Selected unit | Telekinesis, Knockdown, Phantom Strike | Telekinesis uses the selected victim. Counterspell can time Knockdown from the victim's countdown. Phantom Strike has no verified advance warning. |
-| Lock builds over time | Death Slam, Nox Nostra | Individual lock progress is unknown. Leave both out. |
+| Lock builds over time | Death Slam, Nox Nostra | Counterspell can use the Death Slam rope. Nox Nostra has no equivalent check. |
 | Unit selection with an ambiguous projectile | Vortex Web, Rake, Audience Participation | Exclude from dash until the collision behavior is verified. |
-| Target or modifier can bypass invulnerability | Bullet Dance, Vexing Bolt, Eternal Night, Shining Wonder, Hotel Guest | Do not spend a guard on the assumption it stops every effect. |
+| Target or modifier can bypass invulnerability | Bullet Dance, Vexing Bolt, Eternal Night, Shining Wonder | Do not spend a guard on the assumption it stops every effect. |
+| A first modifier everything else depends on | Hotel Guest | Invulnerability, a spell block or unstoppable on the victim the tick it is cast stops all of it; nothing after the cast does. Nothing is pressed for the cast; Counterspell is timed to its checkout hit instead. |
 
 The grid controls preferences within those limits. A selected icon alone
 cannot establish that the attack will hit. In particular, the remaining
@@ -303,6 +328,8 @@ The predicted interval must fit with one tick to spare at both ends.
 | Cursed Relic, Disarming Hex, Rusted Barrel | Tracked projectile locked to the local pawn | Which disable and damage components are blocked |
 | Decay, Focus Lens, Slowing Hex, Spirit Sap | Same selected victim and current flight | Initial application versus subsequent ticks |
 | Wraith Telekinesis | Confirmed victim during the delay | Lift and subsequent effects separately |
+| [Lash Death Slam](#lash-and-death-slam) | Active locking rope from an enemy Lash to your hero | Timing across interruptions, reacquisition and delayed release |
+| [Doorman Hotel Guest's checkout](#hotel-guest) | The hotel's timer on your own hero, applied with the hotel | That the hit lands on the timer's last tick, and the block's sound and heal on it |
 | Haze Sleep Dagger, Bebop Grapple Arm | An observed straight shot intersecting the local path | Damage and sleep or displacement separately |
 | [Delayed effects](#delayed-effects) | A confirmed deadline within half the current parry duration and a predicted hit | Check each effect separately, especially the damage from a debuff already applied |
 
@@ -330,6 +357,52 @@ The press aims for half the current spell window before expiry, about
 A later observation can still qualify with at least one tick left. A
 successful input write counts once per application. It does not confirm
 that the game accepted the parry or blocked the stun.
+
+### Hotel Guest
+
+**The cast.** Hotel Guest has no cast delay. The tick the server processes
+Doorman's cast, it starts the channel and applies a short freeze to the
+victim (`modifier_doorman_hotel_transition_freeze`, command restricted),
+and it does nothing else of the hotel when that freeze isn't created. The
+freeze is an ordinary enemy debuff: invulnerability, unstoppable, or a
+Counterspell block already up on that tick prevents it, and with it the
+teleport, the hotel and the time stop on the way out. Those later
+modifiers land through invulnerability, but only after the freeze. A press
+after the cast is a tick too late, and nothing is pressed for the cast:
+the hotel is let happen. `tools/threats.py` checks that the data still
+keeps the freeze an ordinary debuff on every run.
+
+**The checkout.** When the victim is moved into the hotel (1.0 s after the
+cast), the server applies the hotel modifier and, in the same tick, a plain
+timer (`damage_timer` in the data, shown at the centre of the victim's
+HUD) for the ability's AbilityDuration (6.5 s, not reducible). The server
+deals the checkout hit the tick the victim loses that timer:
+
+| How the stay ends | The hit |
+|---|---|
+| The timer runs out | Damage plus LateCheckoutDamage (75 + 125 at base, 225 + 275 with the second upgrade), and the late-checkout sound |
+| The victim reaches the exit first | Damage only; the server removes the timer at the touch |
+
+It is one hit of spirit damage from Doorman's ultimate, with no damage
+bits set. In the same tick, just before it, the server freezes the victim
+again for the trip back; the victim returns 0.5 s later
+(m_flTeleportToSourceDelay's default) with the time stop.
+
+Counterspell's block zeroes enemy spirit damage while it is up, unless the
+hit is marked to pass it, which this one isn't. Nothing in the hotel stops
+a parry: the hotel modifier's states are about teleports and the play
+area only. So the block can take the whole checkout hit. Auto parry reads
+the timer from your own hero's modifiers (the `CCitadel_Modifier_Base`
+from Hotel Guest applied in the same tick as
+`CCitadel_Modifier_Doorman_Hotel_Victim`), so it works whoever hosts the
+match, and presses Counterspell so the timer's end sits in the middle of
+the window (about 0.4 s before it at base), once per stay, as for
+[Knockdown](#delayed-effects).
+
+Not covered: reaching the exit. That hit lands the moment you touch it,
+with no timer end to aim at, so press parry yourself just before you step
+in. The time stop on the way out comes 0.5 s after the hit, past the
+block's back half, and isn't counted on.
 
 ## Limits of the timing model
 

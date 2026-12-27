@@ -6,6 +6,7 @@
 #include "game/entities.h"
 #include "game/fields.h"
 #include <atomic>
+#include <cmath>
 #include <cstring>
 
 namespace gk::game::rules {
@@ -79,6 +80,14 @@ Match match() {
         if (team == 2 || team == 3) m.winning_team = team;
     }
     return m;
+}
+
+float Pause::ability_time(float simulation, float interval) const {
+    if (!known || paused || total_ticks < 0 || !std::isfinite(simulation) || simulation <= 0) return NAN;
+    if (!total_ticks) return simulation;
+    if (!(interval > 0 && interval < 1)) return NAN;
+    const float time = simulation - total_ticks * interval;
+    return time > 0 ? time : NAN;
 }
 
 Pause pause() {

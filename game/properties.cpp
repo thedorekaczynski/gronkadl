@@ -127,6 +127,18 @@ void locate_formula(mem::Module m, uintptr_t eval, size_t eval_n, Views& v) {
             (int)fields::entity::modifier_prop);
         return;
     }
+    // What it writes must fit the room every caller here gives it.
+    const auto ends_at_size = [&](const char* shape) {
+        const uintptr_t end = mem::find_in(build, build_n, shape);
+        const int wide = end ? mem::rv<uint8_t>(end + L::kContextEndWide) : 0;
+        const int last = end ? mem::rv<uint8_t>(end + L::kContextEndLast) : 0;
+        return end && wide + 16 == last && last + 8 == L::kContextSize;
+    };
+    if (!ends_at_size(L::kContextEnd) || !ends_at_size(L::kContextEndNone)) {
+        say(v.formula_why, "the stat context builder at client+0x%llX no longer writes 0x%X bytes", rel(build),
+            L::kContextSize);
+        return;
+    }
 
     // The stat calculator it asks for each stat, and the stat cache's
     // counters in its worker (properties.h, "the stat cache"). Without them a
@@ -573,6 +585,16 @@ bool stat(uintptr_t pawn, int stat_id, float& out) {
     if (!engine::call_float4(fn, (void*)(intptr_t)stat_id, ctx, nullptr, nullptr, f) || !std::isfinite(f)) return false;
     out = f;
     return true;
+}
+
+static_assert(sizeof(Context::bytes) >= L::kContextSize + 0x18, "a context and the room stat() gives one");
+
+bool context(uintptr_t pawn, uint32_t id, Context& out) {
+    out = {};
+    const uintptr_t build = g_build_context.load(std::memory_order_relaxed);
+    if (!g_with_upgrades.load(std::memory_order_acquire) || !build || !pawn) return false;
+    void* got = nullptr;
+    return engine::call3(build, out.bytes, (void*)pawn, (void*)(uintptr_t)id, &got) && got == out.bytes;
 }
 
 Value get(uintptr_t ability, const char* name) {

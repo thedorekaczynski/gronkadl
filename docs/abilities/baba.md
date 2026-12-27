@@ -58,6 +58,8 @@ Upgrades: T1: MagicDamagePerBullet 8; T2: AbilityCooldown -12, DebuffDuration 6;
 Modifiers:
 - `modifier_baba_bubbling_brew_buff` (m_BuffModifier)
 - `modifier_baba_bubbling_brew_debuff` (m_DebuffModifier)
+- `modifier_baba_bubbling_brew_buff` (m_WeaponDamageBuffModifier)
+- `modifier_baba_bubbling_brew_weapon_damage_debuff` (m_WeaponDamageDebuffModifier)
 - `modifier_baba_thread_pull` (m_PullModifier)
 
 <!-- study:ability_baba_bubbling_brew -->

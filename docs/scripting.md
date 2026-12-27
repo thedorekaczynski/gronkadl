@@ -100,7 +100,7 @@ script invalid (its row in the Library says which line).
 | `game.abilities` | `game.abilities()`: each hero's four abilities, their cooldowns, charges and numbers, and where the hero is | See each hero's abilities as your game has them (cooldowns, charges and their numbers) and where that hero is |
 | `steam.name` | `steam.name()` and `steam.set_name(text)` | Read and change your public Steam display name across all games |
 | `chat.send` | `chat.say()`, `chat.team()`, `chat.ready()`: lines in the match chat, sent as you | Send chat messages in your match, as you, to everyone or your team |
-| `game.stats` | `stats` and `items` on you and each hero in `game.world()`, `spirit_taken` on each enemy, and `game.spirit_hit()` | See each hero's stats and items as your game has them (spirit power, resists, barrier, fire rate, the items they hold) and how much of your spirit damage each enemy took |
+| `game.stats` | `stats` and `items` on you and each hero in `game.world()`, `spirit_taken` and `survival` on each enemy, and `game.spirit_hit()` | See each hero's stats and items as your game has them (spirit power, resists, barrier, fire rate, the items they hold), how much of your spirit damage each enemy took, and whether a hit can kill them |
 
 `net.get` takes one host per line; a script that reads two sites has two
 lines. Everything else (`ui`, `time`, `fmt`, `json`, `color`, `timer`,
@@ -721,7 +721,8 @@ couldn't be read.
 | `name` | The shop's name: `"Knockdown"`. |
 | `slot` | `"weapon"`, `"vitality"` or `"spirit"`. |
 | `tier` | 1 to 5. |
-| `cost` | Its price in souls. |
+| `broker_tier` | The offer tier for a Broker item. Absent for other items. |
+| `cost` | Its price in souls, using the Broker price for a Broker offer. |
 | `active` | Pressed (or toggled), not passive. |
 
 Each enemy also carries `spirit_taken` once your own ability damage has
@@ -744,6 +745,17 @@ or health are unread.
 | `hits` | Measured hits on them in the 10 seconds. |
 | `agree` | Of those, how many match the newest within rounding. Fewer than `hits` means the hits disagree, for example an ability that ignores resist. |
 
+Each enemy also carries `survival`: whether an ability hit that takes all
+of their health kills them now.
+
+| `survival.` | |
+|---|---|
+| `fate` | `"dies"`: nothing read keeps them alive. `"cant_die"`: abilities can't hurt them (invulnerable, spirit invulnerable, no incoming damage, out of the game), or they are unkillable, or Cheat Death just saved them. `"saved"`: Cheat Death, Christmas Miracle or Victor's Shocking Reanimation is ready and turns the hit. `"unknown"`: something that decides it couldn't be read (a Mistletoe link on them, their modifiers, whether an item is ready). |
+| `why` | What decided it, in words (`"Cheat Death is ready"`); left out for `"dies"`. |
+
+Whether an item is ready comes from the match's own copy of it, so outside
+a match your game hosts the items are `"unknown"`.
+
 ```lua
 local hit = game.spirit_hit(amount, target, caster)
 ```
@@ -760,11 +772,15 @@ already includes the caster's `spirit_damage` isn't established, so with
 a nonzero `spirit_damage` a measured estimate can be off by that factor.
 The result includes the `source`, the `spirit_resist` percentage and
 `barrier` used, `dealt` before the barrier, `absorbed` by the barrier and
-`to_health` after it. With known health, `kills` reports whether the hit
-reaches it. From `"stats"`, the estimate uses the stats available to the
+`to_health` after it. It also carries `fate` and `why`, copied from the
+target's `survival` (`"unknown"` when the target has none). With known
+health, `kills` is true when the hit reaches it and `fate` is `"dies"`,
+false when it falls short or `fate` is `"cant_die"` or `"saved"`, and left
+out when the hit reaches it but `fate` is `"unknown"`. From `"stats"`, the estimate uses the stats available to the
 client and cannot confirm which enemy items contributed to resistance;
-piercing and increased damage taken can raise actual damage, while damage
-reductions can lower it. `lethal-dagger.lua` uses it.
+piercing and increased damage taken can raise actual damage, while a damage
+penalty on the caster (Inhibitor's) and damage reductions can lower it.
+`lethal-dagger.lua` uses it.
 
 ## Helpers
 
@@ -838,7 +854,7 @@ Each is a worked example; each is off until you turn it on.
 | `soul-lead.lua` | Sample the scoreboard; a graph around zero with `change = "difference"`; a per-player readout. |
 | `world-radar.lua` | `game.world()` for the lists and `game.view()` for a radar that turns smoothly with you; only what's in range, the crates on your floor and nearest first, up to a count; marks in the world above each thing's `height`; the nearest crate and Sinner's Sacrifice; alive and dormant states. |
 | `dynamo-ult.lua` | `game.abilities()`: an ability's current number (Singularity's `VacuumRadius`) and where it came from, its cooldown; `hud.ring` around each Dynamo on the ground. |
-| `lethal-dagger.lua` | `game.stats`: an enemy's spirit resist and barrier, and `game.spirit_hit()` with your Sleep Dagger's live `Damage`; `hud.marker` with the game's own icon over each enemy one dagger kills; a `ui.stat` saying why nothing is marked. |
+| `lethal-dagger.lua` | `game.stats`: an enemy's spirit resist and barrier, and `game.spirit_hit()` with your Sleep Dagger's live `Damage` and its `fate` (no mark on an enemy who can't die now); `hud.marker` with the game's own icon over each enemy one dagger kills; a `ui.stat` saying why nothing is marked. |
 
 ## Limits
 

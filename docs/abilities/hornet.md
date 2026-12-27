@@ -220,7 +220,8 @@ scoped, on the attack button (what the cast check adds unscoped: Cast check belo
 
 **Charge.** `RemapValClamped(now - m_flScopeStartTime, MinScopeTimeToShoot, MinScopeTimeToShoot +
 TimeToFullCharge, MinChargeDamagePercent / 100, 1)`: 50 % at the scope, 100 % one second later. The
-client's HUD meter and the server compute it the same way; unscoped it is 0.
+client's HUD meter and the server compute it the same way. The scope and the charge use
+ability time, which excludes paused ticks. The meter reads zero outside the scope.
 
 **The shot** is a hitscan, not a bullet: a sphere of ShotRadius (4) swept from the shoot position along
 the command's view angles over Range (1000 m), collecting every hit. For each one:
@@ -230,8 +231,26 @@ bonus = LowHealthEnemyDamageBonus if LowHealthEnemyThresholdPct > health x 100 /
 dmg   = (Damage + bonus) x charge, + HeadshotBonus % on the head hitgroups
 ```
 
-applied as spirit (ability) damage, so it goes through the target's resist and barrier
-(`features/combat/damage`).
+applied as spirit (ability) damage, in the server's order (`game/damage.h`): times your
+`MODIFIER_VALUE_ALL_DAMAGE_MULTIPLIER` for Assassinate, your amplification, the target's resist, then
+their barrier, and what is past the barrier times 2 - the sum of their
+`MODIFIER_VALUE_ALL_DAMAGE_TAKEN_REDUCTION`. Both sums cover every modifier that provides them: items,
+abilities, auras and upgrades. The server asks both on a stat context whose modifier part it fills
+from the hit: your handle, Assassinate's handle, the target's handle and the damage at that step,
+Assassinate's id too for the multiplier. The sums hand that part to every provider and key their
+cache on the handles and the id, so an answer may depend on the target. `game/modifier_values` gets
+both from the client's own code, found by shape: its GetAllDamageMultiplier, and the sum it reads
+the reduction with. Each is called on the context the client's stat code builds for you (your handle,
+the id for the multiplier only), with Assassinate's handle, the target's handle and the shot's damage
+written where the client's own filler puts them, and read for each target. The damage is the body
+shot at the charge it fires with now, at least the minimum, and for the reduction that times the
+multiplier and your amplification; neither sum keys on it. The one part the server has that these
+calls lack is the damage info itself. Inhibitor's -30 on you leaves 0.70 of the shot; Standard
+Bearer's 15 on them leaves 0.85 past the barrier. On your own pawn the client's sums can pass over a
+modifier for prediction, on the value numbers flagged in a table the client fills from a fixed list.
+That list holds neither number; were a value flagged, it wouldn't be read and the estimate would be
+unknown. The server's sums hold the same test, but whether the server answers it the same way for
+your pawn isn't established.
 
 **Assist.** Trigger checks for cover up to the nearest contact along the crosshair.
 The ShotRadius sphere must reach one of the hero's bones, as the
@@ -244,7 +263,29 @@ recent spirit hits on them when they agree (`game/hits`), else the stat calculat
 required charge up to a whole percent. Green means the charge, minimum scope
 time and readiness checks passed. The same target must stay lethal under the crosshair or in the cone for 40 ms.
 Manual fire always goes through, even below the threshold or without a target.
-The automatic shot's outcome is logged 0.3 s later.
+The mark and the shot use the same estimate, and it calls nothing lethal unless every part is
+confirmed: the ability clock running, both sums read, the target's states and modifiers read, no
+item immunity on them ([items](../items.md)). Where a part is missing the mark shows "?", and the
+Developer probe names the part. A measured resist is used only while nothing reduces the hit past
+the barrier, since the measurement already holds that reduction, and while no item has changed their
+resist since. It holds neither your multiplier nor your amplification: the damage report's
+`pre_damage` is the hit as the target's resist step starts, after both.
+
+**Next-cast bonuses.** Arcane Surge and Wind-Up Toy's cast bonus put a watcher on you
+(`modifier_arcane_surge_ability_watcher`, `CModifier_Upgrade_ArcaneSurge_AbilityWatcher`), networked
+with the ability it buffs (`m_hBuffedAbility`). It provides spirit power (its `SpiritPower`
+value), and Damage scales with spirit power. Its spirit power getter, in the client and the server
+alike, answers 0 unless the stat context's ability and `m_hBuffedAbility` are the same entity. The
+live Damage and the server's hit both name Assassinate, so a watcher bound to another ability
+changes neither. Bound to Assassinate, the live Damage holds its spirit power, and the game's code
+doesn't establish whether the shot still gets it when it lands. While one is bound to Assassinate,
+disabled or not, the estimate is unknown: the game's value sums pass over a modifier being
+destroyed (`m_eDestroyReason`), not a disabled one.
+
+The shot log records the
+full-charge damage, charge fraction, time spent paused and estimated body damage to health.
+After 0.3 s it records the target's health separately from any matching damage report.
+Only one report for that ability, caster and target in the window can be attributed to the shot.
 
 **Cast check.** Unscoped (`m_flScopeStartTime` 0), `CCitadel_Ability_Hornet_Snipe` is busy (BusyWithAction) while the owner holds the handle at +0xCC (as Riposte; not in the schema); otherwise, and always when scoped, the common check.
 

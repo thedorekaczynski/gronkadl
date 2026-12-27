@@ -206,6 +206,73 @@ GK_TEST(60, "combat: who is a candidate") {
     check(max == 1, "and never more than asked for");
 }
 
+GK_TEST(60, "combat: Graves' summons as candidates") {
+    Match m;
+    game::World& w = *m.w;
+    const auto summon = [&](game::UnitKind k, V3 at, bool enemy, int health, V3 mins, V3 maxs) {
+        game::Unit u;
+        u.handle = 0x7000 + (uint32_t)w.units;
+        u.kind = k;
+        u.origin = at;
+        u.enemy = enemy;
+        u.team = enemy ? 3 : w.local.team;
+        u.health = u.max_health = health;
+        u.mins = mins;
+        u.maxs = maxs;
+        w.unit[w.units++] = u;
+    };
+    // In front of the camera, near the heroes the scene aims at.
+    const game::Hero& haze = w.hero[0];
+    const V3 skull_at = haze.origin + V3{0, 40, 60};
+    summon(game::UnitKind::Deadhead, skull_at, true, 20, {}, {});              // no collision box read
+    summon(game::UnitKind::Deadhead, haze.origin + V3{0, -40, 60}, false, 20, {}, {});
+    summon(game::UnitKind::Ghoul, haze.origin + V3{60, 0, 0}, true, 180, {-14, -14, 0}, {14, 14, 72});
+    summon(game::UnitKind::Ghoul, haze.origin + V3{-60, 0, 0}, true, 0, {-14, -14, 0}, {14, 14, 72});   // dead
+
+    Target t[64];
+    Filter f;
+    f.half_fov = 45;
+    int n = m.gather(f, t);
+    check(count(t, n, Kind::Deadhead) == 0 && count(t, n, Kind::Ghoul) == 0, "off unless asked for");
+    f.heroes = false;
+    f.deadheads = f.ghouls = true;
+    n = m.gather(f, t);
+    check(count(t, n, Kind::Deadhead) == 1 && count(t, n, Kind::Ghoul) == 1,
+          "the enemy skull and the living enemy Ghoul, not the friendly skull or the dead one", "%d, %d",
+          count(t, n, Kind::Deadhead), count(t, n, Kind::Ghoul));
+    const Target* skull = named(t, n, "Deadhead");
+    const Target* ghoul = named(t, n, "Ghoul");
+    check(skull && length(skull->point - skull_at) < 1e-3f, "a Deadhead is aimed at its origin, its one hitbox's centre");
+    check(ghoul && std::fabs(ghoul->point.z - (ghoul->lo.z + ghoul->hi.z) * .5f) < 1e-3f, "a Ghoul at its box's centre");
+    f.enemies_only = false;
+    check(count(t, m.gather(f, t), Kind::Deadhead) == 2, "teammates' too when asked");
+
+    game::LocalPlayer me;
+    me.clip = game::weapon::Clip::Needles;
+    strcpy_s(me.hero, "Nurse Harrow");
+    combat::apply_clip(f, me, true);
+    check(!f.deadheads && !f.ghouls, "Healing Needles never aim at summons");
+}
+
+GK_TEST(60, "aim: heroes before summons, summons before troopers, troopers before orbs") {
+    Target hero, skull, ghoul, trooper, orb;
+    hero.kind = Kind::Hero; hero.handle = 1; hero.off = 20; hero.health = 2400;
+    skull.kind = Kind::Deadhead; skull.handle = 2; skull.off = 1; skull.health = 20;
+    ghoul.kind = Kind::Ghoul; ghoul.handle = 3; ghoul.off = 2; ghoul.health = 180;
+    trooper.kind = Kind::Trooper; trooper.handle = 4; trooper.off = .5f; trooper.health = 10;
+    orb.kind = Kind::Orb; orb.handle = 5; orb.off = .1f;
+    for (auto p : {aim::ByCrosshair, aim::ByLowestHealth, aim::ByHighestHealth}) {
+        check(aim::better(hero, skull, p) && !aim::better(skull, hero, p), "a hero before a closer 20-health skull",
+              "priority %d", (int)p);
+        check(aim::better(ghoul, trooper, p) && aim::better(skull, trooper, p), "a summon before a trooper",
+              "priority %d", (int)p);
+        check(aim::better(trooper, orb, p), "a trooper before an orb", "priority %d", (int)p);
+    }
+    check(aim::better(skull, ghoul, aim::ByCrosshair) && aim::better(skull, ghoul, aim::ByLowestHealth) &&
+              aim::better(ghoul, skull, aim::ByHighestHealth),
+          "between summons, the priority decides");
+}
+
 GK_TEST(60, "combat: where on a hero") {
     const Match m;
     const game::Hero& haze = m.w->hero[0];

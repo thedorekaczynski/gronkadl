@@ -1,6 +1,6 @@
 // game/states.h - the modifier states the game layer reads, by name.
 //
-// The numbers are the installed client's (SHA256 64f021e1...); gk_tests
+// The numbers are the installed client's (SHA256 ef72c5bc...); gk_tests
 // fails when it disagrees, and in the game game/enums.cpp reads the real ones.
 // Add a state here, not inline, so a game update shows up in one place.
 //
@@ -16,7 +16,7 @@ using enums::Value;
 inline constexpr const char* kPrefix = "MODIFIER_STATE_";
 
 // How many there are: sizes the bit masks.
-inline Value count{kPrefix, "COUNT", 360};
+inline Value count{kPrefix, "COUNT", 364};
 
 // Casting and attacking.
 inline Value silenced{kPrefix, "SILENCED", 17};
@@ -78,5 +78,7 @@ inline Value shrunk{kPrefix, "SHRUNK_CHARACTER", 293};
 // The client's active reload window marks itself unusable while its owner
 // lacks this.
 inline Value can_active_reload{kPrefix, "CAN_ACTIVE_RELOAD", 177};
+// The HUD's whiteout panel shows while your hero has this (Snowblind).
+inline Value screen_whiteout{kPrefix, "SCREEN_WHITEOUT", 356};
 
 } // namespace gk::game::states

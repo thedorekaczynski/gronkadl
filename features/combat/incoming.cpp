@@ -26,8 +26,6 @@ V3 cross(V3 a, V3 b) {
 
 bool finite(V3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
-float horizontal(V3 a, V3 b) { return std::hypot(a.x - b.x, a.y - b.y); }
-
 bool urgent_first(const Danger& a, const Danger& b) {
     if (a.sure != b.sure) return a.sure;
     return a.earliest < b.earliest;
@@ -195,21 +193,44 @@ Danger assess(const Swing& c, const Body& me) {
     return d;
 }
 
+// The query is centred one half-height along the surface normal. Project
+// the hull onto that axis and test radial clearance against the box.
+bool punch_overlap(const M::Punch& p, V3 feet, const Body& me, Impact& impact) {
+    const V3 center = feet + me.center(), e = me.extent(), n = p.normal;
+    if (!finite(center) || !finite(p.at) || !finite(e) || !(e.x > 0 && e.y > 0 && e.z > 0) ||
+        !(p.radius > 0 && p.half_height > 0 && std::fabs(dot(n,n) - 1) < .01f) ||
+        !std::isfinite(p.radius + p.half_height)) return false;
+    const V3 d = center - p.at;
+    const float along = dot(d, n);
+    const float extent = std::fabs(n.x)*e.x + std::fabs(n.y)*e.y + std::fabs(n.z)*e.z;
+    if (along < 0 || along > 2 * p.half_height + extent) return false;
+    // Closest point on the axis to the hull. For an oblique portal the
+    // projection of the box centre need not be its closest approach.
+    auto gap = [&](float t) {
+        const V3 v = d - n*t;
+        return v - V3{std::clamp(v.x, -e.x, e.x), std::clamp(v.y, -e.y, e.y), std::clamp(v.z, -e.z, e.z)};
+    };
+    float lo = along - extent, hi = along + extent;
+    for (int i = 0; i < 16; ++i) {
+        const float mid = (lo + hi) * .5f;
+        if (dot(gap(mid), n) > 0) lo = mid;
+        else hi = mid;
+    }
+    impact = {p.at, center, length(gap((lo + hi) * .5f)), p.radius};
+    return impact.gap <= p.radius;
+}
+
 Danger assess(const M::Punch& p, const Track& target, const Body& me) {
     Danger d;
-    float from = 0, until = 0;
-    if (!p.attack_window(from, until) || target.n < 1) return d;
-    const float in = std::max(0.f, from - p.now), out = std::max(in, until - p.now);
+    if (!p.winding_up() || target.n < 1) return d;
+    const float in = p.next - p.now;
     // Where we'll be when it lands: inside its cylinder.
-    const V3 feet = target.at(in);
-    if (p.radius <= 0 || horizontal(feet, p.at) > p.radius + me.radius) return d;
-    if (p.half_height > 0 && (feet.z + me.high < p.at.z - p.half_height || feet.z + me.low > p.at.z + p.half_height))
-        return d;
+    if (!punch_overlap(p, target.at(in), me, d.impact)) return d;
     d.from = From::Punch;
     d.attacker = p.pawn;
-    d.parryable = true;   // not proven from the code: the setting that acts on it says so
+    d.parryable = true;
     d.earliest = in;
-    d.latest = out;
+    d.latest = in;
     return d;
 }
 
@@ -238,11 +259,11 @@ int scan(const game::World& w, Danger* out, int max, int* seen) {
     int n = 0;
     for (int i = 0; i < w.heroes; ++i) {
         const game::Hero& h = w.hero[i];
-        if (!h.enemy || !h.alive || h.dormant || distance(h.origin, lp.origin) > kScanRange) continue;
+        if (!h.enemy || !h.alive || h.dormant) continue;
         const uintptr_t pawn = game::ents::from_handle(h.handle);
         if (!pawn) continue;
         Swing c;
-        if (M::swing(pawn, c.swing)) {
+        if (distance(h.origin, lp.origin) <= kScanRange && M::swing(pawn, c.swing)) {
             if (seen) ++*seen;
             // Idle, charging or attacking: only its queued hits count, and
             // those need no path. A dash needs the attacker's.

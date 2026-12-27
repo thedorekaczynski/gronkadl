@@ -28,6 +28,7 @@ game::Hero hero(const char* who, const char* player, V3 feet, float tall, int hp
     h.health = hp;
     h.max_health = max_hp;
     h.level = 12;
+    h.states.words = 12;   // read, none set: the client has every hero's
     h.origin = feet;
     h.mins = {-18, -18, 0};
     h.maxs = {18, 18, tall + 6};
@@ -118,7 +119,6 @@ void build(game::World& w) {
     slot(haze, 0, 96, 104.4f);    // Sleep Dagger: 4.4 s of 8 left (another player's: the server would say only the ult)
     slot(haze, 3, 40, 162);       // the ultimate: 62 s left
     haze.unspent = 1250;
-    haze.parry_end = 102.5f;
     haze.slot[0].tiers = 2;       // two upgrades on the first, one on the second
     haze.slot[1].tiers = 1;
     // Items held: Knockdown and Silence Wave on Haze, Spirit Sap on Abrams.

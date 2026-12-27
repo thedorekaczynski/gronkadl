@@ -12,8 +12,8 @@
 -- An example of game.stats: each hero's `stats` in game.world() (spirit
 -- resist, barrier and the rest, as your game's stat calculator gives them),
 -- and game.spirit_hit(), the spirit damage formula: your spirit damage, then
--- their resist, then their barrier. hud.marker draws the game's own icon
--- with `icon`.
+-- their resist, then their barrier, with `fate` saying whether anything
+-- keeps them alive. hud.marker draws the game's own icon with `icon`.
 
 ui.card("Lethal dagger")
 ui.toggle("ready_only", "Only while it's ready", true, "Off: also while Sleep Dagger cools down, drawn faint.")
@@ -63,8 +63,14 @@ function on_tick()
                 if not hit then
                     unknown += 1
                 elseif hit.to_health >= h.health + margin then
-                    marks[#marks + 1] = { x = h.x, y = h.y, z = h.z, lift = (h.height or 72) + 30,
-                                          to_health = hit.to_health, faint = not ready }
+                    -- Enough damage; "cant_die" and "saved" (unkillable,
+                    -- Cheat Death ready) mean it still doesn't kill.
+                    if hit.fate == "dies" then
+                        marks[#marks + 1] = { x = h.x, y = h.y, z = h.z, lift = (h.height or 72) + 30,
+                                              to_health = hit.to_health, faint = not ready }
+                    elseif hit.fate == "unknown" then
+                        unknown += 1
+                    end
                 end
             end
         end

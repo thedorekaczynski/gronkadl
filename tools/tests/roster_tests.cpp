@@ -39,14 +39,7 @@ GK_TEST(90, "world: player bags are separate from trooper orbs") {
     check(!available_soul_drop(bag), "trooper reward stays on its own switch");
 }
 
-GK_TEST(90, "world: ground pickup ownership and observed parry cooldown") {
-    using melee::observed_cooldown;
-    check(observed_cooldown(100, 99, 103, 0, false) == 103, "remote cooldown without a local active duration or flag");
-    check(observed_cooldown(100, 0, 103, 99, true) == 103, "flag and observed parry when start is absent");
-    check(observed_cooldown(100, 0, 103, 0, false) == 0, "unconfirmed deadline");
-    check(observed_cooldown(100, 99, 100, 99, true) == 0, "ready even if the flag lingers");
-    check(observed_cooldown(100, 101, 105, 0, false) == 0, "clock reset does not show a future parry");
-    check(observed_cooldown(100, 99, 0, 99, true) == 0, "early cooldown cancellation");
+GK_TEST(90, "world: ground pickup ownership") {
     Unit u;
     u.kind = UnitKind::GroundOrb;
     LocalPlayer me;
@@ -64,19 +57,6 @@ GK_TEST(90, "world: ground pickup ownership and observed parry cooldown") {
     check(own_ground_orb(u, me), "other team friendly pickup");
     u.kind = UnitKind::Orb;
     check(!own_ground_orb(u, me), "air orb outside this filter");
-    Hero h;
-    h.alive = true;
-    check(parry_remaining(h, 100) == 0, "no parry by default");
-    h.parry_end = 102.5f;
-    check(parry_remaining(h, 100) == 2.5f, "countdown from game time");
-    check(parry_remaining(h, 0) == 0 && parry_remaining(h, 102.5f) == 0, "unknown clock or ready");
-    h.parry_end = 101.25f;
-    check(parry_remaining(h, 101) == .25f, "reduced cooldown");
-    h.alive = false;
-    check(parry_remaining(h, 101) == 0, "death hides the old timer");
-    h.alive = true;
-    h.parry_end = 0;
-    check(parry_remaining(h, 101) == 0, "early reset removes countdown");
 }
 
 GK_TEST(90, "roster: classes") {
@@ -93,6 +73,11 @@ GK_TEST(90, "roster: classes") {
           "no other pickup");
     check(is("C_Citadel_Projectile_Guided_Arrow", roster::Kind::Owl), "Grey Talon's owl in flight");
     check(none("C_Citadel_Projectile_Archer_ChargedShot") && none("C_CitadelProjectile"), "not his other projectiles");
+    check(is("CNecro_HauntingSkullEntity", roster::Kind::Deadhead), "Graves' Deadhead (Jar of Dead's skull)");
+    check(is("CNPC_NecroSkele", roster::Kind::Ghoul), "Graves' Ghoul, whichever ability raised it");
+    check(none("C_Citadel_Pickup_NecroDeath") && none("CProjectile_Necro_HauntProjectile") &&
+              none("C_Projectile_Necro_ZombieWall_Projectile") && none("C_AI_CitadelNPC"),
+          "not Graves' pickups, projectiles or the NPC base");
 }
 
 GK_TEST(90, "roster: crates and Sinner's Sacrifices") {

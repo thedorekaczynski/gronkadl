@@ -294,10 +294,13 @@ void callout(Tone tone, const char* fmt, ...) {
 
 // A value wider than the room beside the label goes on its own line under
 // it, at the card's full width, so it is never cut short in a narrow card.
-static void stat_impl(const char* label, Color ink, const char* value) {
+static void stat_impl(const char* label, Color ink, const char* value, Icon icon = Icon::None,
+                      const char* help = nullptr) {
     const float vw = tw(value, F_Value) + 2;
     RowSpec s{label};
     s.kind = 's';
+    s.icon = icon;
+    s.help = help;
     if (vw > g.lay.w * .6f) {
         const float line = font_h(F_Value);
         s.stacked = true;
@@ -332,6 +335,10 @@ static void stat_impl(const char* label, Color ink, const char* value) {
 void stat(const char* label, const char* fmt, ...) {
     char buf[160]; va_list va; va_start(va, fmt); vfmt(buf, sizeof buf, fmt, va); va_end(va);
     stat_impl(label, C().text, buf);
+}
+void stat_icon(Icon icon, const char* label, const char* help, const char* fmt, ...) {
+    char buf[160]; va_list va; va_start(va, fmt); vfmt(buf, sizeof buf, fmt, va); va_end(va);
+    stat_impl(label, C().text, buf, icon, help);
 }
 // A value in a tone: only the text changes colour (no dots, no pills).
 void stat_tone(const char* label, Tone tone, const char* fmt, ...) {

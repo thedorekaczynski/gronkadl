@@ -211,10 +211,24 @@ GK_SIM_TEST(111, "dodge: a press's result from reports and states") {
     check(strstr(line, "clear") && strstr(line, "dashed 50 ms"), "clear", "%s", line);
     check(oc::damage(w, 81, d.threat->token, 120, 100.3f), "its own report: a hit");
     oc::verdict(w, line, sizeof line);
-    check(strstr(line, "hit, 120 damage") != nullptr, "hit, with the damage", "%s", line);
+    check(oc::result(w) == oc::Result::Failed && strstr(line, "failed, hit, 120 damage") != nullptr,
+          "landing after a dash still fails", "%s", line);
+    d.threat = T::by_id("ability_sleep_dagger");
+    d.earliest = d.latest = .09f;
+    auto air = oc::start(d, 90, 0, .1f, .5f, "Dash right", "Haze's Sleep Dagger", true);
+    oc::states(air, 0, nullptr, false, true, .015f);
+    check(!oc::damage(air, 90, d.threat->token, 0, .18f), "a zero damage report alone does not establish a hit");
+    auto shield = air;
+    check(oc::damage(shield, 90, d.threat->token, 0, .18f, 75.5f) && oc::result(shield) == oc::Result::Failed,
+          "a barrier took the hit");
+    check(!oc::damage(air, 90, d.threat->token, 76, air.until + .01f), "outside the observation window");
+    check(oc::damage(air, 90, d.threat->token, 76, .18f), "dagger after an air dash");
+    oc::states(air, T::Effect::Sleep, "asleep", false, false, .216f);
+    oc::verdict(air, line, sizeof line);
+    check(strstr(line, "failed, hit, 76 damage") && strstr(line, "asleep"), "damage and sleep override movement", "%s", line);
     check(!oc::over(w, 100.5f) && oc::over(w, 101.2f), "over once it can't land and its report can't come");
 
-    // A stun from the right ability, in its window; QE's cover seen.
+    // A stun during the window carries no source attribution.
     th::Danger s{};
     s.threat = T::by_id("citadel_ability_psychic_lift");
     if (!s.threat) return skip("no Telekinesis in the table");
@@ -226,7 +240,8 @@ GK_SIM_TEST(111, "dodge: a press's result from reports and states") {
     check(strstr(line, "clear") && strstr(line, "covered 110 ms after the press for 1.44 s"), "covered", "%s", line);
     oc::states(g, T::Effect::Stun, "stunned", false, false, 50.32f);
     oc::verdict(g, line, sizeof line);
-    check(strstr(line, "hit, stunned") != nullptr, "stunned in its window: hit", "%s", line);
+    check(oc::result(g) == oc::Result::Unconfirmed && strstr(line, "unconfirmed, stunned") != nullptr,
+          "overlapping disables cannot identify the hit", "%s", line);
 }
 
 GK_SIM_TEST(104, "command: a shot held back gets its press back when the hold ends") {

@@ -1,18 +1,29 @@
 #pragma once
 // game/damage.h - spirit damage as it reaches a hero's health, in the
-// server's order (TakeDamage, ABILITY damage):
+// server's order (the target's OnTakeDamage, ABILITY damage):
+//   0. the caster's MODIFIER_VALUE_ALL_DAMAGE_MULTIPLIER for the ability
+//      that hit: x that sum (1 with nothing providing it), unless the hit
+//      had its outgoing scale applied already (m_bOutgoingDamageScaleApplied);
 //   1. the caster's amplification: x max(0, 1 + ETechDamageScale / 100);
-//   2. the target's resist: x (1 - ETechArmorDamageReduction / 100), a
-//      negative resist (a reduction) adding to it;
+//   2. the target's damage taken increases, then its resist:
+//      x (1 - ETechArmorDamageReduction / 100), a negative resist (a
+//      reduction) adding to it. The hit as the resist step starts is its
+//      m_flPreResistDamage, the damage report's pre_damage (game/hits);
 //   3. the barrier: what the target's barrier tracker has left absorbs
-//      damage before health does.
+//      damage before health does;
+//   4. what is past the barrier: x (2 - the target's
+//      MODIFIER_VALUE_ALL_DAMAGE_TAKEN_REDUCTION sum), 1 with none.
+// Then the target's states: an immunity takes the hit, and a state that
+// keeps it alive leaves it 1 health.
 // Pure: features/combat/damage reads the parts from the game, and the
 // scripts' game.spirit_hit takes them from the stats they see.
 //
-// Not in it, because the client can't read them as one number: the
-// caster's resist piercing (it only lowers the resist, so leaving it out
-// errs low), the target's damage taken increases (same), and the target's
-// damage taken reductions (these err high).
+// spirit_hit is steps 1 to 3. A damage penalty on the caster (step 0) or a
+// reduction on the target (step 4) makes its figure higher than the
+// server's. Assassinate's estimate applies both, from the game's own sums
+// (game/modifier_values, abilities::marks::Terms). Left out everywhere:
+// the caster's resist piercing (it only lowers the resist, so leaving it
+// out errs low) and the target's damage taken increases (same).
 #include <algorithm>
 
 namespace gk::game {

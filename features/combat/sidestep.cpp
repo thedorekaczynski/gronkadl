@@ -11,10 +11,15 @@ constexpr float kPi = 3.14159265f;
 // Your feet `t` seconds from now, dashing along `dir` (zero: not dashing).
 V3 feet_at(const Me& me, const Dash& dash, V3 dir, float t) {
     const bool dashing = dir.x != 0 || dir.y != 0;
-    if (!dashing) return me.feet + V3{me.velocity.x * t, me.velocity.y * t, 0};
+    if (!dashing) return me.feet + me.velocity * t;
     const float before = std::min(t, dash.start);
-    const float share = dash.duration > 0 ? std::clamp((t - dash.start) / dash.duration, 0.f, 1.f) : 1.f;
-    return me.feet + V3{me.velocity.x * before, me.velocity.y * before, 0} + dir * (dash.distance * share);
+    const auto share = [&](float start) {
+        return dash.duration > 0 ? std::clamp((t - start) / dash.duration, 0.f, 1.f) : 1.f;
+    };
+    float progress = share(dash.start);
+    if (dash.twice) progress += share(2 * dash.start + dash.duration);
+    return me.feet + V3{me.velocity.x * before, me.velocity.y * before, me.velocity.z * t}
+           + dir * (dash.distance * progress);
 }
 
 } // namespace
@@ -64,7 +69,9 @@ float room(const threats::Danger& d, const Me& me, const Dash& dash, V3 dir) {
         };
         float least = 1e9f;
         V3 a = relative(start);
-        for (float t : {move.start, move.start + move.duration, end}) {
+        const float second = 2 * move.start + move.duration;
+        for (float t : {move.start, move.start + move.duration, move.twice ? second : end,
+                        move.twice ? second + move.duration : end, end}) {
             if (t < start || t > end) continue;
             const V3 b = relative(t);
             least = std::min(least, Sweep(a, b, me.body, d.area ? d.radius : d.size).gap());
@@ -141,7 +148,11 @@ bool commit(const threats::Danger* const* d, int n, const Me& me, const Dash& da
     out = best(d, n, me, dash, spare, allowed);
     if (!out.clears || out.standing > 0) return false;
     Dash later = dash;
-    later.start += 2 * tick;
+    // For a fast projectile a small error in command arrival can consume
+    // the entire margin. Leave two more ticks for the movement to start.
+    bool line = false;
+    for (int k = 0; k < n; ++k) line |= d[k]->line;
+    later.start += (line ? 4 : 2) * tick;
     return !best(d, n, me, later, spare, allowed).clears;
 }
 

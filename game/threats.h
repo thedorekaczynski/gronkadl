@@ -6,10 +6,11 @@
 // (Delivery), its timing (the cast delay before it goes off, the channel
 // after), how far it reaches and how wide it hits, its projectile's or
 // bullet's speed and radius, how long a homing one tracks, what it does to a
-// hero it lands on (Effect), and whether its targeting takes an
-// invulnerable hero (Flag::Through) or a modifier it applies does
-// (Flag::Ignores). Every number is the data's base, before spirit power,
-// items and upgrades; lengths in engine units.
+// hero it lands on (Effect), whether its targeting takes an invulnerable
+// hero (Flag::Through) or a modifier it applies does (Flag::Ignores), and
+// whether Counterspell can block it (Flag::NoSpellBlock, Flag::Gated).
+// Every number is the data's base, before spirit power, items and
+// upgrades; lengths in engine units.
 //
 // The rules that sort an ability are in tools/threats.py's docstring.
 #pragma once
@@ -37,7 +38,7 @@ enum class Prediction : uint8_t {
 };
 
 namespace Flag {
-enum : uint8_t {
+enum : uint16_t {
     Movement = 1 << 0,     // the caster moves (a leap, a dash)
     Channelled = 1 << 1,
     Ultimate = 1 << 2,
@@ -45,6 +46,13 @@ enum : uint8_t {
     Ignores = 1 << 4,      // a modifier it applies lands through invulnerability (IGNORE_INVULNERABLE)
     UnitPick = 1 << 6,     // unit selection with a projectile, no proof it can miss
     Item = 1 << 5,         // an active item, not a hero's ability
+    // Counterspell never blocks it (CITADEL_ABILITY_BEHAVIOR_DONT_TRIGGER_SPELL_BLOCK).
+    NoSpellBlock = 1 << 7,
+    // Its first modifier is an ordinary debuff that everything else it does
+    // depends on: invulnerability, a spell block or unstoppable on the victim
+    // when that one is applied stops all of it, Ignores or not
+    // (tools/threats.py, GATED).
+    Gated = 1 << 8,
 };
 }
 
@@ -70,7 +78,7 @@ struct Threat {
     const char* id;          // the ability's VData name
     uint32_t token;          // properties::ability_id(id)
     Delivery delivery;
-    uint8_t flags;           // Flag
+    uint16_t flags;          // Flag
     float delay;             // AbilityCastDelay, seconds
     float channel;           // AbilityChannelTime, seconds (9999: until stopped)
     float range;             // reach from the caster, units
@@ -83,7 +91,7 @@ struct Threat {
     float after;             // seconds from going off (or the hit) to when it lands: StunDelay, DetonationDelay...
     uint16_t effects;        // Effect
     Prediction prediction = Prediction::Unsupported;
-    bool has(uint8_t f) const { return (flags & f) != 0; }
+    bool has(uint16_t f) const { return (flags & f) != 0; }
     bool sidesteppable() const {
         return prediction == Prediction::Direct &&
                (delivery == Delivery::Projectile || delivery == Delivery::Bullet) &&
@@ -99,7 +107,12 @@ struct Threat {
     bool predictable() const { return prediction != Prediction::Unsupported; }
     bool does(uint16_t e) const { return (effects & e) != 0; }
     // Whether its hit lands on a hero that is invulnerable when it arrives.
-    bool through_invulnerable() const { return (flags & (Flag::Through | Flag::Ignores)) != 0; }
+    // A gated one doesn't: its gate is stopped like any debuff.
+    bool through_invulnerable() const {
+        return (flags & (Flag::Through | Flag::Ignores)) != 0 && !(flags & Flag::Gated);
+    }
+    // Whether a Counterspell up when it lands blocks it.
+    bool spell_blockable() const { return !has(Flag::NoSpellBlock); }
 };
 
 // By the ability's VData name, or by its token; null when it isn't a kit

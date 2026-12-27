@@ -27,6 +27,7 @@ struct Item {
     uint16_t prop_first, prop_count;   // its numbers in properties()
     uint16_t part_first;               // the items it builds from in parts()
     uint8_t part_count;
+    uint8_t broker_tier = 0;  // zero outside the Broker's offers
 };
 
 // One of an item's own numbers, as its VData gives it before anything scales
@@ -35,9 +36,21 @@ struct Property {
     const char* name;      // "BonusBulletSpeedPercent"
     float value;           // 45
     const char* provides;  // the stat it adds to ("MODIFIER_VALUE_BONUS_BULLET_SPEED_PERCENT"); "" for none
+    bool metres = false;   // VData's m suffix, also used for speeds in m/s
 };
 
 std::span<const Item> all();
+// What an item's modifier does to a spirit hit that the stats don't say:
+// a temporary resist change (the stat has it; a measured hit may not) or an
+// immunity. Damage multipliers and reductions are read as the game sums
+// them (game/modifier_values), never from this table.
+enum class SpiritEffect { Resist, Immune };
+struct SpiritRule {
+    uint32_t item;
+    const char* modifier;
+    SpiritEffect effect;
+};
+std::span<const SpiritRule> spirit_rules();
 const Item* by_name(std::string_view name);
 const Item* by_id(uint32_t id);
 

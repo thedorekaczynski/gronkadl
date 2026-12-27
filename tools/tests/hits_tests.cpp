@@ -123,6 +123,30 @@ GK_TEST(114, "hits: the newest measurement, per victim and attacker, while it la
     check(!hits::taken(76, 92, 102, 10, t), "cleared");
 }
 
+GK_TEST(114, "hits: an ability report is distinct from a later health sample and other effects") {
+    hits::clear();
+    auto shot = recorded(80, 125, 100, 1000, 1.1);
+    shot.absorbed = 20;
+    auto proc = shot;
+    ++proc.ability_id;
+    proc.damage = 70;
+    auto other = shot;
+    ++other.attacker;
+    hits::add(shot, kAbility);
+    hits::add(proc, kAbility);
+    hits::add(other, kAbility);
+    hits::Hit h;
+    check(hits::unique_hit(76, 92, shot.ability_id, 1, 1.3, h) && h.pre == 125 && h.absorbed == 20 &&
+          h.damage == 80 && h.health_lost == 80 && h.health_new == 100, "only that caster, hero and ability");
+    check(!hits::unique_hit(77, 92, shot.ability_id, 1, 1.3, h) &&
+          !hits::unique_hit(76, 92, shot.ability_id, 1.2, 1.3, h) &&
+          !hits::unique_hit(76, 92, shot.ability_id, 0, 1, h) &&
+          !hits::unique_hit(76, 92, 0, 1, 1.3, h), "missing id, another hero or outside the window");
+    hits::add(shot, kAbility);
+    check(!hits::unique_hit(76, 92, shot.ability_id, 1, 1.3, h), "ambiguous reports stay unknown");
+    hits::clear();
+}
+
 GK_TEST(114, "hits: a measurement across Spirit Resilience's health threshold") {
     const auto* resilience = game::items::by_name("upgrade_tech_purge");
     const auto* burn = game::items::by_name("upgrade_spirit_burn");
@@ -177,7 +201,13 @@ GK_TEST(114, "hits: a damage report decoded by the installed client's descriptor
           "every field");
     std::vector<uint8_t> none;
     put_int(none, k.damage, 5);
-    check(!hits::decode(none.data(), none.size(), k, h), "no pre_damage: nothing to measure against");
+    check(!hits::decode(none.data(), none.size(), k, h), "no victim or attacker");
+    put_int(none, k.victim, 76);
+    put_int(none, k.attacker, 92);
+    put_int(none, k.type, kAbility);
+    float multiplier = 0, hp = 0;
+    check(hits::decode(none.data(), none.size(), k, h) && h.damage == 5 && !hits::measure(h, kAbility, multiplier, hp),
+          "a report without pre_damage is logged but cannot measure resistance");
     b.resize(b.size() - 2);
     check(!hits::decode(b.data(), b.size(), k, h), "cut short");
 }

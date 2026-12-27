@@ -22,6 +22,19 @@ struct Heard {
 struct HeardBook {
     Heard entries[64]{};
 
+    // The victim's damage report closes this swing, even if the pawn
+    // snapshot still shows the attacker approaching.
+    bool landed(uint32_t handle, double time) {
+        for (auto& h : entries) {
+            if (!handle || h.handle != handle) continue;
+            const double last = h.lunge > 0 ? h.lunge : h.hold;
+            if (!(last > 0 && time >= last && time - last <= 1.5)) return false;
+            h = {};
+            return true;
+        }
+        return false;
+    }
+
     double record(uint32_t handle, double time, bool charge, bool air, V3 launch) {
         if (!handle || handle == UINT32_MAX || !(time > 0) || !std::isfinite(time)) return 0;
         auto last = [](const Heard& h) { return h.lunge > h.hold ? h.lunge : h.hold; };
@@ -45,6 +58,7 @@ struct HeardBook {
 // The ones heard in the last `within` seconds, newest charge first. Any
 // thread.
 int heard(Heard* out, int max, double within = 1.5);
+bool finish_swing(uint32_t handle, double time);
 
 // How far the pawn `handle`'s view is turned from looking from `from` at
 // `at`, in degrees; -1 when its angles don't read.

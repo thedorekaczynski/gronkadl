@@ -29,7 +29,6 @@ const char* name(int element) {
     case HealthNumber: return "Health number";
     case Unspent: return "Unspent souls";
     case Distance: return "Distance";
-    case Parry: return "Parry cooldown";
     case Status: return "Invulnerable, invisible";
     }
     return "?";

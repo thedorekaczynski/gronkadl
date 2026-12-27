@@ -40,7 +40,6 @@
 #include "game/threats.h"
 #include "game/world.h"
 #include "platform/events.h"
-#include "platform/notice.h"
 #include "platform/probe.h"
 #include <cmath>
 #include <cstdio>
@@ -58,9 +57,6 @@ game::enums::Value dash_key{"IN_", "INNATE_1", 1ll << 44};
 
 constexpr float kMetre = 39.37f;
 constexpr float kSpare = 8;            // units of room kept past touching
-constexpr float kStart = 2 / 64.f;     // the press to the dash moving you: the server's next tick or two
-constexpr double kHold = 6 / 64.;      // the way's keys held after the press
-constexpr double kConfirm = 8 / 64.;   // how long a press has to show a dash
 constexpr double kRetry = .12;         // a press that started none may go again after this
 constexpr double kRest = .4;           // after a dash, before the next can be pressed
 constexpr int kMax = 16;
@@ -72,10 +68,13 @@ struct Press {
     ss::Way way;
     int way_index = -1;
     bool seen = false;       // a dash showed in your states since
-    bool released = false;   // not seen in time: its ledger answers taken back
+    bool released = false;   // ledger answers taken back
+    bool chain = false;      // planned for a second leg, reassess after the first
+    float tick = 0;          // command interval when the press was sent
     char what[160] = "";
 };
 Press g_press;
+uint32_t g_pawn = 0;
 bool g_air_dashed = false;   // since you last left the ground
 int g_presses = 0, g_dashes = 0;
 
@@ -111,7 +110,6 @@ bool duration_stat(uintptr_t pawn, const game::enums::Value& id, float& out) {
 // (10 m over 0.68 s on the ground, 8 m over 0.47 s in the air).
 ss::Dash dash_now(uintptr_t pawn, uint32_t handle, bool on_ground, bool& live) {
     ss::Dash d;
-    d.start = kStart;
     float dist = 0, dur = 0;
     if (on_ground) {
         live = distance_stat(pawn, game::stats::ground_dash_distance, dist) &&
@@ -139,10 +137,11 @@ float stamina_of(uintptr_t pawn) {
     return v;
 }
 
-bool on_ground(uintptr_t pawn) {
+bool on_ground(uintptr_t pawn, bool& ground) {
     uint32_t flags = 0;
-    if (!f::entity::flags.usable() || !mem::read(pawn + f::entity::flags, &flags, sizeof flags)) return true;
-    return (flags & 1u) != 0;   // FL_ONGROUND
+    if (!f::entity::flags.usable() || !mem::read(pawn + f::entity::flags, &flags, sizeof flags)) return false;
+    ground = (flags & 1u) != 0;   // FL_ONGROUND
+    return true;
 }
 
 void interest(const ev::Tick&) {
@@ -163,15 +162,20 @@ void report(bool in_match, gate::Why why, float stamina) {
 void on_command(game::Command& c) {
     if (!dash) return p_dash.set("off");
     const game::World& w = game::world::for_command();
-    if (!w.in_match || !w.local.valid || !w.local.entity || w.local.health <= 0) {
+    const uint32_t current = w.in_match && w.local.valid && w.local.entity && w.local.health > 0 ? w.local.pawn : 0;
+    if (current != g_pawn) {
+        g_pawn = current;
         g_press = {};
         g_air_dashed = false;
+    }
+    if (!current) {
         report(false, gate::Why::Unknown, -1);
         return p_dash.set("not in a match");
     }
     const uintptr_t pawn = w.local.entity;
     const double t = now();
-    const bool ground = on_ground(pawn);
+    bool ground = false;
+    if (!on_ground(pawn, ground)) return p_dash.set("ground state unknown");
     const auto& states = w.local.states;
     const bool dashing = states.has(st::ground_dashing) || states.has(st::air_dashing);
     if (ground) g_air_dashed = false;
@@ -179,20 +183,22 @@ void on_command(game::Command& c) {
 
     // The last press: keep its keys while the dash takes its direction, and
     // see whether it went.
-    if (t - g_press.at < kConfirm && dashing && !g_press.seen) {
+    const double confirm = 8 * g_press.tick;
+    if (t - g_press.at < confirm && dashing && !g_press.seen) {
         g_press.seen = true;
         ++g_dashes;
         GK_INFO("[dash] went %s, against %s", way_name(g_press.way_index), g_press.what);
     }
-    // A press that started no dash in time answered nothing: what it was for
-    // is anyone's again.
-    if (!g_press.seen && !g_press.released && t - g_press.at >= kConfirm) {
+    // A missed press or the end of a planned first leg leaves the danger
+    // available for a fresh decision, including a guard if the exit closed.
+    if (!g_press.released && ((!g_press.seen && t - g_press.at >= confirm) ||
+        (g_press.chain && g_press.seen && states.known() && !dashing))) {
         g_press.released = true;
         ledger().take_back(kByDash, g_press.at);
     }
     // Held even when another dodge pressed this command: the dash takes its
     // direction from these keys.
-    if (t - g_press.at < kHold) {
+    if (t - g_press.at < 6 * g_press.tick) {
         c.set_move(g_press.way.forward, g_press.way.left);
         return p_dash.set("dashing %s against %s%s", way_name(g_press.way_index), g_press.what,
                           g_press.seen ? "" : " (not seen yet)");
@@ -234,13 +240,16 @@ void on_command(game::Command& c) {
     dash_v.start = 2 * tick;
     ss::Me me;
     me.feet = w.local.origin;
-    me.velocity = {w.local.velocity.x, w.local.velocity.y, 0};
+    me.velocity = w.local.velocity;
     me.yaw = c.yaw;
     me.body = combat::incoming::body_of(w.local);
-    // A mark too far from its edge for one dash must not veto an
-    // independent escape. Leave the unsolved timer available to a guard.
-    n_lines = ss::reachable(lines, n_lines, me, dash_v, kSpare);
+    // Keep a timer that two legal dashes can solve. Never spend a second
+    // bar for an exit a single dash already covers.
+    auto budget = dash_v;
+    budget.twice = gate::can_chain(gs);
+    n_lines = ss::reachable(lines, n_lines, me, budget, kSpare);
     if (!n_lines) return p_dash.set("no dash exit from the timed area");
+    if (budget.twice && !ss::best(lines, n_lines, me, dash_v, kSpare).clears) dash_v = budget;
     const th::Danger& named = *lines[0];
     char what[160];
     snprintf(what, sizeof what, "%s's %s", hero_name(w, named.attacker), named.kit ? named.kit->name : "projectile");
@@ -265,7 +274,8 @@ void on_command(game::Command& c) {
         for (float offset : {0.f, me.body.radius, -me.body.radius}) {
             float fraction = 0;
             const V3 from = start + side * offset;
-            if (!game::los::fraction(from, from + dir * dash_v.distance, fraction, 4))
+            const float travel = dash_v.distance * (dash_v.twice ? 2.f : 1.f);
+            if (!game::los::fraction(from, from + dir * travel, fraction, 4))
                 return p_dash.set("dash path unknown against %s", what);
             if (fraction < 1) { blocked = true; break; }
         }
@@ -279,6 +289,8 @@ void on_command(game::Command& c) {
         return p_dash.set("the press didn't write against %s", what);
     c.defended = true;
     g_press.at = t;
+    g_press.tick = tick;
+    g_press.chain = dash_v.twice;
     g_press.way = way;
     g_press.way_index = pick.way;
     g_press.seen = false;
@@ -287,17 +299,18 @@ void on_command(game::Command& c) {
     for (int i = 0; i < n_lines; ++i) ledger().answer(*lines[i], kByDash, t);
     char by[48];
     snprintf(by, sizeof by, "Dash %s", way_name(pick.way));
-    follow(named, by, dash_v.start + dash_v.duration, true);
+    for (int i = 0; i < n_lines; ++i) follow(*lines[i], by, dash_v.start + dash_v.duration, true);
     snprintf(g_press.what, sizeof g_press.what, "%s", what);
     ++g_presses;
-    GK_INFO("[dash] %s against %s: lands in %.2f s, %.0f u of room; %.0f u over %.2f s%s, stamina %.2f",
+    GK_INFO("[dash] attempt %s against %s: lands in %.2f s, %.0f u of room; %.0f u over %.2f s%s, stamina %.2f, "
+            "%s, vertical speed %+.0f u/s%s",
             way_name(pick.way), what, named.earliest, pick.room, dash_v.distance, dash_v.duration,
-            live ? "" : " (VData's)", gs.stamina);
+            live ? "" : " (VData's)", gs.stamina, ground ? "ground" : states.has(st::flying) ? "flight" : "air",
+            me.velocity.z, dash_v.twice ? ", first of two planned" : "");
     p_dash.set("pressed %s against %s (%d presses, %d dashes)", way_name(pick.way), what, g_presses, g_dashes);
-    snprintf(g_now.last, sizeof g_now.last, "%s out of %s", way_name(pick.way), what);
+    snprintf(g_now.last, sizeof g_now.last, "%s against %s", way_name(pick.way), what);
     g_now.last_at = t;
     set_dash_now(g_now);
-    notice::post(notice::Kind::Good, "Dashed %s out of %s", way_name(pick.way), what);
 }
 // Before the guards: a dash that clears a danger costs only stamina.
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat + 4);

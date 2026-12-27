@@ -3,7 +3,8 @@ game's VData (citadel_hold_melee in scripts/abilities.vdata): the lunge's
 speed curve (seconds -> units a second), the curve that scales its turn
 rate over the lunge (fraction of the lunge -> fraction of the rate), the
 turn rate, the attack's length and half angle, and the distance that
-triggers it on contact. Written to features/parry/melee_data.generated.h.
+triggers it on contact. Also reads the Puddle Punch phase lengths and
+half-height. Written to features/parry/melee_data.generated.h.
 
     python tools/melee_data.py            # export the VData, write the header
     python tools/melee_data.py --check    # compare with fresh data, change nothing
@@ -98,6 +99,7 @@ def trace_width(game: Path) -> float:
 def render(game: Path) -> str:
     text = (ability_study.DATA / "abilities.vdata").read_text(encoding="utf-8")
     melee = block(text, "citadel_hold_melee")
+    punch = block(text, "viscous_telepunch")
     attacks = sub(melee, "m_mapAttacks")
     heavy = sub(attacks, "EAttackType_Heavy")
     air = sub(attacks, "EAttackType_HeavyAir")
@@ -118,11 +120,16 @@ def render(game: Path) -> str:
         return f"inline constexpr CurvePoint {name}[] = {{\n{rows},\n}};"
 
     return f"""// features/parry/melee_data.generated.h - written by tools/melee_data.py from
-// the installed game's citadel_hold_melee (scripts/abilities.vdata). Don't edit:
+// citadel_hold_melee and viscous_telepunch (scripts/abilities.vdata). Don't edit:
 // rerun the tool; its --check says when the game's numbers moved.
 #pragma once
 
 namespace gk::parry::melee_data {{
+
+inline constexpr float kPortalTime = {f(number(punch, "m_flEnemyPortalTelegraphTime"))};
+inline constexpr float kSelfTime = {f(number(punch, "m_flSelfPortalTelegraphTime"))};
+inline constexpr float kPunchWindup = {f(number(punch, "m_flWindupTime"))};
+inline constexpr float kPunchHeight = {f(distance(prop(punch, "PunchHalfHeight")))};
 
 // A CPiecewiseCurve point: x, y, the slope coming in and going out.
 struct CurvePoint {{ float x, y, in, out; }};

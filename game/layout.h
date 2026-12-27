@@ -270,6 +270,12 @@ inline constexpr int kViewResolved = 0x3C;     // the refresh has run
 inline constexpr int kViewFrozen = 0x3D;       // a fixed value at +0x38
 inline constexpr int kViewContext = 0x40;      // the stat context
 inline constexpr int kContextSize = 0x48;
+// The builder's last stores end at kContextSize, on both its paths:
+// movups [rdi+30h],xmm1; movsd [rdi+40h],xmm0 with a modifier property,
+// movups [rcx+30h],xmm1; movsd [rcx+40h],xmm0 (constants) without.
+inline constexpr const char* kContextEnd = "0F 11 4F ? F2 0F 11 47 ?";
+inline constexpr const char* kContextEndNone = "0F 11 49 ? F2 0F 11 41 ?";
+inline constexpr int kContextEndWide = 3, kContextEndLast = 8;   // disp8s: the 16-byte store, the 8-byte one
 
 // ---- a hero's stat (game/properties.h, stat) ----
 // GetValueWithUpgrades asks the stat calculator for each stat its scale
@@ -282,6 +288,119 @@ inline constexpr const char* kStatCall = "41 8B CF E8 ? ? ? ? 41 FF C4";
 inline constexpr int kStatCallAt = 3;
 inline constexpr const char* kStatModifiers = "48 8B 91 ? ? ? ? 48 85 D2";
 inline constexpr int kStatModifiersDisp = 3;
+
+// ---- two modifier values a hit depends on (game/modifier_values) ----
+// The client's GetAllDamageMultiplier, in its form that takes a stat context
+// (the builder's kContextSize bytes): float (modifier property, context).
+// From its third instruction: mov rdi,rdx; mov rbx,rcx; test rcx,rcx; jne;
+// movss xmm0,[rip+none]; ... ret (no modifier property: that constant);
+// the guard of its default's lazy start; movss xmm0,[rip+divisor];
+// lea r9,[rdi+params] (the modifier part of the context); mov r8d,<the
+// value>; movss [rsp+20h],xmm0; lea rdx,[rsp+out]; mov rcx,rbx; call <the
+// sum>; cmp dword [rsp+type],0; je <default>; movss xmm0,[rsp+value]. Its
+// default, at the je's target (movss xmm0,[rip+default]), is set lazily:
+// mov dword [rip+default],3F800000h (1.0). The value's number is left open:
+// the match kept is the one whose number is
+// MODIFIER_VALUE_ALL_DAMAGE_MULTIPLIER in the client's enum.
+inline constexpr const char* kDamageMultiplierSig =
+    "48 8B FA 48 8B D9 48 85 C9 75 ? F3 0F 10 05 ? ? ? ? 48 8B 5C 24 ? 48 83 C4 ? 5F C3 8B 0D ? ? ? ? "
+    "65 48 8B 04 25 58 00 00 00 BA ? ? ? ? 48 8B 04 C8 8B 04 02 39 05 ? ? ? ? 7F ? F3 0F 10 05 ? ? ? ? "
+    "4C 8D 4F ? 41 B8 ? ? ? ? F3 0F 11 44 24 20 48 8D 54 24 ? 48 8B CB E8 ? ? ? ? 83 7C 24 ? 00 74 ? "
+    "F3 0F 10 44 24 ?";
+inline constexpr int kMultiplierAt = 0xA;      // the match, from the function's start
+inline constexpr int kMultiplierNone = 15, kMultiplierNoneEnd = 19;   // rip disp32: the answer with no modifiers
+inline constexpr int kMultiplierDivisor = 69, kMultiplierDivisorEnd = 73;
+inline constexpr int kMultiplierParams = 76;   // disp8: the context's modifier part
+inline constexpr int kMultiplierBucket = 79;   // imm32
+inline constexpr int kMultiplierOut = 93;      // disp8: the sum's answer
+inline constexpr int kMultiplierCall = 97;     // the E8
+inline constexpr int kMultiplierType = 105;    // disp8: the answer's type
+inline constexpr int kMultiplierSkip = 108, kMultiplierSkipEnd = 109;   // rel8: no answer, to the default
+inline constexpr int kMultiplierValue = 114;   // disp8: the answer's float
+// The default's read at the je's target: movss xmm0,[rip+disp32].
+inline constexpr const char* kMultiplierDefault = "F3 0F 10 05";
+// A default set lazily to 1.0: mov dword [rip+disp32],3F800000h.
+inline constexpr const char* kLazyOne = "C7 05 ? ? ? ? 00 00 80 3F";
+// The one place the client reads MODIFIER_VALUE_ALL_DAMAGE_TAKEN_REDUCTION:
+// movss xmm13,[rip+divisor]; lea r9,[rsp+context]; mov r8d,<the value>;
+// movss [rsp+20h],xmm13; lea rdx,[rsp+out]; mov rcx,rbx; call <the sum>;
+// cmp [rsp+type],r13d (0); je <default>; movss xmm1,[rsp+value]; jmp;
+// movss xmm1,[rip+default]; movss xmm0,[rip+two]; lea rdx,[rbp+x];
+// subss xmm0,xmm1: what is left of a hit is 2 - the sum, 1 with none (the
+// default is set lazily to 1.0 in the same function). The value's number is
+// left open, as above.
+inline constexpr const char* kTakenReductionSig =
+    "F3 44 0F 10 2D ? ? ? ? 4C 8D 4C 24 ? 41 B8 ? ? ? ? F3 44 0F 11 6C 24 20 48 8D 54 24 ? 48 8B CB "
+    "E8 ? ? ? ? 44 39 6C 24 ? 74 ? F3 0F 10 4C 24 ? EB ? F3 0F 10 0D ? ? ? ? F3 0F 10 05 ? ? ? ? 48 8D 55 ? "
+    "F3 0F 5C C1";
+inline constexpr int kTakenDivisor = 5, kTakenDivisorEnd = 9;
+inline constexpr int kTakenBucket = 16;        // imm32
+inline constexpr int kTakenOut = 31;           // disp8
+inline constexpr int kTakenCall = 35;          // the E8
+inline constexpr int kTakenType = 44;          // disp8
+inline constexpr int kTakenSkip = 46, kTakenSkipEnd = 47;   // rel8: no answer, to the default
+inline constexpr int kTakenValue = 52;         // disp8
+inline constexpr int kTakenJoin = 54, kTakenJoinEnd = 55;   // rel8: past the default, to the 2.0
+inline constexpr int kTakenDefault = 55, kTakenDefaultDisp = 59, kTakenDefaultEnd = 63;
+inline constexpr int kTakenTwo = 63, kTakenTwoDisp = 67, kTakenTwoEnd = 71;
+// Both sums check their cache against one key: cmp ebx,63392DE3h.
+inline constexpr const char* kSumCacheKey = "81 FB E3 2D 39 63";
+// Both sums, for a predicted owner (cmp byte [r+m_bPredictedOwner],al just
+// before the match: the disp32 ends at the match), count a modifier only
+// when its virtual at [vtable+slot] agrees, for the value numbers whose bit
+// is set in a table filled at runtime: je <count it>; mov rax,[rip+global];
+// mov rdx,r15; mov rcx,[rsi]; mov r8,r15; shr rdx,5; and r8d,1Fh;
+// mov edx,[rax+rdx*4+table]; bt edx,r8d; jae <count it>; mov rax,[rcx];
+// call [rax+slot].
+inline constexpr const char* kPredictedFilter =
+    "74 ? 48 8B 05 ? ? ? ? 49 8B D7 48 8B 0E 4D 8B C7 48 C1 EA 05 41 83 E0 1F 8B 94 90 ? ? ? ? "
+    "44 0F A3 C2 73 ? 48 8B 01 FF 50 ?";
+inline constexpr int kFilterOwnerDisp = -4;                  // the cmp's disp32, before the match
+inline constexpr int kFilterGlobal = 5, kFilterGlobalEnd = 9;   // rip disp32: the table's holder
+inline constexpr int kFilterTable = 29;                       // disp32: the bits, from the holder
+inline constexpr int kFilterSkip = 1, kFilterSkipEnd = 2;     // rel8: not a predicted owner
+inline constexpr int kFilterBitSkip = 38, kFilterBitSkipEnd = 39;   // rel8: the value's bit clear
+// The sum's answer: its type (0: none; 2: a float) at +0, the float at +0x10.
+inline constexpr int kSumType = 0, kSumValue = 0x10, kSumSize = 0x20;
+inline constexpr int kSumFloat = 2;
+// Its size, two ways. The reduction's read keeps the answer right below the
+// modifier part it passes (lea r9,[rsp+params] in kTakenReductionSig), so the
+// game gives the answer no more than the room between them: kSumSize. The
+// sum keeps the answer's pointer in r12 (mov r12,rdx, once in its body) and
+// writes it as two aligned 16-byte stores: movaps [r12],xmm0;
+// movaps [r12+10h],xmm1.
+inline constexpr int kTakenParams = 13;        // disp8 in kTakenReductionSig: the modifier part
+inline constexpr const char* kSumAnswerKept = "4C 8B E2";
+inline constexpr const char* kSumAnswerStores = "41 0F 29 04 24 41 0F 29 4C 24 10";
+// The modifier part, as the game fills it from a hit's CTakeDamageInfo:
+// just before that read, lea r8,[rsp+params]; mov rdx,rbx (the damage info);
+// mov rcx,rax (the unit hit); call <fill (unit, info, part)>, on the same
+// part the sum then gets. The server's damage code fills its own the same
+// way. In the filler, each once: its start keeps the part in rbx, the info in
+// rsi and the unit in rbp, and reads the info's attacker (mov rbx,r8;
+// xor r14d,r14d; mov r8d,[rdx+m_hAttacker]; mov rsi,rdx; mov rbp,rcx);
+// its handle goes to +0 (mov [rbx],r8d; mov rcx,rbx; call); the info's
+// ability (mov ecx,[rsi+m_hAbility]; cmp ecx,-1), its handle to a slot
+// (mov rcx,rbx; mov [rbx+slot],r8d; call); the unit's identity
+// (test rbp,rbp; je; mov rax,[rbp+m_pEntity]), its handle to a slot
+// (mov rcx,rbx; mov [rbx+slot],edx; call); the info's damage to a slot
+// (mov eax,[rsi+m_flDamage]; mov rdx,rsi; mov rcx,rbx; mov [rbx+slot],eax).
+inline constexpr const char* kFillCall = "4C 8D 44 24 ? 48 8B D3 48 8B C8 E8";
+inline constexpr int kFillCallParams = 4, kFillCallAt = 11;
+inline constexpr int kFillWindow = 0x80;       // how far before the read the call may be
+inline constexpr const char* kFillStart = "49 8B D8 45 33 F6 44 8B 42 ? 48 8B F2 48 8B E9";
+inline constexpr int kFillStartAttacker = 9;   // disp8: m_hAttacker
+inline constexpr const char* kFillAttacker = "44 89 03 48 8B CB E8";
+inline constexpr const char* kFillAbilityRead = "8B 4E ? 83 F9 FF";
+inline constexpr int kFillAbilityReadDisp = 2; // disp8: m_hAbility
+inline constexpr const char* kFillAbility = "48 8B CB 44 89 43 ? E8";
+inline constexpr int kFillAbilitySlot = 6;     // disp8: the ability's handle in the part
+inline constexpr const char* kFillUnitRead = "48 85 ED 74 ? 48 8B 45 ?";
+inline constexpr int kFillUnitReadDisp = 8;    // disp8: m_pEntity
+inline constexpr const char* kFillUnit = "48 8B CB 89 53 ? E8";
+inline constexpr int kFillUnitSlot = 5;        // disp8: the unit's handle in the part
+inline constexpr const char* kFillDamage = "8B 46 ? 48 8B D6 48 8B CB 89 43 ?";
+inline constexpr int kFillDamageRead = 2, kFillDamageSlot = 11;   // disp8s: m_flDamage, its slot
 
 // ---- the view the camera renders from (game/camera) ----
 // CCitadelInput::SetViewAngles(this, slot, const QAngle*): for slot 0, the

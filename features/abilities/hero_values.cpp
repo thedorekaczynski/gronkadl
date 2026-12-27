@@ -1,10 +1,18 @@
 #include "features/abilities/hero_values.h"
 #include "core/mem.h"
+#include "features/combat/targets.h"
+#include "game/entities.h"
 #include "game/fields.h"
 #include "game/kit.h"
+#include "game/modifier_values.h"
+#include "game/modifiers.h"
+#include "game/net.h"
 #include "game/orders.h"
 #include "game/properties.h"
+#include "game/rules.h"
+#include "game/states.h"
 #include "game/vdata.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -19,6 +27,30 @@ bool value(uintptr_t ability, const char* name, float& out, float lo = -1e6f, fl
     if (!v || !std::isfinite(v.v) || v.v < lo || v.v > hi) return false;
     out = v.v;
     return true;
+}
+
+// Why a damage term's read gave no value, in plain words: not found,
+// unreadable, filtered. Null when it was read.
+struct TermWords {
+    const char* not_found;
+    const char* unreadable;
+    const char* filtered;
+};
+constexpr TermWords kMultiplierWords{"your damage multiplier's code wasn't found",
+                                     "your damage multiplier is unreadable",
+                                     "your damage multiplier is filtered for prediction"};
+constexpr TermWords kLeftWords{"the damage taken reduction's code wasn't found",
+                               "their damage taken reduction is unreadable",
+                               "their damage taken reduction is filtered for prediction"};
+const char* words(game::modifier_values::Read r, const TermWords& w) {
+    using game::modifier_values::Read;
+    switch (r) {
+    case Read::Ok: return nullptr;
+    case Read::NotFound: return w.not_found;
+    case Read::Filtered: return w.filtered;
+    case Read::Unreadable: break;
+    }
+    return w.unreadable;
 }
 } // namespace
 
@@ -52,7 +84,7 @@ bool ready(const game::abilities::Slot& s, float clock, char* why, size_t n) {
     return max && !(max.v > 0) ? true : no("no charges");
 }
 
-bool snipe(uintptr_t ability, float clock, Snipe& out) {
+bool snipe(uintptr_t ability, const game::World& w, Snipe& out) {
     out = {};
     if (!ability || !f::hornet_snipe::scope_start.usable()) return false;
     float min_pct = 0;
@@ -70,10 +102,109 @@ bool snipe(uintptr_t ability, float clock, Snipe& out) {
     if (!f::hornet_snipe::min_scope.usable() || !vd) return false;
     out.s.min_scope = mem::rv<float>(vd + f::hornet_snipe::min_scope);
     if (!std::isfinite(out.s.min_scope) || out.s.min_scope < 0 || out.s.min_scope > 10) return false;
-    out.scope_start = mem::rv<float>(ability + f::hornet_snipe::scope_start);
-    if (!std::isfinite(out.scope_start)) return false;
-    out.charge = marks::charge(out.s, out.scope_start, clock);
+    if (!mem::read(ability + f::hornet_snipe::scope_start, &out.scope_start, sizeof out.scope_start) ||
+        !std::isfinite(out.scope_start) || out.scope_start < 0) return false;
+    const auto pause = game::rules::pause();
+    out.world_clock = w.clock;
+    out.clock = pause.ability_time(w.clock, pause.total_ticks ? game::net::interval() : 0);
+    if (std::isfinite(out.clock)) {
+        out.charge = marks::charge(out.s, out.scope_start, out.clock);
+    } else {
+        out.clock = 0;
+        out.no_clock = !pause.known ? "the match clock isn't read yet"
+                       : pause.paused ? "the match is paused"
+                                      : "the match clock is unreadable";
+    }
+    out.pawn = w.local.entity;
+    out.ability = ability;
+    out.can_damage = w.local.states.known() && !w.local.states.has(game::states::no_outgoing_damage);
+    // Your side of its hit. A next-cast bonus is a watcher whose spirit
+    // power answers only a context naming the ability it is bound to (its
+    // getter compares the context's ability with m_hBuffedAbility), and both
+    // the live Damage and the server's hit name Assassinate. Bound to
+    // another ability, it reaches neither. Bound to Assassinate, the live
+    // Damage holds it while the shot may not get it.
+    int bound = 0;
+    const int bonuses = game::modifiers::cast_bonuses(out.pawn, game::ents::handle_of(ability), bound);
+    if (bonuses < 0) out.unconfirmed = "your modifiers are unreadable";
+    else if (bound) out.unconfirmed = "a next-cast bonus is on Assassinate";
     return true;
+}
+
+Estimate assess(const Snipe& v, const game::Hero& h, const Target& t, float outgoing, float resist, float barrier,
+                float margin, const float* measured) {
+    Estimate k;
+    const auto unknown = [&](const char* why) {
+        k.why = why;
+        return k;
+    };
+    if (!v.can_damage) return unknown("your damage is stopped or unreadable");
+    if (v.no_clock) return unknown(v.no_clock);
+    if (v.unconfirmed) return unknown(v.unconfirmed);
+    if (!h.states.known()) return unknown("their states are unreadable");
+    if (!t.read) return unknown("their modifiers are unreadable");
+    if (h.health <= 0 || h.max_health <= 0 || t.immune) {
+        k.fate = game::Fate::CantDie;
+        return unknown("they can't be killed now");
+    }
+    // Immune, unkillable, a save ready or not known: the one check every kill
+    // call shares.
+    const game::Survival sv = game::survival(h, game::HitKind::Spirit, t.saves);
+    if (!sv.dies()) {
+        k.fate = sv.fate;
+        return unknown(sv.why);
+    }
+    if (t.multiplier_why) return unknown(t.multiplier_why);
+    if (t.left_why) return unknown(t.left_why);
+    k.terms = {t.multiplier, t.left};
+    k.resist = resist;
+    k.barrier = barrier;
+    // A measured hit includes the reduction after the barrier. Applying
+    // that reduction again would count it twice. Your multiplier and
+    // amplification aren't in it: the report's pre_damage holds them
+    // already (game/hits). Temporary resist changes also invalidate the
+    // assumption that a recent hit still applies.
+    if (measured && !t.resist_changed && t.left == 1) {
+        k.resist = *measured;
+        k.measured = true;
+    }
+    marks::Snipe s = v.s;
+    k.damage = s.damage = marks::snipe_damage(s.damage, v.low_bonus, v.low_pct, h.health, h.max_health, margin);
+    k.need = marks::kill_charge(s, outgoing, k.resist, barrier, h.health, margin, k.terms);
+    k.known = true;
+    k.fate = game::Fate::Dies;
+    k.lethal = std::isfinite(k.need) && v.charge >= k.need;
+    return k;
+}
+
+Estimate estimate(const Snipe& v, const game::Hero& h, uintptr_t pawn, uint32_t attacker,
+                  float outgoing, float resist, float barrier, float margin, double now) {
+    namespace mv = game::modifier_values;
+    Target t;
+    // Your side first: unconfirmed, nothing of theirs is read.
+    if (v.can_damage && !v.no_clock && !v.unconfirmed && pawn) {
+        game::modifiers::Spirit spirit;
+        t.read = game::modifiers::spirit(pawn, spirit);
+        t.immune = spirit.immune;
+        t.resist_changed = spirit.resist_changed;
+        t.saves = game::saves(h, pawn, v.world_clock);
+        // Both sums as the server asks them for this shot: from you, with
+        // Assassinate, on them. The damage each context carries is the
+        // server's at that step: the body shot at the charge it fires with
+        // now (the minimum at least), the low-health bonus by the game's own
+        // rule; then that times the multiplier and your amplification.
+        static const uint32_t id = pr::ability_id(kSnipe);
+        const mv::Hit hit{v.pawn, v.ability, id, pawn};
+        const float dealt = marks::snipe_damage(v.s.damage, v.low_bonus, v.low_pct, h.health, h.max_health) *
+                            std::max(v.charge, v.s.min_charge);
+        t.multiplier_why = words(mv::damage_multiplier(hit, dealt, t.multiplier), kMultiplierWords);
+        if (!t.multiplier_why)
+            t.left_why = words(mv::damage_left(hit, dealt * t.multiplier * std::max(0.f, 1 + outgoing / 100), t.left),
+                               kLeftWords);
+    }
+    float taken = 0;
+    const bool measured = t.read && combat::measured_resist(h, attacker, now, taken);
+    return assess(v, h, t, outgoing, resist, barrier, margin, measured ? &taken : nullptr);
 }
 
 

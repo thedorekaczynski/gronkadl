@@ -5,6 +5,7 @@
 #include "features/parry/heard.h"
 #include "features/parry/lunge.h"
 #include "game/items.h"
+#include "game/particles.h"
 #include "game/sounds.h"
 #include "tools/tests/test.h"
 #include "tools/tests/fake_los.h"
@@ -84,7 +85,7 @@ GK_SIM_TEST(106, "parry: Counterspell follows the anvil on the victim until the 
     const game::modifiers::DelayedStun timer{42, item->token, 10, item->after};
     for (int rate : {32, 64, 128}) {
         const float tick = 1.f / rate;
-        parry::Knockdown answered{};
+        parry::Pending answered{};
         int presses = 0;
         for (int i = 0; i <= 2 * rate; ++i) {
             const float clock = 10 + i * tick;
@@ -126,6 +127,43 @@ GK_SIM_TEST(106, "parry: Knockdown needs a current timer and enough time to act"
     timers[0].applied += tick;
     check(next(1).due(tick, .8f, first), "reapplication has a new deadline");
     check(!parry::knockdown(0, timers, 1, 11.75f, tick).serial, "missing victim");
+}
+
+GK_SIM_TEST(106, "parry: Hotel Guest's checkout is pressed for once, its hit in the window's middle") {
+    constexpr float window = .8f;
+    for (int rate : {32, 64, 128}) {
+        const float tick = 1.f / rate;
+        const game::modifiers::Checkout stay{77, 0x123, 20, 6.5f};
+        parry::Pending answered{};
+        int presses = 0;
+        for (int i = 0; i <= 7 * rate; ++i) {
+            const float clock = 20 + i * tick;
+            const auto hit = parry::checkout(1, stay, clock, tick);
+            if (!hit.due(tick, window, answered)) continue;
+            check(hit.left <= window / 2 && hit.left + tick > window / 2, "first tick inside midpoint", "%d Hz", rate);
+            check(parry::spell_state(true, false, false, false, true, clock, 0, 0, window, hit.left, tick) ==
+                  parry::SpellState::Ready, "a ready parry covers the hit");
+            answered = hit;
+            ++presses;
+        }
+        check(presses == 1, "one press per stay", "%d Hz", rate);
+    }
+    constexpr float tick = 1.f / 64;
+    game::modifiers::Checkout stay{77, 0x123, 20, 6.5f};
+    check(parry::checkout(1, stay, 26, tick).left == .5f, "left: the timer's own length");
+    check(!parry::checkout(1, stay, 26.5f, tick).serial, "over");
+    check(!parry::checkout(1, stay, 26.5f - tick / 2, tick).serial, "less than a tick left");
+    check(!parry::checkout(1, stay, 19, tick).serial, "applied after now");
+    check(!parry::checkout(1, stay, NAN, tick).serial, "unknown clock");
+    check(!parry::checkout(0, stay, 26, tick).serial, "missing victim");
+    check(!parry::checkout(1, {}, 26, tick).serial, "no timer");
+    stay.duration = NAN;
+    check(!parry::checkout(1, stay, 26, tick).serial, "unreadable length");
+    stay.duration = 6.5f;
+    const auto first = parry::checkout(1, stay, 26.25f, tick);
+    check(first.due(tick, window, {}) && !first.due(tick, window, first), "no duplicate press");
+    stay.applied = 30;
+    check(parry::checkout(1, stay, 36.25f, tick).due(tick, window, first), "a new stay is pressed for again");
 }
 
 GK_SIM_TEST(106, "parry: Counterspell uses confirmed single impacts inside the window") {
@@ -343,11 +381,147 @@ GK_SIM_TEST(103, "incoming: Puddle Punch from its windup, where it comes out") {
     p.half_height = 5.5f / .0254f;
     p.at = {100, 0, 0};
     const inc::Danger d = inc::assess(p, line({0, 0, 0}, {}), me());
-    check(d.from == inc::From::Punch && near(d.earliest, .1f, .001f) && near(d.latest, .2f, .001f), "in 0.1 to 0.2 s",
+    check(d.from == inc::From::Punch && near(d.earliest, .1f, .001f) && d.latest == d.earliest, "at attack entry",
           "%s %.3f %.3f", inc::from_name(d.from), d.earliest, d.latest);
     check(!inc::assess(p, line({400, 0, 0}, {}), me()).coming(), "standing outside it: nothing");
+    p.state = (int)M::punch_state::attack.checked();
+    check(!inc::assess(p, line({0, 0, 0}, {}), me()).coming(), "the attack has already checked its victims");
     p.state = (int)M::punch_state::enemy_telegraph.checked();
     check(p.coming() && !inc::assess(p, line({0, 0, 0}, {}), me()).coming(), "a telegraph opens no window yet");
+}
+
+GK_SIM_TEST(103, "parry: a paired Puddle Punch uses the portal surface, radius and enemy caster") {
+    namespace P = game::particles;
+    static game::World w;
+    w.local.pawn = 81;
+    w.heroes = 1;
+    auto& h = w.hero[0];
+    h.handle = 75;
+    h.alive = h.enemy = true;
+    h.slot[2].kit = game::kit::ability("viscous_telepunch");
+    auto body = me();
+    body.measured = true;
+    P::Particle ps[3]{};
+    auto& cast = ps[0];
+    auto& portal = ps[1];
+    portal.time = 10;
+    portal.attach = P::kWorldOrigin;
+    portal.name = P::hash("particles/abilities/viscous/viscous_puddle_punch_telegraph.vpcf");
+    portal.first = P::named(portal.name, portal.named);
+    portal.points = 3;
+    portal.point[0] = {0, -1, true, {0, 0, 0}};
+    portal.point[1] = {1, -1, true, {0, 0, 0}, {0, 0, 1}};
+    portal.point[2] = {2, -1, true, {157.5f, 157.5f, 157.5f}};
+    portal.released = true;
+    portal.ended = portal.time;
+    cast.time = 10 + 29 * kTick;
+    cast.name = P::hash("particles/abilities/viscous/viscous_portal_cast.vpcf");
+    cast.first = P::named(cast.name, cast.named);
+    cast.entity = 75;
+    cast.points = 2;
+    cast.point[0] = {3, 75};
+    cast.point[1] = portal.point[2];
+    auto predict = [&](float elapsed = .5f, int count = 2) {
+        return parry::portal(ps, count, w, body, 10 + elapsed, .1f, kTick);
+    };
+    auto d = predict();
+    check(d.from == inc::From::Punch && d.attacker == 75 && near(d.earliest, 43*kTick - .6f, .001f),
+          "portal to impact in 43 ticks including the zero-length state", "%.4f", d.earliest);
+    check(d.earliest <= parry::press_lead(d.earliest, d.latest, .75f, kTick) &&
+          parry::decide(&d, 1, {true,0,.75f,0}, 20, kTick, -1, .12f).act == Act::Press, "press before impact");
+    check(!predict(.4f).coming() && !predict(.6f).coming(), "missing cast or too late at command arrival");
+    h.enemy = false;
+    check(!predict().coming(), "allied cast");
+    h.enemy = true;
+    portal.destroyed = true;
+    check(!predict().coming(), "cancelled warning");
+    portal.destroyed = false;
+    ps[2] = cast;
+    check(!predict(.5f,3).coming(), "ambiguous caster");
+    ps[2] = portal;
+    check(!predict(.5f,3).coming(), "ambiguous warning");
+    for (const float step : {1.f / 32, 1.f / 128}) {
+        namespace md = parry::melee_data;
+        const auto phase = [&](float s) { return std::max(1.f, std::ceil(s / step)) * step; };
+        cast.time = portal.time + phase(md::kPortalTime);
+        const auto at_cast = parry::portal(ps, 2, w, body, cast.time, .1f, step);
+        check(at_cast.coming() && near(at_cast.earliest, phase(md::kSelfTime) + phase(md::kPunchWindup) - .1f, .001f),
+              "each state rounds independently at the current rate", "%.3f", at_cast.earliest);
+    }
+    cast.time = 10 + 29 * kTick;
+    w.local.origin = {190, 0, 0};
+    check(!predict().coming(), "outside the base radius");
+    portal.point[2].position = {217,217,217};
+    check(!predict().coming(), "mismatched cast and portal");
+    cast.point[1] = portal.point[2];
+    check(predict().coming(), "upgraded radius from the warning");
+    portal.point[2].position = {277.1f,277.1f,277.1f};
+    cast.point[1].position = {278.3f,278.3f,278.3f};
+    const auto scaled = predict();
+    check(scaled.coming() && near(scaled.impact.reach, 278.3f, .001f), "small scaling change uses the cast radius");
+    portal.point[2].position = cast.point[1].position = {217,217,217};
+    w.local.velocity = {500,0,0};
+    check(!predict().coming(), "leaving the circle");
+    w.local.velocity = {};
+    w.local.origin = {0,0,500};
+    check(!predict().coming(), "above the entire cylinder");
+    w.local.origin = {0,0,310};
+    check(predict().coming(), "the centre is one half-height above a ground portal");
+    portal.point[1].forward = {1,0,0};
+    check(!predict().coming(), "wall cylinder runs sideways");
+    w.local.origin = {320,0,0};
+    check(predict().coming(), "in front of the wall");
+    w.local.origin = {-100,0,0};
+    check(!predict().coming(), "behind the wall");
+    portal.point[1].forward = {0,0,-1};
+    w.local.origin = {0,0,-310};
+    check(predict().coming(), "below a ceiling portal");
+    portal.point[1].forward = {};
+    check(!predict().coming(), "no orientation");
+}
+
+GK_SIM_TEST(103, "parry: Counterspell times Death Slam from a live locking rope on us only") {
+    namespace P = game::particles;
+    static game::World w;
+    w.local.pawn = 90;
+    w.heroes = 1;
+    auto& h = w.hero[0];
+    h.handle = 78;
+    h.enemy = h.alive = true;
+    h.slot[3].kit = game::kit::ability("citadel_ability_lash_ultimate");
+    P::Particle ps[2]{};
+    auto& p = ps[1];
+    p.name = P::hash("particles/abilities/lash/lash_ultimate_lock_on_cable.vpcf");
+    p.first = P::named(p.name, p.named);
+    p.entity = 78;
+    p.time = 10;
+    p.points = 3;
+    p.point[0] = {0,78};
+    p.point[1] = {1,90};
+    p.point[2] = {2,90};
+    auto at = [&](double dt) { return parry::slam(ps, 2, w, 10+dt, .1f, kTick, .8f); };
+    check(!at(.1).serial && !at(.65).serial, "neither the beginning nor an expired estimate");
+    auto rope = at(.48);
+    check(rope.due(kTick, .8f, {}) && !at(.5).due(kTick, .8f, rope), "one press while still locking");
+    for (int grab : {49,60,72})
+        check(.58f < grab*kTick && .58f + .8f > grab*kTick, "window spans a recorded grab", "%d", grab);
+    p.point[1].entity = p.point[2].entity = 76;
+    check(!at(.48).serial, "someone else's rope");
+    p.point[1].entity = p.point[2].entity = 90;
+    p.ended = 10.3;
+    check(!at(.48).serial, "left the search");
+    p.ended = 0;
+    h.enemy = false;
+    check(!at(.48).serial, "friendly Lash");
+    h.enemy = true;
+    h.alive = false;
+    check(!at(.48).serial, "Lash died before the grab");
+    h.alive = true;
+    ps[0] = p;
+    ps[0].time += .4;
+    ps[0].name = P::hash("particles/abilities/lash/lash_ultimate_throw_target_cable.vpcf");
+    ps[0].first = P::named(ps[0].name, ps[0].named);
+    check(!at(.48).serial, "grab supersedes a warning");
 }
 
 GK_SIM_TEST(103, "parry: pressed in time, held while it can't reach, never twice") {
@@ -440,6 +614,47 @@ GK_SIM_TEST(106, "parry: a ground heavy must reach the flying target at the stri
         target.feet = {-60, 0, 0};
         check(!L::predict(a, target, tick).reachable, "a nearby heavy facing away");
     }
+}
+
+GK_SIM_TEST(106, "parry: long ground lunge reaches a stationary hull at timeout") {
+    namespace L = parry::lunge;
+    L::Target target;
+    target.body.measured = true;
+    target.feet.x = 10.4f * 39.37f;
+    L::Attacker attacker;
+    attacker.view_yaw = 15;
+    const auto initial = L::predict(attacker, target, kTick);
+    check(initial.reachable && !initial.impact.contact, "10.4 m at 15 degrees", "gap %.1f, limit %.1f",
+          initial.impact.gap, initial.impact.reach);
+    const parry::Heard cue{kHim, false, {}, 10, 10.36};
+    for (const float lag : {kTick, 6*kTick, 9*kTick}) {
+        attacker.t = 0;
+        combat::Track path;
+        L::path(attacker, kTick, path);
+        bool due = false;
+        for (int i = 0; i < path.n; ++i) {
+            auto a = attacker;
+            a.feet = path.p[i];
+            const auto hit = L::from_sound(cue, a, target, cue.lunge + i*kTick, lag, .16f, kTick);
+            if (hit.coming() && hit.earliest <= parry::press_lead(hit.earliest, hit.latest, .75f, kTick) &&
+                parry::decide(&hit, 1, {true,0,.75f,0}, 20, kTick, -1, .12f).act == Act::Press) due = true;
+        }
+        check(due, "a timely press is possible under fixed aim and level travel", "lead %.3f", lag);
+    }
+}
+
+GK_SIM_TEST(106, "parry: a confirmed lunge can still be in the hit delay on arrival") {
+    parry::lunge::Target target{{60, 0, 0}, {}, me()};
+    target.body.measured = true;
+    parry::Heard cue{kHim, false, {}, 0, 10};
+    auto predict = [&](float lag) { return parry::lunge::from_sound(cue, {}, target, 10.001, lag, .16f, kTick); };
+    const auto d = predict(.1f);
+    check(d.coming() && d.earliest == 0 && near(d.latest, .06f, .001f), "only the remaining delay", "%.3f", d.latest);
+    check(parry::decide(&d, 1, {true,0,.75f,0}, 20, kTick, -1, .12f).act == Act::Press, "last chance");
+    check(parry::decide(&d, 1, {true,0,.75f,21}, 20, kTick, -1, .12f).act == Act::Cooldown, "still respects cooldown");
+    check(!predict(.15f).coming(), "less than a command remains");
+    cue = {kHim, false, {}, 9.67, 0};
+    check(!predict(.1f).coming(), "a charge alone cannot use hit delay");
 }
 
 GK_SIM_TEST(106, "parry: an air lunge keeps its launch direction and scales only its climb") {
