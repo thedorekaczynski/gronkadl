@@ -12,11 +12,13 @@
 // line of sight (not ready, or failed) doesn't click at all and says why:
 // shooting walls is the failure that matters here.
 //
-// The click is a real one (SendInput): pressing attack inside
-// the command would also mean writing its subtick edges. A press lasts
-// 40 ms. Anything that stops trigger (off, the gate, the key let go, the
-// player firing by hand, commands stopping, unload) releases a press it
-// holds: the worker lets go if commands stop arriving while it's down.
+// The click is the attack pressed in the command that decided it
+// (Command::press_attack: held and as a new press, in both button records),
+// so the shot goes out on this command with this command's angles, the ones
+// the target was found along. Nothing is held down outside the game: the
+// commands after it carry the player's own buttons, and a press counts 40 ms
+// before the next can come. Anything that stops trigger (off, the gate, the
+// key let go, the player firing by hand) ends that wait.
 #include "core/clock.h"
 #include "features/abilities/settings.h"
 #include "features/combat/gate.h"
@@ -39,23 +41,11 @@ namespace {
 // Game thread.
 Clicker g_click;
 Live g_live;
-// Shared with the worker's safety release.
-std::atomic<bool> g_pressed{false};
-std::atomic<double> g_last_command{0};
-double g_released_at = -1;   // game thread: when our own press last let go
+double g_released_at = -1;   // when our own press last ended
 
-bool send(bool down) {
-    INPUT in{};
-    in.type = INPUT_MOUSE;
-    in.mi.dwFlags = down ? MOUSEEVENTF_LEFTDOWN : MOUSEEVENTF_LEFTUP;
-    const bool ok = SendInput(1, &in, sizeof in) == 1;
-    if (ok) g_pressed = down;
-    return ok;
-}
-
-void act(Act a, double now) {
-    if (a == Act::None) return;
-    if (!send(a == Act::Press)) g_click.undo(a);
+// A press is written into this command; a release has nothing to write.
+void act(Act a, double now, game::Command& c) {
+    if (a == Act::Press && !c.press_attack()) g_click.undo(a);
     else if (a == Act::Release) g_released_at = now;
 }
 
@@ -65,9 +55,9 @@ void publish() {
     live.publish();
 }
 
-// Stops, releasing a press it holds.
-void stop(double now, const char* state) {
-    act(g_click.step(0, false, now, {}), now);
+// Stops, ending a press it counts.
+void stop(double now, game::Command& c, const char* state) {
+    act(g_click.step(0, false, now, {}), now, c);
     g_live.state = state;
     g_live.target[0] = 0;
     publish();
@@ -75,24 +65,23 @@ void stop(double now, const char* state) {
 
 void on_command(game::Command& c) {
     const double now = gk::now();
-    g_last_command = now;
     g_live.time = now;
-    if (c.ability_input) return stop(now, "Using an ability");
+    if (c.ability_input) return stop(now, c, "Using an ability");
     if (!enabled) {
         feature.set(Health::Off);
-        return stop(now, "Off");
+        return stop(now, c, "Off");
     }
     const game::World& w = game::world::for_command();
     if (!w.in_match || !c.has_eye) {
         feature.set(Health::Waiting, "not in a match");
-        return stop(now, "Not in a match");
+        return stop(now, c, "Not in a match");
     }
     const char* los_why = "";
     if (visible_only && !combat::sight::available(&los_why)) {
         // Visible only without line of sight: never click (Without::Refuse).
         const bool checking = game::los::status().state == game::los::State::Checking;
         feature.set(checking ? Health::Waiting : Health::Failed, "Visible only needs line of sight, which isn't ready");
-        return stop(now, los_why);
+        return stop(now, c, los_why);
     }
     feature.set(Health::Ok);
 
@@ -100,9 +89,9 @@ void on_command(game::Command& c) {
     bool allowed = combat::can_act(&gate);
     const char* why = gate;
     if (allowed && require_key && !(GetAsyncKeyState(key.get()) & 0x8000)) { allowed = false; why = "Waiting for the key"; }
-    // The player firing by hand. The command can't tell our press from
-    // theirs, so it is only asked while trigger holds none, and not in the
-    // few commands after our own release, which still carry it.
+    // The player firing by hand: read before this command gets our press,
+    // and not in the few commands after our own, whose release edge can
+    // still read back as the key.
     if (allowed && !g_click.down() && now - g_released_at > .06 && c.attack()) { allowed = false; why = "You're firing"; }
 
     combat::Filter f;
@@ -142,24 +131,12 @@ void on_command(game::Command& c) {
     }
 
     const Rules r{combat::reaction_ms * .001, interval * .001};
-    act(g_click.step(allowed && i >= 0 ? t[i].handle : 0, allowed, now, r), now);
+    act(g_click.step(allowed && i >= 0 ? t[i].handle : 0, allowed, now, r), now, c);
     snprintf(g_live.target, sizeof g_live.target, "%s", i >= 0 ? t[i].name : "");
     g_live.state = !allowed ? why : covered ? covered : g_click.why();
     publish();
 }
 GK_SUBSCRIBE(game::on_command, on_command, ev::order::combat - 10);   // before aim writes the angles
-
-// The worker: a press held while commands stopped coming (a pause, a map
-// change, the game hitching) is let go rather than left down.
-void watch(const ev::Tick&) {
-    if (g_pressed.load() && gk::now() - g_last_command.load() > .1) send(false);
-}
-GK_SUBSCRIBE(ev::tick, watch, ev::order::combat);
-
-void shutdown() {
-    if (g_pressed.load()) send(false);
-}
-GK_SUBSCRIBE(ev::shutdown, shutdown, ev::order::first);
 
 } // namespace
 } // namespace gk::trigger
