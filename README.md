@@ -1,7 +1,8 @@
 # gronkadl
 
 An overlay and assists for Deadlock (Source 2), for local `-insecure` bot
-matches: ESP, enemies on the game's minimap, Eternal Night's darkness
+matches: ESP, enemies on the game's minimap and arrows on your team's
+map where they are, Eternal Night's darkness
 and Snowblind's whiteout kept off your screen, silent aim and trigger,
 active reload, a crosshair with the live spread, and per-hero ability
 assists, on its own

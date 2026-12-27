@@ -152,6 +152,12 @@ bool encode(const Bounds& b, V3 at, uint8_t& x, uint8_t& y) {
     return true;
 }
 
+bool decode(const Bounds& b, uint8_t x, uint8_t y, V3& at) {
+    if (!plausible(b)) return false;
+    at = {b.min_x + x / 255.f * (b.max_x - b.min_x), b.max_y - y / 255.f * (b.max_y - b.min_y), 0};
+    return true;
+}
+
 Found locate(mem::Module m, int fow) {
     Found out;
     if (!m) { say(out.why, "no client.dll"); return out; }

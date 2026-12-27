@@ -76,7 +76,7 @@ add_library(gk_game OBJECT
   game/convars.cpp game/weapon.cpp game/bullet_speed.cpp game/ballistics.cpp game/motion.cpp game/vdata.cpp
   game/properties.cpp game/camera.cpp game/minimap.cpp game/spread.cpp game/chat.cpp game/orders.cpp
   game/server.cpp game/melee.cpp game/items.cpp game/console.cpp game/casting.cpp game/threats.cpp game/lagcomp.cpp
-  game/protobuf.cpp game/netmsg.cpp game/fired.cpp game/hits.cpp game/sounds.cpp game/particles.cpp game/rules.cpp game/net.cpp game/outline.cpp game/material.cpp game/scene.cpp game/midboss.cpp game/screen_fx.cpp game/survival.cpp)
+  game/protobuf.cpp game/netmsg.cpp game/netsend.cpp game/mapline.cpp game/fired.cpp game/hits.cpp game/sounds.cpp game/particles.cpp game/rules.cpp game/net.cpp game/outline.cpp game/material.cpp game/scene.cpp game/midboss.cpp game/screen_fx.cpp game/survival.cpp)
 target_link_libraries(gk_game PUBLIC gk_platform gk_minhook)   # gk_minhook: hde64, to decode the trace chain
 
 # Luau (MIT), the script VM: the compiler and VM of release 0.750, vendored in
@@ -147,7 +147,8 @@ set(GK_COMBAT_LOGIC
   features/abilities/marks_logic.cpp features/abilities/hero_values.cpp features/minimap/logic.cpp features/reload/logic.cpp
   features/combat/incoming.cpp features/parry/logic.cpp features/parry/lunge.cpp features/combat/threats.cpp features/combat/counter.cpp
   features/combat/sidestep.cpp features/combat/landing.cpp features/combat/timed.cpp features/combat/guards.cpp features/dodge/gate.cpp features/dodge/outcome_logic.cpp features/combat/history.cpp
-  features/combat/backtrack.cpp features/chams/logic.cpp features/combat/cues.cpp features/midboss/logic.cpp)
+  features/combat/backtrack.cpp features/chams/logic.cpp features/combat/cues.cpp features/midboss/logic.cpp
+  features/mapdraw/logic.cpp)
 add_executable(gk_tests ${GK_TEST_SOURCES} ${GK_COMBAT_LOGIC} launcher/model.cpp tools/scene.cpp)
 target_link_libraries(gk_tests PRIVATE gk_platform gk_game gk_script)
 # The kit test reads the atlas that ships (assets/game_art.png) from the tree.

@@ -8,6 +8,8 @@
 #include "game/minimap.h"
 #include "game/modifier_values.h"
 #include "game/netmsg.h"
+#include "game/netsend.h"
+#include "game/mapline.h"
 #include "game/players.h"
 #include "game/properties.h"
 #include "game/roster.h"
@@ -79,6 +81,9 @@ void tick() {
     if (!console::searched()) console::find();
     // The chat box's send, for scripts' chat lines.
     if (!chat::searched()) chat::find();
+    // The game's way of sending a client message, for map lines and scripts.
+    if (!netsend::searched()) netsend::find();
+    mapline::find();   // once, after the sender
     // Ability values: the game's own evaluator and its property views.
     if (!properties::searched()) properties::find(engine::client());
     // The view the camera renders from, for Steer camera.

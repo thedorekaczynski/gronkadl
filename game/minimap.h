@@ -41,6 +41,9 @@ bool plausible(const Bounds& b);
 // A world position as a row's bytes, the inverse of the game's decoding:
 // x from min to max, y from max to min, each over 0..255. False off the map.
 bool encode(const Bounds& b, V3 at, uint8_t& x, uint8_t& y);
+// A row's bytes as a world position (z 0), the game's decoding. False
+// without a plausible box.
+bool decode(const Bounds& b, uint8_t x, uint8_t y, V3& at);
 
 // ---- the update ----
 struct Found {

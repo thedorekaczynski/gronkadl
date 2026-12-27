@@ -54,6 +54,34 @@ private:
     bool bad_ = false;
 };
 
+// A message's fields written in turn into a caller's buffer, the way
+// protobuf writes them: each field's tag, then its value. int32 negatives are
+// ten-byte varints (protobuf sign-extends them); a float is four fixed bytes;
+// a nested message is a Len field holding its own written bytes. Once a field
+// doesn't fit, nothing more is written and ok() stays false.
+class Writer {
+public:
+    Writer(uint8_t* out, size_t capacity) : begin_(out), p_(out), end_(out ? out + capacity : nullptr) {}
+    bool varint(uint32_t number, uint64_t v);
+    bool int32(uint32_t number, int32_t v) { return varint(number, (uint64_t)(int64_t)v); }
+    bool uint32(uint32_t number, uint32_t v) { return varint(number, v); }
+    bool boolean(uint32_t number, bool v) { return varint(number, v ? 1 : 0); }
+    bool f32(uint32_t number, float v);
+    bool bytes(uint32_t number, const uint8_t* data, size_t size);   // bytes, a string or a nested message
+    bool vec(uint32_t number, V3 v);   // a CMsgVector: x, y, z as fields 1, 2, 3
+    const uint8_t* data() const { return begin_; }
+    size_t size() const { return (size_t)(p_ - begin_); }
+    bool ok() const { return ok_ && begin_; }
+
+private:
+    bool raw(uint64_t v);
+    bool tag(uint32_t number, Wire w);
+    uint8_t* begin_;
+    uint8_t* p_;
+    uint8_t* end_;
+    bool ok_ = true;
+};
+
 // Whether the whole message reads as well-formed fields.
 bool valid(const uint8_t* data, size_t size);
 // The last field `number` (as protobuf parses, a later value of a scalar

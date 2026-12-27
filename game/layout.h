@@ -528,6 +528,34 @@ inline constexpr size_t kChatSendBody = 0x400;
 // offset at +12.
 inline constexpr const char* kChatTargetCall = "48 8B 0D ? ? ? ? 48 8B 01 FF 90 ? ? ? ? 48 39 47 08";
 
+// game/netsend. A client message class <message>_t (client.dll RTTI): its
+// vtable's slot 2 returns the protobuf inside it, slot 3 the message's binding
+// with the network system (registering it on first use with a factory: `lea
+// r8,[rip+factory]` in that slot's body), slot 5 its id (`mov eax,id; ret`),
+// slot 0 is the deleting destructor. The factory allocates first: `mov
+// ecx,size` then the call.
+inline constexpr int kNetMsgSlotDelete = 0, kNetMsgSlotProto = 2, kNetMsgSlotBinding = 3, kNetMsgSlotId = 5;
+inline constexpr size_t kNetMsgBindingBody = 0x100;   // slot 3's body: the factory's lea is inside
+inline constexpr const char* kNetMsgFactoryLea = "4C 8D 05";   // lea r8,[rip+disp32]
+inline constexpr const char* kNetMsgFactoryAlloc = "B9 ? ? ? ? E8";   // mov ecx,size; call
+inline constexpr size_t kNetMsgFactoryHead = 0x20;
+inline constexpr uint32_t kNetMsgSizeMax = 0x1000;    // a message object bigger than this isn't one
+// networksystem.dll: CNetworkMessages' unserialize names a failed parse
+// "Protobuf parse failed"; the parse it calls, protobuf's ParseFromArray,
+// starts by clearing the message: mov rax,[rcx] ... call [rax+18h] (Clear).
+inline constexpr const char* kNetParseFailed = "Protobuf parse failed";
+inline constexpr size_t kNetParseBefore = 0x80;       // the parse call is this close before the message
+inline constexpr size_t kNetParseHead = 0x40;
+inline constexpr const char* kNetParseClear[] = {"48 8B 01", "FF 50 18"};
+inline constexpr int kNetMessagesSlots = 64;          // CNetworkMessages' vtable is shorter
+// The game's own MapLine send (the one function storing
+// CCitadelClientMsg_MapLine_t's vtable) posts through the event system:
+// `mov r64,[rip+global]` then, within kNetPostReach bytes, `mov r64,
+// [rax+slot*8]` (the slot read off the global's vtable).
+inline constexpr size_t kNetPostBodyMax = 0x800;
+inline constexpr size_t kNetPostReach = 0x40;
+inline constexpr int kNetPostSlotMax = 128;
+
 // An entity's VData: the pointer at the first 8-aligned slot after the
 // 4-byte m_nSubclassID (client 0x388 -> 0x390, server 0x31C -> 0x320; both
 // modules load it there).

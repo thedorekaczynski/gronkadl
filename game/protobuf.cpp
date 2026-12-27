@@ -69,6 +69,65 @@ bool message_descriptor(const File& f, const char* path, Field& out) {
 
 } // namespace
 
+bool Writer::raw(uint64_t v) {
+    uint8_t buf[10];
+    int n = 0;
+    do {
+        buf[n] = (uint8_t)(v & 0x7F);
+        v >>= 7;
+        if (v) buf[n] |= 0x80;
+        ++n;
+    } while (v);
+    if (!ok_ || !p_ || end_ - p_ < n) return ok_ = false;
+    memcpy(p_, buf, n);
+    p_ += n;
+    return true;
+}
+
+bool Writer::tag(uint32_t number, Wire w) {
+    if (number == 0 || number > 0x1FFFFFFF) return ok_ = false;
+    return raw((uint64_t)number << 3 | (uint64_t)w);
+}
+
+bool Writer::varint(uint32_t number, uint64_t v) {
+    uint8_t* at = p_;
+    if (tag(number, Wire::Varint) && raw(v)) return true;
+    p_ = at;   // no half-written field
+    return ok_ = false;
+}
+
+bool Writer::f32(uint32_t number, float v) {
+    uint8_t* at = p_;
+    if (tag(number, Wire::I32) && end_ - p_ >= 4) {
+        memcpy(p_, &v, 4);
+        p_ += 4;
+        return true;
+    }
+    p_ = at;
+    return ok_ = false;
+}
+
+bool Writer::bytes(uint32_t number, const uint8_t* data, size_t size) {
+    uint8_t* at = p_;
+    if ((data || !size) && size <= 0x7FFFFFFF && tag(number, Wire::Len) && raw(size) && (size_t)(end_ - p_) >= size) {
+        if (size) memcpy(p_, data, size);
+        p_ += size;
+        return true;
+    }
+    p_ = at;
+    return ok_ = false;
+}
+
+bool Writer::vec(uint32_t number, V3 v) {
+    uint8_t buf[16];
+    Writer w(buf, sizeof buf);
+    w.f32(1, v.x);
+    w.f32(2, v.y);
+    w.f32(3, v.z);
+    if (!w.ok()) return ok_ = false;
+    return bytes(number, w.data(), w.size());
+}
+
 float Field::f32() const {
     const uint32_t u = (uint32_t)value;
     float v;

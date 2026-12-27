@@ -1,9 +1,12 @@
-# Received messages
+# Network messages
 
 The client learns some things only from messages: that a bullet was fired
 (the client keeps no record of another player's shot before its message),
 that a melee hit, that an ability was used. `game/netmsg` reads them as they
 arrive, `game/protobuf` decodes them, and `game/fired` keeps the bullets.
+`game/netsend` sends client messages the way the game does ([Sent
+messages](#sent-messages)); `game/mapline` draws on the team's map with
+them ([Map lines](#map-lines)).
 
 ## Where messages arrive
 
@@ -198,6 +201,69 @@ and the bullet flown from where it is now (its origin plus its age at its
 speed, along its angles) until its range, at its radius; where the message
 carries no speed, radius or range, the ability's own row gives them. A cast
 whose bullet a message covers isn't also judged from the caster's aim.
+
+## Sent messages
+
+`game/netsend` sends a client message the way the game's own code does,
+read from the game's MapLine send (`client.dll`, the one function that
+stores `CCitadelClientMsg_MapLine_t`'s vtable) and from how
+`networksystem.dll` fills a message it receives:
+
+1. **A new message.** Each client message has a class `<message>_t`
+   (`CCitadelClientMsg_MapLine_t`). Its vtable's slot 3 returns the
+   message's binding with the network system and registers the message on
+   first use, handing the network system a factory (`lea r8,[rip+factory]`
+   next to `mov edx,id`); slot 5 returns the id, slot 2 the protobuf inside
+   it, slot 0 is the deleting destructor. The factory allocates the object
+   (`mov ecx,size` then the allocator) and builds it empty: it is what the
+   network system makes for a message it receives.
+2. **Its fields.** `CNetworkMessages`' unserialize (`networksystem.dll`)
+   reads a size and parses that many bytes into the message's protobuf with
+   protobuf's `ParseFromArray`; on failure it records "Protobuf parse
+   failed". The same parse fills ours from bytes written by `protobuf`'s
+   `Writer`, so the message holds exactly what a received one with those
+   bytes would.
+3. **The post.** The game's send calls the event system (engine2's
+   `GameEventSystemClientV001`, which it loads from a global) at slot 16,
+   `PostEventAbstract`, with split-screen slot 0, `true`, no client list,
+   the binding, the message, the object's size and buffer type 0xFF. Ours
+   makes the same call. The global is told apart from the others the send
+   loads by its value at runtime: the interface by name.
+4. The message is destroyed; the post serialized it before returning (the
+   game's send keeps its message on the stack).
+
+A type is found once by name on the worker; bytes are queued from any
+thread and sent on the game's thread as it builds a command, at most 16 a
+command, a group of messages in the same command, and one still waiting
+after a second is dropped. Pacing is the caller's.
+
+## Map lines
+
+Drawing on the map (holding the map's draw input and moving the cursor)
+sends `CCitadelClientMsg_MapLine { CMsgMapLine mapline { int32 x, y; bool
+initial } }`: x and y in world units, `initial` on the first point of a
+stroke. From the game's code:
+
+- **The server** (`server.dll`, the handler registered for the message)
+  checks nothing about the point and limits nothing: its sender check
+  returns true for every player. It sends the point on as
+  `CCitadelUserMsg_MapLine` (sender_player_slot, mapline) to every player
+  on the sender's team, the sender included, leaving out players who muted
+  the sender. Only pings and chat have rate limits
+  (`citadel_enable_ping_rate_limiting`, `citadel_enable_chat_rate_limiting`).
+- **Every client** (`CHudMinimap`) keeps each point with the game time it
+  arrived. A point without `initial` is joined to the same sender's
+  previous point: a 6 px dark line under a 2 px one in the sender's colour.
+  It is placed over the game rules' minimap box made square, clamped just
+  inside its edge. A point is drawn fully for 5 seconds, fades out by 8 and
+  is dropped then, so the start of a long stroke disappears while it is
+  still being drawn. There is no limit on how many points a client keeps.
+- **The game's own drawing** sends a point at most every 0.04 s, and only
+  once the cursor has moved 2 px on the map (15 px to start a stroke).
+
+`game/mapline` sends a stroke of up to 16 points as one group, with field
+numbers read from `client.dll`'s own `.proto` files, and reads the points
+the server sends back (`netmsg`'s MapLine).
 
 ## Not yet seen
 

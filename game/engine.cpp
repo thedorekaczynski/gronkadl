@@ -27,6 +27,11 @@ bool guarded_call3(Call3 fn, void* self, void* a1, void* a2, void* a3, void** ou
     __try { *out = fn(self, a1, a2, a3); return true; }
     __except (handle_all(GetExceptionCode())) { return false; }
 }
+using Call8 = void* (__fastcall*)(void*, void*, void*, void*, void*, void*, void*, void*, void*);
+bool guarded_call8(Call8 fn, void* self, void* const (&a)[8], void** out) {
+    __try { *out = fn(self, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]); return true; }
+    __except (handle_all(GetExceptionCode())) { return false; }
+}
 using CallFloat = float (__fastcall*)(void*, void*);
 bool guarded_float(CallFloat fn, void* a1, void* a2, float* out) {
     __try { *out = fn(a1, a2); return true; }
@@ -99,6 +104,14 @@ bool vcall3(void* self, int slot, void* a1, void* a2, void* a3, void** result) {
     if (!fn) return false;
     crash::Expected e;
     return guarded_call3((Call3)fn, self, a1, a2, a3, result);
+}
+
+bool vcall8(void* self, int slot, void* const (&a)[8], void** result) {
+    void* fn = self ? slot_of(self, slot) : nullptr;
+    *result = nullptr;
+    if (!fn) return false;
+    crash::Expected e;
+    return guarded_call8((Call8)fn, self, a, result);
 }
 
 bool call_float(uintptr_t fn, void* a1, void* a2, float& out) {
