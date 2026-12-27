@@ -62,6 +62,23 @@ inline Value dash_disabled{kPrefix, "DASH_DISABLED", 58};
 inline Value dash_disabled_debuff{kPrefix, "DASH_DISABLED_DEBUFF", 59};
 inline Value infinite_stamina{kPrefix, "INFINITE_STAMINA", 172};
 
+// A melee press (features/parry/light): on the server tick an attacker's
+// melee button goes down, these turn on together in its predicted mask,
+// with dash_disabled and aim_forward_pitch above. Nothing else raises all
+// nine. A light's trigger turns the five movement locks off again; a heavy
+// adds the charge states 13 ticks after the press.
+inline Value air_jumps_disabled{kPrefix, "AIR_JUMPS_DISABLED", 46};
+inline Value busy{kPrefix, "BUSY_WITH_ACTION", 65};
+inline Value shooting_disabled{kPrefix, "SHOOTING_DISABLED", 68};
+inline Value jump_disabled{kPrefix, "JUMP_DISABLED", 77};
+inline Value mantle_disabled{kPrefix, "MANTLE_DISABLED", 99};
+inline Value ladder_disabled{kPrefix, "LADDER_DISABLE", 133};
+inline Value zoom_disabled{kPrefix, "IN_ABILITY_DISABLE_ZOOM", 161};
+inline Value movement_input_disabled{kPrefix, "MOVEMENT_INPUT_DISABLED", 246};
+inline Value in_charge_melee{kPrefix, "IS_IN_CHARGE_MELEE", 308};
+// A parried attacker with this isn't stunned.
+inline Value knockdown_immune{kPrefix, "KNOCKDOWN_IMMUNE", 76};
+
 // Forms and hero states the assists read.
 inline Value scoped{kPrefix, "SCOPED", 127};                                  // Vindicta's Assassinate
 // Where the game points a shot instead of the command's angles.

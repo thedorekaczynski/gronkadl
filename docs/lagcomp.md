@@ -69,9 +69,11 @@ a command's tick may in fact go further back than `deepest` allows.
 ## A melee hit
 
 A melee attack (`CCitadel_Ability_HoldMelee`) reads no command tick. Its
-rewind is the attacker's latency, plus a tick, plus the attack's own ticks
-(one more against a teammate), plus the lerp, clamped by
-`citadel_melee_hit_delay_max_time`. When the clamp applies the server logs
+hit waits a delay set from the victim's connection, not the attacker's:
+the victim's latency (its network channel's Steam ping, in seconds), plus
+a tick, plus a tick per command it has queued (one more against a
+teammate), plus its lerp, clamped by `citadel_melee_hit_delay_max_time`.
+A bot victim waits none. When the clamp applies the server logs
 "Melee lagcomp was clamped due to excess latency". The hit is queued on the
 ability (the pending-hit vector `game/server` finds).
 

@@ -382,6 +382,8 @@ inline Offset equipped{"CCitadel_Ability_Nurse_HealingNeedles", "m_bNeedlesOut",
 namespace parry {
 inline Offset start{"CCitadel_Ability_MeleeParry", "m_flParryStartTime", 0x16E4};
 inline Offset active{"CCitadel_Ability_MeleeParry", "m_flParryActiveTime", 0x16E8};
+// Set by the server when the parry blocks an attack: that time plus 0.3 s.
+inline Offset success_end{"CCitadel_Ability_MeleeParry", "m_flParrySuccessEndTime", 0x16F0};
 inline Offset active_time{"CAbilityMeleeParryVData", "m_flActiveTime", 0x10A0};
 } // namespace parry
 

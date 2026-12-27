@@ -122,6 +122,94 @@ def records(img: Image) -> dict[int, dict]:
     return out
 
 
+def function(img: Image, rva: int) -> tuple[int, int] | None:
+    """The [begin, end) of the function piece holding `rva`, from the unwind table (.pdata)."""
+    va, size = img.sections.get(".pdata", (0, 0))
+    lo, hi = 0, size // 12
+    while lo < hi:
+        mid = (lo + hi) // 2
+        begin, end, _ = struct.unpack_from("<III", img.data, va + 12 * mid)
+        if rva < begin:
+            hi = mid
+        elif rva >= end:
+            lo = mid + 1
+        else:
+            return begin, end
+    return None
+
+
+def constructor(img: Image, rec: int) -> int:
+    """A class's constructor, from its record: the manipulator at +0x68 tail-jumps
+    to it (to allocate and to construct in place), the one function it jumps to
+    from its body. -1 when that isn't so."""
+    man = img.ptr(rec + 0x68)
+    if man < 0 or not function(img, man):
+        return -1
+    # Its body runs to the int3 padding after it (its unwind entry can cover
+    # only the first piece of a long switch).
+    d, begin = img.data, man
+    pad = d.find(b"\xcc\xcc\xcc", begin, begin + 0x2000)
+    end = pad if pad > 0 else begin + 0x2000
+    targets: dict[int, int] = {}
+    for at in range(begin, end - 4):
+        if d[at] == 0xE9:   # jmp rel32
+            t = at + 5 + struct.unpack_from("<i", d, at + 1)[0]
+            # A function's start, or a leaf's (no unwind entry): never into another's middle.
+            piece = function(img, t) if 0 <= t < len(d) else (0, 0)
+            if not begin <= t < end and 0 <= t < len(d) and (piece is None or piece[0] == t):
+                targets[t] = targets.get(t, 0) + 1
+    # Both paths jump there; some manipulators reach it by one jump only.
+    twice = [t for t, n in targets.items() if n >= 2]
+    if len(twice) == 1:
+        return twice[0]
+    return next(iter(targets)) if not twice and len(targets) == 1 else -1
+
+
+# mov dword|qword ptr [reg + disp8|disp32], imm32 (REX.W sign-extends it to the
+# qword). rsp-based forms carry a SIB byte and aren't members: left out.
+STORE = re.compile(rb"(\x48|\x49)?\xc7([\x40-\x43\x45-\x47])(.)(.{4})|"
+                   rb"(\x48|\x49)?\xc7([\x80-\x83\x85-\x87])(.{4})(.{4})", re.S)
+
+
+def stores(img: Image, ctor: int) -> dict[int, list[bytes]]:
+    """Every immediate a constructor's own body stores at a displacement: offset ->
+    the 4-byte values (a qword store fills offset and offset + 4). The register
+    isn't checked, so a store to a local or a member's member shows up too."""
+    span = function(img, ctor)
+    if not span:   # a leaf: no unwind entry, its body runs to the padding
+        pad = img.data.find(b"\xcc\xcc\xcc", ctor, ctor + 0x800)
+        span = (ctor, pad) if pad > ctor else None
+    out: dict[int, list[bytes]] = {}
+    if not span:
+        return out
+    for m in STORE.finditer(bytes(img.data[span[0]:span[1]])):
+        if m.group(3) is not None:
+            wide, disp, imm = m.group(1), struct.unpack("<b", m.group(3))[0], m.group(4)
+        else:
+            wide, disp, imm = m.group(5), struct.unpack("<i", m.group(7))[0], m.group(8)
+        out.setdefault(disp, []).append(imm)
+        if wide:
+            out.setdefault(disp + 4, []).append(b"\xff\xff\xff\xff" if imm[3] & 0x80 else b"\0\0\0\0")
+    return out
+
+
+def default(img: Image, cls: str, field: str) -> bytes:
+    """The 4 bytes `cls`'s constructor stores in `field`: one record, one constructor,
+    one value. SystemExit when any of that isn't so."""
+    recs = [(at, r) for at, r in records(img).items() if r["name"] == cls]
+    if len(recs) != 1:
+        raise SystemExit(f"{cls}: {len(recs)} class records")
+    at, rec = recs[0]
+    offsets = [o for f, o in rec["fields"] if f == field]
+    ctor = constructor(img, at)
+    if len(offsets) != 1 or ctor < 0:
+        raise SystemExit(f"{cls}.{field}: no field or no constructor")
+    values = set(stores(img, ctor).get(offsets[0], []))
+    if len(values) != 1:
+        raise SystemExit(f"{cls}.{field}: the constructor stores {len(values)} values there")
+    return values.pop()
+
+
 class Schema:
     def __init__(self, dll: Path):
         self.recs = records(Image(dll))

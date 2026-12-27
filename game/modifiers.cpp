@@ -39,6 +39,18 @@ bool read(uintptr_t entity, States& out) {
     return true;
 }
 
+bool predicted(uintptr_t entity, States& out) {
+    out = {};
+    const int n = words();
+    if (!entity || !n) return false;
+    const uintptr_t prop = mem::rv<uintptr_t>(entity + f::entity::modifier_prop);
+    if (prop < 0x10000) return false;
+    if (ents::from_handle(mem::rv<uint32_t>(prop + f::modifier_prop::owner)) != entity) return false;
+    if (!mem::read(prop + f::modifier_prop::predicted, out.bits, n * 4u)) return false;
+    out.words = (uint8_t)n;
+    return true;
+}
+
 static bool list(uintptr_t entity, int& count, uintptr_t& data) {
     if (!entity || !f::entity::modifier_prop.usable() || !f::modifier_prop::owner.usable() ||
         !f::modifier_prop::modifiers.usable()) return false;

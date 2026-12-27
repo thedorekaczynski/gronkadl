@@ -29,6 +29,9 @@ inline constexpr CurvePoint kAirSpeed[] = {
 inline constexpr float kAirUpScale[] = {20.0f, -45.0f, 1.0f, 0.1f};
 inline constexpr float kHeavyWidth = 48.0f;
 inline constexpr float kAirWidth = 48.0f;
+inline constexpr float kLightWidth = 48.0f;
+// Seconds: a release by then is a light, triggered on that tick (m_flLightAttackMaxHoldTime).
+inline constexpr float kLightMaxHold = 0.2f;
 inline constexpr float kHeavySpeedDomain = 0.4f;   // seconds: the curve's end, the lunge's timeout
 
 // The heavy lunge's turn rate scale by the fraction of the lunge gone.

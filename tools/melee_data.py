@@ -1,4 +1,4 @@
-"""The heavy melee's numbers for features/parry/lunge, from the installed
+"""The melee's numbers for features/parry (lunge, light), from the installed
 game's VData (citadel_hold_melee in scripts/abilities.vdata): the lunge's
 speed curve (seconds -> units a second), the curve that scales its turn
 rate over the lunge (fraction of the lunge -> fraction of the rate), the
@@ -96,6 +96,13 @@ def trace_width(game: Path) -> float:
     return struct.unpack("<f", matches[0])[0]
 
 
+def light_max_hold(game: Path) -> float:
+    """The light attack's longest hold when the VData sets none: what CAbilityMeleeVData's
+    constructor stores (server.dll)."""
+    image = schema.Image(schema.module_path(game, "server.dll"))
+    return struct.unpack("<f", schema.default(image, "CAbilityMeleeVData", "m_flLightAttackMaxHoldTime"))[0]
+
+
 def render(game: Path) -> str:
     text = (ability_study.DATA / "abilities.vdata").read_text(encoding="utf-8")
     melee = block(text, "citadel_hold_melee")
@@ -103,7 +110,9 @@ def render(game: Path) -> str:
     attacks = sub(melee, "m_mapAttacks")
     heavy = sub(attacks, "EAttackType_Heavy")
     air = sub(attacks, "EAttackType_HeavyAir")
+    light = sub(attacks, "EAttackType_Light")
     width = trace_width(game)
+    max_hold = number(melee, "m_flLightAttackMaxHoldTime", light_max_hold(game))
     up = [float(v) for v in re.search(r"m_AirMeleeUpScale = \[ (.*?) \]", melee)[1].split(",")]
     air_move, _, air_hi = curve(sub(air, "m_MovementSpeedCurve"))
     move, move_lo, move_hi = curve(sub(heavy, "m_MovementSpeedCurve"))
@@ -140,6 +149,9 @@ struct CurvePoint {{ float x, y, in, out; }};
 inline constexpr float kAirUpScale[] = {{{", ".join(map(f, up))}}};
 inline constexpr float kHeavyWidth = {f(number(heavy, "m_flTraceConeHalfWidth", width))};
 inline constexpr float kAirWidth = {f(number(air, "m_flTraceConeHalfWidth", width))};
+inline constexpr float kLightWidth = {f(number(light, "m_flTraceConeHalfWidth", width))};
+// Seconds: a release by then is a light, triggered on that tick (m_flLightAttackMaxHoldTime).
+inline constexpr float kLightMaxHold = {f(max_hold)};
 inline constexpr float kHeavySpeedDomain = {f(move_hi[0])};   // seconds: the curve's end, the lunge's timeout
 
 // The heavy lunge's turn rate scale by the fraction of the lunge gone.

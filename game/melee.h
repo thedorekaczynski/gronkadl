@@ -3,27 +3,29 @@
 //
 // Every hero's melee is a CCitadel_Ability_HoldMelee; the hero's VData sets
 // its attacks. The server runs it as a state machine (EMeleeHold_AttackState):
-//   Charging       the button is held. Released before
-//                  m_flLightAttackMaxHoldTime: a light attack. Held to
-//                  m_flHeavyAttackRequiredHoldTime (over the charge-speed
-//                  modifier): a heavy one, in the air a heavy air one, while
-//                  sliding a slide one.
-//   *Dashing       the attack's dash. It triggers once the ability's time less
+//   Charging       the button is held. Released by
+//                  m_flLightAttackMaxHoldTime (0.2 s, the code's default): a
+//                  light attack, triggered on the release's own tick with no
+//                  dash. Held to m_flHeavyAttackRequiredHoldTime (over the
+//                  charge-speed modifier): a heavy one, in the air a heavy
+//                  air one, while sliding a slide one.
+//   *Dashing       the heavy's dash. It triggers once the ability's time less
 //                  m_flStateStartTime is past the attack's timeout (its
-//                  movement curve's domain end: 0.3 s light, 0.4 s heavy), or
-//                  earlier on contact: past m_flMinDashTime since
-//                  m_flDashStartTime with an enemy within
-//                  m_flCollisionDistance.
+//                  movement curve's domain end, 0.4 s), or earlier on
+//                  contact: past m_flMinDashTime since m_flDashStartTime with
+//                  an enemy within m_flCollisionDistance.
 //   Attacking      triggered: each victim it chose is queued as a pending
 //                  hit, dealt at its deadline.
 // A pending hit's deadline is the trigger plus a delay the server sets per
-// victim: none when the attack can't be parried, else at most
-// citadel_melee_hit_delay_max_time (0.16 s). Each tick the server tries a
-// pending victim's parry before dealing any damage: a parry active at any
-// tick before the deadline blocks it.
+// victim, from the victim's own connection: its latency, a tick, its queued
+// commands and its interpolation, at most citadel_melee_hit_delay_max_time
+// (0.16 s); none for a bot. Each tick the server tries a pending victim's
+// parry before dealing any damage: a parry active at any tick before the
+// deadline blocks it.
 //
-// The client is sent none of the melee state for another player (it is
-// owner-only); the attacker's position and velocity it does have.
+// The client is sent none of the melee ability's state for another player
+// (it is owner-only); the attacker's position, velocity and predicted
+// modifier states it does have (features/parry/light reads a press there).
 //
 // Game thread (reads only, guarded).
 #pragma once
@@ -130,6 +132,7 @@ struct Parry {
     float start = 0;              // m_flParryStartTime (game time)
     float active = 0;             // the ability's active time or the VData default
     float cooldown_end = 0;       // m_flCooldownEnd
+    float success_end = 0;        // m_flParrySuccessEndTime: a block's time plus 0.3 s; 0 unread
 };
 bool parry(uintptr_t local_pawn, Parry& out);
 

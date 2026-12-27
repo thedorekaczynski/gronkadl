@@ -1,0 +1,119 @@
+#pragma once
+// features/parry/light - a light melee in a match hosted elsewhere, where the
+// melee ability's own state never reaches this client (docs/parry.md, Light
+// melee). Two cues do:
+//   - the press: on the server tick an attacker's melee button goes down,
+//     nine modifier states turn on together in its pawn's predicted state
+//     mask, which every client is sent (game/modifiers' predicted()).
+//     Nothing else raises all nine. A release by m_flLightAttackMaxHoldTime
+//     (0.2 s) fires the light on that tick and turns the five movement locks
+//     off again; a longer hold is a heavy, whose charge states turn on 13
+//     ticks after the press.
+//   - the swing: the light's swing particle (its VData's
+//     m_mapAttacks.EAttackType_Light.m_MeleeSwingParticle), created on the
+//     trigger tick for every player but the attacker.
+// The hit is dealt up to the victim's own latency after the trigger, at most
+// citadel_melee_hit_delay_max_time. A 0.75 s parry pressed at the press
+// spans the release and that delay up to a round trip of about 0.15 s; one
+// pressed at the swing has a tick or none. A press can't tell a light from a
+// heavy yet: that shows 13 ticks later.
+//
+// Pure: the tests drive it; light.cpp feeds it from the game.
+#include "core/base.h"
+#include "game/modifiers.h"
+#include <cstdint>
+
+namespace gk::parry::light {
+
+enum class Mask : uint8_t {
+    Unread,      // not read (no pawn, a dormant one, a state name missing)
+    Idle,
+    Pressed,     // all nine on
+    Swung,       // the trigger: aim and zoom held, the five locks off
+    Charging,    // a heavy's charge
+};
+const char* mask_name(Mask m);
+
+struct Read {
+    Mask mask = Mask::Unread;
+    bool nine = false;   // every state of the press set on (Charging keeps them)
+};
+// An attacker's predicted mask, as the cues above.
+Read classify(const game::modifiers::States& predicted);
+
+struct Light {
+    uint32_t handle = 0;        // the attacker's pawn
+    double press = 0;           // core/clock seconds its press was read; 0 when none was
+    double swing = 0;           // its swing (the locks off or the particle); 0 before
+    double heavy = 0;           // it became a heavy: the sounds' path owns it
+    bool by_particle = false;   // the particle told the swing first
+    bool pressed = false;       // a parry press went out for it
+    // One press per light (logic.h, PressGate): the attacker and its first cue.
+    uint64_t key() const;
+    double first() const { return press > 0 ? press : swing; }
+};
+
+enum class Cue : uint8_t { None, Press, Swing, Heavy };
+
+// Per attacker: its last read and the light under way. A press is a rise of
+// the nine after a read without them: a first read, or one after an unread
+// one, is never a press, so a hero coming into view mid-attack gives none.
+// A swing joins an open press when it comes within the longest light hold
+// (two ticks more for the reads' timing; the particle also a round trip).
+// Otherwise a particle opens a light of its own, with no press.
+struct Book {
+    struct Entry {
+        uint32_t handle = 0;
+        bool read = false, nine = false;
+        double at = 0;
+        Light light;
+    };
+    static constexpr int kEntries = 32;
+    Entry entries[kEntries]{};
+
+    Cue read(uint32_t handle, Read r, double now, float max_hold, float tick);
+    Cue particle(uint32_t handle, double at, float max_hold, float rtt, float tick);
+    // Lights not yet a heavy whose last cue is within `within` of `now`.
+    int open(Light* out, int max, double now, double within = 1) const;
+    // The attacker's light under way or last, if any.
+    bool last(uint32_t handle, Light& out) const;
+    void mark_pressed(uint32_t handle, uint64_t key);
+
+private:
+    Entry* slot(uint32_t handle);
+};
+
+// When the light's hit can come, in seconds from a press sent now reaching
+// the server (`rtt` the round trip; the frame heard_window uses). The hit's
+// delay is the victim's latency, taken as at most min(delay_max, rtt + two
+// ticks):
+//   the swing known:  from the swing to that delay after it;
+//   the press only:   from a tick after the press to the longest hold and
+//                     that delay after it.
+// False when it's over (latest < 0), it became a heavy, or an input is bad.
+bool window(const Light& l, double now, float rtt, float delay_max, float max_hold, float tick, float& earliest,
+            float& latest);
+
+// Whether the light can reach us: our feet within `reach` of the attacker's
+// (height counted) and within `half_angle` of its view's yaw, or within
+// `close` from any side. The reach and angle are the strike's (MeleeAttackLength,
+// MeleeHalfAngle) with room for the server choosing victims where they were
+// a little earlier: replays of 177 light hits on heroes parried 64 % at
+// these margins, against 46 % at the strike's own reach and angle (kGate*).
+bool gate(V3 attacker_feet, float eye_yaw, V3 my_feet, float reach, float half_angle, float close);
+inline constexpr float kGateExtra = 43, kGateAngleExtra = 15, kGateClose = 60;
+
+} // namespace gk::parry::light
+
+namespace gk::game { struct World; }
+
+// ---- from the game (light.cpp) ----
+namespace gk::parry::light {
+// Game thread, every command auto parry runs: each enemy hero's mask.
+void poll(const game::World& w, double now, float rtt, float tick);
+// Any thread: the lights under way (Book::open), and an attacker's last.
+int lights(Light* out, int max, double now);
+bool last(uint32_t handle, Light& out);
+// A parry press went out for this light.
+void pressed(const Light& l, bool from_swing);
+} // namespace gk::parry::light

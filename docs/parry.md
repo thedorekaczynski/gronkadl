@@ -14,7 +14,8 @@ registers every field of it under the network group
 `CCitadel_Ability_Melee_Base`. So the client knows the state of its own melee
 only: another player's charge, dash and attack never reach it. The parry's
 fields (`CCitadel_Ability_MeleeParry`) carry no such group and reach
-everyone.
+everyone, and so does every pawn's predicted modifier state mask, where a
+melee press shows ([Light melee](#light-melee)).
 
 In the local sandbox, the listen server runs in the client process.
 Auto parry reads each melee's state from the server entities
@@ -69,8 +70,8 @@ can still warrant a press while a full tick fits inside the remaining
 hit delay. A charge sound alone cannot use that extra time.
 
 Auto parry reads the ability's cooldown, including reductions such as
-Rebuttal. Light attacks have no advance sound cue, so they require
-direct melee state.
+Rebuttal. Light attacks have no advance sound cue: they are known by their
+press instead ([Light melee](#light-melee)).
 
 ## How the server runs a melee
 
@@ -78,17 +79,20 @@ The melee is a state machine (`EMeleeHold_AttackState`), its state in
 `m_eCurrentAttackState` and the attack in `m_eCurrentAttackType`
 (`EMeleeHold_AttackType`: Light, Heavy, HeavyAir, Slide):
 
-1. **Charging** while the button is held. Released before
-   `m_flLightAttackMaxHoldTime`, it's a light attack. Held for
+1. **Charging** while the button is held. Released by
+   `m_flLightAttackMaxHoldTime` (0.2 s: no VData sets it, so it is the
+   value `CAbilityMeleeVData`'s constructor stores), it's a light attack,
+   triggered on the release's own tick: a light has no dash. A release
+   after that waits for the heavy. Held for
    `m_flHeavyAttackRequiredHoldTime`, divided by a charge-speed modifier, it
    becomes heavy: HeavyAir with no ground under the hero, Slide while
    sliding.
-2. **Dashing** (ground, air or slide). The attack triggers when the ability's
-   time less `m_flStateStartTime` is past a float in the attack's
-   `AttackData_t`: its movement curve's domain end, 0.3 s for the light
-   attack and 0.4 s for heavy, heavy air and slide in `citadel_hold_melee`.
-   An attack with `m_bWaitForGroundToTrigger` waits for the ground first. It
-   triggers earlier on contact: after `m_flMinDashTime` since
+2. **Dashing** (ground, air or slide), the heavy's. The attack triggers when
+   the ability's time less `m_flStateStartTime` is past its movement curve's
+   domain end, 0.4 s for heavy, heavy air and slide in `citadel_hold_melee`.
+   (`AttackData_t`'s `m_flAttackStateTime`, 0.3 s for every attack, is not
+   a dash.) An attack with `m_bWaitForGroundToTrigger` waits for the ground
+   first. It triggers earlier on contact: after `m_flMinDashTime` since
    `m_flDashStartTime`, with an enemy within `m_flCollisionDistance` (50).
 3. **Attacking**. The trigger collects the victims in front of the attacker
    (`MeleeAttackLength` 5 m, `MeleeHalfAngle` 30 degrees) and queues each as
@@ -120,10 +124,13 @@ also requires clear traces along the travel and strike. A hit already
 queued on the local pawn takes priority over prediction.
 
 A pending hit's deadline is the trigger plus a delay the server sets per
-victim: none when the attack can't be parried (`m_bCanBeParried` off), and
-otherwise at most `citadel_melee_hit_delay_max_time` (0.16 s). The function
-that computes it logs "Melee lagcomp was clamped due to excess latency" when
-that cap applies. Auto parry takes the cap as the latest the hit can land.
+victim from the victim's own connection: its latency (the network
+channel's Steam ping, in seconds), a tick, its queued commands and its
+interpolation, at most `citadel_melee_hit_delay_max_time` (0.16 s). A bot
+victim gets none, and none when the attack can't be parried
+(`m_bCanBeParried` off). The function that computes it logs "Melee lagcomp
+was clamped due to excess latency" when that cap applies. Auto parry takes
+the cap as the latest a heavy's hit can land.
 
 Each tick, before any damage is dealt, the server tries each pending
 victim's parry. A parry up at any tick before the deadline blocks the hit.
@@ -138,6 +145,52 @@ rules' `m_nTotalPausedTicks` times the tick interval, held at
 "Parry/Drop Urn" key sends `+in_ability_held`, the `IN_ABILITY_HELD` button
 (1 << 42). In its VData the parry lasts `m_flActiveTime` (0.75 s) from the
 press and its cooldown is 4.5 s. A started parry sets `m_flParryStartTime`.
+
+## Light melee
+
+A light is parried like a heavy: every hero's light keeps
+`m_bCanBeParried` and `m_bParryStunsAttacker` on (the `AttackData_t`
+constructor's values; no hero's melee VData changes them), and a parried
+light stuns its attacker as a heavy does. In a remote match two cues reach
+every client (`features/parry/light`):
+
+- **The press.** On the server tick the melee button goes down, nine
+  modifier states turn on together in the attacker pawn's
+  `m_bvEnabledPredictedStateMask`: `AIR_JUMPS_DISABLED`, `DASH_DISABLED`,
+  `BUSY_WITH_ACTION`, `SHOOTING_DISABLED`, `JUMP_DISABLED`,
+  `MANTLE_DISABLED`, `AIM_FORWARD_WITH_PITCH`, `LADDER_DISABLE` and
+  `IN_ABILITY_DISABLE_ZOOM`. The field has no network group, so every
+  client gets it, and the client recomputes it only for the pawn it
+  predicts, its own. In replays all nine rose together only at melee
+  presses. A light's trigger turns the five movement locks off again; a
+  heavy adds `MOVEMENT_INPUT_DISABLED` and `IS_IN_CHARGE_MELEE` 13 ticks
+  after the press. A press reads as a rise of the nine after a read without
+  them, so a hero coming into view mid-press gives none.
+- **The swing.** On the trigger tick the server creates the light's swing
+  particle (`m_mapAttacks.EAttackType_Light.m_MeleeSwingParticle`) for
+  every player but the attacker, on the attacker's pawn. Its sound,
+  `<Hero>.Melee.Swing`, comes about two ticks later, so it isn't used.
+
+The press is at most 0.2 s before the trigger, and the hit's delay at most
+0.16 s after it: a 0.75 s parry pressed at the press covers both for every
+release up to a round trip of about 0.15 s, and the longer holds past that.
+From the swing alone the hit's delay, about the victim's own round trip,
+leaves a tick or none. The press can't tell a light from a heavy: that
+shows 13 ticks later, and a heavy from that press then finds the parry
+spent (the press gate holds the heavy's own press back until it is over).
+The Light melee setting chooses: from its press (then its swing when no
+press was seen), on its swing only, or off.
+
+Before a press the attacker must be within the strike's reach plus 43
+units and within its half angle plus 15 degrees of its view's yaw, or
+within 60 units from any side, with a clear path. Replays of 177 light hits
+on heroes put a fifth of them outside the strike's own shape at the
+trigger; these margins parried 64 % of them in a replay of the policy,
+against 46 % at the strike's own reach and angle.
+
+Each light hit on the local hero logs which cue came first and how long
+before the hit, and a rise of the parry's `m_flParrySuccessEndTime` logs a
+block with what the last press was for.
 
 ## Puddle Punch
 

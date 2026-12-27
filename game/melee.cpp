@@ -217,6 +217,7 @@ bool parry(uintptr_t local_pawn, Parry& out) {
     out.entity = e;
     out.start = mem::rv<float>(e + fields::parry::start);
     out.cooldown_end = mem::rv<float>(e + fields::ability::cooldown_end);
+    if (fields::parry::success_end.usable()) out.success_end = mem::rv<float>(e + fields::parry::success_end);
     if (fields::parry::active.usable())
         out.active = mem::rv<float>(e + fields::parry::active);
     if (!(out.active > 0 && out.active < 5)) {

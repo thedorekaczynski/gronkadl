@@ -35,6 +35,12 @@ int words();
 // The entity's states. False, with `out` unknown, when its modifier
 // property isn't readable or belongs to another entity. Any thread.
 bool read(uintptr_t entity, States& out);
+// The predicted mask alone (m_bvEnabledPredictedStateMask). For another
+// player's pawn it is the server's value as sent: the client recomputes it
+// only for the pawn it predicts, its own. The melee press shows here
+// (features/parry/light); read() ORs in the enabled mask, where other
+// modifiers set some of the same states. Any thread.
+bool predicted(uintptr_t entity, States& out);
 
 // Whether the unit holds a modifier of exactly this client class (RTTI,
 // "CModifier_Drifter_Darkness_Target") that isn't disabled: 1 yes, 0 no, -1
