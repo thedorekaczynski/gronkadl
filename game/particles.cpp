@@ -130,6 +130,15 @@ const Named* table(int& count) {
     return data::kNamed;
 }
 
+bool melee_of(const char* hero, uint32_t token) {
+    if (!hero || !*hero || !token) return false;
+    constexpr char kAttacks[] = "m_mapAttacks.";
+    for (const Named& r : data::kNamed)
+        if (r.token == token && !strcmp(r.owner, hero) && !strncmp(r.field, kAttacks, sizeof kAttacks - 1))
+            return true;
+    return false;
+}
+
 Numbers numbers(const pb::File& f) {
     const char* pm = "CUserMsg_ParticleManager";
     Numbers k{};

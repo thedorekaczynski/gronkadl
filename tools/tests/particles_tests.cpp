@@ -10,6 +10,7 @@
 #include "game/kit.h"
 #include "game/netmsg.h"
 #include "game/particles.h"
+#include "game/properties.h"
 #include "game/protobuf.h"
 #include "tools/tests/image.h"
 #include "tools/tests/simulation_inputs.h"
@@ -134,6 +135,27 @@ GK_TEST(113, "particles: the table names each particle by its ability and field"
     check(r && r->token != 0 && !strcmp(r->owner, "warden"), "Lockdown's cast is Warden's", "%s",
           r ? r->ability : "none");
     check(!pt::named(0x1234567812345678ull, count) && count == 0, "an unknown hash names nothing");
+}
+
+GK_TEST(113, "particles: every hero's own melee, by the game's name for it") {
+    namespace pr = game::properties;
+    check(pt::melee_of("atlas", pr::ability_id("citadel_ability_melee_bull")), "Abrams' melee is the bull's");
+    check(!pt::melee_of("atlas", pr::ability_id("citadel_ability_melee_atlas")), "not a name from its code");
+    check(pt::melee_of("krill", pr::ability_id("ability_melee_digger")) &&
+              pt::melee_of("synth", pr::ability_id("citadel_ability_melee_genericperson")),
+          "Mo & Krill's and Pocket's");
+    check(!pt::melee_of("drifter", pr::ability_id("citadel_ability_melee_bull")), "another hero's isn't");
+    int missing = 0;
+    const char* first = "";
+    for (const auto& h : game::kit::heroes()) {
+        bool any = false;
+        int n = 0;
+        const pt::Named* t = pt::table(n);
+        for (int i = 0; i < n && !any; ++i)
+            any = !strcmp(t[i].owner, h.code) && pt::melee_of(h.code, t[i].token);
+        if (!any && !missing++) first = h.name;
+    }
+    check(!missing, "every hero in the kit has one", "%d missing, first %s", missing, first);
 }
 
 GK_TEST(113, "particles: the message's fields by name in the installed client") {

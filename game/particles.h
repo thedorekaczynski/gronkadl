@@ -80,6 +80,10 @@ struct Named {
 const Named* named(uint64_t hash, int& count);
 // Every row, sorted by hash.
 const Named* table(int& count);
+// Whether `token` is hero `hero`'s (its code) own melee ability: the block
+// whose m_mapAttacks name that hero's swing particles. The names don't
+// follow the hero's code ("citadel_ability_melee_bull" is Abrams').
+bool melee_of(const char* hero, uint32_t token);
 
 // ---- one message (pure; the tests feed them) ----
 

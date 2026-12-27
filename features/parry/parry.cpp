@@ -109,7 +109,8 @@ void record(uint32_t pawn, uint32_t attacker, bool punch, const char* reason) {
 // Several abilities (Grapple Arm among them) also deal melee type damage.
 // Only the hero's ordinary melee closes its sound cue: the
 // CCitadel_Ability_HoldMelee it holds, by its designer name. Without that
-// entity, the names the game's VData gives every hero's melee.
+// entity (another player's, in a match hosted elsewhere), the melee block
+// the game's VData gives that hero.
 bool own_melee(const game::Hero& h, uint32_t ability_id) {
     if (const uintptr_t pawn = game::ents::from_handle(h.handle)) {
         game::abilities::Held held[game::abilities::kMax];
@@ -120,10 +121,7 @@ bool own_melee(const game::Hero& h, uint32_t ability_id) {
     }
     const auto* hero = game::kit::hero_named(h.name);
     if (!hero) return false;
-    char id[96];
-    snprintf(id, sizeof id, "citadel_ability_melee_%s", hero->code);
-    return ability_id == game::properties::ability_id(id) ||
-           ability_id == game::properties::ability_id(id + sizeof("citadel_") - 1) ||
+    return game::particles::melee_of(hero->code, ability_id) ||
            ability_id == game::properties::ability_id("citadel_hold_melee");
 }
 
