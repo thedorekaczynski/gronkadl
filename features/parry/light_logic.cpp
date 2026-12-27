@@ -59,25 +59,32 @@ Book::Entry* Book::slot(uint32_t handle) {
 Cue Book::read(uint32_t handle, Read r, double now, float max_hold, float tick) {
     if (!handle || !std::isfinite(now)) return Cue::None;
     Entry* e = slot(handle);
+    if (now < e->at) return Cue::None;
     const bool was_read = e->read, was_nine = e->nine;
+    const bool continuous = now - e->at <= 2 * tick;
     e->at = now;
     e->read = r.mask != Mask::Unread;
     e->nine = e->read && r.nine;
-    if (!e->read) return Cue::None;
     Light& l = e->light;
-    if (r.nine && was_read && !was_nine) {
+    // A first charge sample can already have all nine bits set.
+    if (r.mask == Mask::Charging) {
+        if (!r.nine && (!l.press || l.heavy || l.landed || now - l.press > max_hold + 2 * tick))
+            return Cue::None;
+        if (l.heavy > 0 && was_nine) return Cue::None;
+        if (!(l.press > 0) || l.landed || now - l.press > max_hold + 2 * tick) l = {handle};
+        l.heavy = now;
+        return Cue::Heavy;
+    }
+    if (r.mask == Mask::Pressed && r.nine && was_read && !was_nine) {
         l = {handle, now};
         return Cue::Press;
     }
-    if (l.press > 0 && !(l.swing > 0) && !(l.heavy > 0)) {
-        if (r.mask == Mask::Charging) {
-            l.heavy = now;
-            return Cue::Heavy;
-        }
-        if (r.mask == Mask::Swung && now - l.press <= max_hold + 2 * tick) {
-            l.swing = now;
-            return Cue::Swing;
-        }
+    // Require a continuous transition. Idle or a gap in the reads
+    // breaks the link between a press and an unrelated unlocked mask.
+    if (r.mask == Mask::Swung && continuous && was_nine && l.press > 0 && !l.swing && !l.heavy && !l.landed &&
+        now - l.press <= max_hold + 2 * tick) {
+        l.swing = now;
+        return Cue::Swing;
     }
     return Cue::None;
 }
@@ -85,9 +92,11 @@ Cue Book::read(uint32_t handle, Read r, double now, float max_hold, float tick) 
 Cue Book::particle(uint32_t handle, double at, float max_hold, float rtt, float tick) {
     if (!handle || !std::isfinite(at)) return Cue::None;
     Entry* e = slot(handle);
-    if (e->at < at) e->at = at;
     Light& l = e->light;
-    if (l.press > 0 && !(l.heavy > 0) && at >= l.press && at - l.press <= max_hold + rtt + 2 * tick) {
+    if (at < e->at || (l.heavy && at - l.heavy <= max_hold + rtt + 2 * tick) ||
+        (l.landed && at - l.landed <= rtt + 2 * tick)) return Cue::None;
+    e->at = at;
+    if (l.press > 0 && !l.landed && !(l.heavy > 0) && at >= l.press && at - l.press <= max_hold + rtt + 2 * tick) {
         if (l.swing > 0) return Cue::None;   // the locks told it first
         l.swing = at;
         l.by_particle = true;
@@ -100,13 +109,19 @@ Cue Book::particle(uint32_t handle, double at, float max_hold, float rtt, float 
     return Cue::Swing;
 }
 
+void Book::finish(uint32_t handle, double at) {
+    if (!handle || !(at > 0) || !std::isfinite(at)) return;
+    Entry* e = slot(handle);
+    if (at < e->light.first()) return;
+    e->light.landed = at;
+}
+
 int Book::open(Light* out, int max, double now, double within) const {
     int n = 0;
     for (const Entry& e : entries) {
         const Light& l = e.light;
-        if (n >= max || !l.handle || l.heavy > 0) continue;
-        const double last = l.swing > l.press ? l.swing : l.press;
-        if (!(last > 0) || now - last > within || last - now > within) continue;
+        if (n >= max || !l.handle || l.heavy || l.landed || l.pressed ||
+            !(l.swing > 0 && now >= l.swing && now - l.swing <= within)) continue;
         out[n++] = l;
     }
     return n;
@@ -126,21 +141,13 @@ void Book::mark_pressed(uint32_t handle, uint64_t key) {
         if (handle && e.handle == handle && e.light.handle && e.light.key() == key) e.light.pressed = true;
 }
 
-bool window(const Light& l, double now, float rtt, float delay_max, float max_hold, float tick, float& earliest,
-            float& latest) {
-    if (l.heavy > 0 || !(l.press > 0 || l.swing > 0) || !std::isfinite(now) || !(rtt >= 0 && rtt < 1) ||
-        !(delay_max >= 0 && delay_max < 1) || !(max_hold > 0 && max_hold < 1) || !(tick > 0 && tick < 1))
-        return false;
+bool window(const Light& l, double now, float rtt, float delay_max, float tick, float& latest) {
+    latest = 0;
+    if (l.heavy || l.landed || l.pressed || !(l.swing > 0 && l.swing <= now) || !std::isfinite(now) ||
+        !(rtt >= 0 && rtt < 1 && delay_max >= 0 && delay_max < 1 && tick > 0 && tick < 1)) return false;
     const float delay = std::fmin(delay_max, rtt + 2 * tick);
-    if (l.swing > 0) {
-        earliest = (float)(l.swing - rtt - now);
-        latest = earliest + delay;
-    } else {
-        const float press = (float)(l.press - rtt - now);
-        earliest = press + tick;
-        latest = press + max_hold + delay;
-    }
-    return std::isfinite(earliest) && std::isfinite(latest) && latest >= 0;
+    latest = delay - rtt - float(now - l.swing);
+    return latest >= tick;
 }
 
 bool gate(V3 a, float eye_yaw, V3 me, float reach, float half_angle, float close) {

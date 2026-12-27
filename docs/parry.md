@@ -70,8 +70,8 @@ can still warrant a press while a full tick fits inside the remaining
 hit delay. A charge sound alone cannot use that extra time.
 
 Auto parry reads the ability's cooldown, including reductions such as
-Rebuttal. Light attacks have no advance sound cue: they are known by their
-press instead ([Light melee](#light-melee)).
+Rebuttal. Light attacks have no advance sound cue. The release confirms
+the [light swing](#light-melee).
 
 ## How the server runs a melee
 
@@ -171,22 +171,26 @@ every client (`features/parry/light`):
   every player but the attacker, on the attacker's pawn. Its sound,
   `<Hero>.Melee.Swing`, comes about two ticks later, so it isn't used.
 
-The press is at most 0.2 s before the trigger, and the hit's delay at most
-0.16 s after it: a 0.75 s parry pressed at the press covers both for every
-release up to a round trip of about 0.15 s, and the longer holds past that.
-From the swing alone the hit's delay, about the victim's own round trip,
-leaves a tick or none. The press can't tell a light from a heavy: that
-shows 13 ticks later, and a heavy from that press then finds the parry
-spent (the press gate holds the heavy's own press back until it is over).
-The Light melee setting chooses: from its press (then its swing when no
-press was seen), on its swing only, or off.
+**Light melee** waits for a swing. A press starts tracking the attack but
+can still become a heavy, even if the enemy is already within reach. The
+five locks lifting on consecutive reads within the light hold interval
+confirm a release. A gap breaks that transition. The light's particle
+can also confirm a swing on its own. A charge leaves the attack to the
+heavy parry. A hit on you retires the swing.
+
+The swing leaves little time. The check allows up to the smaller of the
+game's hit delay cap and a round trip plus two ticks. It subtracts the
+age of the cue and the command's travel allowance. If less than one tick
+remains, the parry skips that light. Seeing both cues gives one attempt.
+Where the server supplies an actual queued hit, its deadline takes
+precedence. Turning Light melee off leaves heavy swings enabled.
 
 Before a press the attacker must be within the strike's reach plus 43
 units and within its half angle plus 15 degrees of its view's yaw, or
 within 60 units from any side, with a clear path. Replays of 177 light hits
 on heroes put a fifth of them outside the strike's own shape at the
-trigger; these margins parried 64 % of them in a replay of the policy,
-against 46 % at the strike's own reach and angle.
+trigger; these margins widen the reach check. Passing it alone cannot confirm
+a swing or a block.
 
 Each light hit on the local hero logs which cue came first and how long
 before the hit, and a rise of the parry's `m_flParrySuccessEndTime` logs a

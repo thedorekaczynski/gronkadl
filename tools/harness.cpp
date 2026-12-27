@@ -18,6 +18,7 @@
 #include "features/crosshair/crosshair.h"
 #include "features/crosshair/settings.h"
 #include "features/minimap/settings.h"
+#include "features/parry/settings.h"
 #include "features/scripts/scripts.h"
 #include "game/angles.h"
 #include "game/frame.h"
@@ -837,7 +838,22 @@ int main(int argc, char** argv) {
             }
         }},
         {"trigger", [] { go("Combat", "Trigger"); B.shot("trigger"); fits("Trigger"); }},
-        {"parry", [] { go("Combat", "Parry"); B.shot("parry"); fits("Parry"); }},
+        {"parry", [] {
+            go("Combat", "Parry");
+            B.shot("parry");
+            fits("Parry");
+            set("parry.enabled", "On");
+            for (const char* mode : {"On its swing", "From its press", "1", "2"}) {
+                set("parry.light", "Off");
+                if (parry::light_melee.get()) { ++failures; fprintf(stderr, "  ! light melee stayed on\n"); }
+                set("parry.light", mode);
+                if (!parry::light_melee.get()) { ++failures; fprintf(stderr, "  ! light melee stayed off\n"); }
+            }
+            B.frames(12);
+            B.shot("parry-light");
+            parry::enabled.reset();
+            parry::light_melee.reset();
+        }},
         {"players", [] { go("Visuals", "Players", "ESP"); B.shot("players"); }},
         {"world", [] {
             go("Visuals", "World");

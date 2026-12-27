@@ -12,11 +12,8 @@
 //   - the swing: the light's swing particle (its VData's
 //     m_mapAttacks.EAttackType_Light.m_MeleeSwingParticle), created on the
 //     trigger tick for every player but the attacker.
-// The hit is dealt up to the victim's own latency after the trigger, at most
-// citadel_melee_hit_delay_max_time. A 0.75 s parry pressed at the press
-// spans the release and that delay up to a round trip of about 0.15 s; one
-// pressed at the swing has a tick or none. A press can't tell a light from a
-// heavy yet: that shows 13 ticks later.
+// The press is shared with heavies. Only a swing can open a light
+// parry window. A charge leaves the heavy to its own timing.
 //
 // Pure: the tests drive it; light.cpp feeds it from the game.
 #include "core/base.h"
@@ -48,6 +45,7 @@ struct Light {
     double heavy = 0;           // it became a heavy: the sounds' path owns it
     bool by_particle = false;   // the particle told the swing first
     bool pressed = false;       // a parry press went out for it
+    double landed = 0;          // a hit ends the swing, even between commands
     // One press per light (logic.h, PressGate): the attacker and its first cue.
     uint64_t key() const;
     double first() const { return press > 0 ? press : swing; }
@@ -73,7 +71,8 @@ struct Book {
 
     Cue read(uint32_t handle, Read r, double now, float max_hold, float tick);
     Cue particle(uint32_t handle, double at, float max_hold, float rtt, float tick);
-    // Lights not yet a heavy whose last cue is within `within` of `now`.
+    void finish(uint32_t handle, double at);
+    // Only confirmed, unanswered swings can compete with a heavy.
     int open(Light* out, int max, double now, double within = 1) const;
     // The attacker's light under way or last, if any.
     bool last(uint32_t handle, Light& out) const;
@@ -83,16 +82,9 @@ private:
     Entry* slot(uint32_t handle);
 };
 
-// When the light's hit can come, in seconds from a press sent now reaching
-// the server (`rtt` the round trip; the frame heard_window uses). The hit's
-// delay is the victim's latency, taken as at most min(delay_max, rtt + two
-// ticks):
-//   the swing known:  from the swing to that delay after it;
-//   the press only:   from a tick after the press to the longest hold and
-//                     that delay after it.
-// False when it's over (latest < 0), it became a heavy, or an input is bad.
-bool window(const Light& l, double now, float rtt, float delay_max, float max_hold, float tick, float& earliest,
-            float& latest);
+// Seconds left at the server when this command runs. The hit delay
+// is capped by the game. A press needs at least one full tick left.
+bool window(const Light& l, double now, float rtt, float delay_max, float tick, float& latest);
 
 // Whether the light can reach us: our feet within `reach` of the attacker's
 // (height counted) and within `half_angle` of its view's yaw, or within
@@ -115,5 +107,6 @@ void poll(const game::World& w, double now, float rtt, float tick);
 int lights(Light* out, int max, double now);
 bool last(uint32_t handle, Light& out);
 // A parry press went out for this light.
-void pressed(const Light& l, bool from_swing);
+void pressed(const Light& l);
+void finish(uint32_t handle, double at);
 } // namespace gk::parry::light

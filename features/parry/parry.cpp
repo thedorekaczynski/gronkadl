@@ -9,8 +9,8 @@
 // sounds instead (heard.h), and Puddle Punch by its portal particles.
 // The charge and then the lunge 0.35 s later warn of the heavy, and
 // the parry leads predicted contact. A light melee makes no sound
-// before it hits: it is known by its press, nine states on the attacker's
-// pawn, or by its swing particle (light.h).
+// before it hits. The locks lifting on release or the light swing
+// particle confirm it (light.h). The initial press can still go heavy.
 // Our own parry is read from the client, in the server's time. One press
 // per parry: a second press restarts the parry, so after a press no other
 // goes out, on any path, until its parry would be over (logic.h, PressGate).
@@ -143,10 +143,12 @@ void landed(const game::hits::Hit& hit) {
     const auto* ability = hit.ability_id ? game::threats::by_token(hit.ability_id) : nullptr;
     const auto* kit = ability ? game::kit::ability(ability->id) : nullptr;
     const bool punch = ability && !strcmp(ability->id, "viscous_telepunch");
+    const bool melee = h && h->enemy && !kit && hit.ability_id && own_melee(*h, hit.ability_id);
     bool retired = false;
-    if (h && h->enemy && !kit && hit.ability_id && (hit.damage > 0 || hit.absorbed > 0) &&
-        own_melee(*h, hit.ability_id))
+    if (melee && (hit.damage > 0 || hit.absorbed > 0)) {
         retired = finish_swing(h->handle, hit.time);
+        light::finish(h->handle, hit.time);
+    }
     Observation last{};
     if (h && (punch || !kit)) {
         std::lock_guard lock(g_observations);
@@ -159,15 +161,15 @@ void landed(const game::hits::Hit& hit) {
     // which measure how early the press and the swing came.
     char cues[96] = "";
     light::Light l{};
-    if (h && h->enemy && !kit && !retired && hit.ability_id && own_melee(*h, hit.ability_id)) {
-        const bool known = light::last(h->handle, l) && l.first() > 0 && hit.time >= l.first() &&
+    if (melee && !retired) {
+        const bool known = light::last(h->handle, l) && !l.heavy && l.first() > 0 && hit.time >= l.first() &&
                            hit.time - l.first() < 1;
         if (!known) snprintf(cues, sizeof cues, ", no light cue");
         else if (l.press > 0 && l.swing > 0)
             snprintf(cues, sizeof cues, ", light cue: press %.0f ms before, swing %.0f ms before",
                      (hit.time - l.press) * 1000, (hit.time - l.swing) * 1000);
         else
-            snprintf(cues, sizeof cues, ", light cue: %s %.0f ms before", l.press > 0 ? "press" : "swing",
+            snprintf(cues, sizeof cues, ", %s %.0f ms before", l.press > 0 ? "melee press" : "light swing",
                      (hit.time - l.first()) * 1000);
     }
     GK_INFO("[melee] on you at clock %.4f by %s, %s (%08x), damage %d, absorbed %.1f, health %d, "
@@ -515,21 +517,23 @@ void heard_path(game::Command& c, const game::World& w) {
         travel = at.travel;
         cue = sound.hold > 0 ? sound.hold : sound.lunge;
     }
-    // Light melees, from their press or their swing (light.h).
+    // A shared press is not a light. Wait for the swing (light.h).
     light::Light chosen{};
     float facing = -1;
-    if (light_melee.get() != LightOff) {
+    if (light_melee.get()) {
         light::Light ls[16];
         const int nl = light::lights(ls, 16, t);
         for (int i = 0; i < nl; ++i) {
             const light::Light& l = ls[i];
-            if (l.pressed || (light_melee.get() == LightSwing && !(l.swing > 0))) continue;
             const game::Hero* h = nullptr;
             for (int k = 0; k < w.heroes; ++k)
                 if (w.hero[k].handle == l.handle) h = &w.hero[k];
             if (!h || !h->enemy || !h->alive || h->dormant || !(h->maxs.z > h->mins.z)) continue;
-            float e = 0, latest = 0;
-            if (!light::window(l, t, rtt, delay_max, melee_data::kLightMaxHold, tick, e, latest)) continue;
+            float latest = 0;
+            if (!light::window(l, t, rtt, delay_max, tick, latest)) {
+                if (t - l.swing <= delay_max) record(w.local.pawn, h->handle, false, "light: no full tick left");
+                continue;
+            }
             V3 angles;
             if (!view_angles(h->handle, angles)) {
                 record(w.local.pawn, h->handle, false, "light: view angles unavailable");
@@ -541,10 +545,10 @@ void heard_path(game::Command& c, const game::World& w) {
                 continue;
             }
             inc::Danger hit;
-            hit.from = l.swing > 0 && !(l.press > 0) ? inc::From::LightSwing : inc::From::LightPress;
+            hit.from = inc::From::LightSwing;
             hit.attacker = h->handle;
             hit.parryable = true;
-            hit.earliest = e;
+            hit.earliest = 0;
             hit.latest = latest;
             hit.kind = game::melee::Kind::Light;
             const V3 center = h->origin + (h->mins + h->maxs) * .5f;
@@ -555,7 +559,7 @@ void heard_path(game::Command& c, const game::World& w) {
                 hit.impact.reach = melee_data::kAttackLength;
                 hit.impact.gap = distance(center, hit.impact.target);
             }
-            if (best.coming() && best.earliest <= e) {
+            if (best.coming() && best.earliest <= hit.earliest) {
                 record(w.local.pawn, h->handle, false, "another attack predicted first");
                 continue;
             }
@@ -567,7 +571,7 @@ void heard_path(game::Command& c, const game::World& w) {
             best = hit;
             who = h;
             chosen = l;
-            cue = l.swing > 0 ? l.swing : l.press;
+            cue = l.swing;
             facing = facing_off(h->handle, h->origin, w.local.origin);
         }
     }
@@ -587,7 +591,7 @@ void heard_path(game::Command& c, const game::World& w) {
     }
     const auto& hit = best.impact;
     const bool punch = best.from == inc::From::Punch;
-    const bool lit = best.from == inc::From::LightPress || best.from == inc::From::LightSwing;
+    const bool lit = best.from == inc::From::LightSwing;
     const char* name = punch ? "Viscous" : who->name;
     const char* action = punch ? "Puddle Punch" : game::melee::kind_name(best.kind);
     p_seen.set("%s %s in %.3f s, hull %.0f of %.0f u, height %+.0f u", name, action, best.earliest,
@@ -618,20 +622,18 @@ void heard_path(game::Command& c, const game::World& w) {
     g_gate.pressed(t, heavy, own.active, std::fmax(kRetry, rtt + 4 * tick));
     c.defended = true;
     char what[96];
-    snprintf(what, sizeof what, "%s %s%s", name, action, lit ? best.from == inc::From::LightSwing ? " from its swing"
-                                                                                                  : " from its press"
-                                                             : "");
+    snprintf(what, sizeof what, "%s %s%s", name, action, lit ? " from its swing" : "");
     sent(w.local.pawn, own.start, -1, best.earliest, what);
     g_next_probe = 0;
     record(w.local.pawn, best.attacker, punch, "pressed");
-    if (lit) light::pressed(chosen, best.from == inc::From::LightSwing);
+    if (lit) light::pressed(chosen);
     if (punch)
         GK_INFO("[parry] pressed for Viscous Puddle Punch, in %.3f s, hull %.1f of %.1f u, lead %.0f ms",
                 best.earliest, hit.gap, hit.reach, rtt * 1000);
     else if (lit)
-        GK_INFO("[parry] pressed for %s light melee from its %s: cue %.0f ms old, %.1f m, facing %.0f deg off you, "
+        GK_INFO("[parry] pressed for %s light melee from its swing (%s): cue %.0f ms old, %.1f m, facing %.0f deg off you, "
                 "hull %.1f of %.1f u, window %.3f to %.3f s, round trip %.0f ms", name,
-                best.from == inc::From::LightSwing ? "swing" : "press", (t - cue) * 1000,
+                chosen.by_particle ? "particle" : "locks", (t - cue) * 1000,
                 distance(who->origin, w.local.origin) / 39.37f, facing, hit.gap, hit.reach, best.earliest, best.latest,
                 rtt * 1000);
     else
@@ -661,7 +663,7 @@ void on_command(game::Command& c) {
     feature.set(Health::Ok);
     // Every enemy's light melee cues, read on every command whoever hosts,
     // so a match the game hosts logs them too.
-    if (light_melee.get() != LightOff) {
+    if (light_melee.get()) {
         const auto clk = game::net::clock();
         const float poll_tick = game::server::ready() ? game::server::interval() : clk.interval;
         if (poll_tick > 0 && poll_tick < 1)
@@ -684,10 +686,11 @@ void on_command(game::Command& c) {
     inc::Danger dangers[kMaxDangers];
     int seen = 0;
     int n = inc::scan(w, dangers, kMaxDangers, &seen);
-    if (!puddle_punch.get()) {
+    if (!puddle_punch.get() || !light_melee.get()) {
         int k = 0;
         for (int i = 0; i < n; ++i)
-            if (dangers[i].from != inc::From::Punch) dangers[k++] = dangers[i];
+            if ((puddle_punch.get() || dangers[i].from != inc::From::Punch) &&
+                (light_melee.get() || dangers[i].kind != game::melee::Kind::Light)) dangers[k++] = dangers[i];
         n = k;
     }
     const Decision d = decide(dangers, n, own, now_s, tick, g_pressed_at, kRetry);
