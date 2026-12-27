@@ -91,7 +91,7 @@ GK_SIM_TEST(106, "dodge: hostile effects require a prediction for the right phas
             t.delivery == T::Delivery::Homing || (!carrier && (t.has(T::Flag::UnitPick) ||
             t.delivery == T::Delivery::Unit)))) ++invalid;
         if (t.sidesteppable() && (t.radius > 0 || t.size <= 0 || t.after > 0)) ++invalid;
-        if (t.predictable() && (t.delivery == T::Delivery::None ||
+        if (t.predictable() && ((t.delivery == T::Delivery::None && !t.charged()) ||
             (t.delivery == T::Delivery::Ground && t.prediction != T::Prediction::Daggers))) ++invalid;
     }
     check(count > 100 && !invalid, "each admitted entry has compatible geometry", "%d invalid", invalid);
@@ -229,8 +229,10 @@ GK_SIM_TEST(106, "dodge: every hero flight needs contact, enough room and a fres
         check(hit(x, 0) && d.line && about(d.earliest, .2f, .002f), "body contact time", "%s", a.name);
         step::Me me{};
         me.body = victim({}).body;
-        me.feet = {x, 0, 0};
-        check(step::best(d, me, {}, 8).clears, "clear route in open space", "%s", a.name);
+        // Far enough for a dash to leave even the widest shot, within its range.
+        const float far = t.delivery == T::Delivery::Bullet && t.range > 0 ? std::min(.6f, .9f * t.range / t.speed) : .6f;
+        me.feet = {t.speed * far + t.size + 16, 0, 0};
+        check(hit(me.feet.x, 0) && step::best(d, me, {}, 8).clears, "clear route in open space", "%s", a.name);
         check(!hit(x, t.size + 17), "near miss", "%s", a.name);
         me.feet.x = t.size + 16 + t.speed * .01f;
         check(hit(me.feet.x, 0) && !step::best(d, me, {}, 8).clears, "too late for movement", "%s", a.name);
@@ -654,6 +656,137 @@ GK_SIM_TEST(106, "counter: Stone Form's cover goes up just before the hit, never
     check(s.threat && co::decide(&s, 1, cover, .15f, co::Against::Ultimates) < 0 &&
               co::decide(&s, 1, cover, .15f, co::Against::Disables) == 0,
           "Sleep Dagger: a disable, not an ultimate");
+}
+
+GK_SIM_TEST(106, "dodge: a falling shot drops into a body it would pass over straight") {
+    static const T::Threat lob{"test_lob", 1, T::Delivery::Projectile, 0, 0, 0, 0, 0, 1000, 10,
+                               0, 0, 0, 0, 0, T::Prediction::Direct, 1};
+    th::Flying f;
+    f.at = {0, 0, 200};
+    f.velocity = {1000, 0, 0};
+    f.life = 2;
+    th::Danger d;
+    const auto v = victim({600, 0, 0});
+    check(!th::from_projectile(&lob, f, v, d), "straight: over the head");
+    f.gravity = 800;
+    check(th::from_projectile(&lob, f, v, d) && d.line && d.gravity == 800 && d.earliest > .5f && d.earliest < .6f,
+          "falling: into the body", "%.3f s", d.earliest);
+    check(about(d.line_at(.5f).z, 100, .01f), "half a second down: 100 u lower");
+    step::Me me{};
+    me.body = v.body;
+    me.feet = {600, 0, 0};
+    check(step::room(d, me, {}, {}) <= 0, "the planner bends the line into you");
+    th::Danger straight = d;
+    straight.gravity = 0;
+    check(step::room(straight, me, {}, {}) > 0, "unbent it passes over");
+    // An ability bullet's fall: the message's scale, else the row's, times sv_gravity.
+    game::fired::Shot s;
+    s.as_bullet = true;
+    s.origin = {0, 0, 200};
+    s.speed = 1000;
+    s.range = 2000;
+    check(th::from_shot(&lob, s, 0, v, d, 800) && d.gravity == 800, "a shot falls at the row's scale");
+    s.gravity = .5f;
+    th::Flying sf;
+    check(th::shot_flight(&lob, s, .1f, 800, sf) && sf.gravity == 400 && about(sf.at.z, 198, .01f) &&
+              about(sf.velocity.z, -40, .01f), "the message's scale, aged");
+}
+
+namespace {
+float g_wall = 0;   // x of a wall across the world; 0: none
+bool wall_trace(V3 a, V3 b, float& frac) {
+    frac = 1;
+    if (g_wall > 0 && a.x < g_wall && b.x >= g_wall) frac = (g_wall - a.x) / (b.x - a.x);
+    return true;
+}
+bool blind_trace(V3, V3, float&) { return false; }
+} // namespace
+
+GK_SIM_TEST(106, "dodge: a blast goes off on you, a teammate or the world") {
+    const auto& pillow = row("ability_familiar_ability02");
+    check(pillow.blast() && pillow.dashable() && !pillow.sidesteppable() && pillow.radius > 0,
+          "Pillow Toss is a blast");
+    const float r = pillow.radius;
+    th::Flying f;
+    f.at = {0, 0, 40};
+    f.velocity = {pillow.speed, 0, 0};
+    f.life = 1.2f;
+    th::Danger d[2];
+    // At you, a wall behind: the direct hit and where it would go off past you.
+    g_wall = 800;
+    int n = th::from_blast(pillow, f, r, nullptr, 0, wall_trace, victim({400, 0, 0}), d);
+    check(n == 2 && d[0].line && d[0].sure && d[1].area && about(d[1].center.x, 800, 1) &&
+              about(d[1].radius, r + pillow.speed / 64, .01f) &&
+              d[0].earliest < d[1].earliest && about(d[0].life, 800 / pillow.speed, .02f),
+          "direct hit and the wall behind", "%d", n);
+    step::Me me{};
+    me.body = victim({}).body;
+    me.feet = {400, 0, 0};
+    const th::Danger* both[2] = {&d[0], &d[1]};
+    check(step::best(both, 2, me, {}, 8).clears, "a dash leaves both");
+    // Off to the side, a wall just past you: only the blast reaches.
+    g_wall = 420;
+    n = th::from_blast(pillow, f, r, nullptr, 0, wall_trace, victim({400, 150, 0}), d);
+    check(n == 1 && d[0].area && d[0].stage == th::Stage::Impact, "the blast beside you", "%d", n);
+    // Off to the side, open ground: it goes off on nothing near you.
+    g_wall = 0;
+    check(th::from_blast(pillow, f, r, nullptr, 0, wall_trace, victim({400, 150, 0}), d) == 0, "a clean miss");
+    // A teammate in front takes it.
+    th::Mark mate{{200, 0, 0}, {}, victim({}).body};
+    n = th::from_blast(pillow, f, r, &mate, 1, wall_trace, victim({300, 0, 0}), d);
+    check(n == 1 && d[0].area && d[0].center.x < 200, "a teammate in front: the blast at them", "%d", n);
+    check(th::from_blast(pillow, f, r, &mate, 1, wall_trace, victim({600, 0, 0}), d) == 0,
+          "a teammate far in front: out of reach");
+    // Unknown geometry: the direct hit alone.
+    n = th::from_blast(pillow, f, r, nullptr, 0, blind_trace, victim({400, 0, 0}), d);
+    check(n == 1 && d[0].line, "no trace: the line only", "%d", n);
+    // Past you already: nothing.
+    f.age = .5f;
+    g_wall = 0;
+    check(th::from_blast(pillow, f, r, nullptr, 0, wall_trace, victim({400, 0, 0}), d) == 0, "already past");
+    // A removal blast also goes off where its range runs out in the open.
+    const auto& frost = row("ability_ice_grenade");
+    check(frost.blast() && frost.has(T::Flag::EndBlast) && !pillow.has(T::Flag::EndBlast), "Frost Grenade ends in a blast");
+    game::fired::Shot s;
+    s.as_bullet = true;
+    s.origin = {0, 0, 300};
+    s.speed = frost.speed;
+    s.range = 800;
+    th::Flying sf;
+    check(th::shot_flight(&frost, s, 0, 800, sf), "its flight");
+    n = th::from_blast(frost, sf, frost.radius, nullptr, 0, wall_trace, victim({850, 100, 0}), d);
+    check(n == 1 && d[0].area && about(d[0].earliest, 800 / frost.speed - 1 / 64.f, .01f), "at the end of its range", "%d", n);
+    check(th::from_blast(pillow, sf, pillow.radius, nullptr, 0, wall_trace, victim({850, 100, 0}), d) == 0,
+          "a touch blast fizzles there");
+}
+
+GK_SIM_TEST(106, "dodge: a charged shot held on you is left before it can go out") {
+    const auto& carbine = row("citadel_ability_chrono_kinetic_carbine");
+    check(carbine.charged() && carbine.dashable() && carbine.predictable(), "Kinetic Carbine is a charged shot");
+    th::Charge c;
+    c.handle = 3;
+    c.eye = {0, 0, 64};
+    c.aim = {1, 0, 0};
+    c.speed = 20000;
+    c.size = 16;
+    th::Danger d[th::kChargeLines];
+    const int n = th::from_charge(carbine, c, victim({1000, 0, 0}), d);
+    check(n == th::kChargeLines && d[0].line && d[0].launch == th::kChargeFire[0] && d[0].source == 3 &&
+              about(d[0].earliest, th::kChargeFire[0] + 1000.f / 20000, .01f),
+          "aimed at you: a line for each moment it may go out", "%d", n);
+    check(th::from_charge(carbine, c, victim({1000, 120, 0}), d) == 0, "aimed past you: nothing");
+    c.range = 500;
+    check(th::from_charge(carbine, c, victim({1000, 0, 0}), d) == 0, "out of its range: nothing");
+    c.range = 0;
+    step::Me me{};
+    me.body = victim({}).body;
+    me.feet = {1000, 0, 0};
+    const th::Danger* all[th::kChargeLines];
+    for (int i = 0; i < n; ++i) all[i] = &d[i];
+    step::Pick p;
+    step::Dash dash{393.7f, .68f, 2.f / 64, 0};
+    check(step::commit(all, n, me, dash, 8, 1.f / 64, p) && (p.way == 2 || p.way == 6),
+          "dash now, straight out of the line", "way %d", p.way);
 }
 
 GK_SIM_TEST(106, "threats: Hotel Guest's cast is never answered, its gate is recorded") {

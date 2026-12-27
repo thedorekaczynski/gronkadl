@@ -271,7 +271,8 @@ void tidy(const List& l) {
 void summary(const List& l, char* brief, size_t nb, char* names, size_t nn) {
     const Picks p = picks(l);
     if (!p.n_on && !p.n_off)
-        snprintf(brief, nb, "%s", (l.rule & co::Against::TrackedItems) ? "Ults, disables, items" : "Ults and disables");
+        snprintf(brief, nb, "%s", (l.rule & co::Against::Everything) ? "Every attack" :
+                                  (l.rule & co::Against::TrackedItems) ? "Ults, disables, items" : "Ults and disables");
     else
         snprintf(brief, nb, "Default, +%d -%d", p.n_on, p.n_off);
     size_t at = 0;

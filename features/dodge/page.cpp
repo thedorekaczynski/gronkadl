@@ -35,7 +35,9 @@ bool guard_stops(const T::Threat& t) {
 }
 
 constexpr uint8_t kRule = co::Against::Ultimates | co::Against::Disables;
-const List kDash{"dash-grid", &dash_on, &dash_off, kRule, spatial, true};
+// A dash costs only stamina: by default it answers every attack it can
+// predict, not just the disables a guard's cooldown is kept for.
+const List kDash{"dash-grid", &dash_on, &dash_off, co::Against::Everything, spatial, true};
 const List kGuardLists[kGuardSetCount] = {
     {"stone-grid", &kGuardSets[0].also, &kGuardSets[0].never, kRule | co::Against::TrackedItems, guard_stops<0>, false},
     {"devil-grid", &kGuardSets[1].also, &kGuardSets[1].never, kRule | co::Against::TrackedItems, guard_stops<1>, false},

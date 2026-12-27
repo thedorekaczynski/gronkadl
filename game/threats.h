@@ -32,9 +32,14 @@ enum class Delivery : uint8_t {
 
 // A delivery describes the game data. A prediction additionally needs a
 // specific observable event and a model for the hostile phase of that event.
+// Direct: a shot that lands on what it touches, flown from its observed
+// position along its velocity and gravity. Blast: a shot that explodes
+// where it first touches an enemy unit or the world, with the ability's
+// Radius. Charged: a charge seen on the caster before a near-instant shot
+// along their aim (Kinetic Carbine).
 enum class Prediction : uint8_t {
     Unsupported, Direct, TrackedItem, SelectedLift, Pulse, ArmedBlast, Stake,
-    Charge, Sticky, Combustion, Venom, Escape, Daggers
+    Charge, Sticky, Combustion, Venom, Escape, Daggers, Blast, Charged
 };
 
 namespace Flag {
@@ -53,6 +58,9 @@ enum : uint16_t {
     // when that one is applied stops all of it, Ignores or not
     // (tools/threats.py, GATED).
     Gated = 1 << 8,
+    // A blast that also goes off where its flight ends in the open (its
+    // range or lifetime), not only on a touch (tools/threats.py, BLAST).
+    EndBlast = 1 << 9,
 };
 }
 
@@ -91,7 +99,13 @@ struct Threat {
     float after;             // seconds from going off (or the hit) to when it lands: StunDelay, DetonationDelay...
     uint16_t effects;        // Effect
     Prediction prediction = Prediction::Unsupported;
+    float gravity = 0;       // its projectile's or bullet's gravity scale (x sv_gravity)
     bool has(uint16_t f) const { return (flags & f) != 0; }
+    bool blast() const {
+        return prediction == Prediction::Blast && (delivery == Delivery::Projectile || delivery == Delivery::Bullet) &&
+               !has(Flag::UnitPick) && tracking <= 0 && speed > 0 && radius > 0;
+    }
+    bool charged() const { return prediction == Prediction::Charged; }
     bool sidesteppable() const {
         return prediction == Prediction::Direct &&
                (delivery == Delivery::Projectile || delivery == Delivery::Bullet) &&
@@ -103,7 +117,9 @@ struct Threat {
         return attached() || prediction == Prediction::Combustion || prediction == Prediction::Venom ||
                prediction == Prediction::Escape || prediction == Prediction::Daggers;
     }
-    bool dashable() const { return sidesteppable() || placed() || (timed() && prediction != Prediction::Venom); }
+    bool dashable() const {
+        return sidesteppable() || blast() || charged() || placed() || (timed() && prediction != Prediction::Venom);
+    }
     bool predictable() const { return prediction != Prediction::Unsupported; }
     bool does(uint16_t e) const { return (effects & e) != 0; }
     // Whether its hit lands on a hero that is invulnerable when it arrives.

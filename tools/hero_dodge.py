@@ -18,7 +18,8 @@ import ability_study as study
 import schema
 import threats
 
-MODELS = {"direct": "Direct", "blast": "ArmedBlast", "stake": "Stake", "pulse": "Pulse", "lift": "SelectedLift"}
+MODELS = {"direct": "Direct", "blast": "ArmedBlast", "stake": "Stake", "pulse": "Pulse", "lift": "SelectedLift",
+          "burst": "Blast", "charged": "Charged"}
 UNMODELED = {"ignore", "exclude", "punch", "release", "conditional", "zone", "multi", "path", "channel",
              "escape", "timer", "lock"}
 DEADLINES = {
@@ -114,7 +115,7 @@ def responses(phase, row):
     if expected != phase or threats.prediction(row) != model:
         raise ValueError(f"Decision disagrees with the predictor for {row['id']}")
     actions = []
-    if phase in ("direct", "blast", "stake") or (row["id"] in DEADLINES and model != "Venom"):
+    if phase in ("direct", "blast", "stake", "burst", "charged") or (row["id"] in DEADLINES and model != "Venom"):
         actions.append("dash")
     if model != "Unsupported" and not (row["through"] or row["ignores"]):
         actions.append("guard")
@@ -177,6 +178,7 @@ def field_text(p):
 
 def review(kit, data, lookups):
     decisions = rules()
+    guns = threats.guns_of((study.DATA / "heroes.vdata").read_text(encoding="utf-8-sig"))
     rows = []
     for h in kit:
         for a in h["abilities"]:
@@ -185,6 +187,8 @@ def review(kit, data, lookups):
             profile = shapes.profile(h, a, b)
             phase, decision = decisions[ident]
             t = threats.row(a, b)
+            if ident in threats.CHARGED:
+                threats.charged_shot(t, b, data.get(guns.get(h["code"], "")))
             props = profile["props"]
             focus = list(dict.fromkeys(profile["focus"] + [k for k in threats.AFTER if k in props]))
             facts = {k: props[k] for k in focus if k != "AbilityCooldown"}

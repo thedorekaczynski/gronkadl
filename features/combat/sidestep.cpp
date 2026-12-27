@@ -65,18 +65,32 @@ float room(const threats::Danger& d, const Me& me, const Dash& dash, V3 dir) {
                 offset.z = me.body.low + me.body.radius;
                 return offset;
             }
-            return d.from + d.velocity * (t - d.launch) - feet_at(me, move, dir, t);
+            return d.line_at(t) - feet_at(me, move, dir, t);
         };
+        // The dash's starts and ends change the relative velocity; a falling
+        // line also bends, so it is cut into chords that stray under 2 u.
+        float at[48];
+        int n = 0;
+        auto mark = [&](float t) { if (t > start && t < end && n < 47) at[n++] = t; };
+        const float second = 2 * move.start + move.duration;
+        mark(move.start);
+        mark(move.start + move.duration);
+        if (move.twice) {
+            mark(second);
+            mark(second + move.duration);
+        }
+        if (d.line && d.gravity > 0 && std::isfinite(d.gravity)) {
+            const float h = std::max(.02f, std::sqrt(16.f / d.gravity));
+            for (float t = start + h; t < end && n < 47; t += h) mark(t);
+        }
+        std::sort(at, at + n);
+        at[n++] = end;
         float least = 1e9f;
         V3 a = relative(start);
-        const float second = 2 * move.start + move.duration;
-        for (float t : {move.start, move.start + move.duration, move.twice ? second : end,
-                        move.twice ? second + move.duration : end, end}) {
-            if (t < start || t > end) continue;
-            const V3 b = relative(t);
+        for (int i = 0; i < n; ++i) {
+            const V3 b = relative(at[i]);
             least = std::min(least, Sweep(a, b, me.body, d.area ? d.radius : d.size).gap());
             a = b;
-            if (t == end) break;
         }
         return least;
     };
@@ -147,6 +161,10 @@ bool commit(const threats::Danger* const* d, int n, const Me& me, const Dash& da
         dash.start >= 0 && spare >= 0) || !std::isfinite(dash.distance + dash.duration + dash.start + spare)) return false;
     out = best(d, n, me, dash, spare, allowed);
     if (!out.clears || out.standing > 0) return false;
+    // A charged shot held on you can go out at any moment: its lines are
+    // counted from now on every command, so waiting never runs out.
+    for (int k = 0; k < n; ++k)
+        if (d[k]->threat && d[k]->threat->charged()) return true;
     Dash later = dash;
     // For a fast projectile a small error in command arrival can consume
     // the entire margin. Leave two more ticks for the movement to start.

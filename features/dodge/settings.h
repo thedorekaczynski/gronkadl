@@ -14,8 +14,8 @@ inline cfg::Bool dash{"dodge.dash", "Dash out of the way", false,
 inline cfg::Int dash_keep{"dodge.dash.keep", "Keep stamina", 0, {.lo = 0, .hi = 3, .fmt = "%d"},
                           "Dashes only while this much stamina would be left after it, for your own movement."};
 inline cfg::Text dash_on{"dodge.dash.on", "Also dashed from", "",
-                         "Enemy abilities and items dashed from though they don't disable and aren't ultimates: "
-                         "their icons, clicked on the card."};
+                         "Every enemy ability and item the dash can predict is dashed from unless clicked off "
+                         "on the card."};
 inline cfg::Text dash_off{"dodge.dash.off", "Never dashed from", "",
                           "Enemy abilities and items never dashed from: their icons, clicked on the card."};
 

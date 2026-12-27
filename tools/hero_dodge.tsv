@@ -18,7 +18,7 @@ citadel_ability_bebop_laser_beam	channel	Leave the beam and its wider endpoint. 
 ability_punkgoat_ult	multi	Separate melee range from the later ground shockwave.
 ability_punkgoat_goatflip	path	Sweep the charge to first contact before the lift.
 ability_punkgoat_blasted	conditional	A melee hit applies stacks. The weapon buff alone has no impact.
-ability_punkgoat_tether	lock	Confirm a chain to you before evaluating break distance and movement restrictions.
+ability_punkgoat_tether	direct	Dash clear of the chain's projectile in flight. A chain already on you needs its break distance and movement restrictions.
 ability_nano_clustergrenade	multi	Locate every scattered bomb and check the combined blast areas.
 ability_nano_dash	path	Resolve dash endpoint before the circular melee hit.
 ability_nano_catform	ignore	Ava changes Calico into a faster cat. No hostile area or immunity window.
@@ -26,7 +26,7 @@ ability_nano_shadow_pulse	multi	Check both entry and return damage at the caster
 ability_unicorn_radiantblast	release	Need facing and speed at the sweep. Avoid treating the mark as immediate damage.
 ability_unicorn_prismaticguard	conditional	Wait for barrier destruction and locate its owner. Shield creation is harmless.
 ability_unicorn_luminousstrike	zone	Pair each pending explosion time with its ground point. Reject missing or unmatched entries.
-ability_unicorn_dazzlingorb	multi	Track first impact and acquire a fresh target for each bounce.
+ability_unicorn_dazzlingorb	direct	Dash clear of its first flight. Each bounce picks a fresh target that isn't followed.
 ability_deadpack_chargeblast	multi	Track each lodged missile and proximity trigger. Timeout alone is insufficient.
 ability_deadpack_rocketeer	zone	Require an actual dive and forecast landing. Flight can end early.
 ability_deadpack_flamethrower	channel	Leave the spray and check the charged blast separately.
@@ -43,7 +43,7 @@ ability_necro_hauntingskull	multi	A jar landing spawns seekers. Track the summon
 ability_necro_zombiewall	zone	Find the entire rift and its lifetime. Recheck any summoned ghoul separately.
 ability_necro_fear	ignore	Weapon theft follows ordinary hits without a separate cast deadline.
 ability_necro_gravestone	multi	Locate each approaching ghoul. The gravestone position cannot locate their explosions.
-ability_charged_shot	release	Require the fired round. A held charge can outlast any preemptive guard.
+ability_charged_shot	direct	Judge the fired round from its fire event. A held charge can outlast any preemptive guard.
 ability_power_jump	ignore	Launch and weapon buff. Incoming arrows are distinct shots.
 ability_immobilize_trap	zone	Track an armed trap and actual entry. Throw time alone cannot predict activation.
 ability_guided_arrow	path	Update steering and impact radius until the owl collides. Initial heading can change.
@@ -63,7 +63,7 @@ citadel_ability_tengu_urn	zone	Locate the landed patch. Track exposure time for 
 citadel_ability_tangotether	ignore	Allied link and shared healing.
 citadel_ability_tengu_stone_form	zone	Predict ground contact from current height. Transformation starts before the stun.
 citadel_ability_tengu_airlift	zone	Use the dropped ally's landing point and time. Pickup range cannot locate the explosion.
-ability_ice_grenade	zone	Confirm an enemy grenade and trace ground contact before applying the slow radius.
+ability_ice_grenade	burst	Fly the grenade to its removal (a hit, the world, or its range) and leave the slow radius there.
 ability_icepath	ignore	The path aids movement. Its creation gives no confirmed incoming strike.
 ability_icebeam	channel	Check the beam segment repeatedly. Slow depends on exposure.
 ability_ice_dome	conditional	A growing dome changes available exits. Its placement is no proof of damage.
@@ -83,7 +83,7 @@ ability_vampirebat_steallife	lock	Resolve which victims the cone selects and the
 ability_vampirebat_batblink	ignore	Protected travel and optional recast move Mina.
 ability_vampirebat_lovebites	conditional	A bite requires buildup on that particular hero.
 ability_vampirebat_batswarm	lock	Require individual bat targets. One lock cannot describe the whole swarm.
-mirage_fire_beetles	multi	Track each scarab separately through infestation. Avoid assuming a single centerline.
+mirage_fire_beetles	direct	Each scarab is its own projectile and its own line. Avoid assuming a single centerline.
 mirage_tornado	path	Sweep the moving whirlwind through lift range. Emergence grants evasion to Mirage.
 mirage_sand_phantom	conditional	Consumption can precede mark expiry. Do not schedule on expiry alone.
 mirage_teleport	ignore	Arrival and barrier are movement effects. A later attack needs its own signal.
@@ -99,9 +99,9 @@ ability_bookworm_dragonfire	path	Find the spawned dragon's path and account for 
 ability_bookworm_knightbarrier	ignore	Ally barrier and weapon bonus.
 ability_bookworm_aoemagic	zone	Locate the chosen ground point. Leave before immobilization while accounting for the initial slow.
 ability_bookworm_knightcharge	path	Need the wave front, travel direction and width. Damage changes with distance.
-citadel_ability_chrono_pulse_grenade	multi	Time each expanding pulse from landing. A single fixed radius misses later pulses.
+citadel_ability_chrono_pulse_grenade	burst	Leave the first pulse where the grenade is removed. Later, wider pulses are not modelled.
 citadel_ability_chrono_time_wall	zone	Test actual crossing of the wall plane. It can also invalidate other shot forecasts.
-citadel_ability_chrono_kinetic_carbine	release	Require the empowered bullet and trace its contact. Charging alone gives no shot deadline.
+citadel_ability_chrono_kinetic_carbine	charged	The charge particle marks a held shot. Leave the aim line while it lasts; the shot itself is too fast to react to.
 citadel_ability_chrono_swap	direct	Predict first contact on the fired path. Swap resolution happens later.
 synth_barrage	multi	Test each projectile's impact area individually throughout the barrage.
 synth_plasma_flux	path	Follow the moving cloak. A recast teleports Pocket rather than starting another flight.
@@ -111,7 +111,7 @@ ability_ratking_scrap_grenade	multi	Recompute after every bounce or melee deflec
 ability_ratking_ratnibble	multi	Follow individual rat leaps to their victims before repeated bites.
 ability_ratking_ratarmor	conditional	A barrier can reflect a fired round. Require an actual reflection.
 ability_ratking_standard_bearer	multi	Locate the banner slam first. The later rats move independently of the ally aura.
-ability_familiar_ability02	path	Need actual pillow contact and the knockback footprint before deciding clearance.
+ability_familiar_ability02	burst	Fly the pillow to its first touch and leave both the direct hit and the blast where it lands.
 ability_familiar_attach	ignore	Ally attachment and recovery.
 ability_familiar_helpinghands	ignore	Helpers assigned to allies or chores have no independent timed strike here.
 ability_familiar_ability01	channel	Track gaze through walls until release. Movement restrictions can precede sleep.
@@ -137,7 +137,7 @@ ability_magician_copyult	conditional	Copying does not launch the copied attack. 
 ability_chessmaster_throwbishop	multi	Track piece movement followed by delayed diagonal tiles. A stationary bishop alone is safe.
 ability_chessmaster_knightbuff	ignore	Promotion grants protection and moves a friendly piece. No independent enemy strike established.
 ability_chessmaster_forkpiece	multi	Recompute both rook paths after wall reflections.
-ability_chessmaster_queen	multi	Check queen landing and delayed lines separately. Reacquire after another move.
+ability_chessmaster_queen	direct	Dash clear of the falling queen in flight. Its landing and delayed lines are not modelled.
 ability_doorman_bomb	multi	Separate the initial bell impact from the later burst and knockback.
 ability_doorman_doorway	conditional	Portal traversal redirects units and projectiles. Invalidate the old path at entry.
 ability_doorman_luggage_cart	direct	Check the moving cart's swept path. Friendly-target mode and wall impacts need separate validation.
@@ -165,7 +165,7 @@ viscous_goo_bowling_ball	path	Update ball steering and contact radius each tick.
 ability_viper_debuffdagger	direct	Check the individual fired dagger. Previous stacks do not imply another hit.
 ability_viper_venom	timer	Require venom on the victim and verify whether protection at expiry affects damage already applied as a debuff.
 ability_viper_snakedash	ignore	Changes Vyper's own slide and turning.
-ability_viper_petrifybola	multi	Direct contact can petrify. A near miss can still overlap the slowing blast.
+ability_viper_petrifybola	burst	Leave the direct hit and the blast where it hits a unit or the world. Run out in the open it does nothing.
 ability_warden_crowd_control	zone	Require a confirmed flask impact center and debuff radius.
 ability_warden_high_alert	ignore	Speed and barrier affect the owner or allies.
 ability_warden_lock_down	escape	Measure displacement from the original mark. Check remaining distance, available movement and time before committing stamina.

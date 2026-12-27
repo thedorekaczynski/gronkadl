@@ -15,8 +15,12 @@ class HeroReviewTests(unittest.TestCase):
         self.assertTrue(dodge.SPELLS <= rows.keys())
         self.assertTrue(dodge.WINDOWS.keys() <= rows.keys())
         for ident, (phase, _) in rows.items():
+            if phase == "burst":
+                self.assertIn(ident, dodge.threats.BLAST)
+            if phase == "charged":
+                self.assertIn(ident, dodge.threats.CHARGED)
             if phase == "direct":
-                self.assertIn(ident, dodge.threats.DIRECT)
+                self.assertNotIn(ident, dodge.threats.GUN_BUFFS)
             if phase in ("escape", "timer"):
                 self.assertIn(ident, dodge.WINDOWS)
 

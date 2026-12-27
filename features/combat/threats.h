@@ -42,8 +42,12 @@
 // move, Unit::motion) has stayed on you, and clearly off every teammate,
 // for a few samples (heading_on), you are taken as the victim
 // (Danger::inferred).
-// The victim is a vertical capsule (incoming::Body). Gravity on a bullet
-// isn't counted (Sleep Dagger's 0.2 drops it under 2 u over its reach).
+// The victim is a vertical capsule (incoming::Body). A projectile or bullet
+// falls at sv_gravity times its own scale (Threat::gravity, or the fire
+// message's).
+// Blasts (Threat::blast: Pillow Toss) go off on the first thing they touch:
+// a line for the direct hit and an area where they would land otherwise
+// (from_blast).
 #include "core/base.h"
 #include "features/combat/incoming.h"
 #include "features/combat/intercept.h"
@@ -88,10 +92,16 @@ struct Danger {
     float radius = 0;
     V3 from{};
     V3 velocity{};               // units a second
+    float gravity = 0;           // units a second squared it falls by (sv_gravity x its scale); 0 straight
     float launch = 0;
     float size = 0;
     float life = 0;
     bool spatial() const { return line || area; }
+    // Where a line is `t` seconds from now.
+    V3 line_at(float t) const {
+        const float tau = t - launch;
+        return from + velocity * tau - V3{0, 0, .5f * gravity * tau * tau};
+    }
 };
 
 constexpr float kPickAngle = 12;                 // degrees off the aim a picked hero may be
@@ -130,18 +140,59 @@ struct Flying {
     uint32_t target = 0;                         // confirmed target, if known
     float tracking = 0;                          // seconds it still steers at its target
     float age = 0;                               // seconds the sample is older than the command's run
+    float gravity = 0;                           // units/s^2 downward (sv_gravity x its scale); 0 straight
 };
 bool from_projectile(const game::threats::Threat* t, const Flying& p, const Victim& v, Danger& out);
 
 // One ability bullet the server said was fired (GE_FireBullets, as an
 // ability bullet), `age` seconds ago, against one victim: where it is now
 // along its own direction, at its speed (the message's, else the threat's),
-// until its range (the message's max range, else the threat's). Pure.
-bool from_shot(const game::threats::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out);
+// until its range (the message's max range, else the threat's), falling at
+// `sv_gravity` times its scale (the message's, else the threat's). Pure.
+bool from_shot(const game::threats::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out,
+               float sv_gravity = 0);
+// The same shot as a flight, aged `age` seconds. False when it is spent.
+bool shot_flight(const game::threats::Threat* t, const game::fired::Shot& s, float age, float sv_gravity, Flying& out);
+
+// Something a blast goes off on before it reaches you (a teammate, a
+// trooper of yours): its feet now, its velocity and its body.
+struct Mark {
+    V3 feet{}, velocity{};
+    incoming::Body body;
+};
+// The fraction of `from`..`to` clear of the world; false when unknown.
+using Trace = bool (*)(V3 from, V3 to, float& fraction);
+// A blast (Threat::blast: a projectile or bullet that goes off on the first
+// thing it touches) against one victim. It is flown, falling, from where it
+// is until it touches one of `marks` or the world, or its life ends (then
+// it goes off on nothing). Up to two dangers into `out`, sharing a source:
+//   - a line, when it touches the victim on the way: the direct hit, and its
+//     path past the victim up to where it would go off otherwise;
+//   - an area of `radius` around where it goes off on a mark or the world,
+//     when that reaches the victim or a line was written.
+// Unknown geometry ends the flight unjudged: no area. Returns how many.
+int from_blast(const game::threats::Threat& t, const Flying& p, float radius, const Mark* marks, int n_marks,
+               Trace trace, const Victim& v, Danger out[2]);
 
 // A reviewed straight flight may have both a projectile and a weapon
 // record. A matching ability bullet is authoritative for that shot.
 bool accepts_shot(const game::threats::Threat& t, const game::fired::Shot& s);
+
+// A charged shot held ready (Threat::charged: Kinetic Carbine): it goes
+// out the moment the caster fires and crosses its range in a few
+// milliseconds, so there is no flight to see. While the caster's aim from
+// their eye passes through the victim's body, each moment in kChargeFire is
+// a line fired along that aim, for the dash to leave them all. Pure.
+struct Charge {
+    uint32_t handle = 0;                         // the caster's pawn
+    V3 eye{}, aim{};                             // aim: unit
+    float speed = 0, size = 0, range = 0;        // the shot's; range 0: as far as we look
+};
+// The first is when a dash pressed now has carried you out of the line;
+// a shot before then can't be left.
+constexpr float kChargeFire[] = {.15f, .25f, .4f, .55f, .7f, .9f, 1.1f};
+constexpr int kChargeLines = sizeof kChargeFire / sizeof kChargeFire[0];
+int from_charge(const game::threats::Threat& t, const Charge& c, const Victim& v, Danger out[kChargeLines]);
 
 // Whether a homing projectile's heading is on you: of its last `n` samples,
 // degrees off the line to you (`off_you`) and to the nearest teammate

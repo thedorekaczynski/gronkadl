@@ -13,7 +13,10 @@
 #include "game/server.h"
 #include <cstring>
 #include "game/casting.h"
+#include "game/convars.h"
 #include "game/net.h"
+#include "game/particles.h"
+#include "core/mem.h"
 #include <algorithm>
 #include <cmath>
 #include <iterator>
@@ -64,6 +67,35 @@ float radius_of(uint32_t owner, const T::Threat& t) {
 }
 
 namespace {
+// Whether hero entity `index` holds a charge of `t` now. The charging
+// modifier makes its "fully charged" particle at the cast, for every
+// player, and destroys it when it ends: at the shot (the caster's next gun
+// bullet) or the charge's end (MaxChargeDuration plus SpeedBoostDuration,
+// 6 s at base, longer with spirit duration and the upgrade). A particle
+// past 12 s is taken as ended: its destroy was missed.
+bool charge_ready(const T::Threat& t, int index, double now) {
+    if (index < 0) return false;
+    game::particles::Particle p[16];
+    const int n = game::particles::for_ability(t.token, p, 16, now, 12);
+    for (int i = 0; i < n; ++i)
+        if (!p[i].destroyed && !p[i].released && p[i].ended == 0 && p[i].entity == index &&
+            p[i].has_field(t.id, "m_ChargingModifier.m_FullyChargedParticle"))
+            return true;
+    return false;
+}
+
+// An enemy hero's eye and where it looks (its pawn's eye angles).
+bool aim_of(const game::Hero& h, V3& eye, V3& aim) {
+    if (!game::fields::pawn::eye_angles.usable()) return false;
+    const uintptr_t pawn = game::ents::from_handle(h.handle);
+    V3 ang{};
+    if (!pawn || !mem::read(pawn + game::fields::pawn::eye_angles, &ang, sizeof ang) ||
+        !std::isfinite(ang.x) || !std::isfinite(ang.y)) return false;
+    eye = h.has_head ? h.head : h.origin + V3{0, 0, 64};
+    aim = game::forward({ang.x, ang.y});
+    return true;
+}
+
 bool stake_landing(const T::Threat& t, const game::fired::Shot& s, float age, float tick, landing::Contact& out) {
     game::weapon::Bullet b;
     if (!game::weapon::bullet_from_data(game::properties::vdata_by_id(t.token), "primary", b)) return false;
@@ -120,13 +152,17 @@ void fill(Danger& d, const T::Threat& t, uint32_t attacker, const Victim& v) {
 // A projectile flying from `p` at `speed`, starting `start` seconds from now:
 // homing (steering at the victim's chest) or straight along `dir`. The
 // first time it touches the victim, seconds from now; -1 when it doesn't
-// within `life` seconds of flight.
-float fly(V3 p, V3 dir, float speed, float radius, float tracking, float start, float life, const Victim& v) {
+// within `life` seconds of flight. A straight one falls at `gravity`.
+float fly(V3 p, V3 dir, float speed, float radius, float tracking, float start, float life, const Victim& v,
+          float gravity = 0) {
     if (!(speed > 0) || !std::isfinite(speed) || !(radius >= 0) || !std::isfinite(radius)) return -1;
+    if (!(gravity > 0) || !std::isfinite(gravity) || tracking > 0) gravity = 0;
     life = std::min(life, kAhead - std::max(0.f, start));
+    V3 vel = dir * speed;
     if (start < 0) {
         if (-start > life) return -1;
-        p = p + dir * (-start * speed);
+        p = p + vel * -start - V3{0, 0, .5f * gravity * start * start};
+        vel.z += gravity * start;
         life += start;
         tracking += start;
         start = 0;
@@ -138,10 +174,11 @@ float fly(V3 p, V3 dir, float speed, float radius, float tracking, float start, 
         if (tau < tracking) {
             const V3 to = chest(feet, v.body) - p;
             const float len = length(to);
-            if (len > 1e-3f) dir = to * (1 / len);
+            if (len > 1e-3f) vel = to * (speed / len);
         }
         const float dt = std::min(kStep, life - tau);
-        const V3 end = p + dir * (speed * dt);
+        const V3 end = p + vel * dt - V3{0, 0, .5f * gravity * dt * dt};
+        vel.z -= gravity * dt;
         const V3 next = feet_at(v, t + dt);
         const float hit = Sweep(p - feet, end - next, v.body, radius).first();
         if (hit >= 0) return t + hit * dt;
@@ -291,7 +328,8 @@ bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Dange
     if (homing && !p.target && angle_off(p.at, dir, chest(feet_at(v, 0), v.body)) > 35) return false;
     const float radius = p.radius > 0 ? p.radius : (t && t->size > 0 ? t->size : 8);
     const float age = std::isfinite(p.age) && p.age > 0 ? p.age : 0;
-    float land = fly(p.at, dir, speed, radius, tracking, -age, std::min(p.life, kAhead), v);
+    const float gravity = !homing && p.gravity > 0 && std::isfinite(p.gravity) ? p.gravity : 0;
+    float land = fly(p.at, dir, speed, radius, tracking, -age, std::min(p.life, kAhead), v, gravity);
     if (land < 0) return false;
     if (t) land += t->after;
     if (land > kAhead) return false;
@@ -307,11 +345,152 @@ bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Dange
         out.line = true;
         out.from = p.at;
         out.velocity = p.velocity;
+        out.gravity = gravity;
         out.launch = -age;
         out.size = radius;
         out.life = std::min(p.life, kAhead);
     }
     return true;
+}
+
+int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* marks, int n_marks,
+               Trace trace, const Victim& v, Danger out[2]) {
+    if (!out) return 0;
+    out[0] = out[1] = {};
+    const float speed = length(p.velocity);
+    const float age = std::isfinite(p.age) && p.age > 0 ? p.age : 0;
+    const float g = p.gravity > 0 && std::isfinite(p.gravity) ? p.gravity : 0;
+    if (!t.blast() || !trace || v.path.n < 1 || !(p.life > 0) || !std::isfinite(p.life + speed + length(p.at)) ||
+        !(speed >= 1) || !(radius > 0) || !std::isfinite(radius) || n_marks < 0 || (n_marks && !marks)) return 0;
+    const float size = p.radius > 0 ? p.radius : (t.size > 0 ? t.size : 8);
+    // Seconds of flight from the sample: its life, at most as far as we look.
+    const float life = std::min(p.life, kAhead + age);
+    auto at = [&](float tau) { return p.at + p.velocity * tau - V3{0, 0, .5f * g * tau * tau}; };
+    // A body `tau` seconds after the sample, moving straight from now.
+    auto touch = [&](V3 a, V3 b, V3 fa, V3 fb, const incoming::Body& body) {
+        return Sweep(a - fa, b - fb, body, size).first();
+    };
+    // Chords short enough that the arc strays under 4 u from them, each
+    // traced once; the bodies are checked a step at a time along it.
+    const float chord = g > 0 ? std::min(.25f, std::sqrt(32.f / g)) : .25f;
+    float hit_me = -1, end = -1;
+    V3 where{};
+    bool known = true;
+    int traces = 0;
+    for (float a = 0; a < life && end < 0; a += chord) {
+        const float b = std::min(life, a + chord);
+        // Once the world is unknown the rest is still flown for the direct hit.
+        float frac = 1;
+        if (known && (++traces > 12 || !trace(at(a), at(b), frac) || !(frac >= 0 && frac <= 1))) known = false;
+        if (!known) frac = 1;
+        const float wall = frac < 1 ? a + (b - a) * frac : -1;
+        const float stop = wall >= 0 ? wall : b;
+        // Only the marks this chord can reach are stepped through.
+        constexpr int kMarks = 64;
+        bool near[kMarks]{};
+        const float mid = (a + b) * .5f;
+        const float half = length(at(b) - at(a)) * .5f + 4;
+        for (int k = 0; k < n_marks && k < kMarks; ++k) {
+            const Mark& m = marks[k];
+            const V3 c = m.feet + m.velocity * (mid - age) + V3{0, 0, (m.body.low + m.body.high) * .5f};
+            const float reach = half + length(m.velocity) * (b - a) * .5f + (m.body.high - m.body.low) * .5f +
+                                m.body.radius + size;
+            near[k] = length(c - at(mid)) <= reach;
+        }
+        for (float s = a; s < stop && end < 0; s += kStep) {
+            const float e = std::min(stop, s + kStep);
+            const V3 pa = at(s), pb = at(e);
+            // Before the command's run it is history: only what's ahead counts.
+            if (hit_me < 0 && e > age) {
+                const float x = touch(pa, pb, feet_at(v, s - age), feet_at(v, e - age), v.body);
+                if (x >= 0 && s + x * (e - s) >= age) hit_me = s + x * (e - s);
+            }
+            for (int k = 0; k < n_marks && k < kMarks && end < 0; ++k) {
+                if (!near[k]) continue;
+                const Mark& m = marks[k];
+                const float x = touch(pa, pb, m.feet + m.velocity * (s - age), m.feet + m.velocity * (e - age), m.body);
+                if (x >= 0) {
+                    end = s + x * (e - s);
+                    where = at(end);
+                }
+            }
+        }
+        if (end < 0 && wall >= 0) {
+            end = wall;
+            where = at(wall);
+        }
+    }
+    // A removal blast also goes off where its flight runs out in the open.
+    if (end < 0 && known && t.has(T::Flag::EndBlast) && p.life <= kAhead + age) {
+        end = p.life;
+        where = at(end);
+    }
+    // Its direct hit comes first only when it reaches you before what ends it.
+    if (hit_me >= 0 && end >= 0 && hit_me > end) hit_me = -1;
+    int n = 0;
+    const float flown = end >= 0 ? end : (known ? life : -1);
+    if (hit_me >= 0 && hit_me - age <= kAhead) {
+        Danger& d = out[n++];
+        fill(d, t, 0, v);
+        d.stage = Stage::Flying;
+        d.earliest = d.latest = hit_me - age;
+        d.sure = true;
+        d.distance = length(chest(feet_at(v, 0), v.body) - at(age));
+        d.line = true;
+        d.from = p.at;
+        d.velocity = p.velocity;
+        d.gravity = g;
+        d.launch = -age;
+        d.size = size;
+        // Past you as far as it is known to fly, so a dash along it is judged.
+        d.life = std::min(flown >= 0 ? flown : hit_me, kAhead + age);
+    }
+    const float when = end - age;
+    // The server centres it where the contact tick's step ends: up to a
+    // step of flight past the contact.
+    const float reach = radius + speed * kStep;
+    if (known && end >= 0 && when > 0 && when <= kAhead && (n || touches(where, reach, feet_at(v, when), v.body))) {
+        Danger& d = out[n++];
+        fill(d, t, 0, v);
+        d.stage = Stage::Impact;
+        // A tick either side: the server steps it on its own ticks.
+        d.earliest = std::max(0.f, when - kStep);
+        d.latest = std::min(kAhead, when + kStep);
+        d.sure = true;
+        d.distance = length(v.path.p[0] - where);
+        d.area = true;
+        d.center = where;
+        d.radius = reach;
+    }
+    return n;
+}
+
+int from_charge(const T::Threat& t, const Charge& c, const Victim& v, Danger out[kChargeLines]) {
+    if (!out || !t.charged() || v.path.n < 1 || !(c.speed > 0 && c.size >= 0) ||
+        !std::isfinite(c.speed + c.size + c.range + length(c.eye)) || !(std::fabs(length(c.aim) - 1) < .01f)) return 0;
+    const float life = c.range > 0 ? std::min(kAhead, c.range / c.speed) : kAhead;
+    // Fired now, does it touch you where you stand?
+    const float now = fly(c.eye, c.aim, c.speed, c.size, 0, 0, life, v);
+    if (now < 0) return 0;
+    int n = 0;
+    for (float at : kChargeFire) {
+        Danger& d = out[n++];
+        d = {};
+        fill(d, t, c.handle, v);
+        d.stage = Stage::Casting;
+        d.selected = false;
+        d.sure = false;
+        d.earliest = d.latest = at + now;
+        d.distance = length(chest(feet_at(v, 0), v.body) - c.eye);
+        d.line = true;
+        d.from = c.eye;
+        d.velocity = c.aim * c.speed;
+        d.launch = at;
+        d.size = c.size;
+        d.life = std::min(life, kAhead - at);
+        d.source = c.handle;
+    }
+    return n;
 }
 
 bool heading_on(const float* off_you, const float* off_mate, int n) {
@@ -339,21 +518,30 @@ bool accepts_shot(const T::Threat& t, const game::fired::Shot& s) {
     return t.sidesteppable() && s.subclass && s.subclass == t.token;
 }
 
-bool from_shot(const T::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out) {
-    out = {};
+bool shot_flight(const T::Threat* t, const game::fired::Shot& s, float age, float sv_gravity, Flying& f) {
+    f = {};
     if (!s.as_bullet || s.removed || !(age >= 0) || !std::isfinite(age)) return false;
     const float speed = s.speed > 0 ? s.speed : (t ? t->speed : 0);
-    if (speed <= 0) return false;
+    if (!(speed > 0) || !std::isfinite(speed)) return false;
     const float range = s.range > 0 ? s.range : (t ? t->range : 0);
     const float life = (range > 0 ? range / speed : kAhead) - age;
     if (life <= 0) return false;
+    const float scale = s.gravity > 0 ? s.gravity : (t ? t->gravity : 0);
+    const float g = sv_gravity > 0 && scale > 0 && std::isfinite(sv_gravity * scale) ? sv_gravity * scale : 0;
     const V3 dir = game::forward({s.angles.x, s.angles.y});
-    Flying f;
-    f.at = s.origin + dir * (speed * age);
-    f.velocity = dir * speed;
+    f.at = s.origin + dir * (speed * age) - V3{0, 0, .5f * g * age * age};
+    f.velocity = dir * speed - V3{0, 0, g * age};
+    f.gravity = g;
     f.radius = s.radius > 0 ? s.radius : (t ? t->size : 0);
     f.life = life;
-    return from_projectile(t, f, v, out);
+    return true;
+}
+
+bool from_shot(const T::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out,
+               float sv_gravity) {
+    out = {};
+    Flying f;
+    return shot_flight(t, s, age, sv_gravity, f) && from_projectile(t, f, v, out);
 }
 
 int scan(const game::World& w, Danger* out, int max, int* casts, int command_tick) {
@@ -391,6 +579,39 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
 
     timed::scan(w, me, command_tick, add);
 
+    // What a blast goes off on before you: your teammates and troopers.
+    Mark marks[48];
+    int n_marks = 0;
+    auto body_of = [](V3 mins, V3 maxs) {
+        incoming::Body b;
+        b.radius = b.half_y = std::max(8.f, std::max(maxs.x - mins.x, maxs.y - mins.y) * .5f);
+        b.low = mins.z;
+        b.high = std::max(mins.z + 2 * b.radius, maxs.z);
+        return b;
+    };
+    for (int k = 0; k < w.heroes && n_marks < 48; ++k) {
+        const game::Hero& m = w.hero[k];
+        if (m.enemy || !m.alive || m.dormant || m.handle == me.handle) continue;
+        marks[n_marks++] = {m.origin, m.velocity, body_of(m.mins, m.maxs)};
+    }
+    for (int k = 0; k < w.units && n_marks < 48; ++k) {
+        const game::Unit& u = w.unit[k];
+        if (u.kind != game::UnitKind::Trooper || u.enemy || !u.alive || u.dormant) continue;
+        marks[n_marks++] = {u.origin, u.velocity, body_of(u.mins, u.maxs)};
+    }
+    const float sv_gravity = game::convars::get_or("sv_gravity", 0);
+    const Trace world = [](V3 a, V3 b, float& frac) { return game::los::fraction(a, b, frac, game::los::kBudget / 2); };
+    auto blast = [&](const T::Threat& t, const Flying& f, uint32_t owner, uint32_t source) {
+        const float r = radius_of(owner, t);
+        Danger pair[2];
+        const int k = from_blast(t, f, r > 0 ? r : t.radius, marks, n_marks, world, me, pair);
+        for (int i = 0; i < k; ++i) {
+            pair[i].attacker = owner;
+            pair[i].source = source;
+            add(pair[i]);
+        }
+    };
+
     // Ability bullets the server said enemy heroes fired: the shooter by its
     // entity index, the ability by its entity's index among the shooter's
     // slots.
@@ -422,11 +643,16 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         if (!t || !accepts_shot(*t, s)) continue;
         Danger d;
         const float elapsed = float(t_now - s.time) + seen_age;
+        if (t->blast()) {
+            Flying f;
+            if (shot_flight(t, s, elapsed, sv_gravity, f)) blast(*t, f, h->handle, s.shot_id);
+            continue;
+        }
         if (t->prediction == T::Prediction::Stake) {
             landing::Contact hit;
             if (!clock.known || !stake_landing(*t, s, elapsed, clock.interval, hit) ||
                 !landing::predict(*t, hit, radius_of(h->handle, *t), me, d)) continue;
-        } else if (!from_shot(t, s, elapsed, me, d)) continue;
+        } else if (!from_shot(t, s, elapsed, me, d, sv_gravity)) continue;
         d.attacker = h->handle;
         d.source = s.shot_id;
         add(d);
@@ -464,6 +690,26 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         }
     }
 
+    // Charged shots held ready: the charge's particle on an enemy hero,
+    // still alive, and that hero's aim now.
+    for (int k = 0; k < w.heroes; ++k) {
+        const game::Hero& h = w.hero[k];
+        if (!h.enemy || !h.alive || h.dormant) continue;
+        for (const auto& sl : h.slot) {
+            const T::Threat* t = sl.kit ? T::by_id(sl.kit->id) : nullptr;
+            if (!t || !t->charged() || !charge_ready(*t, game::particles::index_of(h.handle), t_now)) continue;
+            Charge c;
+            c.handle = h.handle;
+            if (!aim_of(h, c.eye, c.aim)) continue;
+            c.speed = t->speed;
+            c.size = t->size;
+            c.range = t->range;
+            Danger lines[kChargeLines];
+            const int m = from_charge(*t, c, me, lines);
+            for (int i = 0; i < m; ++i) add(lines[i]);
+        }
+    }
+
     // Projectiles in flight (the owl is one).
     for (int i = 0; i < w.units; ++i) {
         const game::Unit& u = w.unit[i];
@@ -478,6 +724,18 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
             d.attacker = u.owner;
             d.source = u.handle;
             add(d);
+            continue;
+        }
+        if (t->blast()) {
+            // Its sent velocity, falling from here; nothing until it has one.
+            if (t->delivery != T::Delivery::Projectile || length(u.velocity) < 1) continue;
+            Flying f;
+            f.at = u.origin;
+            f.age = seen_age;
+            f.velocity = u.velocity;
+            f.gravity = sv_gravity * t->gravity;
+            if (u.lifetime > 0 && u.born > 0) f.life = std::max(0.f, u.born + u.lifetime - w.clock);
+            blast(*t, f, u.owner, u.handle);
             continue;
         }
         if (t->delivery != T::Delivery::Projectile && t->delivery != T::Delivery::Homing) continue;
@@ -522,6 +780,7 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         const bool homes = t && (t->delivery == T::Delivery::Homing || t->tracking > 0);
         f.velocity = homes && length(u.motion) >= 1 ? u.motion : u.velocity;
         f.launch_speed = u.speed;
+        f.gravity = homes ? 0 : sv_gravity * t->gravity;
         if (u.lifetime > 0 && u.born > 0) f.life = std::max(0.f, u.born + u.lifetime - w.clock);
         if (t && t->tracking > 0 && u.born > 0) f.tracking = std::max(0.f, u.born + t->tracking - w.clock);
         Danger d;

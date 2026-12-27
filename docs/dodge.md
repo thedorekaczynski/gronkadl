@@ -28,6 +28,8 @@ so the relevant question is how much farther the marked hero must move.
 | Model | Required observation | Response |
 |---|---|---|
 | Direct | An identified shot or moving projectile on a collision course | Dash clear of the swept path or cover contact |
+| Blast | A projectile that goes off on the first thing it touches | Dash clear of the direct hit and of the blast where it would land instead |
+| Charged | Kinetic Carbine's charge particle on an enemy, with that enemy's aim through you | Dash out of the aim line |
 | Tracked item | Projectile with a selected or inferred victim | Cover contact |
 | Selected lift | Telekinesis in its delay with a confirmed target | Cover the lift |
 | Pulse | Scorn or Affliction in its delay | Cover the pulse near the caster |
@@ -71,6 +73,81 @@ toward the edge first. A dash can finish the escape once it has enough
 distance and time. A hero already on course to escape keeps moving.
 An unreachable mark stays available to a guard while the planner checks
 other incoming shots.
+
+## Straight and falling flights
+
+A projectile or ability bullet is a Direct flight when its data says it
+flies on its own: a speed, a trigger or bullet radius, no area radius, no
+homing, no unit target, no movement and no delayed effect, and none of the
+projectile behaviours that make it stick, touch only the world or go off
+on a timer (`NOT_TOUCH` in `tools/threats.py`). No hand-made list admits
+or refuses one. A projectile or bullet falls at `sv_gravity` times its
+own scale (`m_flGravityScale`, `m_flBulletGravityScale`, or the scale the
+fire message sends). The flight and the dash planner both bend the path:
+the planner cuts it into chords that stray under 2 units from the arc.
+
+## Blasts
+
+A blast is a projectile or ability bullet that goes off on the first
+thing it touches and damages everything within its radius, on that tick.
+Each one is checked in the server's code (`BLAST` in `tools/threats.py`):
+
+| Attack | What ends it | Radius |
+|---|---|---|
+| Pillow Toss | its projectile touching an enemy unit or the world (`PBF_DetonateOnHitTarget`, `PBF_DetonateOnHitWorld`, a 35 unit trigger) | 5 m |
+| Petrifying Bola | the bullet's hit on an enemy unit or the world; run out in the open it does nothing | 12 m |
+| Frost Grenade | the bullet's removal: a hit, or the end of its range or lifetime | 6.5 m |
+| Pulse Grenade | the bullet's removal; its first pulse is the blast | 5.5 m |
+
+The server centres a blast where the contact tick's step ends, up to a
+step of flight past the contact, so the area grows by that step. Its
+flight is stepped, falling, from the newest sample. Each chord of the arc
+is traced against the world once, and the bodies along it are swept a
+step at a time: your own, your teammates' and your troopers'. The result
+is up to two dangers with one source:
+
+- a line for the direct hit, when it touches you, flown past you as far
+  as it would go otherwise, so a dash along it is judged;
+- an area of the caster's live radius (`Radius`, with upgrades) around
+  where it would go off on a teammate, a trooper or the world, a tick
+  either side of the contact, when it reaches you or the direct hit does.
+
+The dash has to clear both: stepping out of the line next to the wall it
+lands on is no exit. A teammate or trooper in front takes the hit, and
+then only the area counts. An unknown trace (no visibility chain, or the
+trace budget spent) leaves the direct hit alone. A touch blast that ends
+its flight without touching anything goes off on nothing; a removal blast
+goes off where it ends. Frost Grenade also stops on its thrower's own
+heroes, which the scan doesn't count. Pulse Grenade's later, wider pulses,
+Entangling Thorns, Thermal Detonator, Mystical Piano and Leech Therapy
+leave a zone or a delayed effect, not a blast, and stay out.
+
+## Charged shots
+
+Paradox's [Kinetic Carbine](abilities/chrono.md) charges her next gun
+bullet. The cast adds the charging modifier for MaxChargeDuration plus
+SpeedBoostDuration (6 s at base), and the modifier makes its
+`m_FullyChargedParticle` at once, sent to every player. The shot is the
+next bullet her gun fires at any time while the modifier lasts, at any
+charge. Nothing fires on its own: at the end the charge is simply gone.
+The shot or the end removes the modifier, and that destroys the particle.
+The bullet is her gun's (its speed, 7000 unit range and gravity) with the
+ability's 16 unit radius (`BulletRadiusOverride`). It crosses 1000 units
+in about 48 ms, too fast for anything after the trigger.
+
+So the cue is the charge, not the shot. While the particle is alive on an
+enemy hero and the line from their eye along their aim (their pawn's eye
+angles) passes through your body within range, the scan writes the same
+line fired at a series of moments from 0.15 s to 1.1 s ahead. The first is
+when a dash pressed now has carried you out of a 16 unit shot. The dash
+then has to leave every one of them, which means getting out of the line
+and staying out of it. The planner doesn't wait on these lines, because
+they move with the clock. After a dash the attack belongs to the dash
+until its last moment has passed. If the caster is still aiming at you
+then, the next dash may go, within the stamina the dash keeps in reserve.
+Guards never answer a charged shot: there is no moment to time a cover to.
+The caster can turn after you. The dash only stops a shot fired along the
+aim it saw.
 
 ## Leaving an impact area
 
@@ -273,7 +350,9 @@ in this version.
 | Target or modifier can bypass invulnerability | Bullet Dance, Vexing Bolt, Eternal Night, Shining Wonder | Do not spend a guard on the assumption it stops every effect. |
 | A first modifier everything else depends on | Hotel Guest | Invulnerability, a spell block or unstoppable on the victim the tick it is cast stops all of it; nothing after the cast does. Nothing is pressed for the cast; Counterspell is timed to its checkout hit instead. |
 
-The grid controls preferences within those limits. A selected icon alone
+The grid controls preferences within those limits. The dash costs only
+stamina, so by default it answers every attack it can predict; the
+grid turns single attacks off. A selected icon alone
 cannot establish that the attack will hit. In particular, the remaining
 hero projectiles still use direction and tracking metadata. Verify
 multi-stage attacks against actual flight before extending the rules.

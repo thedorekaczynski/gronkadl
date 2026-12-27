@@ -155,15 +155,36 @@ DELIVERY_OVERRIDES = {
 }
 
 # Admission is by hostile phase, independent of the target mask or the
-# presence of a projectile record. Keep unreviewed attacks in the study
-# table without offering a response. In particular a targeted teleport
-# has no measured advance cue, even if its record lists a cast delay.
-DIRECT = {
-    "citadel_ability_hook", "ability_sleep_dagger", "citadel_ability_chrono_swap",
-    "ability_werewolf_netshot", "ability_viper_debuffdagger", "citadel_ability_hornet_sting",
-    "drifter_shadow_mark", "ability_blood_shards", "ability_doorman_luggage_cart",
-    "upgrade_capacitor",
+# presence of a projectile record. A targeted teleport has no measured
+# advance cue, even if its record lists a cast delay.
+#
+# Direct: a shot that flies on its own and lands on what it touches. Its
+# flight is observed (the projectile entity, or the bullet's fire event)
+# and flown forward along its velocity and gravity, so the rule is the
+# data's: no homing, no unit pick, no caster movement, no area, nothing
+# after the touch, and no behaviour that ends it other than a touch.
+NOT_TOUCH = {"StickToWorld", "StickToTarget", "OnlyTouchWorld", "DetonateOnLifetimeExpire",
+             "StartDetonateTimeOnHitWorld", "StartDetonateTimeOnHitTarget", "DisableTouchOnHit"}
+# Its bullet record describes the gun it buffs: the shots are the hero's
+# weapon bullets, never an ability bullet (Slam Fire, in the server's code).
+GUN_BUFFS = {"ability_werewolf_unloadgun"}
+# Blast: a shot whose contact with an enemy unit or the world explodes at
+# that point, at once, with the ability's Radius. Reviewed one by one in
+# the server's code (docs/dodge.md, Blasts); the data must still say so.
+# True: the blast is the server's bullet removal, so it also goes off where
+# the flight ends in the open (its range or lifetime). False: only a touch.
+BLAST = {
+    "ability_familiar_ability02": False,             # Pillow Toss: the projectile's detonate on touch
+    "ability_ice_grenade": True,                     # Frost Grenade: BULLET_REMOVED
+    "citadel_ability_chrono_pulse_grenade": True,    # Pulse Grenade: the first pulse, on BULLET_REMOVED
+    "ability_viper_petrifybola": False,              # Petrifying Bola: ABILITY_AS_BULLET_HIT only
 }
+BLAST_ENDS = {"DetonateOnHitTarget", "DetonateOnHitWorld"}
+# Paradox's Kinetic Carbine: the cast makes the charge's particle on her for
+# every player, and it lasts until her next gun bullet (the shot, at any
+# moment) or the charge's end; that bullet then crosses its range in a few
+# ms. Its speed, range and gravity are her gun's (charged_shot).
+CHARGED = {"citadel_ability_chrono_kinetic_carbine"}
 TRACKED = {
     "upgrade_glitch", "upgrade_greater_withering_whip", "upgrade_withering_whip",
     "upgrade_containment", "upgrade_focus_lens", "upgrade_rupture", "upgrade_spirit_sap",
@@ -221,9 +242,16 @@ def prediction(r: dict) -> str:
         if delivery == expected and r["after"] > 0 and (not radius or r["radius"] > 0):
             return model
         return "Unsupported"
-    if name in DIRECT and delivery in ("Projectile", "Bullet") and not (
-            r["unit_pick"] or r["tracking"] or r["after"] or r["movement"] or r["channelled"]
-            or r["radius"] or r["speed"] <= 0 or r["size"] <= 0):
+    flies = delivery in ("Projectile", "Bullet") and name not in GUN_BUFFS and not (
+        r["unit_pick"] or r["tracking"] or r["after"] or r["movement"] or r["speed"] <= 0)
+    if name in BLAST:
+        ends = r["behaviors"] & BLAST_ENDS if delivery == "Projectile" else BLAST_ENDS
+        if flies and r["radius"] > 0 and ends and not (r["behaviors"] & NOT_TOUCH):
+            return "Blast"
+        return "Unsupported"
+    if name in CHARGED:
+        return "Charged" if r["charge"] > 0 and r["speed"] > 0 and r["size"] > 0 else "Unsupported"
+    if flies and not r["radius"] and r["size"] > 0 and not (r["behaviors"] & NOT_TOUCH):
         return "Direct"
     if name in TRACKED and r["item"] and delivery == "Homing" and r["speed"] > 0:
         return "TrackedItem"
@@ -331,14 +359,20 @@ def row(a: dict, b: dict) -> dict:
         delivery = "Aimed"
     if delivery != "None":
         delivery = DELIVERY_OVERRIDES.get(a["id"], delivery)
-    speed = radius = tracking = 0.0
+    speed = radius = tracking = gravity = 0.0
+    behaviors: set[str] = set()
     if delivery in ("Homing", "Projectile") and proj is not None:
         speed = number(proj.get("m_flSpeed")) or 0
         radius = number(proj.get("m_flTriggerRadius")) or 0
         tracking = number(proj.get("m_flTrackingEndTime")) or 0
+        gravity = number(proj.get("m_flGravityScale")) or 0
     elif delivery == "Bullet" and bul is not None:
         speed = number(bul.get("m_flBulletSpeed")) or 0
         radius = number(bul.get("m_flBulletRadius")) or 0
+        gravity = number(bul.get("m_flBulletGravityScale")) or 0
+    # A bullet can carry a projectile record too: how it ends is still said there.
+    if proj is not None:
+        behaviors = strip(proj.get("m_nBehaviors"), "PBF_")
     states, ignores = set(), False
     named = set()
     for m in modifiers(b):
@@ -352,7 +386,8 @@ def row(a: dict, b: dict) -> dict:
               if k in EFFECT_PROPERTIES and (prop(b, k) or 0) > 0}
     effects = [name for state, name in EFFECTS if (state and state in states) or name in named]
     radii = [v for v in (prop(b, k) for k in RADII) if v] + [v / 2 for v in (prop(b, k) for k in WIDTHS) if v]
-    reach = [v for v in (prop(b, k) for k in REACH) if v]
+    # A cast range of 1 is a placeholder, not a reach (Slam Fire's gun).
+    reach = [v for v in (prop(b, k) for k in REACH) if v and v > 1]
     after = [v for v in (prop(b, k) for k in AFTER) if v and v > 0]
     if b.get("m_eChristmasBrokerTier"):
         # The trigger area of a placed trap and its time to arm are not
@@ -387,12 +422,35 @@ def row(a: dict, b: dict) -> dict:
                 item=b.get("m_eAbilityType") == "EAbilityType_Item",
                 delay=max(prop(b, "AbilityCastDelay") or 0, 0), channel=max(prop(b, "AbilityChannelTime") or 0, 0),
                 range=max(reach) if reach else 0, radius=max(radii) if radii else 0,
-                speed=speed, size=radius, tracking=tracking,
+                speed=speed, size=radius, tracking=tracking, gravity=max(gravity, 0), behaviors=behaviors,
+                charge=max(prop(b, "MaxChargeDuration") or 0, 0),
                 lock=max(prop(b, "TimeToGainLockonStack") or 0, 0), cone=max(prop(b, "LockonConeAngle") or 0, 0),
                 after=max(after) if after else 0, effects=effects,
                 unit_pick=delivery in ("Projectile", "Bullet") and ("USE_INSTANT_CAST_UNIT_TARGET_UI" in bits or loc == "UNIT"),
                 through="PENETRATE_INVULNERABLE" in flags, ignores=ignores,
                 no_spell_block="DONT_TRIGGER_SPELL_BLOCK" in bits, gated=gated(a["id"], b, bits, flags))
+
+
+def guns_of(heroes_text: str) -> dict[str, str]:
+    """Each hero's gun (ESlot_Weapon_Primary), by hero code: a charged shot rides its bullet."""
+    guns = {}
+    for code, block in game_art.heroes(heroes_text):
+        m = re.search(r'^\t\t\tESlot_Weapon_Primary = "([^"]+)"', block, re.M)
+        if m:
+            guns[code] = m.group(1)
+    return guns
+
+
+def charged_shot(r: dict, b: dict, gun: dict | None) -> None:
+    """A charged shot is the owner's next gun bullet with the ability's radius
+    (BulletRadiusOverride); its speed, range and gravity are the gun's."""
+    info = bullet(gun) if isinstance(gun, dict) else None
+    if info is None:
+        return
+    r["speed"] = number(info.get("m_flBulletSpeed")) or 0
+    r["size"] = prop(b, "BulletRadiusOverride") or number(info.get("m_flBulletRadius")) or 0
+    r["range"] = number(info.get("m_flRange")) or 0
+    r["gravity"] = max(number(info.get("m_flBulletGravityScale")) or 0, 0)
 
 
 DASH_CUT = "MODIFIER_VALUE_MOVEMENT_GROUND_DASH_REDUCTION_PERCENT"
@@ -438,18 +496,21 @@ def table(rows: list[dict], cut: tuple[float, str], sources: dict[str, float]) -
         "",
         "namespace gk::game::threats::data {",
         "",
-        "// id, token, delivery, flags, delay, channel, range, radius, speed, size, tracking, lock, cone, after, effects, optional prediction",
+        "// id, token, delivery, flags, delay, channel, range, radius, speed, size, tracking, lock, cone, after, effects, optional prediction and gravity scale",
         "constexpr Threat kThreats[] = {",
     ]
     for r in rows:
         flags = [f for f, on in (("Movement", r["movement"]), ("Channelled", r["channelled"]),
                                  ("Ultimate", r["ultimate"]), ("Through", r["through"]),
                                  ("Ignores", r["ignores"]), ("Item", r["item"]), ("UnitPick", r["unit_pick"]),
-                                 ("NoSpellBlock", r["no_spell_block"]), ("Gated", r["gated"])) if on]
+                                 ("NoSpellBlock", r["no_spell_block"]), ("Gated", r["gated"]),
+                                 ("EndBlast", BLAST.get(r["id"], False) and prediction(r) == "Blast")) if on]
         fl = " | ".join(f"Flag::{f}" for f in flags) or "0"
         ef = " | ".join(f"Effect::{e}" for e in r["effects"]) or "0"
         model = prediction(r)
         suffix = "" if model == "Unsupported" else f", Prediction::{model}"
+        if model != "Unsupported" and r["gravity"] > 0:
+            suffix += f", {num(r['gravity'])}"
         lines.append(f"    {{\"{r['id']}\", 0x{r['token']:08X}u, Delivery::{r['delivery']}, uint16_t({fl}), "
                      f"{num(r['delay'])}, {num(r['channel'])}, {num(r['range'])}, {num(r['radius'])}, "
                      f"{num(r['speed'])}, {num(r['size'])}, {num(r['tracking'])}, {num(r['lock'])}, "
@@ -470,10 +531,13 @@ def table(rows: list[dict], cut: tuple[float, str], sources: dict[str, float]) -
 def audit_line(owner: str, name: str, r: dict) -> str:
     """Report model eligibility. Actual timing, local state and preferences still apply."""
     model = prediction(r)
-    dash = model in ("Direct", "ArmedBlast", "Stake", "Charge", "Sticky", "Combustion", "Escape", "Daggers")
+    dash = model in ("Direct", "Blast", "Charged", "ArmedBlast", "Stake", "Charge", "Sticky", "Combustion",
+                     "Escape", "Daggers")
     guard = model != "Unsupported" and not ((r["through"] or r["ignores"]) and not r["gated"])
     reason = {
-        "Direct": "Observed straight flight",
+        "Direct": "Observed flight along its velocity and gravity",
+        "Blast": "Observed flight to its first contact, then the blast there",
+        "Charged": "Charge seen on the caster, shot along the caster's aim",
         "TrackedItem": "Tracked flight toward victim",
         "SelectedLift": "Confirmed victim during cast delay",
         "Pulse": "Pending pulse around caster",
@@ -529,6 +593,7 @@ def build(game: Path, cli: Path, audit: Path | None = None) -> str:
     ability_names = game_art.tokens(game / game_art.LOC_ABILITIES)
     kit = game_art.build_kit(heroes_text, abilities_text, hero_names, ability_names)
     data = source2.KV3.parse(abilities_text)
+    guns = guns_of(heroes_text)
     rows, seen = [], set()
     report = ["# Dodge eligibility", "",
               "Yes means a predictor exists. A response still requires current evidence, clearance or protection, "
@@ -544,6 +609,8 @@ def build(game: Path, cli: Path, audit: Path | None = None) -> str:
             if not isinstance(b, dict):
                 raise SystemExit(f"{a['id']}: in the kit but not in abilities.vdata")
             rows.append(row(a, b))
+            if a["id"] in CHARGED:
+                charged_shot(rows[-1], b, data.get(guns.get(h["code"], "")))
             if audit:
                 report.append(audit_line(h["name"], a["name"], rows[-1]))
     if not rows:
