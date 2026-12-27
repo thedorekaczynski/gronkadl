@@ -445,10 +445,20 @@ The predicted interval must fit with one tick to spare at both ends.
 | Cursed Relic, Disarming Hex, Rusted Barrel | Tracked projectile locked to the local pawn | Which disable and damage components are blocked |
 | Decay, Focus Lens, Slowing Hex, Spirit Sap | Same selected victim and current flight | Initial application versus subsequent ticks |
 | Wraith Telekinesis | Confirmed victim during the delay | Lift and subsequent effects separately |
-| [Lash Death Slam](#lash-and-death-slam) | Active locking rope from an enemy Lash to your hero | Timing across interruptions, reacquisition and delayed release |
+| [Lash Death Slam](#lash-and-death-slam) | Active locking rope or taut cable from an enemy Lash to your hero | Timing across interruptions, reacquisition and delayed release |
+| Where a blast or Stake lands | Its flight traced to the end, the area reaching you, and neither the dash nor a guard taking it | Which parts of the blast or the capture are blocked |
 | [Doorman Hotel Guest's checkout](#hotel-guest) | The hotel's timer on your own hero, applied with the hotel | That the hit lands on the timer's last tick, and the block's sound and heal on it |
 | Haze Sleep Dagger, Bebop Grapple Arm | An observed straight shot intersecting the local path | Damage and sleep or displacement separately |
 | [Delayed effects](#delayed-effects) | A confirmed deadline within half the current parry duration and a predicted hit | Check each effect separately, especially the damage from a debuff already applied |
+
+Counterspell decides twice each command. Before the dash it answers
+everything in the table but the landings. After the dash and the guards
+it answers a landing that neither took, its window centred on the landing.
+The dash leaves an area for stamina alone, so a dash that has a way out
+and is waiting for its moment holds the others off. Its hold lasts three
+ticks and is renewed each command while the way out stands. Once it
+lapses (no stamina, no exit, a blocked path), the guards and Counterspell
+answer.
 
 These are candidates for testing. Neither the target flags nor the item
 properties prove a complete block. The [Counterspell reference](https://deadlock.wiki/Counterspell)

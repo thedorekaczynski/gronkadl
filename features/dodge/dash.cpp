@@ -258,9 +258,14 @@ void on_command(game::Command& c) {
     char what[160];
     snprintf(what, sizeof what, "%s's %s", hero_name(w, named.attacker), named.kit ? named.kit->name : "projectile");
     ss::Pick pick;
-    if (!ss::commit(lines, n_lines, me, dash_v, kSpare, tick, pick))
+    if (!ss::commit(lines, n_lines, me, dash_v, kSpare, tick, pick)) {
+        // A way out still in time: the guards and Counterspell leave these
+        // to the dash while it waits for its moment.
+        if (pick.clears && !(pick.standing > 0))
+            for (int i = 0; i < n_lines; ++i) ledger().plan(*lines[i], kByDash, t, 3 * tick);
         return p_dash.set("%s in %.2f s: %s, best clearance %.0f u", what, named.earliest,
                           !pick.clears ? "no exit" : pick.standing > 0 ? "already clear" : "can wait", pick.room);
+    }
     if (t - g_press.at < (g_press.seen ? kRest : kRetry))
         return p_dash.set("waiting to press again against %s", what);
     if (!dash_key.usable()) return p_dash.set("the dash's button isn't known in this build");

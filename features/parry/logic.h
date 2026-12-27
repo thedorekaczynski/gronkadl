@@ -21,7 +21,10 @@ SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protecte
                        float now, float start, float cooldown_end, float duration, float latest, float tick);
 
 // First supported spell reaching us during one confirmed parry window.
-int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration);
+// `areas`: only where a blast or Stake is known to land, for the pass after
+// the dash and the guards (those leave the area first); otherwise all the
+// rest.
+int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration, bool areas = false);
 
 // A hit that lands when a timer on us runs out: Knockdown's stun, Hotel
 // Guest's checkout. Recompute it on each command so a dispel, expired timer

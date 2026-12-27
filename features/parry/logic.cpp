@@ -190,7 +190,7 @@ SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protecte
     return SpellState::Ready;
 }
 
-int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration) {
+int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration, bool areas) {
     namespace T = game::threats;
     if (!dangers || !(tick > 0 && duration > 2 * tick && duration < 5)) return -1;
     int pick = -1;
@@ -212,7 +212,12 @@ int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float 
              T::Effect::Immobilize | T::Effect::NoMovement | T::Effect::NoDash));
         const bool timed = t->timed() && d.stage == combat::threats::Stage::Impact && d.sure &&
                            d.source && (d.selected || d.area) && d.latest <= duration * .5f;
-        if (!(item || lift || shot || timed) || (pick >= 0 && dangers[pick].earliest <= d.earliest)) continue;
+        // Where a blast or Stake lands, its flight traced to the end: the
+        // window's middle on the landing.
+        const bool landing = t->goes_off() && d.area && d.stage == combat::threats::Stage::Impact && d.sure &&
+                             d.source && d.latest <= duration * .5f;
+        if ((areas ? !landing : !(item || lift || shot || timed)) ||
+            (pick >= 0 && dangers[pick].earliest <= d.earliest)) continue;
         pick = i;
     }
     return pick;

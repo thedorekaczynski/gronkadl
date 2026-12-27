@@ -76,6 +76,7 @@ void say(const char* fmt, auto... args) {
 }
 
 Probe spell_status{"Parry", "Counterspell"};
+Probe spell_area_status{"Parry", "Counterspell after the dash"};
 Pending g_answered;      // the last Knockdown pressed for: one press each
 Pending g_checked_out;   // the last Hotel Guest checkout pressed for
 Pending g_slam;          // the last Death Slam pressed for
@@ -244,28 +245,33 @@ void interest(const ev::Tick&) {
 }
 GK_SUBSCRIBE(ev::tick, interest, ev::order::world);
 
-void counterspell(game::Command& c) {
+// Two passes a command. The first, before the dash, answers what only
+// Counterspell should: timers, Death Slam, disabling shots, tracked items.
+// The second, after the dash and the guards, answers where a blast or
+// Stake lands, when neither of those took it.
+void spell_pass(game::Command& c, bool areas) {
     namespace F = game::fields;
     namespace st = game::states;
-    if (!enabled || !spells) return spell_status.set("off");
-    if (!g_input_free) return spell_status.set("parry input busy or unavailable");
-    if (c.defended) return spell_status.set("already defending");
+    Probe& say = areas ? spell_area_status : spell_status;
+    if (!enabled || !spells) return say.set("off");
+    if (!g_input_free) return say.set("parry input busy or unavailable");
+    if (c.defended) return say.set("already defending");
     const auto& w = game::world::for_command();
     const auto& me = w.local;
     if (!w.in_match || !me.valid || !me.entity || me.health <= 0)
-        return spell_status.set("waiting for your hero");
+        return say.set("waiting for your hero");
     if (const double age = now() - w.time; !(age <= .1))
-        return spell_status.set("waiting for your hero: the world is %.0f ms old", age * 1000);
+        return say.set("waiting for your hero: the world is %.0f ms old", age * 1000);
     if (!me.pawn || game::ents::from_handle(me.pawn) != me.entity)
-        return spell_status.set("waiting for your hero: pawn 0x%X doesn't resolve to it", me.pawn);
+        return say.set("waiting for your hero: pawn 0x%X doesn't resolve to it", me.pawn);
     // The command names its pawn as the network does: the index in the low
     // 14 bits and the serial above them. An entity's own handle keeps a
     // 15-bit index, so the same serial sits one bit higher.
     if (c.pawn && ((c.pawn & 0x3FFF) != (me.pawn & 0x7FFF) || c.pawn >> 14 != me.pawn >> 15))
-        return spell_status.set("waiting for your hero: the command moves pawn 0x%X, yours is 0x%X", c.pawn, me.pawn);
+        return say.set("waiting for your hero: the command moves pawn 0x%X, yours is 0x%X", c.pawn, me.pawn);
     static const auto* item = game::items::by_name("upgrade_counterspell");
     if (!item || !F::weapon::subclass.usable() || !F::ability::cooling.usable() || !F::ability::cooldown_end.usable())
-        return spell_status.set("item data unavailable");
+        return say.set("item data unavailable");
     uint32_t handles[64];
     const int count = game::abilities::handles(me.entity, handles);
     uintptr_t e = 0;
@@ -276,48 +282,49 @@ void counterspell(game::Command& c) {
             break;
         }
     }
-    if (!e) return spell_status.set(count > 0 ? "not equipped" : "inventory unknown");
+    if (!e) return say.set(count > 0 ? "not equipped" : "inventory unknown");
     uint8_t cooling = 0;
     float end = 0;
     if (!mem::read(e + F::ability::cooling, &cooling, sizeof cooling) || cooling > 1 ||
         !mem::read(e + F::ability::cooldown_end, &end, sizeof end) || !std::isfinite(end))
-        return spell_status.set("cooldown unknown");
+        return say.set("cooldown unknown");
     // Modifier application, item cooldown and parry all use the ability
     // clock. The command's predicted tick already includes its network lead.
     const bool hosted = game::server::ready();
     const auto net = game::net::clock();
     const auto pause = game::rules::pause();
-    if (pause.paused) return spell_status.set("paused");
+    if (pause.paused) return say.set("paused");
     if (!hosted && (!pause.known || !net.known || net.tick != c.tick))
-        return spell_status.set("waiting for the command clock");
+        return say.set("waiting for the command clock");
     const float tick = hosted ? game::server::interval() : net.interval;
     const float clock = hosted ? game::server::time() : (net.runs_at() - pause.total_ticks) * tick;
     if (!(tick > 0 && tick < 1 && clock > 0) || !std::isfinite(clock))
-        return spell_status.set("clock unknown");
+        return say.set("clock unknown");
     const bool cooldown = cooling || end > clock;
     const bool disabled = !me.states.known() || me.states.has(st::items_disabled);
     const bool protected_now = me.states.has(st::invulnerable);
-    if (cooldown) return spell_status.set("item cooling down");
-    if (disabled || protected_now) return spell_status.set("items unavailable or already protected");
+    if (cooldown) return say.set("item cooling down");
+    if (disabled || protected_now) return say.set("items unavailable or already protected");
     game::melee::Parry own;
     if (!held_key.usable() || !game::melee::parry(me.entity, own) || !std::isfinite(own.cooldown_end))
-        return spell_status.set("parry unavailable");
+        return say.set("parry unavailable");
     const auto duration = game::properties::get(e, "SpellParryDuration");
-    if (!duration || !(duration.v > tick && duration.v < 5)) return spell_status.set("window unknown");
+    if (!duration || !(duration.v > tick && duration.v < 5)) return say.set("window unknown");
+    // The timers and Death Slam belong to the first pass.
     game::modifiers::DelayedStun timers[16];
-    const int n = game::modifiers::delayed_stuns(me.entity, timers, 16);
-    const auto anvil = knockdown(me.pawn, timers, n, clock, tick);
+    const int n = areas ? 0 : game::modifiers::delayed_stuns(me.entity, timers, 16);
+    const auto anvil = areas ? Pending{} : knockdown(me.pawn, timers, n, clock, tick);
     // Hotel Guest's checkout: its timer on us, read from our own modifiers,
     // so it works whoever hosts the match.
     static const auto* hotel_guest = game::threats::by_id("ability_doorman_hotel");
     game::modifiers::Checkout stay;
-    const int in_hotel = hotel_guest ? game::modifiers::checkout(me.entity, hotel_guest->token, stay) : -1;
+    const int in_hotel = areas ? 0 : hotel_guest ? game::modifiers::checkout(me.entity, hotel_guest->token, stay) : -1;
     const auto hotel = in_hotel > 0 ? checkout(me.pawn, stay, clock, tick) : Pending{};
     static const auto* lash = game::threats::by_id("citadel_ability_lash_ultimate");
     const double sample = now();
     game::particles::Particle ropes[32];
     // The taut cable lasts until the grab, up to the channel's end.
-    const int nr = lash ? game::particles::for_ability(lash->token, ropes, 32, sample, lash->channel + tick) : 0;
+    const int nr = !areas && lash ? game::particles::for_ability(lash->token, ropes, 32, sample, lash->channel + tick) : 0;
     const float lead = hosted ? 0.f : std::fmax(net.lead_s(), net.round_trip());
     const auto slammed = slam(ropes, nr, w, sample, lead, tick, duration.v, g_slam);
     const Pending& rope = slammed.press;
@@ -327,7 +334,8 @@ void counterspell(game::Command& c) {
     // must not hide the next actionable one.
     for (int i = 0; i < scan.n && !d; ++i) {
         const auto& x = scan.d[i];
-        if (spell_pick(&x, 1, tick, duration.v) < 0 || dodge::ledger().taken(x, dodge::kBySpell, now())) continue;
+        if (spell_pick(&x, 1, tick, duration.v, areas) < 0 || dodge::ledger().taken(x, dodge::kBySpell, now()))
+            continue;
         d = &x;
     }
     // A timer's hit, whichever ends first, unless a spell lands sooner.
@@ -338,11 +346,11 @@ void counterspell(game::Command& c) {
     if (rope.due(tick, duration.v, g_slam) && (!timer || rope.left < timer->left)) timer = &rope;
     if (timer && d && d->earliest < timer->left) timer = nullptr;
     if (!timer && !d) {
-        if (n < 0) return spell_status.set("modifier list unavailable");
-        if (anvil.serial) return spell_status.set("Knockdown in %.2f s", anvil.left);
-        if (hotel.serial) return spell_status.set("Hotel Guest checkout in %.2f s", hotel.left);
-        if (in_hotel < 0) return spell_status.set("Hotel Guest timer unreadable");
-        return spell_status.set(own.cooldown_end > clock ? "parry cooling down" : "equipped, watching");
+        if (n < 0) return say.set("modifier list unavailable");
+        if (anvil.serial) return say.set("Knockdown in %.2f s", anvil.left);
+        if (hotel.serial) return say.set("Hotel Guest checkout in %.2f s", hotel.left);
+        if (in_hotel < 0) return say.set("Hotel Guest timer unreadable");
+        return say.set(own.cooldown_end > clock ? "parry cooling down" : "equipped, watching");
     }
     const float latest = timer ? timer->left : d->latest;
     const auto state = spell_state(e != 0, cooldown, disabled, protected_now,
@@ -350,12 +358,12 @@ void counterspell(game::Command& c) {
                                    clock, own.start, own.cooldown_end, duration.v, latest, tick);
     if (state == SpellState::Covered) {
         c.defended = true;
-        return spell_status.set("inside parry window");
+        return say.set("inside parry window");
     }
-    if (state != SpellState::Ready) return spell_status.set("parry unavailable");
+    if (state != SpellState::Ready) return say.set("parry unavailable");
     const double t = now();
-    if (!g_gate.open(t, 0)) return spell_status.set("pressed %.2f s ago, its parry not over yet", t - g_gate.at);
-    if (!c.press_key((uint64_t)held_key.wide())) return spell_status.set("press failed");
+    if (!g_gate.open(t, 0)) return say.set("pressed %.2f s ago, its parry not over yet", t - g_gate.at);
+    if (!c.press_key((uint64_t)held_key.wide())) return say.set("press failed");
     g_gate.pressed(t, 0, std::fmax(own.active, duration.v),
                    std::fmax(kRetry, (hosted ? 0.f : net.round_trip()) + 4 * tick));
     sent(me.pawn, own.start, hosted ? clock : -1, timer ? timer->left : d->earliest);
@@ -363,28 +371,33 @@ void counterspell(game::Command& c) {
     if (timer == &anvil) {
         g_answered = anvil;
         GK_INFO("[parry] Counterspell pressed for Knockdown, %.3f s left, %.3f s window", anvil.left, duration.v);
-        spell_status.set("pressed for Knockdown in %.2f s", anvil.left);
+        say.set("pressed for Knockdown in %.2f s", anvil.left);
     } else if (timer == &rope) {
         g_slam = rope;
         GK_INFO("[parry] Counterspell pressed for Lash's Death Slam from the %s: the window opens %.3f s %s the "
                 "lock fills, %.3f s window", slammed.taut ? "taut cable" : "locking rope", std::fabs(slammed.lock_in),
                 slammed.lock_in >= 0 ? "before" : "after", duration.v);
-        spell_status.set("pressed for Death Slam, lock %s %.2f s", slammed.lock_in >= 0 ? "in" : "filled",
+        say.set("pressed for Death Slam, lock %s %.2f s", slammed.lock_in >= 0 ? "in" : "filled",
                          std::fabs(slammed.lock_in));
     } else if (timer) {
         g_checked_out = hotel;
         GK_INFO("[parry] Counterspell pressed for Hotel Guest's checkout: %.3f s left of %.2f s, %.3f s window",
                 hotel.left, stay.duration, duration.v);
-        spell_status.set("pressed for Hotel Guest checkout in %.2f s", hotel.left);
+        say.set("pressed for Hotel Guest checkout in %.2f s", hotel.left);
     } else {
         dodge::ledger().answer(*d, dodge::kBySpell, t);
         const char* name = d->kit ? d->kit->name : d->threat->id;
         GK_INFO("[parry] Counterspell pressed for %s, %.3f s left, %.3f s window, %s", name, d->earliest,
-                duration.v, d->inferred ? "tracked heading" : d->line ? "in flight" : "target or timer");
-        spell_status.set("pressed for %s in %.2f s", name, d->earliest);
+                duration.v, d->inferred ? "tracked heading" : d->area ? "where it lands, no dash took it"
+                : d->line ? "in flight" : "target or timer");
+        say.set("pressed for %s in %.2f s", name, d->earliest);
     }
 }
+void counterspell(game::Command& c) { spell_pass(c, false); }
 GK_SUBSCRIBE(game::on_command, counterspell, ev::order::combat + 3);
+// After the dash (combat + 4) and the guards (combat + 5).
+void counterspell_areas(game::Command& c) { spell_pass(c, true); }
+GK_SUBSCRIBE(game::on_command, counterspell_areas, ev::order::combat + 6);
 
 // A match hosted elsewhere: heavy sounds and paired portal particles.
 void heard_path(game::Command& c, const game::World& w) {

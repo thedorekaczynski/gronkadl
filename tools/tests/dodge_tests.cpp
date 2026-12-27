@@ -861,6 +861,15 @@ GK_SIM_TEST(106, "dodge: a charged shot held on you is left before it can go out
     check(!l.held(d[0], dodge::kByDash, last + .05), "then the next dash may go");
     l.take_back(dodge::kByDash, 10);
     check(!l.held(d[0], dodge::kByDash, 10.2), "a press that started no dash holds nothing");
+    // A dash still waiting for its moment holds the others off briefly.
+    dodge::Ledger q;
+    q.plan(d[0], dodge::kByDash, 20, .05);
+    check(q.taken(d[0], dodge::kBySpell, 20.02) && !q.taken(d[0], dodge::kBySpell, 20.06),
+          "a plan holds the others off until it lapses");
+    check(!q.held(d[0], dodge::kByDash, 20.02), "a plan isn't an answer: a charged shot still gets its dash");
+    q.answer(d[0], dodge::kByDash, 20.02);
+    q.plan(d[0], dodge::kByDash, 20.03, .05);
+    check(q.held(d[0], dodge::kByDash, 20.1), "a plan never undoes an answer");
 }
 
 GK_SIM_TEST(106, "threats: Hotel Guest's cast is never answered, its gate is recorded") {

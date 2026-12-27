@@ -480,6 +480,35 @@ GK_SIM_TEST(103, "parry: a paired Puddle Punch uses the portal surface, radius a
     check(!predict().coming(), "no orientation");
 }
 
+GK_SIM_TEST(103, "parry: Counterspell's pass after the dash takes where a blast or Stake lands") {
+    namespace th = combat::threats;
+    th::Danger d{};
+    d.threat = game::threats::by_id("citadel_ability_hornet_chain");
+    d.stage = th::Stage::Impact;
+    d.area = d.sure = true;
+    d.source = 5;
+    d.radius = 360;
+    d.earliest = .3f;
+    d.latest = .33f;
+    const auto pick = [&](bool areas) { return parry::spell_pick(&d, 1, kTick, .8f, areas); };
+    check(d.threat && d.threat->spell_blockable() && pick(true) == 0, "Stake's capture, in the window's middle");
+    check(pick(false) < 0, "left to the dash in the pass before it");
+    d.latest = .5f;
+    check(pick(true) < 0, "not while it lands past the window's middle");
+    d.latest = .33f;
+    d.sure = false;
+    check(pick(true) < 0, "a landing not traced to the end");
+    d.sure = true;
+    d.threat = game::threats::by_id("ability_familiar_ability02");
+    check(d.threat && d.threat->blast() && pick(true) == 0, "Pillow Toss where it goes off");
+    d.area = false;
+    d.line = true;
+    d.stage = th::Stage::Flying;
+    check(pick(true) < 0, "a direct hit isn't a landing");
+    d.threat = game::threats::by_id("ability_sleep_dagger");
+    check(pick(true) < 0 && pick(false) == 0, "a disabling shot stays in the first pass");
+}
+
 GK_SIM_TEST(103, "parry: Counterspell opens its window as Death Slam's lock on us fills") {
     namespace P = game::particles;
     static game::World w;

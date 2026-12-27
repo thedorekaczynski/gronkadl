@@ -10,8 +10,9 @@
 // What each answers is set by clicking icons (grid.h). A guard's hero page
 // has a small card beside the ability's: the switch and a way to this page.
 // Each command the dash goes first, then the guards, from one shared scan;
-// what one answered the others leave alone (ledger.h), and every press is
-// followed to a logged result (outcome.h).
+// what one answered the others leave alone (ledger.h), and so do they what
+// the dash means to leave but is waiting to. Every press is followed to a
+// logged result (outcome.h).
 #include "features/dodge/gate.h"
 #include "features/dodge/grid.h"
 #include "features/dodge/ledger.h"
