@@ -18,7 +18,7 @@ const char* slot_name(Slot s) {
 }
 
 std::span<const Item> all() { return kItems; }
-std::span<const SpiritRule> spirit_rules() { return kSpiritRules; }
+std::span<const SpiritRule> spirit_rules() { return {kSpiritRules, (size_t)kSpiritRuleCount}; }
 
 const Item* by_name(std::string_view name) {
     for (const Item& i : kItems)

@@ -48,6 +48,31 @@ class ItemTests(unittest.TestCase):
                                "m_vecAutoRegisterModifierValueFromAbilityPropertyName": ["TechResist"]}
         self.assertEqual(list(items.spirit_rules(v)), [("CCitadel_Modifier_SpikedEggnog_Buff", "Resist")])
 
+    def test_timed_resist_changes_any_class(self):
+        v = {"m_mapAbilityProperties": {"Shred": {
+            "m_strValue": "-9", "m_eProvidedPropertyType": "MODIFIER_VALUE_TECH_RESIST_REDUCTION"}},
+             "m_AutoIntrinsicModifiers": [{"_class": "modifier_base",
+                                           "m_vecAutoRegisterModifierValueFromAbilityPropertyName": ["Shred"]}]}
+        self.assertEqual(list(items.spirit_rules(v)), [], "the owner's own passive is in a measured hit")
+        # Its debuff on the victim, nested in the passive: a timed change.
+        v["m_AutoIntrinsicModifiers"][0]["m_DebuffModifier"] = {
+            "_class": "modifier_base", "m_vecAutoRegisterModifierValueFromAbilityPropertyName": ["Shred"]}
+        self.assertEqual(list(items.spirit_rules(v)), [(None, "Resist")])
+        # One inside a projectile record counts too.
+        w = {"m_mapAbilityProperties": v["m_mapAbilityProperties"],
+             "m_mapProjectileInfos": {"p": {"_class": "projectile_x", "m_AutoProjectileModifier": {
+                 "_class": "modifier_trap", "m_RevealModifier": {
+                     "_class": "modifier_base", "m_vecAutoRegisterModifierValueFromAbilityPropertyName": ["Shred"]}}}}}
+        self.assertEqual(list(items.spirit_rules(w)), [(None, "Resist")])
+
+    def test_an_empty_rule_table_still_builds(self):
+        data, shop, names = example()
+        rows = [dict(i, spirit=[]) for i in items.items_of(data, shop, names)]
+        text = items.table(rows)
+        self.assertIn("kSpiritRuleCount = 0;", text)
+        self.assertIn("kSpiritRules[1] = {", text)
+        self.assertNotIn("kSpiritRules[] = {", text)
+
     def test_damage_sums_are_not_hand_listed(self):
         # The runtime reads these as the game sums them (game/modifier_values).
         v = {"m_mapAbilityProperties": {"Reduction": {

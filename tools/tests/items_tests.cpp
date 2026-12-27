@@ -58,6 +58,10 @@ GK_TEST(104, "items: active spirit modifiers are concrete classes in the client"
     Image img;
     if (!img.load()) { skip("no installed Deadlock found"); return; }
     for (const auto& rule : items::spirit_rules()) {
+        if (!rule.modifier) {
+            check(items::by_id(rule.item) != nullptr, "item found", "0x%08X", rule.item);
+            continue;
+        }
         const std::string rtti = std::string(".?AV") + rule.modifier + "@@";
         check(items::by_id(rule.item) && mem::rtti_vtable(img.m, rtti.c_str()) != 0,
               "item and modifier class found", "%s", rule.modifier);
@@ -71,15 +75,22 @@ GK_SIM_TEST(104, "items: temporary resist changes and immunity, never a damage f
     check(s.resist_changed && !s.immune, "a stat change only marks a measured hit as possibly stale");
     s.apply({4, "", E::Immune});
     check(s.immune, "spirit immunity");
-    // Damage multipliers and reductions are the game's sums (game/modifier_values):
-    // the hand list holds none, so nothing counts them twice.
-    int rules = 0, resist = 0, immune = 0;
-    for (const auto& rule : items::spirit_rules()) {
-        ++rules;
-        resist += rule.effect == E::Resist;
-        immune += rule.effect == E::Immune;
-    }
-    check(rules && rules == resist + immune, "every rule is a resist change or an immunity", "%d rules", rules);
+    // Every item whose modifiers change spirit resist for a while has a rule:
+    // the ones that change it on you, and the debuffs others put on you.
+    auto rule_for = [](const char* name) {
+        const items::Item* it = items::by_name(name);
+        for (const auto& rule : items::spirit_rules())
+            if (it && rule.item == it->id && rule.effect == E::Resist) return true;
+        return false;
+    };
+    for (const char* name : {"upgrade_colossus", "upgrade_spirit_sap", "upgrade_to_all_a_good_night",
+                             "upgrade_jack_in_the_box", "upgrade_acolytes_glove"})
+        check(rule_for(name), "a timed resist change has a rule", "%s", name);
+    // Immunity is one exact modifier, never any of an item's.
+    bool exact = true;
+    for (const auto& rule : items::spirit_rules())
+        if (rule.effect == E::Immune && !rule.modifier) exact = false;
+    check(exact, "every immunity names its modifier class");
 }
 
 GK_SIM_TEST(104, "items: every row's id is the engine's token of its name") {

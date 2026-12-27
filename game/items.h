@@ -47,6 +47,8 @@ std::span<const Item> all();
 enum class SpiritEffect { Resist, Immune };
 struct SpiritRule {
     uint32_t item;
+    // The modifier's client class; null: any of the item's modifiers but
+    // its owner's own passive (a timed one, or one someone else applied).
     const char* modifier;
     SpiritEffect effect;
 };

@@ -2362,10 +2362,24 @@ inline constexpr Property kProperties[2005] = {
     {"Radius", 20.0f, "", true},
 };
 
-inline constexpr SpiritRule kSpiritRules[] = {
+inline constexpr int kSpiritRuleCount = 17;
+inline constexpr SpiritRule kSpiritRules[17] = {
+    {0x1BB801FFu, nullptr, SpiritEffect::Resist},
+    {0x1CFB23CCu, nullptr, SpiritEffect::Resist},
+    {0x8F83D3CFu, nullptr, SpiritEffect::Resist},
+    {0x7FBB493Cu, nullptr, SpiritEffect::Resist},
+    {0xB713ED4Fu, nullptr, SpiritEffect::Resist},
     {0xF1A61E38u, "CCitadel_Modifier_Krampusnacht_Rattled", SpiritEffect::Resist},
+    {0x1CABD06Du, nullptr, SpiritEffect::Resist},
     {0x9B5C92DCu, "CCitadel_Modifier_SantasSuit_ChimneyProof", SpiritEffect::Immune},
+    {0x96FE5EADu, nullptr, SpiritEffect::Resist},
+    {0x9564C7D2u, nullptr, SpiritEffect::Resist},
+    {0xF2F0B5A8u, nullptr, SpiritEffect::Resist},
     {0xFF01941Cu, "CCitadel_Modifier_SpikedEggnog_Buff", SpiritEffect::Resist},
+    {0x06B0040Eu, nullptr, SpiritEffect::Resist},
+    {0x48AD7F4Cu, nullptr, SpiritEffect::Resist},
+    {0x4438703Du, nullptr, SpiritEffect::Resist},
+    {0x026A255Fu, nullptr, SpiritEffect::Resist},
     {0xF244CE5Eu, "CCitadel_Modifier_UglySweater_Wearer", SpiritEffect::Resist},
 };
 

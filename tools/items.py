@@ -60,23 +60,52 @@ SPIRIT_CLASSES = {
 }
 
 
+RESIST_STATS = ("MODIFIER_VALUE_TECH_RESIST", "MODIFIER_VALUE_TECH_RESIST_REDUCTION")
+# The owner's own passives: always there, so already in a measured resist.
+INTRINSIC = "m_AutoIntrinsicModifiers"
+
+
+def modifier_tree(node, intrinsic: bool = False):
+    """Each modifier in `node`, the ones nested in it too (an aura's, a cheer's
+    sleep, a projectile's, a passive's debuff), and whether it is one of the
+    owner's passives itself."""
+    if isinstance(node, list):
+        for x in node:
+            yield from modifier_tree(x, intrinsic)
+    elif isinstance(node, dict):
+        if str(node.get("_class", "")).startswith("modifier_"):
+            yield node, intrinsic
+        for k, v in node.items():
+            if isinstance(v, (dict, list)):
+                yield from modifier_tree(v, k == INTRINSIC)
+
+
 def spirit_rules(block: dict):
-    """Only a live, enabled instance of the exact modifier supplies its effect."""
+    """Only a live, enabled instance of the modifier supplies its effect.
+
+    A listed class is matched by its client class. Any other modifier that
+    registers a spirit resist change, outside the owner's passives, gives one
+    rule with no class (None): the item's modifiers that aren't its owner's
+    own passive (game/modifiers.h, spirit)."""
     props = block.get("m_mapAbilityProperties") or {}
-    for field, value in block.items():
-        if "Modifier" not in field:
-            continue
-        for mod in value if isinstance(value, list) else [value]:
-            if not isinstance(mod, dict) or mod.get("_class") not in SPIRIT_CLASSES:
-                continue
+
+    def resist(mod: dict) -> bool:
+        # Read the stat itself. These amounts may already be in it.
+        return any((props.get(key) or {}).get("m_eProvidedPropertyType") in RESIST_STATS
+                   for key in mod.get("m_vecAutoRegisterModifierValueFromAbilityPropertyName", []))
+
+    timed = False
+    for mod, intrinsic in modifier_tree(block):
+        if mod.get("_class") in SPIRIT_CLASSES:
             cls = "CCitadel_Modifier_" + SPIRIT_CLASSES[mod["_class"]]
             if mod["_class"] == "modifier_santas_suit_chimney_proof":
                 yield cls, "Immune"
-            for key in mod.get("m_vecAutoRegisterModifierValueFromAbilityPropertyName", []):
-                stat = props[key].get("m_eProvidedPropertyType")
-                if stat in ("MODIFIER_VALUE_TECH_RESIST", "MODIFIER_VALUE_TECH_RESIST_REDUCTION"):
-                    # Read the stat itself. These amounts may already be in it.
-                    yield cls, "Resist"
+            if resist(mod):
+                yield cls, "Resist"
+        elif not intrinsic and resist(mod):
+            timed = True
+    if timed:
+        yield None, "Resist"
 
 
 def murmur2(data: bytes, seed: int = 0x31415926) -> int:
@@ -193,6 +222,8 @@ def table(items: list[dict]) -> str:
             f"    {{{game_art.c_string(i['name'])}, {game_art.c_string(i['display'])}, 0x{i['id']:08X}u, {i['tier']}, "
             f"Slot::{i['slot']}, {i['cost']}, {str(i['active']).lower()}, {str(i['sold']).lower()}, "
             f"{str(i['street_brawl']).lower()}, {first}, {len(numbers) - first}, {part_first}, {len(parts) - part_first}{broker}}},")
+    spirit = [f'    {{0x{i["id"]:08X}u, {game_art.c_string(cls) if cls else "nullptr"}, SpiritEffect::{effect}}},'
+              for i in items for cls, effect in i["spirit"]]
     lines = [
         "// game/items.generated.h - written by tools/items.py from the installed game's",
         "// data (scripts/abilities.vdata, generic_data.vdata, the shop's names). Don't",
@@ -211,9 +242,10 @@ def table(items: list[dict]) -> str:
           for n, v, p, metres in numbers),
         "};",
         "",
-        "inline constexpr SpiritRule kSpiritRules[] = {",
-        *(f'    {{0x{i["id"]:08X}u, "{cls}", SpiritEffect::{effect}}},'
-          for i in items for cls, effect in i["spirit"]),
+        # Never a zero-size array: an empty table still builds.
+        f"inline constexpr int kSpiritRuleCount = {len(spirit)};",
+        f"inline constexpr SpiritRule kSpiritRules[{max(1, len(spirit))}] = {{",
+        *(spirit or ["    {0, nullptr, SpiritEffect::Resist},   // no rules: an unused row"]),
         "};",
         "",
         f"inline constexpr uint32_t kParts[{len(parts)}] = {{",

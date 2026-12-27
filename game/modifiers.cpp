@@ -106,11 +106,21 @@ void Spirit::apply(const items::SpiritRule& rule) {
 }
 
 bool spirit(uintptr_t entity, Spirit& out) {
+    namespace m = f::modifier;
     Spirit s;
     const auto rules = items::spirit_rules();
+    // Not the owner's own passive: it runs out, or someone else applied it.
+    // An unreadable one counts: it might be.
+    auto passing = [&](uintptr_t p) {
+        float duration = 0;
+        uint32_t caster = 0;
+        if (!m::duration.usable() || !mem::read(p + m::duration, &duration, sizeof duration) ||
+            !mem::read(p + m::caster, &caster, sizeof caster)) return true;
+        return duration > 0 || ents::from_handle(caster) != entity;
+    };
     if (!active(entity, [&](uintptr_t p, uint32_t token) {
         for (const auto& rule : rules)
-            if (rule.item == token && mem::rtti_is(p, rule.modifier)) s.apply(rule);
+            if (rule.item == token && (rule.modifier ? mem::rtti_is(p, rule.modifier) : passing(p))) s.apply(rule);
         return true;
     })) return false;
     out = s;
