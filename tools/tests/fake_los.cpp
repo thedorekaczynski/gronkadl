@@ -29,15 +29,36 @@ float enter(V3 a, V3 b, V3 lo, V3 hi) {
 
 uintptr_t entity(uint32_t handle) { return handle ? 0x10000 + handle : 0; }
 
-game::trace::Hit trace(V3 a, V3 b, uintptr_t skip, bool world_only) {
+game::trace::Hit trace(V3 a, V3 b, uintptr_t skip, game::los::Layer layer) {
     ++world.calls;
     game::trace::Hit h;
     if (world.fault) { h.faulted = true; return h; }
     h.ran = true;
     if (world.nonsense) { h.fraction = 7; return h; }
+    using game::los::Layer;
     float best = 1;
     uintptr_t ent = 0;
-    if (a.z > 0 && b.z < 0) { best = a.z / (a.z - b.z); ent = kWorld; }   // the floor
+    if (layer == Layer::Veils || layer == Layer::Sight) {
+        if (layer == Layer::Veils) ++world.veil_calls;
+        for (const Veil& v : world.veils) {
+            const float dx = b.x - a.x;
+            if (std::fabs(dx) < 1e-6f || (!v.both && dx * v.face > 0)) continue;   // along it, or from behind
+            const float t = (v.x - a.x) / dx;
+            if (t < 0 || t > 1) continue;
+            const V3 p = a + (b - a) * t;
+            if (p.y >= v.y0 && p.y <= v.y1 && p.z >= 0 && p.z <= v.z_top && t < best) { best = t; ent = kWorld; }
+        }
+        if (layer == Layer::Veils) {
+            h.fraction = best;
+            h.entity = best < 1 ? ent : 0;
+            return h;
+        }
+    }
+    const bool world_only = layer == Layer::World;
+    if (a.z > 0 && b.z < 0) {   // the floor
+        const float t = a.z / (a.z - b.z);
+        if (t < best) { best = t; ent = kWorld; }
+    }
     if (world.ceiling > 0 && a.z < world.ceiling && b.z > world.ceiling) {
         const float t = (world.ceiling - a.z) / (b.z - a.z);
         if (t < best) { best = t; ent = kWorld; }

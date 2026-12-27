@@ -10,18 +10,24 @@ namespace gk::test::fake {
 
 constexpr uintptr_t kWorld = 0x1000;   // what walls and the floor report as hit
 struct Box { uintptr_t entity; V3 lo, hi; };
+// A veil: the plane x = `x` between y0..y1 and z 0..z_top, its face looking
+// toward +x when `face` is 1, -x when -1. Only a Veils trace hits it, and
+// only through its face (from that side), unless `both`.
+struct Veil { float x, y0, y1, z_top; int face; bool both; };
 
 struct World {
     float ceiling = 0;                 // > 0: a ceiling at that height
     bool fault = false, nonsense = false;
     std::vector<Box> boxes;
-    int calls = 0;
+    std::vector<Veil> veils;
+    int calls = 0, veil_calls = 0;
 };
 extern World world;
 
 uintptr_t entity(uint32_t handle);     // 0x10000 + handle
-// world_only: walls and the floor alone, through targets.
-game::trace::Hit trace(V3 from, V3 to, uintptr_t skip, bool world_only = false);
+// Solid: walls, the floor and targets. Sight: those and veils. World: walls
+// and the floor alone, through targets. Veils: veils alone.
+game::trace::Hit trace(V3 from, V3 to, uintptr_t skip, game::los::Layer layer = game::los::Layer::Solid);
 
 // A fresh world: a wall at x 500..520 covering y < 0, up to 400 high.
 void reset();

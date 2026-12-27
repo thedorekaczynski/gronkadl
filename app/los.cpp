@@ -35,9 +35,16 @@ Probe p_chain{"LOS", "Chain"};
 Probe p_state{"LOS", "State"};
 Probe p_counts{"LOS", "Counts"};
 Probe p_cross{"LOS", "Crosshair"};
+Probe p_veils{"LOS", "Veils"};
 
-game::trace::Hit real_trace(V3 from, V3 to, uintptr_t skip, bool world_only) {
-    return game::trace::run(g_chain, from, to, skip, world_only ? game::layout::kWorldMask : game::layout::kTraceMask);
+game::trace::Hit real_trace(V3 from, V3 to, uintptr_t skip, game::los::Layer layer) {
+    namespace L = game::layout;
+    using game::los::Layer;
+    const uint64_t mask = layer == Layer::World   ? L::kWorldMask
+                          : layer == Layer::Veils ? L::kVeilMask
+                          : layer == Layer::Sight ? L::kTraceMask | L::kVeilMask
+                                                  : L::kTraceMask;
+    return game::trace::run(g_chain, from, to, skip, mask);
 }
 uintptr_t real_entity(uint32_t handle) { return game::ents::from_handle(handle); }
 
@@ -103,6 +110,7 @@ void los_tick(double t) {
     p_state.set("%s: %s", game::los::state_name(s.state), s.why);
     p_counts.set("%ld traces: %ld clear, %ld blocked, %ld bad; %ld cached, %ld over budget; %d last command", s.traces,
                  s.clear, s.blocked, s.bad, s.cached, s.over_budget, s.used);
+    p_veils.set("%s", game::los::veils_name(s.veils));
     if (t < g_next_watch || s.state == game::los::State::Failed) return;
     g_next_watch = t + 1;
     const char* why = "";

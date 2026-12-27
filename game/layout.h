@@ -187,12 +187,23 @@ inline constexpr int kTraceHitEntity = 0x8;    // CEntityInstance*, 0 for none
 inline constexpr int kTraceEnd = 0x84;         // V3
 inline constexpr int kTraceFraction = 0xAC;    // float, 1 = reached the end
 inline constexpr int kTraceStartSolid = 0xBB;  // uint8: the ray began inside something
-// The mask: solid, hitbox, window, pass-bullets, player, NPC, debris. The
-// native caller uses 0x3001 (no players or NPCs), which can't say "the
-// ray reached the target" by hitting it.
+// The mask: solid, hitbox, window, pass-bullets, player, NPC, debris (layers
+// 0, 1, 12, 13, 18, 19, 20 in vphysics2's own numbering). The native caller
+// uses 0x3001 (no players or NPCs), which can't say "the ray reached the
+// target" by hitting it. The game's own sight check (server 0xD47630)
+// traces solid, blocklos, window, pass-bullets, player, NPC and its veils'
+// layer, so a window and a grating hide what's behind them as the game's
+// sight does. Its gratings that bullets pass through (they exclude
+// Citadel_Bullet) block sight here as they do there.
 inline constexpr uint64_t kTraceMask = 0x1C3003;
 // The world alone: the native caller's mask.
 inline constexpr uint64_t kWorldMask = 0x3001;
+// Cosmic Veils alone: what their collision interacts as (Citadel_Obscured,
+// layer 48; the map's static collision quads, each also blocklos). The
+// game's own sight check (server 0xD47630, the client's twin) traces with
+// it; bullets, abilities and projectiles pass them. Neither mask above has
+// it, so only sight asks for it.
+inline constexpr uint64_t kVeilMask = 1ull << 48;
 
 // ---- an ability's property views (game/properties.h) ----
 // Each ability class keeps a view per property its code reads: built in its

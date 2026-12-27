@@ -182,7 +182,7 @@ namespace fake = gk::test::fake;
 fake::World& g_fake = fake::world;
 constexpr uintptr_t kWorldEnt = fake::kWorld;
 uintptr_t fake_entity(uint32_t handle) { return fake::entity(handle); }
-trace::Hit fake_trace(V3 a, V3 b, uintptr_t skip, bool world_only) { return fake::trace(a, b, skip, world_only); }
+trace::Hit fake_trace(V3 a, V3 b, uintptr_t skip, los::Layer layer) { return fake::trace(a, b, skip, layer); }
 void scene() { fake::reset(); }
 void target(uint32_t handle, V3 at) { fake::target(handle, at); }
 
@@ -287,6 +287,68 @@ GK_TEST(85, "los: walls, targets, the cache and the budget") {
     g_fake.fault = false;
     los::begin(kEye, 1, 4.1);
     check(los::check(7, los::Part::Chest, {1000, 300, 50}) == los::Seen::Unknown, "and stays off");
+    los::reset();
+}
+
+GK_TEST(85, "los: Cosmic Veils are seen out of, not into") {
+    // A veil at x 600 facing +x: its outside is x > 600, its inside x < 600.
+    const auto world_with = [](bool both) {
+        scene();
+        g_fake.boxes.clear();   // no wall: only the veil stands between
+        g_fake.veils.push_back({600, -1000, 1000, 400, 1, both});
+        los::attach(&fake_trace, &fake_entity, "fake");
+    };
+    const V3 outside{1000, 0, 100}, inside{200, 0, 100};
+    world_with(false);
+    target(7, {300, 0, 0});    // inside
+    target(8, {900, 50, 0});   // outside
+    los::begin(outside, 1, 1.0);
+    check(los::ready(), "ready");
+    check(los::status().veils == los::Veils::Unproven, "unproven before any veil is hit");
+    check(los::check(7, los::Part::Chest, {300, 0, 40}) == los::Seen::Hidden, "from outside, a hero inside: hidden");
+    check(los::status().veils == los::Veils::OneWay, "the trace back missed: one way, proven");
+    check(los::check(8, los::Part::Chest, {900, 50, 40}) == los::Seen::Visible, "a hero outside with you: visible");
+    los::begin(inside, 1, 2.0);
+    check(los::check(8, los::Part::Chest, {900, 50, 40}) == los::Seen::Visible,
+          "from inside, a hero outside: visible (out through the veil's back)");
+    check(los::check(7, los::Part::Chest, {300, 0, 40}) == los::Seen::Visible, "both inside: visible");
+    // Hero 7 steps out, past the veil.
+    g_fake.boxes.clear();
+    target(7, {800, -50, 0});
+    los::begin(outside, 1, 3.0);
+    check(los::check(7, los::Part::Chest, {800, -50, 40}) == los::Seen::Visible, "stepped out: visible again");
+    // A shot's path is not sight: bullets pass veils.
+    target(9, {300, 200, 0});
+    check(los::segment(outside, {300, 200, 40}, 9) == los::Seen::Visible, "a shot's path passes the veil");
+    float f = -1;
+    check(los::fraction(outside, inside, f) && f == 1, "and so does a plain fraction");
+
+    // One proof a command: hero 10 is outside behind a wall, so its proof
+    // finds no veil; hero 7's must wait for the next command.
+    world_with(false);
+    target(7, {300, 0, 0});
+    target(10, {800, 300, 0});
+    g_fake.boxes.push_back({kWorldEnt, {880, 100, 0}, {900, 250, 400}});   // a wall before hero 10
+    los::begin(outside, 1, 4.0);
+    const int before = g_fake.veil_calls;
+    check(los::check(10, los::Part::Chest, {800, 300, 40}) == los::Seen::Hidden, "behind a wall: hidden");
+    check(g_fake.veil_calls == before + 1 && los::status().veils == los::Veils::Unproven,
+          "the proof traced for veils, found none on that line: still unproven", "%d", g_fake.veil_calls - before);
+    check(los::check(7, los::Part::Chest, {300, 0, 40}) == los::Seen::Hidden &&
+              g_fake.veil_calls == before + 1, "a second proof waits for the next command");
+    los::begin(outside, 1, 4.1);
+    check(los::check(7, los::Part::Head, {300, 0, 60}) == los::Seen::Hidden && los::status().veils == los::Veils::OneWay,
+          "next command: proven");
+
+    // Veils that stop a trace both ways can't say who is inside: not counted.
+    world_with(true);
+    target(7, {300, 0, 0});
+    los::begin(outside, 1, 5.0);
+    check(los::check(7, los::Part::Chest, {300, 0, 40}) == los::Seen::Visible, "hit both ways: the veil doesn't count");
+    check(los::status().veils == los::Veils::BothWays, "and that's recorded", "%s", los::veils_name(los::status().veils));
+    los::begin(inside, 1, 6.0);
+    target(8, {900, 50, 0});
+    check(los::check(8, los::Part::Chest, {900, 50, 40}) == los::Seen::Visible, "from inside too");
     los::reset();
 }
 

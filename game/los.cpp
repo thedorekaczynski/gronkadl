@@ -70,18 +70,59 @@ bool on_game_thread() {
 float dist(V3 a, V3 b) { return length(a - b); }
 
 // One trace through the attached engine, counted.
-trace::Hit run_from(V3 from, V3 to, bool world_only = false) {
+trace::Hit run_from(V3 from, V3 to, Layer layer = Layer::Solid) {
     const TraceFn t = g_trace.load();
     if (!t) return {};
     --g_left;
     ++g_mine.traces;
     ++g_mine.used;
-    trace::Hit h = t(from, to, g_self, world_only);
+    trace::Hit h = t(from, to, g_self, layer);
     if (h.faulted) detach("the engine's trace faulted: LOS is off until the DLL is reloaded");
     return h;
 }
 
 trace::Hit run(V3 to) { return run_from(g_eye, to); }
+
+bool sane(const trace::Hit& h) { return h.ran && !h.faulted && h.fraction >= 0 && h.fraction <= 1; }
+
+bool g_proved = false;   // a veil proof ran this command
+
+void set_veils(Veils v) {
+    g_mine.veils = v;
+    Locked l(true);   // published now: it holds for the session
+    g_status.veils = v;
+}
+
+Seen seen_by(const trace::Hit& h, uintptr_t who) {
+    switch (trace::judge(h, who)) {
+    case trace::Verdict::Clear: ++g_mine.clear; return Seen::Visible;
+    case trace::Verdict::Blocked: ++g_mine.blocked; return Seen::Hidden;
+    default: ++g_mine.bad; return Seen::Unknown;
+    }
+}
+
+// A sight trace stopped short while the veils' sides are unproven (los.h,
+// Veils): what stopped it can be a veil seen from inside. At most one proof
+// a command: the line traced for veils alone, then back from the far end.
+// A veil hit only one way proves one way, and the answer stands (Hidden);
+// at the same spot both ways, veils stop counting and the line is traced
+// again without them.
+Seen prove_veils(V3 to, uintptr_t who) {
+    if (g_proved || g_left < 2) return Seen::Hidden;   // as one way says, until proven
+    g_proved = true;
+    const trace::Hit there = run_from(g_eye, to, Layer::Veils);
+    if (!sane(there) || there.fraction >= 1) return Seen::Hidden;   // no veil on the line: a wall
+    const trace::Hit back = run_from(to, g_eye, Layer::Veils);
+    if (!sane(back)) return Seen::Hidden;
+    if (back.fraction >= 1) {
+        set_veils(Veils::OneWay);
+        return Seen::Hidden;
+    }
+    if (std::fabs(there.fraction + back.fraction - 1) * dist(g_eye, to) > 2) return Seen::Hidden;   // another veil back
+    set_veils(Veils::BothWays);
+    if (g_left <= 0) return Seen::Unknown;
+    return seen_by(run_from(g_eye, to, Layer::Solid), who);
+}
 
 // The self-test: up must be clear, down must stop at the floor.
 void self_test() {
@@ -119,6 +160,14 @@ void self_test() {
 }
 
 } // namespace
+
+const char* veils_name(Veils v) {
+    switch (v) {
+    case Veils::OneWay: return "one way (proven)";
+    case Veils::BothWays: return "hit both ways: not counted";
+    default: return "one way, not proven yet";
+    }
+}
 
 const char* state_name(State s) {
     switch (s) {
@@ -169,6 +218,7 @@ void begin(V3 eye, uint32_t self, double now) {
     g_now = now;
     g_left = kBudget;
     g_began = true;
+    g_proved = false;
     const EntityFn ent = g_entity.load();
     g_self = ent && self ? ent(self) : 0;
     g_mine.used = 0;
@@ -191,14 +241,12 @@ Seen check(uint32_t target, Part part, V3 point) {
     const EntityFn ent = g_entity.load();
     const uintptr_t who = ent ? ent(target) : 0;
     if (!who) return Seen::Unknown;
-    const trace::Hit h = run(point);
+    // Cosmic Veils count unless they were found to block both ways.
+    const bool veils = g_mine.veils != Veils::BothWays;
+    const trace::Hit h = run_from(g_eye, point, veils ? Layer::Sight : Layer::Solid);
     if (h.ran) g_mine.last_fraction = h.fraction;
-    Seen s = Seen::Unknown;
-    switch (trace::judge(h, who)) {
-    case trace::Verdict::Clear: s = Seen::Visible; ++g_mine.clear; break;
-    case trace::Verdict::Blocked: s = Seen::Hidden; ++g_mine.blocked; break;
-    case trace::Verdict::Bad: ++g_mine.bad; break;
-    }
+    Seen s = seen_by(h, who);
+    if (s == Seen::Hidden && veils && g_mine.veils == Veils::Unproven) s = prove_veils(point, who);
     e = {target, (uint8_t)part, s, g_now, g_eye, point};
     return s;
 }
@@ -246,19 +294,19 @@ void refresh(const World& w, double now) {
 }
 
 namespace {
-bool fraction_of(V3 from, V3 to, float& out, int reserve, bool world_only) {
+bool fraction_of(V3 from, V3 to, float& out, int reserve, Layer layer) {
     out = -1;
     if (!ready() || !g_began || !on_game_thread() || !g_self || g_left <= reserve || reserve < 0 ||
         !std::isfinite(length(from)) || !std::isfinite(length(to))) return false;
-    const trace::Hit h = run_from(from, to, world_only);
+    const trace::Hit h = run_from(from, to, layer);
     if (!h.ran || h.faulted || h.start_solid || !(h.fraction >= 0 && h.fraction <= 1)) return false;
     out = h.fraction;
     return true;
 }
 } // namespace
 
-bool fraction(V3 from, V3 to, float& out, int reserve) { return fraction_of(from, to, out, reserve, false); }
-bool world(V3 from, V3 to, float& out, int reserve) { return fraction_of(from, to, out, reserve, true); }
+bool fraction(V3 from, V3 to, float& out, int reserve) { return fraction_of(from, to, out, reserve, Layer::Solid); }
+bool world(V3 from, V3 to, float& out, int reserve) { return fraction_of(from, to, out, reserve, Layer::World); }
 
 Seen segment(V3 from, V3 to, uint32_t target, float within) {
     if (g_state.load() != State::Ready || !g_began || !on_game_thread() || g_left <= 0 || !g_self || !target)
