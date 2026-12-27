@@ -60,10 +60,10 @@ GK_TEST(99, "minimap: an update that no longer reads the rows isn't hooked") {
 }
 
 namespace {
-// The game's decoding of a row's position bytes (its remap: x from min to
-// max, y from max to min, over 0..255).
+// The game's decoding of a row's position bytes (its remap: each axis from
+// min to max over 0..255, y the same way as x).
 float decode_x(const mm::Bounds& b, uint8_t x) { return b.min_x + x / 255.f * (b.max_x - b.min_x); }
-float decode_y(const mm::Bounds& b, uint8_t y) { return b.max_y + y / 255.f * (b.min_y - b.max_y); }
+float decode_y(const mm::Bounds& b, uint8_t y) { return b.min_y + y / 255.f * (b.max_y - b.min_y); }
 } // namespace
 
 GK_TEST(60, "minimap: a position as the row's bytes, decoded back by the game's rule") {
@@ -83,10 +83,17 @@ GK_TEST(60, "minimap: a position as the row's bytes, decoded back by the game's 
     check(ok == tried, "every point on the map encodes", "%d of %d", ok, tried);
     check(worst <= .5f + 1e-3f, "and decodes back within half a step", "%.3f steps", worst);
     uint8_t bx = 7, by = 7;
-    bool on = mm::encode(b, {b.min_x, b.max_y, 0}, bx, by);
-    check(on && bx == 0 && by == 0, "the top-left corner is 0, 0", "%d, %d", bx, by);
-    on = mm::encode(b, {b.max_x, b.min_y, 0}, bx, by);
-    check(on && bx == 255 && by == 255, "the bottom-right is 255, 255", "%d, %d", bx, by);
+    bool on = mm::encode(b, {b.min_x, b.min_y, 0}, bx, by);
+    check(on && bx == 0 && by == 0, "the mins corner is 0, 0", "%d, %d", bx, by);
+    on = mm::encode(b, {b.max_x, b.max_y, 0}, bx, by);
+    check(on && bx == 255 && by == 255, "the maxs corner is 255, 255", "%d, %d", bx, by);
+    // A point in dl_midtown's south half decodes there, not mirrored into
+    // the north.
+    const mm::Bounds mid{-10752.f, -10752.f, 10752.f, 10752.f, true};
+    V3 back{};
+    on = mm::encode(mid, {-1280, -8034, 0}, bx, by) && mm::decode(mid, bx, by, back);
+    check(on && std::fabs(back.x + 1280) < 50 && std::fabs(back.y + 8034) < 50, "a point decodes where it was",
+          "%.0f, %.0f", back.x, back.y);
     check(!mm::encode(b, {b.max_x + 50, 0, 0}, bx, by), "off the map: refused");
     check(!mm::encode(b, {NAN, 0, 0}, bx, by), "not a number: refused");
     check(!mm::encode({0, 0, 0, 0, true}, {0, 0, 0}, bx, by), "a zeroed box: refused");

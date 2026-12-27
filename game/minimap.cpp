@@ -145,7 +145,7 @@ bool plausible(const Bounds& b) {
 bool encode(const Bounds& b, V3 at, uint8_t& x, uint8_t& y) {
     if (!plausible(b) || !std::isfinite(at.x) || !std::isfinite(at.y)) return false;
     const float u = (at.x - b.min_x) / (b.max_x - b.min_x);
-    const float v = (b.max_y - at.y) / (b.max_y - b.min_y);
+    const float v = (at.y - b.min_y) / (b.max_y - b.min_y);
     if (u < 0 || u > 1 || v < 0 || v > 1) return false;
     x = (uint8_t)std::lround(u * 255.f);
     y = (uint8_t)std::lround(v * 255.f);
@@ -154,7 +154,7 @@ bool encode(const Bounds& b, V3 at, uint8_t& x, uint8_t& y) {
 
 bool decode(const Bounds& b, uint8_t x, uint8_t y, V3& at) {
     if (!plausible(b)) return false;
-    at = {b.min_x + x / 255.f * (b.max_x - b.min_x), b.max_y - y / 255.f * (b.max_y - b.min_y), 0};
+    at = {b.min_x + x / 255.f * (b.max_x - b.min_x), b.min_y + y / 255.f * (b.max_y - b.min_y), 0};
     return true;
 }
 
