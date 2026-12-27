@@ -1,6 +1,7 @@
 #include "features/combat/targets.h"
 #include "game/roster.h"
 #include "game/states.h"
+#include <algorithm>
 #include <cmath>
 
 namespace gk::combat {
@@ -86,8 +87,16 @@ int gather(const World& w, V3 eye, Angles view, const Filter& f, Target* out, in
         // The carrier's box includes the rig above the hanging bottle.
         // A Deadhead's one hitbox is a sphere at its origin.
         if (kind == Kind::Trooper && u.has_bottle) t.point = u.bottle;
-        else if (kind == Kind::Deadhead) t.point = u.origin;
-        else t.point = (t.lo + t.hi) * .5f;
+        else if (kind == Kind::Deadhead) {
+            t.point = u.origin;
+            // That sphere (22 u, necro_skull.vmdl's one hitbox) is what a
+            // shot hits, so the box holds it: a planned miss clears it.
+            constexpr float kSkull = 22;
+            const V3 r{kSkull, kSkull, kSkull};
+            const V3 lo = u.origin - r, hi = u.origin + r;
+            t.lo = {std::min(t.lo.x, lo.x), std::min(t.lo.y, lo.y), std::min(t.lo.z, lo.z)};
+            t.hi = {std::max(t.hi.x, hi.x), std::max(t.hi.y, hi.y), std::max(t.hi.z, hi.z)};
+        } else t.point = (t.lo + t.hi) * .5f;
         t.health = u.health;
         t.name = name;
         add(t);

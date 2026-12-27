@@ -247,6 +247,10 @@ GK_TEST(60, "combat: Graves' summons as candidates") {
     const Target* skull = named(t, n, "Deadhead");
     const Target* ghoul = named(t, n, "Ghoul");
     check(skull && length(skull->point - skull_at) < 1e-3f, "a Deadhead is aimed at its origin, its one hitbox's centre");
+    check(skull && skull->hi.x - skull->lo.x >= 44 && skull->hi.z - skull->lo.z >= 44 &&
+              length((skull->lo + skull->hi) * .5f - skull_at) < 1e-3f,
+          "its box holds that 22 u sphere, so a planned miss clears it", "%.0f wide",
+          skull ? skull->hi.x - skull->lo.x : 0.f);
     check(ghoul && std::fabs(ghoul->point.z - (ghoul->lo.z + ghoul->hi.z) * .5f) < 1e-3f, "a Ghoul at its box's centre");
     f.enemies_only = false;
     check(count(t, m.gather(f, t), Kind::Deadhead) == 2, "teammates' too when asked");
