@@ -84,6 +84,7 @@ inline constexpr int kMessageExecute = 0x50;            // CCitadelUserCmdPB: in
 inline constexpr uint32_t kMessageHasExecute = 0x8;
 inline constexpr uint32_t kBaseHasButtons = 0x2;
 inline constexpr int kButtonHasBits = 0x10;             // CInButtonStatePB: uint32
+inline constexpr uint32_t kButtonHasHeld = 0x1;         // held plane alone
 inline constexpr uint32_t kButtonHasHeldPressed = 0x3;  // planes 0 and 1
 inline constexpr uint64_t kAbilityKey[4] = {1ull << 33, 1ull << 34, 1ull << 35, 1ull << 36};   // IN_ABILITY1..4
 inline constexpr uint64_t kAttackKey = 1;   // IN_ATTACK (Command::attack reads the same bit)

@@ -348,6 +348,19 @@ bool Command::hold_key(uint64_t key) {
     return true;
 }
 
+namespace {
+uint64_t movement_keys(float f, float l) {
+    return (f > 0 ? layout::kForwardKey : f < 0 ? layout::kBackKey : 0) |
+           (l > 0 ? layout::kLeftKey : l < 0 ? layout::kRightKey : 0);
+}
+} // namespace
+
+Command::Move Command::completed_move() const {
+    if (!button_msg || !(forward || left) || (buttons & layout::kPlanarKeys) != movement_keys(forward, left))
+        return {};
+    return {number, pawn, yaw, forward, left};
+}
+
 bool Command::set_move(float f, float l) {
     if (!writable || !base || !entry || !std::isfinite(f) || !std::isfinite(l) || std::fabs(f) > 1 || std::fabs(l) > 1)
         return false;
@@ -358,8 +371,7 @@ bool Command::set_move(float f, float l) {
     // movetest.cpp: the value alone, or the key alone, moved nothing). So
     // each axis's key is held by its sign, the others let go, in the held
     // plane of both records; the edge planes lose every movement key.
-    const uint64_t want = (f > 0 ? layout::kForwardKey : f < 0 ? layout::kBackKey : 0) |
-                          (l > 0 ? layout::kLeftKey : l < 0 ? layout::kRightKey : 0);
+    const uint64_t want = movement_keys(f, l);
     if (!put_keys(entry + layout::kCommandNativeButtons, want) ||
         (button_msg && !put_keys(button_msg + layout::kButtonWords, want)))
         return false;
@@ -384,13 +396,22 @@ bool Command::set_move(float f, float l) {
     if (!mem::write(base + layout::kBaseForward, v, sizeof v) || !mem::read(base + layout::kBaseForward, back, sizeof back) ||
         back[0] != f || back[1] != l)
         return false;
+    // A movement-only command can start with no held buttons at all.
+    if (button_msg && (!set_bits32(button_msg + layout::kButtonHasBits, layout::kButtonHasHeld) ||
+                       !set_bits32(base + layout::kBaseHasBits, layout::kBaseHasButtons))) return false;
     if (!set_bits32(base + layout::kBaseHasBits, layout::kBaseHasForward | layout::kBaseHasLeft) ||
         !set_bits32(entry + layout::kCommandMessage + layout::kMessageHasBits, layout::kMessageHasBase))
         return false;
     forward = f;
     left = l;
+    move_yaw = yaw;
     moved = true;
     return true;
+}
+
+bool Command::set_move_at(float from_yaw, float f, float l) {
+    if (wrap180(yaw - from_yaw) != 0) rebase_move(from_yaw, yaw, f, l);
+    return set_move(f, l);
 }
 
 bool Command::set_tick(int t) {

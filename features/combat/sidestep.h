@@ -28,7 +28,7 @@ struct Dash {
     float duration = .68f;         // seconds: EGroundDashDuration (0.62 to 0.72 by hero)
     float start = 2 / 64.f;        // seconds from the press until it moves you
     // How much shorter a slow may make it, 0 to 1. A way is then counted at
-    // both lengths and keeps the lesser room. Active sources bound the
+    // all lengths in that interval. Active sources bound the
     // loss across upgrade levels. Air dashes aren't cut.
     float cut = 0;
     // Consider a second dash in the same direction after the first ends.
@@ -51,6 +51,15 @@ struct Way {
 };
 // The eight ways for a view yaw, forward first, counter-clockwise.
 void ways(float yaw, Way out[8]);
+const char* way_name(int i);
+// Direction of planar travel relative to the view when the dash was pressed.
+// -1 for no measurable direction.
+int travel_way(float yaw, V3 travel);
+
+// Extra clearance for the outer corners and two ticks of dash travel.
+float margin(const Me& me, const Dash& dash, float tick);
+// Direction the last completed command would give a dash.
+V3 movement(float yaw, float forward, float left);
 
 // The least room, in units, between `d`'s line and your body if you dash
 // along `dir` now (`dir` zero: no dash), from now until the projectile is
@@ -63,6 +72,7 @@ struct Pick {
     int way = -1;                  // into the eight ways
     float room = 0;                // that way's
     float standing = 0;            // the room if you don't dash
+    bool prepare = false;          // set movement this command, check again before pressing
 };
 // The best of the eight ways against `d`.
 Pick best(const threats::Danger& d, const Me& me, const Dash& dash, float spare);

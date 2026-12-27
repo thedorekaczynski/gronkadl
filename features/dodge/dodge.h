@@ -33,8 +33,9 @@ Scan dangers(const game::Command& c, const game::World& w);
 // Who answered what (ledger.h). Game thread.
 Ledger& ledger();
 // Follows a press against `d` to its result (outcome.h): `by` names the
-// press ("Dash right"), `hold` is how long its own effect lasts. Game thread.
-void follow(const combat::threats::Danger& d, const char* by, float hold, bool is_dash = false);
+// press, `hold` is how long its own effect lasts. Dash travel is measured
+// against the player's view at the press. Game thread.
+void follow(const combat::threats::Danger& d, const char* by, float hold, bool is_dash = false, float yaw = 0);
 
 // What the dash answers: straight flights (a projectile or bullet that
 // doesn't home), ultimates and disables by default.

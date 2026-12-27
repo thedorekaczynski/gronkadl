@@ -60,9 +60,7 @@ int decide(const threats::Danger* d, int n, const Cover& c, float early, const W
     for (int i = 0; i < n; ++i) {
         const threats::Danger& x = d[i];
         if (!wanted(x, w, c.grants)) continue;
-        // A charged shot's moments are guesses (it goes out whenever the
-        // caster fires): a cover can't be timed to one, only a dash leaves it.
-        if (x.threat && x.threat->charged()) continue;
+        if (x.threat && x.threat->charged() && x.stage != threats::Stage::Flying) continue;
         if (!(x.latest >= x.earliest && x.grace >= 0) || !std::isfinite(x.latest + x.grace)) continue;
         if (x.earliest < c.starts) continue;               // lands before the cover: too late
         if (x.earliest > c.starts + early) continue;               // not yet

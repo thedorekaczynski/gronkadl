@@ -1,5 +1,6 @@
 // features/dodge/outcome_logic.cpp - the pure part of outcome.h.
 #include "features/dodge/outcome.h"
+#include "features/combat/sidestep.h"
 #include <cmath>
 #include <cstdio>
 
@@ -8,10 +9,11 @@ namespace gk::dodge::outcome {
 namespace T = game::threats;
 
 Watch start(const combat::threats::Danger& d, int attacker_index, float clock, float delay, float hold, const char* by,
-            const char* what, bool dash) {
+            const char* what, bool dash, float yaw) {
     Watch w;
     w.used = true;
     w.dash = dash;
+    w.yaw = yaw;
     w.attacker = attacker_index;
     w.source = d.source;
     w.token = d.threat ? d.threat->token : 0;
@@ -20,7 +22,7 @@ Watch start(const combat::threats::Danger& d, int attacker_index, float clock, f
     w.lands = clock + d.earliest;
     w.until = clock + (d.latest > d.earliest ? d.latest : d.earliest) + (delay > 0 ? delay : 0) + .3f;
     if (hold > 0 && clock + hold + (delay > 0 ? delay : 0) + .2f > w.until) w.until = clock + hold + (delay > 0 ? delay : 0) + .2f;
-    snprintf(w.by, sizeof w.by, "%s", by ? by : "");
+    snprintf(w.by, sizeof w.by, "%s", dash ? "Dash" : by ? by : "");
     snprintf(w.what, sizeof w.what, "%s", what ? what : "");
     return w;
 }
@@ -52,6 +54,23 @@ void states(Watch& w, uint16_t effects, const char* first_name, bool cover, bool
     }
 }
 
+void motion(Watch& w, V3 feet, float clock) {
+    // Look at the start of the dash only. Ignore jitter, a later second
+    // dash and motion after a hit (which can itself move the player).
+    if (!w.used || !w.dash || !w.went || w.way >= 0 || w.hits ||
+        !(clock >= w.went_at && clock <= w.went_at + .2f && clock <= w.until) ||
+        !std::isfinite(feet.x) || !std::isfinite(feet.y)) return;
+    if (!w.have_first) {
+        w.first = feet;
+        w.have_first = true;
+        return;
+    }
+    const V3 move = feet - w.first;
+    if (std::hypot(move.x, move.y) < 32) return;
+    w.way = combat::sidestep::travel_way(w.yaw, move);
+    if (w.way >= 0) snprintf(w.by, sizeof w.by, "Dash %s", combat::sidestep::way_name(w.way));
+}
+
 Result result(const Watch& w) {
     if (w.hits) return Result::Failed;
     if (w.state[0] || !w.token || w.attacker <= 0) return Result::Unconfirmed;
@@ -73,6 +92,7 @@ void verdict(const Watch& w, char* out, size_t n) {
     if (hit && w.hit_at >= 0 && at < n)
         at += snprintf(out + at, n - at, " (%+.0f ms from the predicted landing)", (w.hit_at - w.lands) * 1000);
     if (w.went && at < n) at += snprintf(out + at, n - at, "; dashed %.0f ms after the press", (w.went_at - w.pressed) * 1000);
+    if (w.dash && w.went && w.way < 0 && at < n) at += snprintf(out + at, n - at, ", direction unknown");
     if (w.cover_on >= 0 && at < n) {
         at += snprintf(out + at, n - at, "; covered %.0f ms after the press", (w.cover_on - w.pressed) * 1000);
         if (w.cover_off >= 0 && at < n) at += snprintf(out + at, n - at, " for %.2f s", w.cover_off - w.cover_on);

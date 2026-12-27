@@ -193,6 +193,33 @@ GK_SIM_TEST(111, "dodge: the ledger keeps one answer per danger") {
     check(!l.taken(d, 1, 21.1), "a second shot from the same ability remains eligible");
 }
 
+GK_SIM_TEST(111, "dodge: a result names measured travel, not the requested direction") {
+    th::Danger d{};
+    d.threat = T::by_id("ability_sleep_dagger");
+    d.earliest = d.latest = .2f;
+    auto w = oc::start(d, 7, 100, .1f, .7f, "Dash right", "a shot", true, 90);
+    oc::states(w, 0, nullptr, false, true, 100.02f);
+    oc::motion(w, {100, 0, 0}, 100.02f);
+    oc::motion(w, {99, 2, 50}, 100.04f);
+    char line[320];
+    oc::verdict(w, line, sizeof line);
+    check(!strcmp(w.by, "Dash") && strstr(line, "direction unknown"), "jitter cannot confirm the requested side");
+    auto stopped = w;
+    oc::motion(stopped, {0, 0, 0}, 100.4f);
+    check(stopped.way < 0, "late movement cannot name a blocked dash");
+    auto hit = w;
+    oc::damage(hit, 7, d.threat->token, 86, 100.05f);
+    oc::motion(hit, {0, 0, 0}, 100.1f);
+    check(hit.way < 0 && oc::result(hit) == oc::Result::Failed, "knockback after a hit stays out");
+    oc::motion(w, {40, 60, 0}, 100.1f);
+    oc::motion(w, {200, 0, 0}, 100.15f);
+    check(!strcmp(w.by, "Dash forward left"), "forward left relative to the original view, even after a turn");
+    oc::damage(w, 7, d.threat->token, 86, 100.2f);
+    oc::verdict(w, line, sizeof line);
+    check(strstr(line, "Dash forward left") && strstr(line, "failed, hit, 86 damage") && !strstr(line, "right"),
+          "a hit overrides a started dash and the notice keeps the measured direction", "%s", line);
+}
+
 GK_SIM_TEST(111, "dodge: a press's result from reports and states") {
     th::Danger d{};
     d.threat = T::by_id("ability_punkgoat_tether");

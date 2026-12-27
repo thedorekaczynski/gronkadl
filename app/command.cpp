@@ -89,17 +89,18 @@ void on_command() {
     if (ok) {
         ++g_bound;
         if (wanted) {
+            static game::Command::Move last_move;
+            c.previous = last_move;
             c.writable = !g_stopped;
             game::on_command.emit(c);
             // A shot a feature held back fires once the hold ends, while
             // you still hold the key: its press goes back in.
             if (game::command::press_after_hold(g_held_back, c.released, c.attack())) c.press_attack();
-            // Only rebase a player's own movement, once after the final turn.
-            if (c.wrote && !c.moved && (c.forward || c.left) && game::wrap180(c.yaw - c.bound_yaw) != 0) {
-                float forward = c.forward, left = c.left;
-                game::rebase_move(c.bound_yaw, c.yaw, forward, left);
-                c.set_move(forward, left);
-            }
+            // A turn after a movement edit must preserve its world direction too.
+            const float move_yaw = c.moved ? c.move_yaw : c.bound_yaw;
+            const bool rebased = !c.wrote || !(c.forward || c.left) || game::wrap180(c.yaw - move_yaw) == 0 ||
+                                 c.set_move_at(move_yaw, c.forward, c.left);
+            last_move = rebased ? c.completed_move() : game::Command::Move{};
             if (c.wrote) {
                 ++g_writes;
                 g_last = {c.entry, c.angles, c.number, c.wrote_pitch, c.wrote_yaw, true};

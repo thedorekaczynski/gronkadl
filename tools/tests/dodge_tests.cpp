@@ -377,6 +377,58 @@ GK_SIM_TEST(106, "dodge: the dash deadline depends on exit distance, slowing and
     check(!step::commit(list, 1, me, dash, 8, 0, pick), "unknown tick");
 }
 
+GK_SIM_TEST(106, "dodge: leave room for the hull corners and travel during two command ticks") {
+    constexpr float tick = 1.f / 64;
+    step::Me me;
+    me.body = victim({}).body;
+    step::Dash dash;
+    const float spare = step::margin(me, dash, tick);
+    check(spare > 2 * tick * dash.distance / dash.duration && spare > 8, "reserve includes the corner");
+    th::Danger d;
+    d.area = true;
+    d.earliest = d.latest = .9f;
+    d.radius = dash.distance - me.body.radius - spare + .1f;
+    const th::Danger* one = &d;
+    check(step::best(d, me, dash, 8).clears && !step::best(d, me, dash, spare).clears,
+          "a marginal exit is rejected even at full travel");
+    d.radius -= .2f;
+    check(step::best(d, me, dash, spare).clears, "past the margin a full dash works");
+    dash.cut = .25f;
+    check(!step::best(d, me, dash, spare).clears, "a slow puts the same exit out of reach");
+    dash.twice = true;
+    d.earliest = d.latest = 1.5f;
+    check(step::best(d, me, dash, spare).clears, "two legal legs reach the exit");
+    dash.twice = false;
+    dash.cut = 0;
+    d.center = {-100, 0, 0};
+    d.radius = 225;
+    step::Pick pick;
+    bool prepared = false, pressed = false;
+    for (int i = 45; i >= 1; --i) {
+        d.earliest = d.latest = i * tick;
+        if (step::commit(&one, 1, me, dash, spare, tick, pick)) {
+            pressed = prepared && pick.way == 0 && pick.room > spare;
+            break;
+        }
+        prepared = pick.prepare && pick.way == 0;
+    }
+    check(pressed, "movement is prepared one command before pressing");
+    d.center = {100, 0, 0};
+    check(!step::best(&one, 1, me, dash, spare, 1).clears && step::best(d, me, dash, spare).way == 4,
+          "a moved landing invalidates the prepared direction");
+    check(!step::best(&one, 1, me, dash, spare, 0).clears, "no route through a wall");
+    d.earliest = d.latest = .9f;
+    d.radius = 20;
+    d.center = {300, 0, 0};
+    const V3 forward{1, 0, 0};
+    auto short_dash = dash;
+    short_dash.distance *= .55f;
+    check(step::room(d, me, dash, forward) > spare && step::room(d, me, short_dash, forward) > spare,
+          "both endpoint distances clear the small area");
+    dash.cut = .45f;
+    check(step::room(d, me, dash, forward) < 0, "a partial slow can end inside the area between those endpoints");
+}
+
 GK_SIM_TEST(106, "threats: tracked items follow a strafing target without a tracking timeout") {
     const char* ids[] = {"upgrade_glitch", "upgrade_withering_whip", "upgrade_greater_withering_whip",
                          "upgrade_containment", "upgrade_focus_lens", "upgrade_rupture", "upgrade_spirit_sap"};
@@ -829,42 +881,54 @@ GK_SIM_TEST(106, "dodge: a blast's arc is traced once and kept as it flies") {
     g_wall = 0;
 }
 
-GK_SIM_TEST(106, "dodge: a charged shot held on you is left before it can go out") {
+GK_SIM_TEST(106, "dodge: Kinetic Carbine needs a fired gun bullet and a reachable exit") {
     const auto& carbine = row("citadel_ability_chrono_kinetic_carbine");
     check(carbine.charged() && carbine.dashable() && carbine.predictable(), "Kinetic Carbine is a charged shot");
-    th::Charge c;
-    c.handle = 3;
-    c.eye = {0, 0, 64};
-    c.aim = {1, 0, 0};
-    c.speed = 20000;
-    c.size = 16;
-    th::Danger d[th::kChargeLines];
-    const int n = th::from_charge(carbine, c, victim({1000, 0, 0}), d);
-    check(n == th::kChargeLines && d[0].line && d[0].launch == th::kChargeFire[0] && d[0].source == 3 &&
-              about(d[0].earliest, th::kChargeFire[0] + 1000.f / 20000, .01f),
-          "aimed at you: a line for each moment it may go out", "%d", n);
-    check(th::from_charge(carbine, c, victim({1000, 120, 0}), d) == 0, "aimed past you: nothing");
-    c.range = 500;
-    check(th::from_charge(carbine, c, victim({1000, 0, 0}), d) == 0, "out of its range: nothing");
-    c.range = 0;
-    step::Me me{};
-    me.body = victim({}).body;
+    constexpr float tick = 1.f / 64;
+    game::fired::Shot s;
+    s.shooter = 3;
+    s.time = 10;
+    s.origin = {0, 0, 48};
+    s.shot_id = 42;
+    th::Danger d[1];
+    const auto far = victim({5000, 0, 0});
+    check(!th::from_cast(carbine, caster(), {}, far, d[0]) &&
+          !th::charged_shot(carbine, s, 9, 0, tick), "looking along the line during charge is harmless");
+    s.from_gun = true;
+    s.radius = 4;
+    check(!th::charged_shot(carbine, s, 9, 0, tick), "ordinary gun radius");
+    s.radius = carbine.size;
+    check(!th::charged_shot(carbine, s, 10.1, 0, tick) && !th::charged_shot(carbine, s, 9, 9.8, tick),
+          "a charge that starts later or ended earlier is unrelated");
+    check(th::charged_shot(carbine, s, 9, 10 - tick, tick) && th::charged_shot(carbine, s, 9, 0, tick),
+          "a charge ending with the shot, either arrival order");
+    s.removed = true;
+    check(!th::from_shot(&carbine, s, 0, far, d[0]), "removed bullet ignored");
+    s.removed = false;
+    check(!th::from_shot(&carbine, s, .4f, far, d[0]) &&
+          !th::from_shot(&carbine, s, 0, victim({5000, 120, 0}), d[0]), "spent and off-target bullets ignored");
+    step::Me me;
+    me.body = far.body;
     me.feet = {1000, 0, 0};
-    const th::Danger* all[th::kChargeLines];
-    for (int i = 0; i < n; ++i) all[i] = &d[i];
+    const th::Danger* one = d;
     step::Pick p;
-    step::Dash dash{393.7f, .68f, 2.f / 64, 0};
-    check(step::commit(all, n, me, dash, 8, 1.f / 64, p) && (p.way == 2 || p.way == 6),
-          "dash now, straight out of the line", "way %d", p.way);
-    // Once dashed, the charge is the dash's until its last moment has passed,
-    // although every command rebuilds its lines from now.
+    step::Dash dash;
+    check(th::from_shot(&carbine, s, 0, victim(me.feet), d[0]) &&
+          !step::commit(&one, 1, me, dash, 8, tick, p) && !p.clears, "no dash for a shot too close to escape");
+    me.feet = {5000, 0, 0};
+    check(th::from_shot(&carbine, s, .10f, far, d[0], 800) && d[0].line && d[0].stage == th::Stage::Flying &&
+          d[0].launch == 0 && d[0].gravity > 0 && d[0].earliest > .12f && d[0].earliest < .15f,
+          "a real shot ages along the gun trajectory");
+    check(step::commit(&one, 1, me, dash, 8, tick, p) && (p.way == 2 || p.way == 6),
+          "a sufficiently distant shot allows a sideways dash", "way %d", p.way);
+    d[0].source = s.shot_id;
+    d[0].attacker = 3;
     dodge::Ledger l;
-    for (int i = n - 1; i >= 0; --i) l.answer(d[i], dodge::kByDash, 10);
-    const double last = 10 + d[n - 1].latest + .3;
-    check(l.held(d[0], dodge::kByDash, 10.8) && l.held(d[0], dodge::kByDash, last - .05) &&
-              !l.taken(d[0], dodge::kByDash, 10.8),
-          "held by the dash through its last line, in any order", "last %.2f", last);
-    check(!l.held(d[0], dodge::kByDash, last + .05), "then the next dash may go");
+    l.answer(d[0], dodge::kByDash, 10);
+    check(l.held(d[0], dodge::kByDash, 10.1) && !l.held(d[0], dodge::kByDash, 11), "one answer for this flight");
+    auto other = d[0];
+    ++other.source;
+    check(!l.held(other, dodge::kByDash, 10.1), "a different bullet is independent");
     l.take_back(dodge::kByDash, 10);
     check(!l.held(d[0], dodge::kByDash, 10.2), "a press that started no dash holds nothing");
     // A dash still waiting for its moment holds the others off briefly.

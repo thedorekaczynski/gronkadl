@@ -106,6 +106,7 @@ void on_command(game::Command&) {
     for (outcome::Watch& k : g_watch) {
         if (!k.used) continue;
         outcome::states(k, fresh, effect_name(fresh & k.effects), cover, dashing, t);
+        if (dashing && k.dash) outcome::motion(k, w.local.origin, t);
         if (!outcome::over(k, t)) continue;
         char line[320];
         outcome::verdict(k, line, sizeof line);
@@ -128,7 +129,7 @@ GK_SUBSCRIBE(game::on_command, on_command, ev::order::last);
 
 } // namespace
 
-void follow(const combat::threats::Danger& d, const char* by, float hold, bool is_dash) {
+void follow(const combat::threats::Danger& d, const char* by, float hold, bool is_dash, float yaw) {
     const game::World& w = game::world::for_command();
     if (!w.in_match) return;
     const game::net::Clock c = game::net::clock();
@@ -148,7 +149,7 @@ void follow(const combat::threats::Danger& d, const char* by, float hold, bool i
             return;
         }
     }
-    if (slot) *slot = outcome::start(d, attacker, t, delay, hold, by, what, is_dash);
+    if (slot) *slot = outcome::start(d, attacker, t, delay, hold, by, what, is_dash, yaw);
 }
 
 } // namespace gk::dodge

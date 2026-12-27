@@ -35,8 +35,8 @@ enum class Delivery : uint8_t {
 // Direct: a shot that lands on what it touches, flown from its observed
 // position along its velocity and gravity. Blast: a shot that explodes
 // where it first touches an enemy unit or the world, with the ability's
-// Radius. Charged: a charge seen on the caster before a near-instant shot
-// along their aim (Kinetic Carbine).
+// Radius. Charged: a gun bullet with an ability's radius override
+// (Kinetic Carbine), timed from the actual shot.
 enum class Prediction : uint8_t {
     Unsupported, Direct, TrackedItem, SelectedLift, Pulse, ArmedBlast, Stake,
     Charge, Sticky, Combustion, Venom, Escape, Daggers, Blast, Charged

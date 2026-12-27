@@ -166,6 +166,17 @@ GK_TEST(113, "protobuf: a FireBullets message decoded and described by its descr
     const int n = fd::recent(got, 4, 11, 2);
     check(n == 2 && got[0].shot_id == 78 && !got[0].removed && got[1].removed, "kept newest first; one ended");
     check(fd::recent(got, 4, 13, 2) == 0, "and gone from the last 2 s later");
+    s.as_bullet = false;
+    s.from_gun = true;
+    s.time = 10.6;
+    s.shot_id = 79;
+    s.radius = 16;
+    fd::add(s);
+    s.radius = 0;
+    s.shot_id = 80;
+    fd::add(s);
+    check(fd::recent(got, 4, 11, 2, true) == 2 && got[0].shot_id == 79 && got[1].shot_id == 78,
+          "the threat scan includes a gun radius override and skips normal and ended bullets");
     fd::clear();
 }
 

@@ -62,7 +62,8 @@ void add(const Shot& s);
 void remove(int shooter, uint32_t shot_id);
 void clear();
 // The shots of the last `within` seconds before `now`, newest first. Any
-// thread.
-int recent(Shot* out, int max, double now, double within, bool live_abilities_only = false);
+// thread. The threat scan keeps live ability bullets and gun bullets
+// carrying a radius override (a charged shot can ride the gun).
+int recent(Shot* out, int max, double now, double within, bool threats_only = false);
 
 } // namespace gk::game::fired

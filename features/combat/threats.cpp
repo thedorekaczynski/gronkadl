@@ -67,33 +67,16 @@ float radius_of(uint32_t owner, const T::Threat& t) {
 }
 
 namespace {
-// Whether hero entity `index` holds a charge of `t` now. The charging
-// modifier makes its "fully charged" particle at the cast, for every
-// player, and destroys it when it ends: at the shot (the caster's next gun
-// bullet) or the charge's end (MaxChargeDuration plus SpeedBoostDuration,
-// 6 s at base, longer with spirit duration and the upgrade). A particle
-// past 12 s is taken as ended: its destroy was missed.
-bool charge_ready(const T::Threat& t, int index, double now) {
-    if (index < 0) return false;
+// A shot can arrive just after the destroy for the same server tick.
+// A charge or its expiry alone is never a flight.
+bool charged_launch(const T::Threat& t, const game::fired::Shot& s, double now, float tick) {
+    if (!accepts_shot(t, s)) return false;
     game::particles::Particle p[16];
     const int n = game::particles::for_ability(t.token, p, 16, now, 12);
     for (int i = 0; i < n; ++i)
-        if (!p[i].destroyed && !p[i].released && p[i].ended == 0 && p[i].entity == index &&
-            p[i].has_field(t.id, "m_ChargingModifier.m_FullyChargedParticle"))
-            return true;
+        if (p[i].entity == s.shooter && p[i].has_field(t.id, "m_ChargingModifier.m_FullyChargedParticle") &&
+            charged_shot(t, s, p[i].time, p[i].ended, tick)) return true;
     return false;
-}
-
-// An enemy hero's eye and where it looks (its pawn's eye angles).
-bool aim_of(const game::Hero& h, V3& eye, V3& aim) {
-    if (!game::fields::pawn::eye_angles.usable()) return false;
-    const uintptr_t pawn = game::ents::from_handle(h.handle);
-    V3 ang{};
-    if (!pawn || !mem::read(pawn + game::fields::pawn::eye_angles, &ang, sizeof ang) ||
-        !std::isfinite(ang.x) || !std::isfinite(ang.y)) return false;
-    eye = h.has_head ? h.head : h.origin + V3{0, 0, 64};
-    aim = game::forward({ang.x, ang.y});
-    return true;
 }
 
 // Stake's bullet `age` seconds after it was fired, from its weapon record
@@ -361,7 +344,8 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
 bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Danger& out) {
     out = {};
     if (v.path.n < 1 || !(p.life > 0) || !std::isfinite(p.life)) return false;
-    if (t && (t->delivery == T::Delivery::Unit || t->delivery == T::Delivery::None || t->placed() || t->timed())) return false;
+    if (t && (t->delivery == T::Delivery::Unit || (t->delivery == T::Delivery::None && !t->charged()) ||
+              t->placed() || t->timed())) return false;
     const bool item = t && t->delivery == T::Delivery::Homing && t->has(T::Flag::Item);
     if (item && !p.target) return false;
     float speed = length(p.velocity);
@@ -394,7 +378,7 @@ bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Dange
     out.selected = p.target && p.target == v.handle;
     out.sure = !homing;
     out.distance = length(chest(feet_at(v, 0), v.body) - p.at);
-    if (!homing && t && t->sidesteppable()) {
+    if (!homing && t && (t->sidesteppable() || t->charged())) {
         out.line = true;
         out.from = p.at;
         out.velocity = p.velocity;
@@ -533,32 +517,10 @@ int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* ma
     return n;
 }
 
-int from_charge(const T::Threat& t, const Charge& c, const Victim& v, Danger out[kChargeLines]) {
-    if (!out || !t.charged() || v.path.n < 1 || !(c.speed > 0 && c.size >= 0) ||
-        !std::isfinite(c.speed + c.size + c.range + length(c.eye)) || !(std::fabs(length(c.aim) - 1) < .01f)) return 0;
-    const float life = c.range > 0 ? std::min(kAhead, c.range / c.speed) : kAhead;
-    // Fired now, does it touch you where you stand?
-    const float now = fly(c.eye, c.aim, c.speed, c.size, 0, 0, life, v);
-    if (now < 0) return 0;
-    int n = 0;
-    for (float at : kChargeFire) {
-        Danger& d = out[n++];
-        d = {};
-        fill(d, t, c.handle, v);
-        d.stage = Stage::Casting;
-        d.selected = false;
-        d.sure = false;
-        d.earliest = d.latest = at + now;
-        d.distance = length(chest(feet_at(v, 0), v.body) - c.eye);
-        d.line = true;
-        d.from = c.eye;
-        d.velocity = c.aim * c.speed;
-        d.launch = at;
-        d.size = c.size;
-        d.life = std::min(life, kAhead - at);
-        d.source = c.handle;
-    }
-    return n;
+bool charged_shot(const T::Threat& t, const game::fired::Shot& s,
+                  double start, double end, float tick) {
+    return t.charged() && accepts_shot(t, s) && start > 0 && start <= s.time &&
+           tick > 0 && tick < .1f && (end == 0 || (end >= start && s.time <= end + tick));
 }
 
 bool heading_on(const float* off_you, const float* off_mate, int n) {
@@ -579,7 +541,9 @@ bool heading_on(const float* off_you, const float* off_mate, int n) {
 }
 
 bool accepts_shot(const T::Threat& t, const game::fired::Shot& s) {
-    if (!s.as_bullet || s.removed || !t.predictable()) return false;
+    if (s.removed || !t.predictable()) return false;
+    if (t.charged()) return s.from_gun && s.radius > 0 && s.radius == t.size;
+    if (!s.as_bullet) return false;
     if (t.delivery == T::Delivery::Bullet) return true;
     // A projectile row that has a bullet record too: a launch that carries
     // the bullet flag and the ability's own subclass is that bullet, with no
@@ -589,7 +553,8 @@ bool accepts_shot(const T::Threat& t, const game::fired::Shot& s) {
 
 bool shot_flight(const T::Threat* t, const game::fired::Shot& s, float age, float sv_gravity, Flying& f) {
     f = {};
-    if (!s.as_bullet || s.removed || !(age >= 0) || !std::isfinite(age)) return false;
+    if (s.removed || !(age >= 0) || !std::isfinite(age)) return false;
+    if (t && t->charged() ? !accepts_shot(*t, s) : !s.as_bullet) return false;
     const float speed = s.speed > 0 ? s.speed : (t ? t->speed : 0);
     if (!(speed > 0) || !std::isfinite(speed)) return false;
     const float range = s.range > 0 ? s.range : (t ? t->range : 0);
@@ -699,7 +664,7 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
     const int ns = game::fired::recent(shots, 48, t_now, kAhead, true);
     for (int i = 0; i < ns; ++i) {
         const game::fired::Shot& s = shots[i];
-        if (!s.as_bullet || s.removed || s.shooter < 0) continue;
+        if (s.removed || s.shooter < 0) continue;
         const game::Hero* h = nullptr;
         for (int k = 0; k < w.heroes; ++k)
             if ((int)(w.hero[k].handle & kIndexMask) == s.shooter) h = &w.hero[k];
@@ -719,7 +684,18 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
                     if (h->item[k] == s.subclass) t = sub;
             }
         }
-        if (!t || !accepts_shot(*t, s)) continue;
+        // A normal gun shot names the weapon, not the modifier. Only
+        // associate it with a charged ability on this shooter.
+        if (!t && s.from_gun && s.radius > 0) {
+            for (const auto& sl : h->slot) {
+                const auto* a = sl.kit ? T::by_id(sl.kit->id) : nullptr;
+                if (a && a->charged() && charged_launch(*a, s, t_now, clock.interval)) {
+                    t = a;
+                    break;
+                }
+            }
+        }
+        if (!t || !accepts_shot(*t, s) || (t->charged() && !clock.known)) continue;
         Danger d;
         const float elapsed = float(t_now - s.time) + seen_age;
         if (t->goes_off()) {
@@ -763,26 +739,6 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         if (from_cast(*t, k, tm, me, d)) {
             d.source = c.handle;
             add(d);
-        }
-    }
-
-    // Charged shots held ready: the charge's particle on an enemy hero,
-    // still alive, and that hero's aim now.
-    for (int k = 0; k < w.heroes; ++k) {
-        const game::Hero& h = w.hero[k];
-        if (!h.enemy || !h.alive || h.dormant) continue;
-        for (const auto& sl : h.slot) {
-            const T::Threat* t = sl.kit ? T::by_id(sl.kit->id) : nullptr;
-            if (!t || !t->charged() || !charge_ready(*t, game::particles::index_of(h.handle), t_now)) continue;
-            Charge c;
-            c.handle = h.handle;
-            if (!aim_of(h, c.eye, c.aim)) continue;
-            c.speed = t->speed;
-            c.size = t->size;
-            c.range = t->range;
-            Danger lines[kChargeLines];
-            const int m = from_charge(*t, c, me, lines);
-            for (int i = 0; i < m; ++i) add(lines[i]);
         }
     }
 

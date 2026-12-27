@@ -138,13 +138,13 @@ void clear() {
     ReleaseSRWLockExclusive(&g_lock);
 }
 
-int recent(Shot* out, int max, double t, double within, bool live_abilities_only) {
+int recent(Shot* out, int max, double t, double within, bool threats_only) {
     if (!out || max <= 0 || !std::isfinite(t) || !(within >= 0) || !std::isfinite(within)) return 0;
     int n = 0;
     AcquireSRWLockShared(&g_lock);
     for (int i = 1; i <= g_count && n < max; ++i) {
         const Shot& s = g_ring[(g_next - i + kKept) % kKept];
-        if (live_abilities_only && (!s.as_bullet || s.removed)) continue;
+        if (threats_only && (s.removed || !(s.as_bullet || (s.from_gun && s.radius > 0)))) continue;
         if (!(s.time <= t && t - s.time <= within)) continue;
         out[n++] = s;
     }

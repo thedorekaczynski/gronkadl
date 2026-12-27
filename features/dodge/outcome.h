@@ -34,6 +34,10 @@ struct Watch {
     char state[40] = "";               // the state that showed, when one did
     bool went = false;                 // the dash: a dash showed
     float went_at = -1;
+    float yaw = 0;                     // camera at the press
+    V3 first{};                        // feet on the first dashing sample
+    bool have_first = false;
+    int way = -1;                      // measured travel, never the requested keys
     float cover_on = -1, cover_off = -1;   // the cover seen on you
 };
 
@@ -41,13 +45,15 @@ struct Watch {
 // `hold` how long the press's own effect lasts (a dash, a cover), so the
 // watch sees it end.
 Watch start(const combat::threats::Danger& d, int attacker_index, float clock, float delay, float hold, const char* by,
-            const char* what, bool dash = false);
+            const char* what, bool dash = false, float yaw = 0);
 // A damage report on you. True when it belongs to the watch.
 bool damage(Watch& w, int attacker_index, uint32_t ability, int amount, float clock, float absorbed = 0);
 // Your states now: `effects` are the Effect bits they show (a stun, a
 // silence...), `cover` whether you are invulnerable or out of game, `dashing`
 // whether a dash is under way.
 void states(Watch& w, uint16_t effects, const char* first_name, bool cover, bool dashing, float clock);
+// Sample only while a dash is observed. Short or missing motion stays unnamed.
+void motion(Watch& w, V3 feet, float clock);
 // Whether the watch is over at `clock`.
 inline bool over(const Watch& w, float clock) { return w.used && clock > w.until; }
 enum class Result { Failed, Clear, Unconfirmed };

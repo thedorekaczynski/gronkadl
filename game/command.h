@@ -76,6 +76,19 @@ struct Command {
     // cleared). Read back. A failed write can leave part of it done, so
     // callers stop writing on false.
     bool set_move(float forward, float left);
+    // Keep a movement direction chosen at a different view angle.
+    bool set_move_at(float from_yaw, float forward, float left);
+    // The completed movement of the preceding command, for actions that
+    // sample it before accepting this command's direction.
+    struct Move {
+        uint32_t number = 0, pawn = 0;
+        float yaw = 0, forward = 0, left = 0;
+        bool precedes(const Command& c) const {
+            return pawn && pawn == c.pawn && number + 1 == c.number && (forward || left);
+        }
+    } previous;
+    Move completed_move() const;
+    float move_yaw = 0;           // yaw at the last successful set_move
     float forward = 0, left = 0;   // the move the game built (keys), or what was written
     // Presses ability slot 0-3 in this command, as a key press would. The
     // game decides whether it casts. Read back.

@@ -190,21 +190,10 @@ int from_blast(const game::threats::Threat& t, const Flying& p, float radius, co
 // record. A matching ability bullet is authoritative for that shot.
 bool accepts_shot(const game::threats::Threat& t, const game::fired::Shot& s);
 
-// A charged shot held ready (Threat::charged: Kinetic Carbine): it goes
-// out the moment the caster fires and crosses its range in a few
-// milliseconds, so there is no flight to see. While the caster's aim from
-// their eye passes through the victim's body, each moment in kChargeFire is
-// a line fired along that aim, for the dash to leave them all. Pure.
-struct Charge {
-    uint32_t handle = 0;                         // the caster's pawn
-    V3 eye{}, aim{};                             // aim: unit
-    float speed = 0, size = 0, range = 0;        // the shot's; range 0: as far as we look
-};
-// The first is when a dash pressed now has carried you out of the line;
-// a shot before then can't be left.
-constexpr float kChargeFire[] = {.15f, .25f, .4f, .55f, .7f, .9f, 1.1f};
-constexpr int kChargeLines = sizeof kChargeFire / sizeof kChargeFire[0];
-int from_charge(const game::threats::Threat& t, const Charge& c, const Victim& v, Danger out[kChargeLines]);
+// A charged shot is a gun bullet with the ability's radius override.
+// The shooter's kit and the matching charge or ability identify it.
+bool charged_shot(const game::threats::Threat& t, const game::fired::Shot& s,
+                  double charge_start, double charge_end, float tick);
 
 // Whether a homing projectile's heading is on you: of its last `n` samples,
 // degrees off the line to you (`off_you`) and to the nearest teammate

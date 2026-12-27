@@ -29,7 +29,7 @@ so the relevant question is how much farther the marked hero must move.
 |---|---|---|
 | Direct | An identified shot or moving projectile on a collision course | Dash clear of the swept path or cover contact |
 | Blast | A projectile that goes off on the first thing it touches | Dash clear of the direct hit and of the blast where it would land instead |
-| Charged | Kinetic Carbine's charge particle on an enemy, with that enemy's aim through you | Dash out of the aim line |
+| Charged | Kinetic Carbine fired along a path that intersects your body | Check the remaining flight for an exit or cover |
 | Tracked item | Projectile with a selected or inferred victim | Cover contact |
 | Selected lift | Telekinesis in its delay with a confirmed target | Cover the lift |
 | Pulse | Scorn or Affliction in its delay | Cover the pulse near the caster |
@@ -154,22 +154,16 @@ The bullet is her gun's (its speed, 7000 unit range and gravity) with the
 ability's 16 unit radius (`BulletRadiusOverride`). It crosses 1000 units
 in about 48 ms, too fast for anything after the trigger.
 
-So the cue is the charge, not the shot. While the particle is alive on an
-enemy hero and the line from their eye along their aim (their pawn's eye
-angles) passes through your body within range, the scan writes the same
-line fired at a series of moments from 0.15 s to 1.1 s ahead. The first is
-when a dash pressed now has carried you out of a 16 unit shot. The dash
-then has to leave every one of them, which means getting out of the line
-and staying out of it. The planner doesn't wait on these lines, because
-they move with the clock. After a dash the attack belongs to the dash
-until its last moment has passed (the latest line's landing as the dash
-was pressed): the lines rebuilt every command don't count until then. If
-the caster is still aiming at you then, the next dash may go, within the
-stamina the dash keeps in reserve. Its icon on Paradox's line in the
-dash's card switches it off like any other attack.
-Guards never answer a charged shot: there is no moment to time a cover to.
-The caster can turn after you. The dash only stops a shot fired along the
-aim it saw.
+The scan waits for a fired gun bullet with the ability's radius override.
+It must match the shooter's ability or a charge on that shooter at the
+time of the shot. A destroy can arrive one tick before the bullet. Aim,
+charge and expiry alone produce no danger.
+
+The bullet's origin and angles determine its path. The scan advances it
+by the age of the event and the command lead, using the gun's speed,
+range and gravity unless the event overrides them. A miss or a spent
+bullet needs no response. A dash needs enough flight time left to get
+clear. A close shot can land before that is possible.
 
 ## Leaving an impact area
 
@@ -203,19 +197,26 @@ predicted time interval. The victim moves at current velocity, including
 climb and descent. Terrain, other bodies, changes of direction, vertical
 motion and unseen modifiers can move the real boundary.
 
-The dash planner compares eight directions at full length. For a possible
-ground slow it also tests the shortest length for that source across all
-upgrade levels. An unreadable modifier list or overlapping reductions use
+The dash planner compares eight directions. For a possible ground slow
+it checks the full range of distances down to the shortest for that
+source across upgrade levels. An unreadable modifier list or overlapping reductions use
 the largest single reduction in the data as a fallback. The source is an
 estimate because an ability can apply several different modifiers. Air
 dashes use full length. The planner checks the entire
 relative flight for a straight shot and horizontal clearance during the
-impact interval for an area. It reserves eight units beyond the body and
-waits while a delay still leaves an exit. The margin is four command ticks
-for a projectile and two for a fixed area. Before pressing it probes
-the centre and sides of the dash route for obstructions. These rays do not
-simulate a swept player hull, ledges or changes in elevation. The slow
-bound can reject a dash that would succeed at full speed.
+impact interval for an area. The clearance allowance covers the hull's
+outer corners and two ticks of dash travel, with at least eight units
+past the corners. The planner tests each command of delay up to four
+ticks for a flight or its blast and two for a fixed timer.
+
+When waiting one more command would use up that margin, the planner
+sets up movement. Before pressing, it checks the previous command's
+movement against the current attacks and traces the centre and sides
+of the route. A turn preserves the world direction. A different route
+needs a new movement command. Without time to set it up, the planner
+leaves the attack to other defenses. A manual dash keeps its own input.
+The rays do not simulate a swept player hull, ledges or changes in
+elevation.
 
 If no single dash clears the danger, the planner can test two in the
 same direction. This requires two stamina above the configured reserve
@@ -327,6 +328,11 @@ An input starts an attempt. The HUD waits for the observation window
 to close. A dash follows each attack it tried to avoid. A hero defense
 follows the attack that triggered it. The `[dodge] result` line records
 the outcome in monotonic client time.
+
+A dash attempt names the requested direction. The result uses horizontal
+movement during the first 0.2 seconds of the observed dash, relative to
+the view at the press. It needs 32 units of travel before a hit. If that
+sample is missing, the notice leaves out the direction.
 
 - **Failed** means the same attacker and ability dealt health or barrier
   damage during the window. A dash can start and still fail. Each report

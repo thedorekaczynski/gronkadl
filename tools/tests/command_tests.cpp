@@ -300,6 +300,50 @@ GK_SIM_TEST(87, "command: opposing input during simulated movement returns to th
     }
 }
 
+GK_SIM_TEST(87, "command: a dash keeps its world direction through turns and opposing keys") {
+    namespace ss = gk::combat::sidestep;
+    for (float from : {0.f, 90.f, 179.f, 270.f}) {
+        ss::Way ways[8];
+        ss::ways(from, ways);
+        for (int i = 0; i < 8; ++i) {
+            FakeCommand f;
+            f.wire(5);
+            f.number(5, 321);
+            put<uint64_t>(f.buttons, L::kButtonWords, L::kRightKey);
+            Command c;
+            check(command::bind(f.entry(5), c), "bind the command");
+            check(c.set_move_at(from, ways[i].forward, ways[i].left), "turn into the command basis");
+            const auto actual = ss::movement(c.move_yaw, c.forward, c.left);
+            check(dot(actual, ways[i].dir) > .99999f && ss::travel_way(from, actual) == i,
+                  "movement stays on the chosen side", "yaw %.0f, way %d", from, i);
+            check((get<uint32_t>(f.buttons, L::kButtonHasBits) & L::kButtonHasHeld) &&
+                  (get<uint32_t>(f.base, L::kBaseHasBits) & L::kBaseHasButtons),
+                  "the prepared command includes the held keys before a press");
+            c.previous = c.completed_move();
+            ++c.number;
+            check(c.previous.precedes(c), "the immediately preceding move is available");
+            ++c.number;
+            check(!c.previous.precedes(c), "a missing command breaks the link");
+            --c.number;
+            ++c.pawn;
+            check(!c.previous.precedes(c), "a new pawn cannot inherit a prepared move");
+        }
+    }
+    FakeCommand f;
+    f.wire(5);
+    f.number(5, 328);
+    put<float>(f.angles, L::kAnglePitch + 4, 90.f);
+    Command c;
+    check(command::bind(f.entry(5), c) && c.set_move_at(0, 0, 1) &&
+          c.forward == 1 && c.left == 0 && (c.buttons & L::kPlanarKeys) == L::kForwardKey,
+          "left before a quarter turn is forward afterwards");
+    check(c.set_move_at(90, 0, -1) && (c.buttons & L::kPlanarKeys) == L::kRightKey &&
+          c.set_move_at(90, 0, 1) && (c.buttons & L::kPlanarKeys) == L::kLeftKey,
+          "right to left replaces the key instead of combining them");
+    c.buttons = L::kRightKey;
+    check(!c.completed_move().pawn, "opposing keys and analog movement cannot prepare a dash");
+}
+
 GK_SIM_TEST(87, "command: moving the player holds the keys for the move") {
     FakeCommand f;
     f.number(5, 321);

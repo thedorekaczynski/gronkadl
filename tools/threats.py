@@ -595,7 +595,7 @@ def audit_line(owner: str, name: str, r: dict) -> str:
     reason = {
         "Direct": "Observed flight along its velocity and gravity",
         "Blast": "Observed flight to its first contact, then the blast there",
-        "Charged": "Charge seen on the caster, shot along the caster's aim",
+        "Charged": "Observed gun bullet with the charged ability's radius",
         "TrackedItem": "Tracked flight toward victim",
         "SelectedLift": "Confirmed victim during cast delay",
         "Pulse": "Pending pulse around caster",
