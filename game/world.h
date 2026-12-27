@@ -115,6 +115,8 @@ struct Unit {
     int drop_value = -1;               // confirmed pickup value only, independent of player balances
     int souls_per_hit = 0;             // a Sinner's Sacrifice's m_nGoldToGiveOnDamage
     V3 origin{}, mins{}, maxs{};
+    bool has_bottle = false;           // hyperline trooper with a readable carrier pose
+    V3 bottle{};
     V3 velocity{};                     // a trooper's, as the server sent it; a projectile's, from its motion; 0 for the rest
     // A projectile's own move over at least a tick, units/s: where it is
     // heading now. A homing one's sent velocity can point well off its path

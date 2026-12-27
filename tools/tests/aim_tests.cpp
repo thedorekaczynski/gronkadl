@@ -5,7 +5,11 @@
 #include "features/aim/headshots.h"
 #include "features/aim/pick.h"
 #include "features/aim/shot.h"
+#include "features/combat/lead.h"
 #include "features/combat/targets.h"
+#include "game/fields.h"
+#include "game/layout.h"
+#include "game/skeleton.h"
 #include "tools/scene.h"
 #include "tools/tests/test.h"
 #include <cmath>
@@ -326,6 +330,52 @@ GK_TEST(60, "combat: where on a hero") {
     const int n = m.gather(f, t);
     const game::Unit& u = m.w->unit[0];
     check(n > 0 && t[0].point.z == u.origin.z + (u.mins.z + u.maxs.z) * .5f, "a trooper is aimed at its box's centre");
+}
+
+GK_TEST(60, "aim: a crossing hyperline trooper is led at bottle height") {
+    namespace L = game::layout;
+    namespace N = game::fields::node;
+    uint8_t node[1024]{}, model[512]{}, pose[3 * L::kBoneStride]{};
+    const char bones[3][64] = {"root_motion", "zipline_drive", "bottle"};
+    const char* names[] = {bones[0], bones[1], bones[2]};
+    int16_t parents[] = {-1, 0, 1};
+    auto put = [](uint8_t* to, auto value) { memcpy(to, &value, sizeof value); };
+    uint8_t* binding = model;
+    put(node + N::model_state + N::model, &binding);
+    put(node + N::model_state + L::kBoneArrayInModelState, pose);
+    put(model + L::kModelBoneNameCount, 3);
+    put(model + L::kModelBoneParentCount, 3);
+    put(model + L::kModelBoneNames, names);
+    put(model + L::kModelBoneParents, parents);
+
+    Match m;
+    m.w->units = 1;
+    auto& u = m.w->unit[0];
+    u.origin = {1000, 0, 200};
+    u.mins = {-30, -30, 0};
+    u.maxs = {30, 30, 100};
+    u.velocity = {0, 600, 0};
+    Filter f;
+    f.heroes = false;
+    f.troopers = true;
+    Target t[1]{};
+    game::skeleton::forget();
+    for (float height : {220.f, 225.f}) {
+        put(pose + 2 * L::kBoneStride, V3{1000, 0, height});
+        u.has_bottle = game::skeleton::carrier_bottle((uintptr_t)node, u.origin, u.bottle);
+        combat::Lead ld;
+        check(u.has_bottle && m.gather(f, t, 1) == 1 && t[0].point.z == height &&
+              combat::lead(*m.w, t[0], {}, {5000}, ld) && ld.aim.y > 0 && std::fabs(ld.aim.z - height) < .01f,
+              "horizontal lead keeps the current bottle height");
+    }
+    put(pose + 2 * L::kBoneStride, V3{});
+    u.has_bottle = game::skeleton::carrier_bottle((uintptr_t)node, u.origin, u.bottle);
+    check(!u.has_bottle && m.gather(f, t, 1) == 1 && t[0].point.z == 250, "no stale bottle on a bad pose");
+    game::skeleton::forget();
+    names[2] = bones[1];
+    put(pose + 2 * L::kBoneStride, u.origin);
+    check(!game::skeleton::carrier_bottle((uintptr_t)node, u.origin, u.bottle), "another three-bone model is ignored");
+    game::skeleton::forget();
 }
 
 GK_TEST(61, "aim: the picker keeps what it chose") {

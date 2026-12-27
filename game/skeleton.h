@@ -26,6 +26,9 @@ struct Rig {
 // check out (no skeleton is better than a wrong one). Cached per model.
 const Rig* rig_of(uintptr_t scene_node);
 
+// Current bottle bone inside the hyperline carrier's damage capsule, when readable.
+bool carrier_bottle(uintptr_t scene_node, V3 origin, V3& out);
+
 // The current position of the rig's bones: out[s] for slot s of
 // rig.draw.bone (rig::Drawing::kMaxBones at most). Only those bones are read,
 // in runs. `ok[s]` says which are finite and near `origin`. False when the

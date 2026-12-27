@@ -83,11 +83,11 @@ int gather(const World& w, V3 eye, Angles view, const Filter& f, Target* out, in
         t.index = i;
         t.lo = u.origin + u.mins;
         t.hi = u.origin + u.maxs;
-        // A trooper's and a Ghoul's origin is inside its hitbox and the box's
-        // centre is no worse (the carrier's bottle bone is no better); an
-        // orb's box is symmetric about it. A Deadhead's one hitbox is a
-        // sphere at its origin.
-        t.point = kind == Kind::Deadhead ? u.origin : (t.lo + t.hi) * .5f;
+        // The carrier's box includes the rig above the hanging bottle.
+        // A Deadhead's one hitbox is a sphere at its origin.
+        if (kind == Kind::Trooper && u.has_bottle) t.point = u.bottle;
+        else if (kind == Kind::Deadhead) t.point = u.origin;
+        else t.point = (t.lo + t.hi) * .5f;
         t.health = u.health;
         t.name = name;
         add(t);

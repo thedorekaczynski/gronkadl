@@ -63,10 +63,19 @@ bool build(uintptr_t model, const char* path, Rig& r) {
         if (plausible_name(nm)) name[i] = nm;
     }
 
-    const rig::Selection sel = rig::select(path, name, parent, n, keep, link);
     r = {};
     r.model = model;
     r.bones = n;
+    // The hyperline carrier has one damage capsule on the hanging bottle.
+    // Its three-bone chain has already passed check_parents.
+    if (n == 3) {
+        if (raw[0] != -1 || !name[0] || !name[1] || !name[2] || strcmp(name[0], "root_motion") ||
+            strcmp(name[1], "zipline_drive") || strcmp(name[2], "bottle")) return false;
+        r.draw.bones = 1;
+        r.draw.bone[0] = 2;
+        return true;
+    }
+    const rig::Selection sel = rig::select(path, name, parent, n, keep, link);
     r.kept = sel.kept;
     snprintf(r.hero, sizeof r.hero, "%s", sel.hero);
     r.draw = rig::draw(keep, link, sel, n);
@@ -75,10 +84,8 @@ bool build(uintptr_t model, const char* path, Rig& r) {
             r.draw.lines, sel.hero[0] ? ", namespace " : "", sel.hero, r.draw.clipped ? ", clipped" : "");
     return true;
 }
-} // namespace
 
-const Rig* rig_of(uintptr_t node) {
-    const uintptr_t model = model_of(node);
+const Rig* cached_rig(uintptr_t node, uintptr_t model) {
     if (!model) return nullptr;
     for (int i = 0; i < g_n; ++i)
         if (g_cache[i].rig.model == model) return g_cache[i].ok ? &g_cache[i].rig : nullptr;
@@ -90,6 +97,18 @@ const Rig* rig_of(uintptr_t node) {
     if (!e.ok) GK_INFO("[skeleton] %s: its bone metadata doesn't check out; no skeleton for it", path[0] ? path : "a model");
     p_rigs.set("%d models cached", g_n);
     return e.ok ? &e.rig : nullptr;
+}
+} // namespace
+
+const Rig* rig_of(uintptr_t node) { return cached_rig(node, model_of(node)); }
+
+bool carrier_bottle(uintptr_t node, V3 origin, V3& out) {
+    const uintptr_t model = model_of(node);
+    // Leave ordinary troopers out of the rig cache.
+    if (!model || mem::rv<int>(model + layout::kModelBoneNameCount) != 3) return false;
+    const Rig* r = cached_rig(node, model);
+    bool ok = false;
+    return r && r->bones == 3 && r->draw.bones == 1 && pose(node, *r, origin, &out, &ok) && ok;
 }
 
 bool pose(uintptr_t node, const Rig& rig, V3 origin, V3* out, bool* ok) {

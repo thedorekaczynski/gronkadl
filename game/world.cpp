@@ -436,6 +436,7 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     if ((u.kind == UnitKind::Trooper || summon) && u.health <= 0) return false;
     if (summon && mem::rv<uint8_t>(e + f::entity::life_state) != 0) return false;
     if (u.kind == UnitKind::Trooper || u.kind == UnitKind::Ghoul) u.velocity = velocity_of(e, false);
+    if (u.kind == UnitKind::Trooper) u.has_bottle = skeleton::carrier_bottle(node, u.origin, u.bottle);
     if (u.kind == UnitKind::Deadhead) {
         // A skull flies, curls and dashes: as the server sent it, else its
         // own move since the last build.
