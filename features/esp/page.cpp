@@ -21,7 +21,6 @@ void players() {
         ui::color(box_team, ui::Icon::users);
         ui::end_disabled();
         ui::slider(hide_text_below, ui::Icon::font);
-        ui::toggle(unsecured, ui::Icon::circle_dot);
         ui::end_gear();
     }
 
@@ -51,6 +50,7 @@ void players() {
     ui::begin_disabled(!enabled);
     ui::toggle(hero_name, ui::Icon::font);
     ui::toggle_color(player_name, name_color, ui::Icon::user);
+    ui::toggle_color(unsecured, unsecured_color, ui::Icon::soul_bag);
     ui::toggle(abilities, ui::Icon::sparkles);
     if (ui::gear("Ability cooldowns")) {
         ui::toggle(upgrades);

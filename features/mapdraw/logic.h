@@ -2,8 +2,8 @@
 // when it is drawn again, and a heading from map positions. Pure: no game
 // memory, no settings.
 //
-// An arrow is one stroke of five points (game/mapline): the tip, a wing,
-// the notch cut into its back, the other wing, the tip again. Each point
+// An arrow is one stroke of five points (game/mapline): tail, tip, one
+// wing, back to the tip, then the other wing. Each point
 // stays kLife seconds on every teammate's map, drawn fully for kFull of
 // them, so an enemy that moves leaves a trail of arrows. One goes out at
 // most every kArrowGap seconds: its five points at the game's own drawing
@@ -21,11 +21,21 @@ inline constexpr float kTurned = 30.f;       // degrees of turn that draw a new 
 inline constexpr float kTrackShort = .25f;   // a heading from map positions: seconds apart at least
 inline constexpr float kTrackLong = 1.5f;    //   and at most (older is a different move)
 
-// An arrowhead centred on `at`, pointing along `yaw` (degrees, the game's:
-// 0 is +x, 90 is +y), `length` units from tip to wings, its back notched.
+// A shaft centred on `at`, pointing along `yaw` (degrees, the game's:
+// 0 is +x, 90 is +y), `length` units from tail to tip.
 void arrow(V3 at, float yaw, float length, V3 (&out)[kPoints]);
 // A diamond on the map's axes, for an enemy whose facing isn't known.
 void diamond(V3 at, float length, V3 (&out)[kPoints]);
+
+// A hero's original row on the team's map, before local icon edits.
+struct Row {
+    int index = 0;
+    bool visible = false;
+    uint8_t health = 0, x = 0, y = 0;
+};
+enum class Source { None, Pawn, Map };
+// A caller that needs the team's visibility waits for a current row.
+Source source(bool dormant, const Row* row, bool skip_shown);
 
 // Where an enemy is and which way it faces now.
 struct Target {

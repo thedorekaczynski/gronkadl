@@ -9,13 +9,13 @@ constexpr float kDeg = 3.14159265f / 180.f;
 void arrow(V3 at, float yaw, float length, V3 (&out)[kPoints]) {
     const float c = std::cos(yaw * kDeg), s = std::sin(yaw * kDeg);
     const V3 f{c, s, 0}, l{-s, c, 0};   // forward, and its left
-    const V3 tip = at + f * (.6f * length);
-    const V3 back = at - f * (.4f * length);
-    out[0] = tip;
-    out[1] = back + l * (.45f * length);
-    out[2] = at - f * (.15f * length);   // the notch
-    out[3] = back - l * (.45f * length);
-    out[4] = tip;
+    const V3 tip = at + f * (.5f * length);
+    const V3 base = tip - f * (.42f * length);
+    out[0] = at - f * (.5f * length);
+    out[1] = tip;
+    out[2] = base + l * (.34f * length);
+    out[3] = tip;
+    out[4] = base - l * (.34f * length);
 }
 
 void diamond(V3 at, float length, V3 (&out)[kPoints]) {
@@ -25,6 +25,12 @@ void diamond(V3 at, float length, V3 (&out)[kPoints]) {
     out[2] = at - V3{h, 0, 0};
     out[3] = at - V3{0, h, 0};
     out[4] = out[0];
+}
+
+Source source(bool dormant, const Row* row, bool skip_shown) {
+    if (skip_shown && (!row || row->visible)) return Source::None;
+    if (!dormant) return Source::Pawn;
+    return row && row->visible && row->health ? Source::Map : Source::None;
 }
 
 float turn(float a, float b) {

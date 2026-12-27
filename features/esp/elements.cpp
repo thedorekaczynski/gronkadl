@@ -161,7 +161,7 @@ void draw_elements(gfx::Renderer& r, const game::Hero& h, Rect b, Color frame, f
     if (p.shown[L::Unsecured]) {
         const Rect t = p.rect[L::Unsecured];
         char buf[32];
-        if (bag_text(h, buf)) mark::label(r, t.center().x, t.y, buf, drop_color, ui::F_Caption);
+        if (bag_text(h, buf)) mark::label(r, t.center().x, t.y, buf, unsecured_color, ui::F_Caption);
     }
     if (p.shown[L::Distance]) {
         const Rect t = p.rect[L::Distance];

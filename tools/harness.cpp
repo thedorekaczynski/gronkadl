@@ -17,6 +17,7 @@
 #include "features/chams/settings.h"
 #include "features/crosshair/crosshair.h"
 #include "features/crosshair/settings.h"
+#include "features/mapdraw/settings.h"
 #include "features/minimap/settings.h"
 #include "features/parry/settings.h"
 #include "features/scripts/scripts.h"
@@ -861,6 +862,8 @@ int main(int argc, char** argv) {
             fits("World");
             esp::ground_orbs.set(true);
             minimap::enabled.set(true);
+            mapdraw::enabled.set(true);
+            mapdraw::skip_shown.set(true);
             B.frames(15);
             B.shot("world-filter");
             fits("World filter");
@@ -870,6 +873,8 @@ int main(int argc, char** argv) {
             ui::prefs::scale.set(1);
             esp::ground_orbs.reset();
             minimap::enabled.reset();
+            mapdraw::skip_shown.reset();
+            mapdraw::enabled.reset();
         }},
         {"crosshair", [] { go("Visuals", "Crosshair"); B.shot("crosshair"); }},
         // The crosshair over the made-up match, from a made-up gun: the ring
@@ -1767,10 +1772,25 @@ int main(int argc, char** argv) {
             const auto own = B.shot("esp-world");
             esp::soul_drops.set(false);
             B.frames(2);
-            if (B.shot("esp-no-soul-bags") == own) {
+            const auto no_bags = B.shot("esp-no-soul-bags");
+            if (no_bags == own) {
                 fprintf(stderr, "  ! soul bag switch did not change the scene\n");
                 ++failures;
             }
+            esp::drop_color.set(rgb(0xff4279));
+            B.frames(2);
+            if (B.shot("esp-label-no-bags") != no_bags) {
+                fprintf(stderr, "  ! bag colour changed a player label\n");
+                ++failures;
+            }
+            esp::drop_color.reset();
+            esp::unsecured_color.set(rgb(0xffcd53));
+            B.frames(2);
+            if (B.shot("esp-label-colour") == no_bags) {
+                fprintf(stderr, "  ! unsecured souls colour did not change the label\n");
+                ++failures;
+            }
+            esp::unsecured_color.reset();
             esp::soul_drops.set(true);
             esp::own_ground.set(false);
             B.frames(2);

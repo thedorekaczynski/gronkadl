@@ -150,15 +150,28 @@ GK_TEST(101, "netsend: a networksystem.dll that names no failed parse is refused
     check(!p, "nothing is found", "%s", p.why);
 }
 
-GK_TEST(101, "mapdraw: an arrow points where the enemy faces, its back notched") {
+GK_TEST(101, "mapdraw: skip enemies the team already sees on the map") {
+    using md::Source;
+    const md::Row shown{4, true, 120}, hidden{4, false, 120}, dead{4, true, 0};
+    check(md::source(false, &shown, true) == Source::None && md::source(true, &shown, true) == Source::None,
+          "a visible icon needs no arrow from either source");
+    check(md::source(false, &hidden, true) == Source::Pawn && md::source(true, &hidden, true) == Source::None,
+          "a hidden icon can only use a current pawn");
+    check(md::source(false, nullptr, true) == Source::None, "wait for the team's row when filtering");
+    check(md::source(false, nullptr, false) == Source::Pawn && md::source(false, &shown, false) == Source::Pawn,
+          "without the filter a current pawn always wins");
+    check(md::source(true, &shown, false) == Source::Map && md::source(true, &dead, false) == Source::None &&
+          md::source(true, nullptr, false) == Source::None, "only a living, visible row can place a dormant enemy");
+}
+
+GK_TEST(101, "mapdraw: a centred shaft and an open head point where the enemy faces") {
     V3 a[md::kPoints];
     md::arrow({100, 200, 0}, 90, 100, a);
-    check(std::fabs(a[0].x - 100) < .01f && std::fabs(a[0].y - 260) < .01f, "the tip ahead of it (+y at 90 degrees)",
-          "%.1f %.1f", a[0].x, a[0].y);
-    check(a[4].x == a[0].x && a[4].y == a[0].y, "the outline closes at the tip");
-    check(a[1].y < a[0].y && a[3].y < a[0].y && std::fabs(a[1].y - a[3].y) < .01f, "both wings behind the tip");
-    check(a[1].x < 100 && a[3].x > 100, "the left wing to the left (-x facing +y)", "%.1f %.1f", a[1].x, a[3].x);
-    check(a[2].y > a[1].y && a[2].y < a[0].y, "the notch cut in between the wings");
+    check(std::fabs(a[0].x - 100) < .01f && std::fabs(a[0].y - 150) < .01f &&
+          std::fabs(a[1].x - 100) < .01f && std::fabs(a[1].y - 250) < .01f, "full shaft along +y at 90 degrees");
+    check(a[1].x == a[3].x && a[1].y == a[3].y, "the stroke returns to the tip between wings");
+    check(a[2].y < a[1].y && a[2].y > 200 && std::fabs(a[2].y - a[4].y) < .01f, "open head ahead of centre");
+    check(a[2].x < 100 && a[4].x > 100, "wings straddle the shaft");
     md::diamond({0, 0, 0}, 100, a);
     check(a[0].x > 0 && a[1].y > 0 && a[2].x < 0 && a[3].y < 0 && a[4].x == a[0].x, "a diamond when the facing isn't known");
     check(md::turn(350, 10) == 20 && md::turn(-90, 90) == 180, "turns wrap around");

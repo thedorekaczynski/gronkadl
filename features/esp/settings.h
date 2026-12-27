@@ -35,6 +35,7 @@ inline cfg::Bool upgrades{"esp.abilities.upgrades", "Upgrade pips", true,
 inline cfg::Bool unsecured{"esp.unsecured", "Unsecured souls", false,
                            "The souls a kill on them drops in a soul bag. Shown when the game sends the amount "
                            "and a bag would drop."};
+inline cfg::Color unsecured_color{"esp.color.unsecured", "Unsecured souls colour", rgb(0x83efd4)};
 inline cfg::Bool distance{"esp.distance", "Distance", false, "How far the hero is from you, in metres."};
 inline cfg::Bool status{"esp.status", "Invulnerable, invisible", true,
                         "A word over the hero while they can't be hurt (Invulnerable, Bullet immune, Spirit immune) "

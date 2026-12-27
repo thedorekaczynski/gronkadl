@@ -38,11 +38,6 @@ namespace {
 namespace mm = game::minimap;
 
 // ---- the game's main thread: our team's rows for enemy heroes ----
-struct Row {
-    int index = 0;
-    bool visible = false;
-    uint8_t health = 0, x = 0, y = 0;
-};
 struct Rows {
     double time = -1e9;
     int n = 0;
@@ -160,9 +155,10 @@ void tick(const ev::Tick& t) {
     const float step = side / 255.f;   // a minimap row's resolution
     const Rows& rows = g_rows.acquire();
     const bool rows_fresh = t.time - rows.time < .5;
+    const bool skip = skip_shown.get();
 
     Target targets[game::kMaxHeroes];
-    int n = 0, networked = 0, shown = 0;
+    int n = 0, networked = 0, shown = 0, skipped = 0, unknown = 0;
     const game::World& w = game::world::for_worker();
     for (int i = 0; i < w.heroes && n < game::kMaxHeroes; ++i) {
         const game::Hero& h = w.hero[i];
@@ -172,17 +168,24 @@ void tick(const ev::Tick& t) {
             forget(index);
             continue;
         }
+        const Row* r = nullptr;
+        if ((skip || h.dormant) && rows_fresh)
+            for (int k = 0; k < rows.n && !r; ++k)
+                if (rows.row[k].index == index) r = &rows.row[k];
+        const Source from = source(h.dormant, r, skip);
+        if (from == Source::None) {
+            if (skip && !r) ++unknown;
+            if (skip && r && r->visible) ++skipped;
+            continue;
+        }
         Target tg;
         tg.index = index;
-        if (!h.dormant) {
+        if (from == Source::Pawn) {
             tg.at = h.origin;
             tg.facing = yaw_of(h, tg.yaw);
             ++networked;
         } else {
-            const Row* r = nullptr;
-            for (int k = 0; rows_fresh && k < rows.n && !r; ++k)
-                if (rows.row[k].index == index) r = &rows.row[k];
-            if (!r || !r->visible || !r->health || !mm::decode(b, r->x, r->y, tg.at)) continue;
+            if (!mm::decode(b, r->x, r->y, tg.at)) continue;
             Track* tr = track(index);
             tg.facing = tr && heading(*tr, tg.at, t.time, std::max(64.f, 1.5f * step), tg.yaw);
             ++shown;
@@ -221,9 +224,10 @@ void tick(const ev::Tick& t) {
     if (t.time >= g_next_probe) {
         g_next_probe = t.time + .25;
         p_status.set("%s", game::mapline::status());
-        p_enemies.set("%d placed (%d networked, %d from the map); %ld arrows sent, %ld refused; %ld of our points came "
+        p_enemies.set("%d placed (%d networked, %d from the map), %d already shown, %d waiting for a row; "
+                      "%ld arrows sent, %ld refused; %ld of our points came "
                       "back, %ld map points heard",
-                      n, networked, shown, g_arrows, g_refused, g_echoed.load(), g_heard.load());
+                      n, networked, shown, skipped, unknown, g_arrows, g_refused, g_echoed.load(), g_heard.load());
     }
 }
 GK_SUBSCRIBE(ev::tick, tick, ev::order::late);

@@ -9,6 +9,7 @@ void card() {
     ui::card("Map drawing");
     ui::toggle(enabled, ui::Icon::pen);
     ui::begin_disabled(!enabled);
+    ui::toggle(skip_shown, ui::Icon::eye_off);
     ui::slider(every, ui::Icon::clock);
     ui::slider(size, ui::Icon::ruler);
     ui::end_disabled();
