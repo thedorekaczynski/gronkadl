@@ -1,6 +1,7 @@
 // game/threats: the table tools/threats.py writes, against the kit and the
 // engine's name token; and the RTTI base check the roster finds every
 // ability projectile by, over the installed client's own classes.
+#include "features/parry/logic.h"
 #include "game/items.h"
 #include "game/kit.h"
 #include "game/properties.h"
@@ -155,4 +156,14 @@ GK_TEST(105, "rtti_is: the installed client's projectile classes and their base"
     check(!is(".?AVC_CitadelPlayerPawn@@", kBase, found) && found, "a hero isn't");
     check(!is(".?AVC_Citadel_Projectile_Bebop_Hook@@", "C_CitadelProjectil", found), "a name's prefix isn't a match");
     check(!mem::rtti_is(0, kBase) && !mem::rtti_is(img.m.base, ""), "nothing for a null object or an empty name");
+}
+
+GK_TEST(105, "parry: Naptime's gaze modifier is a class in the installed client") {
+    Image img;
+    if (!img.load()) { skip("no installed Deadlock found (set GK_CLIENT_DLL)"); return; }
+    const std::string rtti = std::string(".?AV") + parry::kGazeModifier + "@@";
+    check(mem::rtti_vtable(img.m, rtti.c_str()) != 0, "the gaze's modifier class", "%s", parry::kGazeModifier);
+    const auto* nap = th::by_id("ability_familiar_ability01");
+    check(nap && nap->spell_blockable() && !nap->through_invulnerable() && nap->does(th::Effect::Sleep),
+          "the data keeps its sleep an ordinary debuff a spell block refuses");
 }

@@ -166,6 +166,49 @@ GK_SIM_TEST(106, "parry: Hotel Guest's checkout is pressed for once, its hit in 
     check(parry::checkout(1, stay, 36.25f, tick).due(tick, window, first), "a new stay is pressed for again");
 }
 
+GK_SIM_TEST(106, "parry: Naptime is pressed for once a channel, its end in the window's middle") {
+    constexpr float window = .8f, length = 1.9f;
+    for (int rate : {32, 64, 128}) {
+        const float tick = 1.f / rate;
+        for (bool estimated : {false, true}) {
+            parry::Pending answered{};
+            int presses = 0;
+            for (int i = 0; i <= 3 * rate; ++i) {
+                const float clock = 20 + i * tick;
+                // From the gaze particle, the start moves a little each command.
+                const float start = 20 + (estimated ? (i % 3 - 1) * .004f : 0.f);
+                const auto nap = parry::naptime(1, true, 0x77, start, length, clock, tick, answered);
+                if (!nap.due(tick, window, answered)) continue;
+                check(nap.left <= window / 2 && nap.left + tick + .005f > window / 2, "first tick inside midpoint",
+                      "%d Hz%s", rate, estimated ? ", estimated start" : "");
+                answered = nap;
+                ++presses;
+            }
+            check(presses == 1, "one press per channel", "%d Hz%s", rate, estimated ? ", estimated start" : "");
+        }
+    }
+    constexpr float tick = 1.f / 64;
+    auto at = [&](float clock, bool gazed = true, float start = 20, float len = 1.9f, uint32_t caster = 0x77,
+                  uint32_t pawn = 1) { return parry::naptime(pawn, gazed, caster, start, len, clock, tick, {}); };
+    check(std::fabs(at(21.5f).left - .4f) < 1e-4f, "left: start plus the channel's length");
+    check(!at(21.5f, false).serial, "the gaze doesn't hold us");
+    check(at(21.8f).due(tick, window, {}), "a gaze found late still gets a press with a tick left");
+    check(!at(21.9f).serial && !at(21.9f - tick / 2).serial, "over, or less than a tick left");
+    check(!at(19.5f).serial, "the channel starts after now");
+    check(!at(21.5f, true, NAN).serial && !at(NAN).serial, "unknown start or clock");
+    check(!at(21.5f, true, 20, 0).serial && !at(21.5f, true, 20, NAN).serial && !at(21.5f, true, 20, 40).serial,
+          "no channel length");
+    check(!at(21.5f, true, 20, length, 0).serial && !at(21.5f, true, 20, length, 0x77, 0).serial,
+          "missing caster or victim");
+    check(std::fabs(at(22, true, 20, 2.28f).left - .28f) < 1e-4f, "a longer channel with Rem's items");
+    const auto first = at(21.5f);
+    check(!parry::naptime(1, true, 0x77, 20.02f, length, 21.52f, tick, first).serial, "the same channel, estimated anew");
+    check(parry::naptime(1, true, 0x78, 20, length, 21.5f, tick, first).due(tick, window, first),
+          "another Rem's channel is pressed for");
+    check(parry::naptime(1, true, 0x77, 165, length, 166.5f, tick, first).due(tick, window, first),
+          "the next channel is pressed for again");
+}
+
 GK_SIM_TEST(106, "parry: Counterspell uses confirmed single impacts inside the window") {
     using State = parry::SpellState;
     auto state = [](bool owned, bool cooling, bool disabled, bool immune, bool ready, float end, float start = 0) {

@@ -407,6 +407,8 @@ inline Offset configurable_target{"CCitadelConfigurableTrackedProjectile", "m_hT
 inline Offset tracking_target{"CCitadelTrackedProjectile", "m_hTarget", 0x974, "server.dll"};
 inline Offset lift_crash{"CCitadel_Ability_PsychicLift", "m_vCrashPosition", 0x1564, "server.dll"};
 inline Offset lift_targets{"CCitadel_Ability_PsychicLift", "m_vecLiftTargets", 0x1578, "server.dll"};
+// Naptime's gaze: the enemies it holds, rebuilt each tick of the channel.
+inline Offset gaze_targets{"CCitadel_Ability_Familiar_Ability01", "m_vecTargetsInCone", 0x14C8, "server.dll"};
 inline Offset fire_start{"CCitadel_Ability_FireBomb", "m_flStartTime", 0x1998, "server.dll"};
 inline Offset fire_end{"CCitadel_Ability_FireBomb", "m_flDetonateTime", 0x1980, "server.dll"};
 inline Offset scaled_time{"CCitadelAutoScaledTime", "m_flTime", 0x8, "server.dll"};

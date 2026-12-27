@@ -45,6 +45,21 @@ Pending knockdown(uint32_t pawn, const game::modifiers::DelayedStun* timers, int
 // once: that one has no warning. `clock` is the ability clock.
 Pending checkout(uint32_t pawn, const game::modifiers::Checkout& timer, float clock, float tick);
 
+// Rem's Naptime on us (docs/dodge.md, Naptime): the server puts to sleep
+// each enemy its gaze held on the channel's last tick, the tick the channel
+// completes, `start` plus `length` (AbilityChannelTime with Rem's items). A
+// channel ended early (a stun) puts no one to sleep. The sleep is an
+// ordinary debuff from an enemy ultimate, so a Counterspell up then refuses
+// it. `gazed`: the gaze holds us now. `start` is on the ability clock, like
+// `clock`. The press is one per channel: `caster` is its serial and `start`
+// its applied, and a start within `length` of the one `answered` is the
+// same channel, as an estimate from a particle moves a little each command.
+Pending naptime(uint32_t pawn, bool gazed, uint32_t caster, float start, float length, float clock, float tick,
+                const Pending& answered);
+// The client's class for the gaze's modifier on its victims (the data's
+// citadel_modifier_familiar_staring), for game/modifiers' has().
+inline constexpr const char* kGazeModifier = "CCitadel_Modifier_Familiar_Staring";
+
 // The two portal particles identify the position and caster separately.
 // Particle times use the monotonic clock. Lead includes command travel.
 combat::incoming::Danger portal(const game::particles::Particle* ps, int n, const game::World& w,

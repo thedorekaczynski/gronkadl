@@ -16,6 +16,7 @@
 // goes out, on any path, until its parry would be over (logic.h, PressGate).
 #include "core/clock.h"
 #include "core/log.h"
+#include "features/combat/cues.h"
 #include "features/combat/incoming.h"
 #include "features/dodge/dodge.h"
 #include "features/parry/heard.h"
@@ -25,6 +26,7 @@
 #include "features/parry/settings.h"
 #include "game/command.h"
 #include "game/abilities.h"
+#include "game/casting.h"
 #include "game/entities.h"
 #include "game/fields.h"
 #include "game/hits.h"
@@ -45,6 +47,7 @@
 #include "platform/events.h"
 #include "platform/probe.h"
 #include <cmath>
+#include <cstring>
 #include <mutex>
 
 namespace gk::parry {
@@ -87,6 +90,8 @@ Probe spell_area_status{"Parry", "Counterspell after the dash"};
 Pending g_answered;      // the last Knockdown pressed for: one press each
 Pending g_checked_out;   // the last Hotel Guest checkout pressed for
 Pending g_slam;          // the last Death Slam pressed for
+Pending g_napped;        // the last Naptime pressed for
+Pending g_gaze_logged;   // the last Naptime gaze on us written to the log
 
 // Keep the last actionable observation per attacker, even after its
 // prediction expires. The damage callback can run between commands.
@@ -184,6 +189,8 @@ void reset_spell(const char*) {
     g_answered = {};
     g_checked_out = {};
     g_slam = {};
+    g_napped = {};
+    g_gaze_logged = {};
     {
         std::lock_guard lock(g_observations);
         for (auto& o : g_recent) o = {};
@@ -284,6 +291,103 @@ void interest(const ev::Tick&) {
 }
 GK_SUBSCRIBE(ev::tick, interest, ev::order::world);
 
+// Rem's Naptime on us (logic.h, naptime): whether the gaze holds us, when
+// the channel started and how long it runs.
+struct Gaze {
+    Pending press;
+    int modifier = -1;          // the gaze's modifier on our pawn: 1, 0, -1 unknown
+    int list = -1;              // our pawn in the server's gaze list: 1, 0, -1 unknown or not hosted
+    float length = 0;
+    const char* start_from = "";
+    const char* length_from = "";
+};
+
+// The channel's seconds with Rem's items: the evaluator on the client's
+// entity for it, else the game's formula for that hero, else the data's
+// base, which items only lengthen.
+float nap_length(const game::Hero& h, const game::threats::Threat& t, const char*& from) {
+    namespace p = game::properties;
+    for (const auto& s : h.slot)
+        if (s.entity && s.kit && s.kit->id && !std::strcmp(s.kit->id, t.id))
+            if (const auto v = p::get(s.entity, "AbilityChannelTime"); v.source != p::Source::Base && v.v > 0 && v.v < 30) {
+                from = p::source_name(v.source);
+                return v.v;
+            }
+    const uintptr_t pawn = game::ents::from_handle(h.handle);
+    if (pawn && game::fields::pawn::controller.usable())
+        if (const uintptr_t controller = game::ents::from_handle(mem::rv<uint32_t>(pawn + game::fields::pawn::controller)))
+            if (const auto v = p::formula(pawn, controller, t.token, "AbilityChannelTime");
+                v.source == p::Source::Formula && v.v > 0 && v.v < 30) {
+                from = p::source_name(v.source);
+                return v.v;
+            }
+    from = "base";
+    return t.channel;
+}
+
+// The gaze's modifier on its victims (CCitadel_Modifier_Familiar_Staring)
+// is refreshed for 0.12 s on every channel tick that finds them in the
+// cone. In a match this process hosts, the channel start is the server's
+// and its gaze list is read too; otherwise the start is the arrival of the
+// gaze particle the channel's start creates (m_BeamParticle), less the
+// command's lead.
+Gaze gaze_on_us(const game::World& w, const game::LocalPlayer& me, bool hosted, float clock, float lead, double sample,
+                float tick) {
+    static const auto* t = game::threats::by_id("ability_familiar_ability01");
+    Gaze g;
+    if (!t || !t->spell_blockable() || t->through_invulnerable()) return g;
+    const game::Hero* rem = nullptr;
+    float start = 0;
+    // The server's word, once it has one: a channel it has ended is over,
+    // whatever particle is still on its way.
+    bool server_read = false;
+    if (hosted)
+        for (int i = 0; i < w.heroes && !rem; ++i) {
+            const auto& h = w.hero[i];
+            const auto* hero = game::kit::hero_named(h.name);
+            if (!h.enemy || !h.alive || (hero && std::strcmp(hero->code, "familiar"))) continue;
+            const uint32_t ability = game::server::held_ability(h.handle, 0, t->token);
+            game::casting::Cast c;
+            if (!ability || !game::casting::read(h.handle, ability, 3, game::kit::ability(t->id), c)) continue;
+            server_read = true;
+            if (!c.channelling) continue;
+            rem = &h;
+            start = c.channel_start;
+            g.list = game::server::gaze_holds(ability, me.pawn);
+            g.start_from = "server";
+        }
+    if (!rem && !server_read) {
+        game::particles::Particle ps[16];
+        const int n = game::particles::for_ability(t->token, ps, 16, sample, 10);
+        for (int i = 0; i < n && !rem; ++i) {
+            const auto& p = ps[i];
+            combat::cues::Cue c;
+            if (!p.has_field(t->id, "m_BeamParticle") || p.ended > 0 || !(p.time > 0 && sample >= p.time) ||
+                !combat::cues::read(p, w.hero, w.heroes, me.pawn, c))
+                continue;
+            for (int j = 0; j < w.heroes && !rem; ++j)
+                if (w.hero[j].handle == c.caster && w.hero[j].enemy && w.hero[j].alive) rem = &w.hero[j];
+            if (!rem) continue;
+            start = clock - float(sample - p.time) - lead;
+            g.start_from = "gaze particle";
+        }
+    }
+    if (!rem) return g;
+    g.modifier = game::modifiers::has(me.entity, kGazeModifier);
+    g.length = nap_length(*rem, *t, g.length_from);
+    g.press = naptime(me.pawn, g.modifier == 1 || g.list == 1, rem->handle, start, g.length, clock, tick, g_napped);
+    // Once per channel on us: what saw the gaze, for checking each source.
+    if (g.press.serial && !(g_gaze_logged.serial == g.press.serial &&
+                            std::fabs(g_gaze_logged.applied - g.press.applied) < g.length)) {
+        g_gaze_logged = g.press;
+        auto said = [](int v) { return v > 0 ? "yes" : v == 0 ? "no" : "unknown"; };
+        GK_INFO("[parry] Naptime gaze on you from %s: modifier %s, server list %s; the channel ends in %.3f s "
+                "(%.2f s channel, %s; start from the %s)", rem->name, said(g.modifier), said(g.list), g.press.left,
+                g.length, g.length_from, g.start_from);
+    }
+    return g;
+}
+
 // Two passes a command. The first, before the dash, answers what only
 // Counterspell should: timers, Death Slam, disabling shots, tracked items.
 // The second, after the dash and the guards, answers where a blast or
@@ -367,6 +471,8 @@ void spell_pass(game::Command& c, bool areas) {
     const float lead = hosted ? 0.f : std::fmax(net.lead_s(), net.round_trip());
     const auto slammed = slam(ropes, nr, w, sample, lead, tick, duration.v, g_slam);
     const Pending& rope = slammed.press;
+    const auto gaze = areas ? Gaze{} : gaze_on_us(w, me, hosted, clock, lead, sample, tick);
+    const Pending& nap = gaze.press;
     const auto scan = dodge::dangers(c, w);
     const combat::threats::Danger* d = nullptr;
     // Ordered by deadline. A hit already answered by a dash or guard
@@ -383,11 +489,13 @@ void spell_pass(game::Command& c, bool areas) {
     const Pending* timer = anvil_due && (!hotel_due || anvil.left <= hotel.left) ? &anvil
                          : hotel_due ? &hotel : nullptr;
     if (rope.due(tick, duration.v, g_slam) && (!timer || rope.left < timer->left)) timer = &rope;
+    if (nap.due(tick, duration.v, g_napped) && (!timer || nap.left < timer->left)) timer = &nap;
     if (timer && d && d->earliest < timer->left) timer = nullptr;
     if (!timer && !d) {
         if (n < 0) return say.set("modifier list unavailable");
         if (anvil.serial) return say.set("Knockdown in %.2f s", anvil.left);
         if (hotel.serial) return say.set("Hotel Guest checkout in %.2f s", hotel.left);
+        if (nap.serial) return say.set("Naptime on you in %.2f s", nap.left);
         if (in_hotel < 0) return say.set("Hotel Guest timer unreadable");
         return say.set(own.cooldown_end > clock ? "parry cooling down" : "equipped, watching");
     }
@@ -409,6 +517,7 @@ void spell_pass(game::Command& c, bool areas) {
     snprintf(what, sizeof what, "Counterspell, %s",
              timer == &anvil  ? "Knockdown"
              : timer == &rope ? "Lash's Death Slam"
+             : timer == &nap  ? "Rem's Naptime"
              : timer          ? "Hotel Guest's checkout"
              : d->kit         ? d->kit->name
                               : d->threat->id);
@@ -425,6 +534,12 @@ void spell_pass(game::Command& c, bool areas) {
                 slammed.lock_in >= 0 ? "before" : "after", duration.v);
         say.set("pressed for Death Slam, lock %s %.2f s", slammed.lock_in >= 0 ? "in" : "filled",
                          std::fabs(slammed.lock_in));
+    } else if (timer == &nap) {
+        g_napped = nap;
+        GK_INFO("[parry] Counterspell pressed for Rem's Naptime: the channel ends in %.3f s (%.2f s channel, %s; "
+                "start from the %s), %.3f s window", nap.left, gaze.length, gaze.length_from, gaze.start_from,
+                duration.v);
+        say.set("pressed for Naptime in %.2f s", nap.left);
     } else if (timer) {
         g_checked_out = hotel;
         GK_INFO("[parry] Counterspell pressed for Hotel Guest's checkout: %.3f s left of %.2f s, %.3f s window",

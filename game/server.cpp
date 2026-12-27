@@ -256,6 +256,22 @@ bool projectile_targets(uint32_t projectile, uint32_t victim) {
     return field && field->usable() && same_handle(mem::rv<uint32_t>(e + field->get()), victim, shapes().serial_mask);
 }
 
+int gaze_holds(uint32_t ability, uint32_t victim) {
+    const uintptr_t e = from_handle(ability);
+    if (!e || !victim || !F::gaze_targets.usable() || !mem::rtti_is(e, "CCitadel_Ability_Familiar_Ability01"))
+        return -1;
+    // A network vector of handles: the count, then the allocation at +8.
+    const uintptr_t vec = e + F::gaze_targets;
+    const int count = mem::rv<int>(vec);
+    if (count == 0) return 0;
+    const uintptr_t data = mem::rv<uintptr_t>(vec + 8);
+    uint32_t all[32];
+    if (count < 0 || count > 32 || !plausible(data) || !mem::read(data, all, count * sizeof(uint32_t))) return -1;
+    for (int i = 0; i < count; ++i)
+        if (same_handle(all[i], victim, shapes().serial_mask)) return 1;
+    return 0;
+}
+
 const char* class_name(uintptr_t e) { return e ? mem::rtti_name(e) : nullptr; }
 
 uint32_t held_ability(uint32_t pawn, uint32_t slot, uint32_t token) {

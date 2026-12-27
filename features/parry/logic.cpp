@@ -173,6 +173,16 @@ Pending checkout(uint32_t pawn, const game::modifiers::Checkout& c, float clock,
     return {pawn, c.serial, c.applied, left};
 }
 
+Pending naptime(uint32_t pawn, bool gazed, uint32_t caster, float start, float length, float clock, float tick,
+                const Pending& answered) {
+    if (!pawn || !gazed || !caster || !(tick > 0 && clock > 0) || !std::isfinite(clock) || !std::isfinite(tick) ||
+        !(length > 0 && length < 30) || !std::isfinite(start) || !(start > 0 && start <= clock + tick)) return {};
+    if (answered.pawn == pawn && answered.serial == caster && std::fabs(start - answered.applied) < length) return {};
+    const float left = start + length - clock;
+    if (!(left >= tick)) return {};
+    return {pawn, caster, start, left};
+}
+
 bool Pending::due(float tick, float window, const Pending& answered) const {
     // Put expiry in the middle of the window. A late first observation
     // still works if a full command tick remains.

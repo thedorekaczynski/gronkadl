@@ -464,6 +464,7 @@ The predicted interval must fit with one tick to spare at both ends.
 | [Lash Death Slam](#lash-and-death-slam) | Active locking rope or taut cable from an enemy Lash to your hero | Timing across interruptions, reacquisition and delayed release |
 | Where a blast or Stake lands | Its flight traced to the end, the area reaching you, and neither the dash nor a guard taking it | Which parts of the blast or the capture are blocked |
 | [Doorman Hotel Guest's checkout](#hotel-guest) | The hotel's timer on your own hero, applied with the hotel | That the hit lands on the timer's last tick, and the block's sound and heal on it |
+| [Rem Naptime](#naptime) | The gaze's modifier on your hero, or your hero in the server's gaze list, while an enemy Rem channels | That the gaze's modifier reaches the client, and the block on the channel's last tick |
 | Haze Sleep Dagger, Bebop Grapple Arm | An observed straight shot intersecting the local path | Damage and sleep or displacement separately |
 | [Delayed effects](#delayed-effects) | A confirmed deadline within half the current parry duration and a predicted hit | Check each effect separately, especially the damage from a debuff already applied |
 
@@ -546,6 +547,38 @@ Not covered: reaching the exit. That hit lands the moment you touch it,
 with no timer end to aim at, so press parry yourself just before you step
 in. The time stop on the way out comes 0.5 s after the hit, past the
 block's back half, and isn't counted on.
+
+### Naptime
+
+Rem's ultimate is a channel (AbilityChannelTime 1.9 s at base, longer
+with ability duration) after a 0.18 s cast delay. Every tick of the
+channel the server rebuilds the ability's gaze list (`m_vecTargetsInCone`)
+from two cone searches for enemies, and gives each enemy in it the gaze's
+modifier (`citadel_modifier_familiar_staring`, the slow) for 0.12 s,
+refreshed while they stay in the cone. That modifier is not a debuff, so
+a Counterspell block doesn't refuse it and isn't spent on it.
+
+The channel's end is the ability's channel start plus its channel time.
+When it completes, the server gives every enemy still in the gaze list
+`citadel_modifier_familiar_asleep` for SleepDuration. A channel ended
+early (a stun on Rem) puts no one to sleep. The sleep is an ordinary
+enemy debuff: no ignore-invulnerability attribute in its data or its code,
+and neither the ability's target flags nor its behaviours pass a spell
+block. So a Counterspell block up on the channel's last tick refuses it.
+
+Auto parry presses Counterspell so the channel's end sits in the middle of
+the window (about 0.4 s before it at base), once per channel, while the
+gaze holds your hero:
+
+| | In a match this process hosts | In a match hosted elsewhere |
+|---|---|---|
+| The gaze holds you | The gaze's modifier on your hero, or your hero in the server's gaze list | The gaze's modifier on your hero |
+| The channel's start | The server's ability (the particle only when that can't be read) | The gaze particle the channel's start creates (`m_BeamParticle`), its arrival less the command's lead |
+| The channel's length | The game's evaluator on Rem's ability, else the game's formula for Rem, else the data's base | The same |
+
+The base is a lower bound: duration items only lengthen the channel. A
+gaze that leaves you before the last tick wastes the press; one that
+finds you in the last 0.4 s still gets one with a tick to spare.
 
 ## Limits of the timing model
 

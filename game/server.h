@@ -85,6 +85,11 @@ uintptr_t from_handle(uint32_t handle);
 // Match the selected victim by index and serial. Missing information never confirms a target.
 bool lift_targets(uint32_t ability, uint32_t victim);
 bool projectile_targets(uint32_t projectile, uint32_t victim);
+// Whether Rem's Naptime (`ability`, a client handle) holds `victim` in its
+// gaze: the enemies its last channel tick found in the cone
+// (m_vecTargetsInCone), the ones the channel's end puts to sleep. 1 yes, 0
+// no, -1 unknown.
+int gaze_holds(uint32_t ability, uint32_t victim);
 // Check the slot against the owner and subclass. A missing client slot
 // can still have one unique match on the server pawn.
 uint32_t held_ability(uint32_t pawn, uint32_t slot, uint32_t token);
