@@ -18,12 +18,8 @@ struct Bomb {
     bool observe(const game::Unit& u, float clock, float tick, float age, Contact& out);
 };
 
-using Trace = bool (*)(V3 from, V3 to, float& fraction);
-bool stake(const game::fired::Shot& shot, const game::ballistics::Flight& flight, float age,
-           Trace trace, Contact& out);
-
-// First blast or tether application only. The caller supplies the caster's
-// scaled radius and contact interval, never just the launch direction.
+// First blast only. The caller supplies the caster's scaled radius and
+// contact interval, never just the launch direction.
 bool predict(const game::threats::Threat& t, const Contact& contact, float radius,
              const threats::Victim& victim, threats::Danger& out);
 

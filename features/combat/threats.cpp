@@ -96,19 +96,27 @@ bool aim_of(const game::Hero& h, V3& eye, V3& aim) {
     return true;
 }
 
-bool stake_landing(const T::Threat& t, const game::fired::Shot& s, float age, float tick, landing::Contact& out) {
+// Stake's bullet `age` seconds after it was fired, from its weapon record
+// as the game built it (read live: a gravity scale the data leaves out is
+// the record's default) with the fire event's overrides. The event's
+// position and angles are the launch's, the aim's raise included.
+bool stake_flight(const T::Threat& t, const game::fired::Shot& s, float age, Flying& f) {
+    f = {};
     game::weapon::Bullet b;
-    if (!game::weapon::bullet_from_data(game::properties::vdata_by_id(t.token), "primary", b)) return false;
+    if (!s.as_bullet || s.removed || !(age >= 0) || !std::isfinite(age) ||
+        !game::weapon::bullet_from_data(game::properties::vdata_by_id(t.token), "primary", b)) return false;
     if (s.speed > 0) { b.speed = s.speed; b.speed_random = 0; }
     if (s.gravity > 0) b.gravity_scale = s.gravity;
     if (s.range > 0) b.range = s.range;
-    game::ballistics::Flight f;
-    if (!game::weapon::flight(b, f)) return false;
-    f.tick = tick;
-    f.ahead = 0;  // the fire event already supplies the launch position
-    return landing::stake(s, f, age, [](V3 a, V3 end, float& frac) {
-        return game::los::fraction(a, end, frac, game::los::kBudget / 2);
-    }, out);
+    game::ballistics::Flight fl;
+    if (!game::weapon::flight(b, fl) || fl.spread != 0 || !(fl.speed > 0) || !(fl.gravity >= 0)) return false;
+    game::fired::Shot shot = s;
+    shot.speed = fl.speed;
+    shot.range = fl.range;
+    shot.gravity = 1;   // fl.gravity has the world's gravity in it
+    if (!shot_flight(&t, shot, age, fl.gravity, f)) return false;
+    if (fl.lifetime > 0) f.life = std::min(f.life, fl.lifetime - age);
+    return f.life > 0;
 }
 
 Heading& heading_of(uint32_t handle) {
@@ -405,7 +413,7 @@ int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* ma
     const float speed = length(p.velocity);
     const float age = std::isfinite(p.age) && p.age > 0 ? p.age : 0;
     const float g = p.gravity > 0 && std::isfinite(p.gravity) ? p.gravity : 0;
-    if (!t.blast() || !trace || v.path.n < 1 || !(p.life > 0) || !std::isfinite(p.life + speed + length(p.at)) ||
+    if (!t.goes_off() || !trace || v.path.n < 1 || !(p.life > 0) || !std::isfinite(p.life + speed + length(p.at)) ||
         !(speed >= 1) || !(radius > 0) || !std::isfinite(radius) || n_marks < 0 || (n_marks && !marks)) return 0;
     const float size = p.radius > 0 ? p.radius : (t.size > 0 ? t.size : 8);
     // Seconds of flight from the sample: its life, at most as far as we look.
@@ -503,9 +511,12 @@ int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* ma
         d.life = std::min(flown >= 0 ? flown : hit_me, kAhead + age);
     }
     const float when = end - age;
-    // The server centres it where the contact tick's step ends: up to a
-    // step of flight past the contact.
-    const float reach = radius + speed * kStep;
+    // A blast: the server centres it where the contact tick's step ends, up
+    // to a step of flight past the contact. Stake captures where its bullet's
+    // trace stops, every unit whose capsule (radius half its hull's
+    // horizontal diagonal) is within the capture radius.
+    const float reach = t.blast() ? radius + speed * kStep
+                                  : radius + std::hypot(v.body.radius, v.body.half_y) - v.body.radius;
     if (end_known && when > 0 && when <= kAhead && (n || touches(where, reach, feet_at(v, when), v.body))) {
         Danger& d = out[n++];
         fill(d, t, 0, v);
@@ -706,16 +717,13 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         if (!t || !accepts_shot(*t, s)) continue;
         Danger d;
         const float elapsed = float(t_now - s.time) + seen_age;
-        if (t->blast()) {
+        if (t->goes_off()) {
             Flying f;
-            if (shot_flight(t, s, elapsed, sv_gravity, f)) blast(*t, f, h->handle, s.shot_id);
+            if (t->blast() ? shot_flight(t, s, elapsed, sv_gravity, f) : stake_flight(*t, s, elapsed, f))
+                blast(*t, f, h->handle, s.shot_id);
             continue;
         }
-        if (t->prediction == T::Prediction::Stake) {
-            landing::Contact hit;
-            if (!clock.known || !stake_landing(*t, s, elapsed, clock.interval, hit) ||
-                !landing::predict(*t, hit, radius_of(h->handle, *t), me, d)) continue;
-        } else if (!from_shot(t, s, elapsed, me, d, sv_gravity)) continue;
+        if (!from_shot(t, s, elapsed, me, d, sv_gravity)) continue;
         d.attacker = h->handle;
         d.source = s.shot_id;
         add(d);

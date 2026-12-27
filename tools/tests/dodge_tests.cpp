@@ -297,33 +297,59 @@ GK_SIM_TEST(106, "dodge: Essence Bomb starts arming at rest and never renews the
     check(!frame(13) && !frame(14), "another projectile cannot inherit the fuse");
 }
 
-GK_SIM_TEST(106, "dodge: Stake follows the fired arc and tests the capture area at contact") {
+namespace {
+bool floor_trace(V3 a, V3 b, float& frac) {
+    frac = b.z < 0 ? a.z / (a.z - b.z) : 1.f;
+    return true;
+}
+} // namespace
+
+GK_SIM_TEST(106, "dodge: Stake flies its arc to the first body on your side or the world, and captures there") {
     const auto& t = row("citadel_ability_hornet_chain");
     check(t.does(T::Effect::Tether) && !t.does(T::Effect::Disarm) &&
           co::by_rule(t, co::Against::Disables) && about(t.radius, 9 * 39.37f, .1f), "capture is a tether");
-    game::fired::Shot s;
-    s.as_bullet = true;
-    s.origin = {0, 0, 100};
-    game::ballistics::Flight f;
-    f.speed = 1600; f.gravity = 800; f.tick = 1.f / 64;
-    const auto floor = [](V3 a, V3 b, float& fraction) {
-        fraction = b.z < 0 ? a.z / (a.z - b.z) : 1.f;
-        return true;
-    };
-    land::Contact hit;
-    check(land::stake(s, f, .1f, floor, hit) && about(hit.center.z, 0, .01f) &&
-          about(hit.center.x, 788, 5) && hit.first > .36f && hit.last < .42f, "floor impact aged once");
-    th::Danger d;
-    check(land::predict(t, hit, t.radius, victim({790, 290, 0}), d), "a missed body can still be captured");
-    const auto edge = victim({790, 400, 0});
-    check(!land::predict(t, hit, t.radius, edge, d) && land::predict(t, hit, t.radius + 2 * 39.37f, edge, d),
-          "a larger capture radius changes the outcome");
-    check(!land::stake(s, f, .55f, floor, hit) && !land::stake(s, f, 0, nullptr, hit), "past or missing trace");
-    f.range = 300;
-    check(!land::stake(s, f, 0, floor, hit), "ends before reaching the floor");
-    f.range = 0;
-    s.removed = true;
-    check(!land::stake(s, f, 0, floor, hit), "removed shot");
+    check(t.goes_off() && !t.blast() && t.placed() && t.dashable(), "flown like a blast, dashed like an area");
+    // Fired level from 100 u up at 1600 u/s, falling at 800 u/s^2: the floor
+    // at 0.5 s, 800 u out.
+    th::Flying f;
+    f.at = {0, 0, 100};
+    f.velocity = {1600, 0, 0};
+    f.gravity = 800;
+    f.life = 3;
+    th::Danger d[2];
+    int n = th::from_blast(t, f, t.radius, nullptr, 0, floor_trace, victim({790, 290, 0}), d);
+    // Chords 0.2 s long place it within 20 u.
+    check(n == 1 && d[0].area && about(d[0].center.x, 800, 20) && about(d[0].center.z, 0, 5) &&
+              about(d[0].earliest, .5f - 1.f / 64, .015f) && about(d[0].latest, .5f + 1.f / 64, .015f),
+          "a body it misses is captured where it lands", "%d %.1f %.1f", n, n ? d[0].center.x : 0.f,
+          n ? d[0].center.z : 0.f);
+    // The server measures to a capsule as wide as the hull's diagonal.
+    const float wide = t.radius + std::hypot(16.f, 16.f);
+    check(n == 1 && about(d[0].radius, wide - 16, .01f), "the capture reaches the hull's corners");
+    check(th::from_blast(t, f, t.radius, nullptr, 0, floor_trace, victim({800, 372, 0}), d) == 1,
+          "inside the corner's reach");
+    check(th::from_blast(t, f, t.radius, nullptr, 0, floor_trace, victim({800, 380, 0}), d) == 0, "outside it");
+    // Lower, a teammate on the way stops it.
+    f.at = {0, 0, 60};
+    th::Mark mate{{300, 0, 0}, {}, victim({}).body};
+    n = th::from_blast(t, f, t.radius, &mate, 1, floor_trace, victim({500, 200, 0}), d);
+    check(n == 1 && d[0].area && d[0].center.x < 300 && d[0].earliest < .2f, "a teammate in the way", "%d", n);
+    // At you: the direct hit, and where it lands if you leave its line.
+    n = th::from_blast(t, f, t.radius, nullptr, 0, floor_trace, victim({300, 0, 0}), d);
+    check(n == 2 && d[0].line && d[1].area && d[0].earliest < d[1].earliest, "a direct hit", "%d", n);
+    // A lob landing 2.6 s out is traced across commands, each chord once.
+    f = {};
+    f.at = {0, 0, 0};
+    f.velocity = {400, 0, 1040};
+    f.gravity = 800;
+    f.life = 3;
+    th::Arc arc;
+    const auto v = victim({1040, 100, 0});
+    n = th::from_blast(t, f, t.radius, nullptr, 0, floor_trace, v, d, &arc);
+    check(n == 0 && arc.wall < 0 && arc.clear > 2, "the first command traces part of the flight", "%.2f", arc.clear);
+    n = th::from_blast(t, f, t.radius, nullptr, 0, floor_trace, v, d, &arc);
+    check(n == 1 && d[0].area && about(d[0].center.x, 1040, 4) && about(d[0].earliest, 2.6f - 1.f / 64, .01f),
+          "the next finds where it lands", "%d %.3f", n, n ? d[0].earliest : -1.f);
 }
 
 GK_SIM_TEST(106, "dodge: the dash deadline depends on exit distance, slowing and available paths") {

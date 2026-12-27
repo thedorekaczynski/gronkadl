@@ -112,6 +112,11 @@ struct Threat {
                !has(Flag::UnitPick) && tracking <= 0 && speed > 0 && after <= 0;
     }
     bool placed() const { return prediction == Prediction::ArmedBlast || prediction == Prediction::Stake; }
+    // Flown until it goes off on the first thing it meets on the victim's
+    // side or the world: a blast, or Stake's bullet, which captures there.
+    bool goes_off() const {
+        return blast() || (prediction == Prediction::Stake && delivery == Delivery::Bullet && speed > 0 && radius > 0);
+    }
     bool attached() const { return prediction == Prediction::Charge || prediction == Prediction::Sticky; }
     bool timed() const {
         return attached() || prediction == Prediction::Combustion || prediction == Prediction::Venom ||

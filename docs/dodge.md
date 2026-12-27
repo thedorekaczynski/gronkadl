@@ -34,7 +34,7 @@ so the relevant question is how much farther the marked hero must move.
 | Selected lift | Telekinesis in its delay with a confirmed target | Cover the lift |
 | Pulse | Scorn or Affliction in its delay | Cover the pulse near the caster |
 | Armed blast | Essence Bomb moving and then stationary | Leave the area or cover the first explosion |
-| Stake | Fired bullet with a predicted surface impact | Leave the capture area or cover the initial tether |
+| Stake | Fired bullet flown to the first body on your side or the world | Leave the capture area or cover the initial tether |
 | Seven Static Charge | Charge modifier, carrier and live shock radius | Protect the carrier or move a bystander clear |
 | Bebop Sticky Bomb | Attached bomb and carrier | Protect the carrier or move a bystander clear |
 | Infernus Concussive Combustion | Ignition and detonation times on the caster | Leave the moving blast or protect at detonation |
@@ -169,21 +169,29 @@ brackets the stop between distinct positions and requires two ticks at
 rest. A first sighting at rest, missing samples or a changed projectile
 invalidate the deadline. It does not predict the later damage pool.
 
-[Stake](abilities/hornet.md) uses a 9 m base capture radius. Its 1 unit
-bullet radius and 9 m chain length describe different things. The fire
-event supplies launch position and direction. The bullet model steps
-gravity and traces short chords to the first obstruction, subtracts shot
-age once and allows a tick on each side of the estimated impact. A missing
-trace, exhausted trace budget or removed shot gives no new prediction.
+[Stake](abilities/hornet.md) is flown like a blast. Its bullet passes
+through the thrower's side and stops on the world or the first unit on
+yours (a direct hit included), and the server captures on that tick every
+enemy unit within the capture radius (9 m base, the caster's spirit range
+applied). It measures to a capsule whose radius is half the unit's
+horizontal hull diagonal, so the area reaches a hull's corners. The fire
+event supplies the launch position and angles, the aim's raise included.
+The speed, range and gravity come from the ability's weapon record as the
+game built it, so a gravity scale the data leaves out is the record's
+default. The flight is traced through the world in chords and kept from
+command to command, so a long lob is found in a few commands. Measured in
+recordings at 64 ticks per second, the flight lasted 0.22 s at the 10th
+percentile, 0.56 s at the median and 1.08 s at the 90th. The capture also
+needs a line of sight from around the impact to the victim, which this
+check doesn't model: a wall between can make it dash when it didn't need
+to.
 
-Both models require the network clock and the caster's radius from the
-client formula, including known upgrades. A player already moving clear
-does not trigger a response. Contact must persist throughout the predicted
-time interval. The victim moves at current velocity, including climb
-and descent. A shot
-trace is a point ray using the visibility filter. Terrain, other bodies,
-changes of direction, vertical motion and unseen modifiers can move the
-real boundary. Validate the stop time, trace and radius in a bot match.
+Essence Bomb's model requires the network clock and the caster's radius
+from the client formula, including known upgrades. A player already moving
+clear does not trigger a response. Contact must persist throughout the
+predicted time interval. The victim moves at current velocity, including
+climb and descent. Terrain, other bodies, changes of direction, vertical
+motion and unseen modifiers can move the real boundary.
 
 The dash planner compares eight directions at full length. For a possible
 ground slow it also tests the shortest length for that source across all

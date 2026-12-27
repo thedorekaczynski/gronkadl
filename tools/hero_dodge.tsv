@@ -150,7 +150,7 @@ ability_frank_shocktarget2	multi	Require released bolts and their separate direc
 ability_frank_selfzap	ignore	Health expenditure, recovery and speed affect Victor.
 ability_frank_painaura	channel	Leave the ongoing aura. Damage ramps during continued exposure.
 ability_frank_revive	exclude	Deliberately excluded. Death sends a slow wave and the later revival stuns nearby enemies.
-citadel_ability_hornet_chain	stake	Trace the fired arc to a surface. Check capture radius at landing, independent of chain length.
+citadel_ability_hornet_chain	stake	Fly the fired arc to the first body on your side or the world. Check the capture radius there, independent of chain length.
 citadel_ability_hornet_leap	ignore	Personal flight and weapon buff. Item range may change separately.
 citadel_ability_hornet_sting	direct	Check first crow contact. Bleed and possible subsequent hits need separate evidence.
 citadel_ability_hornet_snipe	release	Require a shot and impact path. Scope duration predicts charge, not when the shot fires.

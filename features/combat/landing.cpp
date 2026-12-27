@@ -32,39 +32,6 @@ bool Bomb::observe(const game::Unit& u, float clock, float tick, float age, Cont
     return true;
 }
 
-bool stake(const game::fired::Shot& shot, const game::ballistics::Flight& f, float age,
-           Trace trace, Contact& out) {
-    out = {};
-    if (!shot.as_bullet || shot.removed || !trace || !f.valid() || f.spread != 0 ||
-        !(age >= 0 && age < threats::kAhead && f.tick > 0) ||
-        !std::isfinite(length(shot.origin) + length(shot.angles))) return false;
-    const V3 dir = game::forward({shot.angles.x, shot.angles.y});
-    float end = threats::kAhead;
-    if (f.range > 0) end = std::min(end, f.range / f.speed);
-    if (f.lifetime > 0) end = std::min(end, f.lifetime);
-    if (end <= age) return false;
-    // Limit the chord's vertical error (g * dt^2 / 8) to one unit.
-    // Trace from launch so an earlier obstruction cannot be skipped.
-    const float step = f.gravity > 0 ? std::sqrt(8.f / f.gravity) : end;
-    float a = 0;
-    V3 p = game::ballistics::at(f, shot.origin, dir, a);
-    for (int i = 0; i < 10 && a < end; ++i) {
-        const float b = std::min(end, a + step);
-        const V3 q = game::ballistics::at(f, shot.origin, dir, b);
-        float fraction = -1;
-        if (!trace(p, q, fraction) || !(fraction >= 0 && fraction <= 1)) return false;
-        if (fraction < 1) {
-            const float when = a + (b - a) * fraction - age;
-            if (when <= f.tick) return false;
-            out = {p + (q - p) * fraction, when - f.tick, when + f.tick};
-            return true;
-        }
-        p = q;
-        a = b;
-    }
-    return false;
-}
-
 bool predict(const game::threats::Threat& t, const Contact& c, float radius,
              const threats::Victim& v, threats::Danger& out) {
     out = {};

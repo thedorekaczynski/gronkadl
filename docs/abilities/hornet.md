@@ -49,7 +49,27 @@ Modifiers:
 - `modifier_citadel_hornet_chain_connection` (m_ChainModifier)
 
 <!-- study:citadel_ability_hornet_chain -->
-_Not studied yet._
+**Stages.** The launch position and angles are taken when the 0.2 s cast
+delay starts, and the stake is fired from them when it ends. It flies as
+a bullet at 1600 u/s with the aim raised by its vertical aim bias. The
+weapon record sets no gravity, range or lifetime, so the record's defaults
+apply: gravity scale 1, range 8192 u, no lifetime. The projectile record
+(984 u/s) doesn't fire anything.
+
+**Capture.** The bullet passes through the thrower's side and stops on the
+world or the first enemy unit. On that tick the server captures every
+enemy hero and NPC within CaptureRadius of the stop, measured in 3D to a
+capsule whose radius is half the unit's horizontal hull diagonal, with a
+line of sight from points around the stop to the unit. A direct hit
+captures from where it stopped. The tether lasts ChainDuration.
+
+**Recorded timing.** In 424 casts in recordings at 64 ticks per second,
+a voice line started 13 ticks before the fire in 56 % of them. The
+ability's use, its cast sound and the fire message came on the fire tick,
+and the impact particle, damage and chains on the impact tick.
+Flight times: 0.22 s at the 10th percentile, 0.56 s at the median, 1.08 s
+at the 90th and 3.8 s at the most. Captured heroes stood at a median of
+0.55 of the radius from the impact, the furthest 22 u past it.
 
 <!-- /study -->
 
