@@ -66,6 +66,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -74,6 +75,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import game_art  # noqa: E402  (the VPK path, the localization reader, the kit)
 import items  # noqa: E402  (murmur2: the engine's token of a name)
+import schema  # noqa: E402  (a record class's constructor defaults)
 import source2  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -159,6 +161,10 @@ DELIVERY_OVERRIDES = {
     # The queen is a chess piece unit summoned at the ground target, not a
     # projectile: its projectile record is never launched.
     "ability_chessmaster_queen": "Ground",
+    # Grapple Arm: every cast goes out as an ability bullet at the weapon
+    # record's speed, size and gravity (0); the projectile record (gravity
+    # 0.05) is not what flies.
+    "citadel_ability_hook": "Bullet",
 }
 
 # Admission is by hostile phase, independent of the target mask or the
@@ -262,7 +268,7 @@ def prediction(r: dict) -> str:
         return "Unsupported"
     if name in CHARGED:
         return "Charged" if r["charge"] > 0 and r["speed"] > 0 and r["size"] > 0 else "Unsupported"
-    if flies and not r["radius"] and r["size"] > 0 and not (r["behaviors"] & NOT_TOUCH):
+    if flies and not r["radius"] and r["size"] > 0 and r["touch"] and not (r["behaviors"] & NOT_TOUCH):
         return "Direct"
     if name in TRACKED and r["item"] and delivery == "Homing" and r["speed"] > 0:
         return "TrackedItem"
@@ -289,6 +295,40 @@ def number(text) -> float | None:
         return None
     v = float(m.group(1))
     return v * UNITS_PER_METRE if m.group(2) == "m" else v
+
+
+# The value a record holds for a key its data leaves out: its class
+# constructor's (server.dll's CCitadelWeaponInfo and CCitadelProjectileVData).
+# build() reads the constructors again and stops when one moved.
+WEAPON = {"m_flBulletGravityScale": 1.0, "m_flBulletRadius": 0.0}
+PROJECTILE = {"m_flGravityScale": 1.0, "m_flTriggerRadius": 1.5}
+DEFAULTS = {"CCitadelWeaponInfo": WEAPON, "CCitadelProjectileVData": PROJECTILE}
+# Projectile classes that set their own move type (MOVETYPE_CUSTOM) and move
+# themselves: gravity doesn't fly them (Luggage Cart).
+SELF_MOVED = {"projectile_doorman_cart_projectile"}
+# Every ability inherits common_properties' bullet record, which sets nothing
+# but a speed. It describes no bullet the ability fires.
+INHERITED_BULLET = {"m_flBulletSpeed"}
+
+
+def field(rec: dict, key: str, defaults: dict) -> float:
+    """The record's number for `key`: as written (an explicit 0 stays 0), else its constructor's."""
+    if key not in rec:
+        return defaults[key]
+    v = number(rec[key])
+    if v is None:
+        raise SystemExit(f"{key} = {rec[key]!r} is not a number: has the format changed?")
+    return v
+
+
+def check_defaults(game: Path) -> None:
+    """Stop unless every constructor default above is what server.dll's constructor stores."""
+    image = schema.Image(schema.module_path(game, "server.dll"))
+    for cls, values in DEFAULTS.items():
+        for key, want in values.items():
+            got = struct.unpack("<f", schema.default(image, cls, key))[0]
+            if abs(got - want) > 1e-6:
+                raise SystemExit(f"{cls}.{key}: the constructor stores {got}, not {want}: update DEFAULTS")
 
 
 def prop(b: dict, key: str) -> float | None:
@@ -333,10 +373,12 @@ def projectile(b: dict) -> dict | None:
 
 
 def bullet(b: dict) -> dict | None:
+    """The ability bullet it fires: its primary weapon record, unless that is
+    only the record every ability inherits."""
     infos = b.get("m_mapWeaponInfos") or {}
     info = infos.get("primary") if isinstance(infos.get("primary"), dict) else next(
         (v for v in infos.values() if isinstance(v, dict)), None)
-    return info
+    return None if info is not None and set(info) <= INHERITED_BULLET else info
 
 
 def row(a: dict, b: dict) -> dict:
@@ -371,16 +413,21 @@ def row(a: dict, b: dict) -> dict:
     if delivery != "None":
         delivery = DELIVERY_OVERRIDES.get(a["id"], delivery)
     speed = radius = tracking = gravity = 0.0
+    touch = False   # the record writes its own contact size
     behaviors: set[str] = set()
     if delivery in ("Homing", "Projectile") and proj is not None:
         speed = number(proj.get("m_flSpeed")) or 0
-        radius = number(proj.get("m_flTriggerRadius")) or 0
+        radius = field(proj, "m_flTriggerRadius", PROJECTILE)
+        touch = "m_flTriggerRadius" in proj
         tracking = number(proj.get("m_flTrackingEndTime")) or 0
-        gravity = number(proj.get("m_flGravityScale")) or 0
+        # A homing one steers at its target; a self-moved one isn't flown by gravity.
+        if delivery == "Projectile" and proj.get("_class") not in SELF_MOVED:
+            gravity = field(proj, "m_flGravityScale", PROJECTILE)
     elif delivery == "Bullet" and bul is not None:
         speed = number(bul.get("m_flBulletSpeed")) or 0
-        radius = number(bul.get("m_flBulletRadius")) or 0
-        gravity = number(bul.get("m_flBulletGravityScale")) or 0
+        radius = field(bul, "m_flBulletRadius", WEAPON)
+        touch = "m_flBulletRadius" in bul
+        gravity = field(bul, "m_flBulletGravityScale", WEAPON)
     # A bullet can carry a projectile record too: how it ends is still said there.
     if proj is not None:
         behaviors = strip(proj.get("m_nBehaviors"), "PBF_")
@@ -433,7 +480,7 @@ def row(a: dict, b: dict) -> dict:
                 item=b.get("m_eAbilityType") == "EAbilityType_Item",
                 delay=max(prop(b, "AbilityCastDelay") or 0, 0), channel=max(prop(b, "AbilityChannelTime") or 0, 0),
                 range=max(reach) if reach else 0, radius=max(radii) if radii else 0,
-                speed=speed, size=radius, tracking=tracking, gravity=max(gravity, 0), behaviors=behaviors,
+                speed=speed, size=radius, touch=touch, tracking=tracking, gravity=max(gravity, 0), behaviors=behaviors,
                 charge=max(prop(b, "MaxChargeDuration") or 0, 0),
                 lock=max(prop(b, "TimeToGainLockonStack") or 0, 0), cone=max(prop(b, "LockonConeAngle") or 0, 0),
                 after=max(after) if after else 0, effects=effects,
@@ -459,9 +506,9 @@ def charged_shot(r: dict, b: dict, gun: dict | None) -> None:
     if info is None:
         return
     r["speed"] = number(info.get("m_flBulletSpeed")) or 0
-    r["size"] = prop(b, "BulletRadiusOverride") or number(info.get("m_flBulletRadius")) or 0
+    r["size"] = prop(b, "BulletRadiusOverride") or field(info, "m_flBulletRadius", WEAPON)
     r["range"] = number(info.get("m_flRange")) or 0
-    r["gravity"] = max(number(info.get("m_flBulletGravityScale")) or 0, 0)
+    r["gravity"] = max(field(info, "m_flBulletGravityScale", WEAPON), 0)
 
 
 DASH_CUT = "MODIFIER_VALUE_MOVEMENT_GROUND_DASH_REDUCTION_PERCENT"
@@ -604,6 +651,10 @@ def build(game: Path, cli: Path, audit: Path | None = None) -> str:
     ability_names = game_art.tokens(game / game_art.LOC_ABILITIES)
     kit = game_art.build_kit(heroes_text, abilities_text, hero_names, ability_names)
     data = source2.KV3.parse(abilities_text)
+    inherited = ((data.get("common_properties") or {}).get("m_mapWeaponInfos") or {}).get("primary")
+    if not isinstance(inherited, dict) or set(inherited) != INHERITED_BULLET:
+        raise SystemExit("common_properties' bullet record changed: check INHERITED_BULLET")
+    check_defaults(game)
     guns = guns_of(heroes_text)
     rows, seen = [], set()
     report = ["# Dodge eligibility", "",

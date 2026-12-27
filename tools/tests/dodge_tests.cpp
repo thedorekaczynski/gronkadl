@@ -715,8 +715,14 @@ GK_SIM_TEST(106, "dodge: a falling shot drops into a body it would pass over str
     check(th::from_shot(&lob, s, 0, v, d, 800) && d.gravity == 800, "a shot falls at the row's scale");
     s.gravity = .5f;
     th::Flying sf;
-    check(th::shot_flight(&lob, s, .1f, 800, sf) && sf.gravity == 400 && about(sf.at.z, 198, .01f) &&
-              about(sf.velocity.z, -40, .01f), "the message's scale, aged");
+    check(th::shot_flight(&lob, s, .1f, 800, sf) && sf.gravity == 400 && about(sf.at.z, 197.6875f, .001f) &&
+              about(sf.velocity.z, -43.125f, .001f), "the message's scale, aged, in ticks");
+    // 32 ticks of 1/64 s, speed first: 800 x (1/64)^2 x 32 x 33 / 2 = 103.125 u down.
+    s.origin = {0, 0, 100};
+    s.speed = 1600;
+    s.gravity = 1;
+    check(th::shot_flight(&lob, s, .5f, 800, sf) && about(sf.at.x, 800, .01f) && about(sf.at.z, -3.125f, .001f),
+          "level at 1600 u/s, half a second: the server's stepped fall", "%.4f, %.4f", sf.at.x, sf.at.z);
 }
 
 namespace {

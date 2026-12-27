@@ -581,8 +581,9 @@ bool heading_on(const float* off_you, const float* off_mate, int n) {
 bool accepts_shot(const T::Threat& t, const game::fired::Shot& s) {
     if (!s.as_bullet || s.removed || !t.predictable()) return false;
     if (t.delivery == T::Delivery::Bullet) return true;
-    // Grapple Arm has both records. Its actual launch carries the bullet
-    // flag and the hook subclass even when no projectile entity appears.
+    // A projectile row that has a bullet record too: a launch that carries
+    // the bullet flag and the ability's own subclass is that bullet, with no
+    // projectile entity.
     return t.sidesteppable() && s.subclass && s.subclass == t.token;
 }
 
@@ -597,8 +598,12 @@ bool shot_flight(const T::Threat* t, const game::fired::Shot& s, float age, floa
     const float scale = s.gravity > 0 ? s.gravity : (t ? t->gravity : 0);
     const float g = sv_gravity > 0 && scale > 0 && std::isfinite(sv_gravity * scale) ? sv_gravity * scale : 0;
     const V3 dir = game::forward({s.angles.x, s.angles.y});
-    f.at = s.origin + dir * (speed * age) - V3{0, 0, .5f * g * age * age};
-    f.velocity = dir * speed - V3{0, 0, g * age};
+    // The server steps a bullet in ticks, its speed first: at every step's
+    // end the bullet is g dt / 2 per second of flight below the continuous
+    // arc, the arc launched that much lower.
+    const V3 v0 = dir * speed - V3{0, 0, .5f * g * kStep};
+    f.at = s.origin + v0 * age - V3{0, 0, .5f * g * age * age};
+    f.velocity = v0 - V3{0, 0, g * age};
     f.gravity = g;
     f.radius = s.radius > 0 ? s.radius : (t ? t->size : 0);
     f.life = life;

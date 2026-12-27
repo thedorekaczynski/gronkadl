@@ -85,12 +85,22 @@ projectile classes the server builds on its tracked projectile, not only
 the generic one: Chain Gang's chain steers at its target all the way.
 Where the server's code launches something other than the record the
 data suggests, the delivery follows the code (`DELIVERY_OVERRIDES`): Fire
-Scarabs go out as ability bullets at the weapon record's speed, size and
-gravity, and Develop Queen's queen is a unit summoned at the target, not
-a projectile. A projectile or bullet falls at `sv_gravity` times its
-own scale (`m_flGravityScale`, `m_flBulletGravityScale`, or the scale the
-fire message sends). The flight and the dash planner both bend the path:
-the planner cuts it into chords that stray under 2 units from the arc.
+Scarabs go out as one ability bullet a cast at the weapon record's speed,
+size and gravity, Grapple Arm goes out as its ability bullet (its weapon record's
+gravity, 0, not the projectile record's 0.05), and Develop Queen's queen
+is a unit summoned at the target, not a projectile. A projectile or
+bullet falls at `sv_gravity` times its own scale (`m_flGravityScale`,
+`m_flBulletGravityScale`, or the scale the fire message sends). A scale or
+radius the data leaves out is the record's constructor value (server.dll's
+`CCitadelWeaponInfo`: gravity 1, radius 0; `CCitadelProjectileVData`:
+gravity 1, trigger radius 1.5), except on a homing projectile, which
+steers, and Luggage Cart, whose class moves itself (`MOVETYPE_CUSTOM`).
+Direct also needs a contact size the record writes itself. An ability
+bullet falls in ticks, its speed applied first: at each step's end it is
+g dt / 2 below the continuous arc for every second of flight (6.25 units
+a second at 800), so its arc is flown launched that much lower. The
+flight and the dash planner both bend the path: the planner cuts it into
+chords that stray under 2 units from the arc.
 
 ## Blasts
 

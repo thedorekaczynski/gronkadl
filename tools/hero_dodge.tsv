@@ -83,7 +83,7 @@ ability_vampirebat_steallife	lock	Resolve which victims the cone selects and the
 ability_vampirebat_batblink	ignore	Protected travel and optional recast move Mina.
 ability_vampirebat_lovebites	conditional	A bite requires buildup on that particular hero.
 ability_vampirebat_batswarm	lock	Require individual bat targets. One lock cannot describe the whole swarm.
-mirage_fire_beetles	direct	Each scarab is its own ability bullet and its own line. Avoid assuming a single centerline.
+mirage_fire_beetles	direct	One ability bullet per cast: NumBeetles is 1 at every tier. Fly it as one line.
 mirage_tornado	path	Sweep the moving whirlwind through lift range. Emergence grants evasion to Mirage.
 mirage_sand_phantom	conditional	Consumption can precede mark expiry. Do not schedule on expiry alone.
 mirage_teleport	ignore	Arrival and barrier are movement effects. A later attack needs its own signal.
