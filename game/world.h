@@ -69,7 +69,7 @@ struct Hero {
     bool takes_damage = true;          // m_bTakesDamage: false while nothing can hurt them
     modifiers::States states;          // silenced, invulnerable, scoped...: unknown when not read
     // Its four signature slots: what sits there and the cooldown, re-read ten
-    // times a second (game/abilities). Cooldowns are in World::clock's time.
+    // times a second (game/abilities). Cooldowns are in World::ability_clock's time.
     abilities::Slot slot[4]{};
     // Every shop item it holds (game/items), by the token of its name (the
     // items table's id), read with the slots: the client's entity for each,
@@ -172,7 +172,12 @@ inline bool own_ground_orb(const Unit& u, const LocalPlayer& local) {
 struct World {
     uint64_t serial = 0;               // grows by one per build; 0 = nothing yet
     double time = 0;                   // gk::now() when it was built
-    float clock = 0;                   // the game's time then (the local pawn's m_flSimulationTime): cooldowns
+    float clock = 0;                   // the game's time then (the local pawn's m_flSimulationTime)
+    // `clock` on the abilities' own clock, every paused tick taken off
+    // (game/rules): what an ability's cooldown, charge or cast delay is
+    // compared with. Held while the match is paused (that clock stands
+    // still); `clock` itself when the pause count can't be read. 0: unknown.
+    float ability_clock = 0;
     bool in_match = false;             // a stable local pawn
     LocalPlayer local;
     int heroes = 0;                    // others; the local player is `local`

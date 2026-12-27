@@ -69,13 +69,22 @@ void tick(uintptr_t local_pawn) {
     Entry heroes[kMaxHeroes], units[kMaxUnits];
     int nh = 0, nu = 0;
     Stats s{};
+    // A hero pawn's own max health can read 0 (the player data holds the
+    // real one), so a hero is never ruled out by it: every hero pawn is the
+    // local pawn's class, told apart by its vtable without the RTTI walk.
+    static uintptr_t s_hero_vtable = 0;
+    if (local_pawn) {
+        const char* cls = ents::class_name(local_pawn);
+        Kind k;
+        if (cls && classify(cls, k, nullptr) && k == Kind::Hero) s_hero_vtable = mem::rv<uintptr_t>(local_pawn);
+    }
     ents::each([&](uintptr_t e, int) {
         ++s.walked;
         if (e == local_pawn) return true;
         // Two reads rule out most of the list before an RTTI walk.
         const int mx = mem::rv<int>(e + fields::entity::max_health);
         const bool healthy = mx > 0 && mx <= 50000;
-        if (!healthy && !healthless) return true;
+        if (!healthy && !healthless && !(s_hero_vtable && mem::rv<uintptr_t>(e) == s_hero_vtable)) return true;
         const char* cls = ents::class_name(e);
         Kind kind;
         uint8_t variant = kPlain;

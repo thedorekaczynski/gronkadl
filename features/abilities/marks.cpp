@@ -108,7 +108,7 @@ int ready_slots(const game::World& w, const game::Command& c, const ab::Slot (&s
         const kit::Ability* a = sl.kit;
         const Assist* as = a ? assist_of(*a) : nullptr;
         if (!a || !as || !as->aimed || !a->aimed() || !sl.entity || !as->aimed->ready) continue;
-        if (!values::ready(sl, w.clock)) continue;
+        if (!values::ready(sl, w.ability_clock)) continue;
         Ready& r = out[n++];
         r = {};
         r.slot = i;
@@ -202,11 +202,11 @@ void build(const game::World& w, const game::Command& c) {
     const int s_snipe = values::slot_of(slots, "citadel_ability_hornet_snipe");
 
     float owl_dmg = 0, owl_pct = 0;
-    const bool owl_ready = s_owl >= 0 && values::ready(slots[s_owl], w.clock);
+    const bool owl_ready = s_owl >= 0 && values::ready(slots[s_owl], w.ability_clock);
     const bool owl = (owl_esp || owl_notify) && s_owl >= 0 && !slots[s_owl].locked &&
                      values::owl(slots[s_owl].entity, owl_dmg, owl_pct);
     values::Blow blow;
-    const bool blowing = blow_esp && s_blow >= 0 && values::ready(slots[s_blow], w.clock) &&
+    const bool blowing = blow_esp && s_blow >= 0 && values::ready(slots[s_blow], w.ability_clock) &&
                          values::blow(slots[s_blow].entity, blow);
     values::Snipe snipe;
     const bool sniping = snipe_esp && s_snipe >= 0 && !slots[s_snipe].locked &&
@@ -249,7 +249,7 @@ void build(const game::World& w, const game::Command& c) {
         }
         // Whether a hit can kill them at all (game/survival.h): immune,
         // unkillable, or a ready save leaves them standing.
-        const game::Saves saves = game::saves(h, pawn, w.clock);
+        const game::Saves saves = game::saves(h, pawn, w.ability_clock);
         const game::Survival spirit = game::survival(h, game::HitKind::Spirit, saves);
         const game::Survival exec = game::survival(h, game::HitKind::Execute, saves);
         const bool spared = spirit.spared();

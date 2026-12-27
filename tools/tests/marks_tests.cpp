@@ -261,6 +261,19 @@ GK_TEST(59, "marks: Assassinate uses running time for the scope and the charge")
           !std::isfinite(game::rules::Pause{}.ability_time(110, 1.f / 64)), "paused or unknown");
 }
 
+GK_TEST(59, "rules: the ability clock a cooldown is compared with") {
+    game::rules::Pause p{true};
+    p.total_ticks = 96 * 64;
+    check(p.clock(106.25f, 1.f / 64, 0) == 10.25f, "the pause taken off the simulation time");
+    p.paused = true;
+    check(p.clock(140, 1.f / 64, 10.25f) == 10.25f, "held while paused: that clock stands still");
+    check(p.clock(140, 1.f / 64, 0) == 0, "paused with nothing held: unknown");
+    p.paused = false;
+    check(p.clock(106.25f, 0, 9) == 0, "paused ticks with no tick length: unknown, not the raw time");
+    check(game::rules::Pause{}.clock(50, 0, 0) == 50, "no pause count read: the simulation time");
+    check(p.clock(0, 1.f / 64, 10) == 0 && p.clock(NAN, 1.f / 64, 10) == 0, "no simulation time: unknown");
+}
+
 GK_TEST(59, "marks: Assassinate's sweep against a hero's bones") {
     const game::Segment spine{{100, 0, 0}, {100, 0, 60}};
     const V3 x{1, 0, 0};

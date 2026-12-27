@@ -43,8 +43,8 @@ void draw_hero(gfx::Renderer& r, const game::Frame& f, const game::Hero& h, game
     // The rest where the user put it (features/esp/layout).
     const float metres = metres_to(*f.world, h);
     Items items;
-    items_for(r, h, b, metres, f.world->clock, items);
-    draw_elements(r, h, b, c, metres, f.world->clock, items);
+    items_for(r, h, b, metres, f.world->ability_clock, items);
+    draw_elements(r, h, b, c, metres, f.world->ability_clock, items);
 }
 
 // One place says what state ESP as a whole is in: heroes or units.

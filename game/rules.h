@@ -30,6 +30,12 @@ struct Pause {
     // when the conversion is unknown. An unpaused match with no pauses
     // needs no tick length.
     float ability_time(float simulation, float interval) const;
+    // The ability clock to compare an ability's times with, kept from one
+    // reading to the next (`held`, 0 at first): ability_time when it reads;
+    // `held` while paused (that clock stands still); `simulation` itself
+    // when the pause count is unknown, which is right in a match never
+    // paused. 0 when the simulation time is unknown. Pure.
+    float clock(float simulation, float interval, float held) const;
 };
 // Any thread. Finds the proxy by walking the entities at most once a
 // second while it isn't known.

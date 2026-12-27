@@ -58,7 +58,7 @@ void probe(const char* fmt, ...) {
 // Unknown is no.
 bool executes(const game::World& w, const game::Hero& h, float pct) {
     if (!marks::executable(h.health, h.max_health, pct, false)) return false;
-    const game::Saves s = game::saves(h, game::ents::from_handle(h.handle), w.clock);
+    const game::Saves s = game::saves(h, game::ents::from_handle(h.handle), w.ability_clock);
     return game::survival(h, game::HitKind::Execute, s).dies();
 }
 
@@ -109,7 +109,7 @@ void on_command(game::Command& c) {
         else if (held >= 0) pick = held;
     }
 
-    const bool ready = values::ready(slots[s], w.clock);
+    const bool ready = values::ready(slots[s], w.ability_clock);
     const bool user = c.holds_ability(s);
     if (g.started < 0 && pick >= 0 && ready && (user || mode == BlowAuto)) {
         if (!user && !c.press_ability(s)) return probe("the press failed");

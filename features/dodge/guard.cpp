@@ -123,7 +123,7 @@ void run(int i, game::Command& c, const game::World& w, const game::abilities::S
         return p.set("you don't hold %s", g->name);
     }
     char reason[48] = "";
-    const bool ready = values::ready(slots[s], w.clock, reason, sizeof reason);
+    const bool ready = values::ready(slots[s], w.ability_clock, reason, sizeof reason);
     report(i, true, true, ready);
     if (busy(set.id, slots[s].entity)) return p.set("in %s", g->name);
     uintptr_t ability = slots[s].entity;

@@ -83,7 +83,7 @@ void can_cast(const game::abilities::Slot (&slots)[4]) {
         for (int s = 1; s < 4; ++s) p_cast[s].clear();
         return;
     }
-    const float clock = game::world::for_command().clock;
+    const float clock = game::world::for_command().ability_clock;
     for (int s = 0; s < 4; ++s) {
         const game::abilities::Slot& sl = slots[s];
         const int o = sl.entity ? game::orders::check(sl.entity) : game::orders::kUnknown;

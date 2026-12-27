@@ -90,6 +90,14 @@ float Pause::ability_time(float simulation, float interval) const {
     return time > 0 ? time : NAN;
 }
 
+float Pause::clock(float simulation, float interval, float held) const {
+    if (!std::isfinite(simulation) || simulation <= 0) return 0;
+    if (!known) return simulation;
+    if (paused) return std::isfinite(held) && held > 0 ? held : 0;
+    const float t = ability_time(simulation, interval);
+    return std::isfinite(t) ? t : 0;
+}
+
 Pause pause() {
     namespace f = fields::rules;
     Pause p;

@@ -145,8 +145,8 @@ double delay_left(uintptr_t ability, const game::World& w, float& full, bool& li
     live = v.live();
     if (!f::ability::in_cast_delay.usable() || !mem::rv<uint8_t>(ability + f::ability::in_cast_delay)) return full;
     const float start = mem::rv<float>(ability + f::ability::cast_delay_start);
-    if (!std::isfinite(start) || start <= 0 || w.clock <= 0) return full;
-    return std::clamp((double)(start + full - w.clock), 0.0, (double)full);
+    if (!std::isfinite(start) || start <= 0 || w.ability_clock <= 0) return full;
+    return std::clamp((double)(start + full - w.ability_clock), 0.0, (double)full);
 }
 
 } // namespace gk::abilities::casting

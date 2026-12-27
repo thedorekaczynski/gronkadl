@@ -113,8 +113,9 @@ void build(game::World& w) {
     w.local.pitch = camera().pitch;
     snprintf(w.local.hero, sizeof w.local.hero, "Silver");
 
-    // The game's clock, for cooldowns: each is [start, end] in its time.
-    w.clock = 100;
+    // The game's clock, for cooldowns: each is [start, end] in its time (a
+    // match never paused, so the ability clock is the same).
+    w.clock = w.ability_clock = 100;
     game::Hero haze = hero("Haze", "nightjar", {520, 170, 0}, 78, 430, 720, true);
     slot(haze, 0, 96, 104.4f);    // Sleep Dagger: 4.4 s of 8 left (another player's: the server would say only the ult)
     slot(haze, 3, 40, 162);       // the ultimate: 62 s left

@@ -249,8 +249,10 @@ a networked projectile of its own class: ESP marks an enemy's where it is.
 
 ## Hexed heroes
 
-Sinclair's Rabbit Hex and Baba's hex swap a hero's model for a rabbit or a
-pigeon. The hero is still named as themselves, from the player data's
+Every hero is named from the player data's `m_nHeroID` first, and from its
+model only when that doesn't read. The model still says whether a form is
+worn. Sinclair's Rabbit Hex and Baba's hex swap a hero's model for a rabbit
+or a pigeon. The hero is still named as themselves, from the player data's
 `m_nHeroID` (mapped through each hero's `m_HeroID` in `heroes.vdata`, in the
 kit), else from what that pawn was last seen as; never as the form. Aim takes
 the middle of the form's body from its own bones, whatever the point setting

@@ -187,7 +187,7 @@ void on_command(game::Command& c) {
         const bool yaw_only = !testing && mode != Wait && m.yaw_only;
         static char not_ready[64];   // the test's why: static, as its literals are
         char reason[48] = "";
-        const bool ready = abilities::values::ready(sl, w.clock, reason, sizeof reason);
+        const bool ready = abilities::values::ready(sl, w.ability_clock, reason, sizeof reason);
 
         CastIn in;
         in.now = now;

@@ -8,8 +8,10 @@
 #include "game/kit.h"
 #include "game/local.h"
 #include "game/melee.h"
+#include "game/net.h"
 #include "game/properties.h"
 #include "game/roster.h"
+#include "game/rules.h"
 #include "game/server.h"
 #include "game/skeleton.h"
 #include "game/states.h"
@@ -167,19 +169,21 @@ bool bounds_sane(V3 mins, V3 maxs) {
     return finite(mins) && finite(maxs) && maxs.z - mins.z >= 1 && maxs.z - mins.z <= 1000;
 }
 
-// Whether the entity's own collision box reads (not the stand-in below).
-bool read_bounds_sane(uintptr_t e) {
-    const uintptr_t coll = e + f::entity::collision;
-    return bounds_sane(mem::rv<V3>(coll + f::collision::mins), mem::rv<V3>(coll + f::collision::maxs));
-}
-
-void read_bounds(uintptr_t e, V3& mins, V3& maxs) {
+// The entity's collision box. One that doesn't read is a standing hero's
+// for something that stands about that tall (a hero, a trooper, a Ghoul),
+// until the real bounds read, and empty for anything else (an orb, a
+// pickup, a projectile, a prop): drawn and aimed at around its origin, never
+// taken for a hero's size.
+void read_bounds(uintptr_t e, V3& mins, V3& maxs, bool stands) {
     const uintptr_t coll = e + f::entity::collision;
     mins = mem::rv<V3>(coll + f::collision::mins);
     maxs = mem::rv<V3>(coll + f::collision::maxs);
-    if (!bounds_sane(mins, maxs)) {
-        mins = {-16, -16, 0};   // a standing hero's size, until the real bounds read
+    if (bounds_sane(mins, maxs)) return;
+    if (stands) {
+        mins = {-16, -16, 0};
         maxs = {16, 16, 72};
+    } else {
+        mins = maxs = {};
     }
 }
 
@@ -325,19 +329,19 @@ bool read_hero(uint32_t handle, int local_team, Hero& h) {
     h.dormant = mem::rv<uint8_t>(node + f::node::dormant) != 0;
     h.takes_damage = mem::rv<uint8_t>(e + f::entity::takes_damage) != 0;
     if (!h.dormant) modifiers::read(e, h.states);   // a dormant hero's states are as stale as its position
-    read_bounds(e, h.mins, h.maxs);
+    read_bounds(e, h.mins, h.maxs, true);
     const uintptr_t controller = controller_of(e);
     read_player(controller, h);
+    // Who it is: the server's hero id (m_nHeroID), else the model. The model
+    // also says whether a hex form is worn, which names the hero inside.
     char path[160];
     if (skeleton::model_path(node, path, sizeof path))
         heroes::name_of(path, h.name, sizeof h.name, &h.known, &h.form);
     if (h.form) name_wearer(controller, h);
     else {
-        if (!h.known || !kit::hero_named(h.name)) {
-            if (const kit::Hero* k = played(controller)) {
-                snprintf(h.name, sizeof h.name, "%s", k->name);
-                h.known = true;
-            }
+        if (const kit::Hero* k = played(controller)) {
+            snprintf(h.name, sizeof h.name, "%s", k->name);
+            h.known = true;
         }
         if (h.known) remember(h);
     }
@@ -388,7 +392,7 @@ bool read_prop(const roster::Entry& r, uintptr_t e, uintptr_t node, int local_te
     } else if (u.kind == UnitKind::MidBoss && f::midboss::roared.usable()) {
         u.state = mem::rv<uint8_t>(e + f::midboss::roared) != 0;
     }
-    read_bounds(e, u.mins, u.maxs);
+    read_bounds(e, u.mins, u.maxs, false);
     return true;
 }
 
@@ -461,11 +465,9 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
         u.motion = finite(moved) ? moved : V3{};
         if (!finite(u.velocity) || length(u.velocity) < 1) u.velocity = moved;
     }
-    read_bounds(e, u.mins, u.maxs);
-    // A skull's model has no physics: when its collision box doesn't read,
-    // read_bounds' standing-hero box would be far too big. Its point is its
-    // origin (its one hitbox is a sphere there); the box stays empty.
-    if (u.kind == UnitKind::Deadhead && !read_bounds_sane(e)) u.mins = u.maxs = {};
+    // A skull's model has no physics, so its box often doesn't read: its
+    // point is its origin (its one hitbox is a sphere there).
+    read_bounds(e, u.mins, u.maxs, u.kind == UnitKind::Trooper || u.kind == UnitKind::Ghoul);
     return true;
 }
 
@@ -485,18 +487,18 @@ void read_local(uintptr_t pawn, LocalPlayer& l) {
     l.pawn = ents::handle_of(pawn);
     l.valid = finite(l.origin) && finite(l.eye);
     modifiers::read(pawn, l.states);
-    // Which hero: from the model, remembered per pawn so a hex (the model is
-    // the rabbit's for a while) doesn't change who you are.
+    // Which hero: the server's hero id, else the model, remembered per pawn
+    // so a hex (the model is the rabbit's for a while) doesn't change who
+    // you are. The model also says whether you wear a form.
     static uint32_t s_pawn = 0;
     static char s_hero[sizeof l.hero]{};
     if (l.pawn != s_pawn) { s_pawn = l.pawn; s_hero[0] = 0; }
     char path[160], name[sizeof l.hero];
     bool known = false;
-    if (node > 0x10000 && skeleton::model_path(node, path, sizeof path) &&
-        heroes::name_of(path, name, sizeof name, &known, &l.form) && known && !l.form)
-        memcpy(s_hero, name, sizeof s_hero);
-    if (l.form || !known || !kit::hero_named(s_hero))
-        if (const kit::Hero* k = played(controller_of(pawn))) snprintf(s_hero, sizeof s_hero, "%s", k->name);
+    const bool model = node > 0x10000 && skeleton::model_path(node, path, sizeof path) &&
+                       heroes::name_of(path, name, sizeof name, &known, &l.form);
+    if (const kit::Hero* k = played(controller_of(pawn))) snprintf(s_hero, sizeof s_hero, "%s", k->name);
+    else if (model && known && !l.form) memcpy(s_hero, name, sizeof s_hero);
     memcpy(l.hero, s_hero, sizeof l.hero);
     if (l.is_nurse())
         l.clip = l.valid && l.health > 0 && !l.form ? weapon::nurse_clip(pawn) : weapon::Clip::Unknown;
@@ -579,12 +581,12 @@ void probe_cooldowns(const World& w) {
     abilities::signature(w.local.entity, s);
     abilities::ultimate(controller_of(w.local.entity), s[3]);
     char buf[200];
-    int used = snprintf(buf, sizeof buf, "clock %.1f", w.clock);
+    int used = snprintf(buf, sizeof buf, "clock %.1f, abilities %.1f", w.clock, w.ability_clock);
     for (int i = 0; i < 4 && used > 0 && used < (int)sizeof buf; ++i) {
         const char* name = s[i].kit ? s[i].kit->name : "?";
         if (!s[i].known) used += snprintf(buf + used, sizeof buf - used, "; %.10s ?", name);
         else if (s[i].locked) used += snprintf(buf + used, sizeof buf - used, "; %.10s locked", name);
-        else used += snprintf(buf + used, sizeof buf - used, "; %.10s %.1fs [%.1f..%.1f%s] c%d", name, s[i].remaining(w.clock),
+        else used += snprintf(buf + used, sizeof buf - used, "; %.10s %.1fs [%.1f..%.1f%s] c%d", name, s[i].remaining(w.ability_clock),
                               s[i].cooldown_start, s[i].cooldown_end, s[i].cooling ? " cooling" : "", s[i].charges);
     }
     p_cooldowns.set("%s", buf);
@@ -636,6 +638,8 @@ void build(double time, bool in_match) {
         const float clock = mem::rv<float>(w.local.entity + f::entity::sim_time);
         if (std::isfinite(clock) && clock > 0) w.clock = clock;
     }
+    const rules::Pause pause = rules::pause();
+    w.ability_clock = pause.clock(w.clock, pause.total_ticks ? net::interval() : 0, w.ability_clock);
     const int team = w.local.valid ? w.local.team : 0;
     w.heroes = w.units = 0;
     // Units are read into a pool first: a map holds more crates than a
