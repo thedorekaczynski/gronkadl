@@ -45,6 +45,7 @@ Each layer uses only the layers above it.
 | `view`, `projection` | the view matrix, found and checked against where the pawn looks; world to screen |
 | `heroes`, `kit` | model name to hero; every released hero's abilities, and every active item the shop sells, with their names and icons from the game's own data (an item's is the shop's own, in colour) (`kit.generated.h`); marks drawn for what the game has no icon of (the cone) |
 | `rig`, `rig_plans`, `skeleton` | which bones make a hero's figure, for any anatomy; a per-model cache that reads only the bones drawn |
+| `hitboxes` | each released hero's head hitbox from its model (`hitboxes.generated.h`, written by `tools/hitboxes.py`): of the first hitbox set's shapes in a head hit group, the one with the most room around its centre. A hero's head point is that centre, placed by its bone's current transform the way the game places a hitbox (position + scale x the bone's rotation of the centre); the head bone's joint, at the bottom of the skull, when the model isn't in the table (a skin, a form), its bone isn't there, another hitbox set is in use (`m_nHitboxSet`) or the bone doesn't read as a transform |
 | `roster`, `world`, `frame` | which entities are worth reading; the `World` snapshot built each tick (each hero's slots and, ten times a second, every shop item it holds); the render thread's view of it with the matrix read that frame |
 | `players` | everyone in the match from their controllers: name, Steam id, hero, team, match stats, and what their camera is on (who is watching you) |
 | `screen`, `angles` | where a hero is on screen (only parts that don't swing set the box); view-angle maths |
@@ -192,8 +193,9 @@ way to look a new field up.
 
 `python tools/build_watch.py` reads Steam's build id from the app manifest
 beside the game. On a build it hasn't checked, it runs `gk_tests` and the
-`--check` of schema, items, threats and game_art against it, and compares
-each check with the last build's run: **off** (failing now), **moved** (still
+`--check` of schema, items, threats, game_art, melee_data, particles and
+hitboxes against it, and compares each check with the last build's run:
+**off** (failing now), **moved** (still
 passing, at another address or slot: found again by name or shape), **changed**
 (still passing, another count or value) and **passing again**. Only the cases
 that read the installed game (`gk_tests` prints a `GAME` line after each) are
@@ -289,11 +291,21 @@ All from the installed game, through ValveResourceFormat's CLI
 | `game_art.py` | `assets/game_art.png` (every hero's icon and card, every ability icon, every active item's shop icon, the drawn marks), `game/kit.generated.h` (heroes with their hero ids, abilities, names, forms, how each is aimed), `game/hero_names.generated.h` | the menu, ESP, `game/kit` |
 | `hero_models.py` | `%APPDATA%\gronkadl\hero-models\<hero>.ghm`, a cache (about 300 MB, not committed) | the ESP preview |
 | `rig_fixture.py` | `tools/tests/rigs.generated.h`: every hero model's skeleton | `gk_tests` (rig selection on every real model) |
+| `hitboxes.py` | `game/hitboxes.generated.h`: each released hero model's head hitbox (bone, shape, its ends or bounds and radius in the bone's space, hit group, the set's index) | `game/hitboxes`, the head aim point |
 | `ability_study.py` | `docs/abilities/<hero>.md`: each ability's data, with a hand-written study kept between runs | people |
 | `fa_icons.py`, `vendor.py` | the icon font, Figtree and nlohmann/json, from curl downloads | the build |
 
-`game_art.py --check` and `hero_models.py` (without `--apply`) say whether the
-outputs still match the installed game.
+`game_art.py --check`, `hitboxes.py --check` and `hero_models.py` (without
+`--apply`) say whether the outputs still match the installed game.
+
+A model keeps its hitbox sets in its first embedded mesh (mesh 0's data block,
+the first `MDAT`), in the order `m_nHitboxSet` indexes them. A `CHitBox` is in
+its bone's space: a box from its min to its max bounds, a sphere at its min
+bounds, a capsule between the two, with its radius. The bones in a model
+state are 0x20 bytes each: position, a uniform scale, then the rotation as a
+quaternion x, y, z, w. The client's hitbox trace copies them whole as the
+hitbox transforms, and the physics places a sphere at position + scale x the
+centre turned by that quaternion, its radius times the scale.
 
 A `.ghm` is little-endian: a 32-byte header (`GHM2`, vertex, index, bone and
 frame counts, fps), 28-byte vertices (position, snorm normal, four joints,

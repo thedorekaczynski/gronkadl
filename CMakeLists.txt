@@ -62,14 +62,14 @@ add_library(gk_platform STATIC
   platform/probe.cpp platform/lifecycle.cpp platform/steam.cpp platform/chime.cpp)
 target_link_libraries(gk_platform PUBLIC gk_core shell32 winmm)
 
-# The game's model. Pure parts (projection, heroes, rig) have no game memory
+# The game's model. Pure parts (projection, heroes, hitboxes, rig) have no game memory
 # and are covered by gk_tests. An OBJECT library, like the features: some of
 # its files only register themselves (game/frame.cpp subscribes to
 # ev::frame), and a static library would drop an object nothing references,
 # registration and all.
 add_library(gk_game OBJECT
   game/engine.cpp game/schema.cpp game/entities.cpp game/local.cpp game/projection.cpp game/screen.cpp game/view.cpp
-  game/heroes.cpp game/rig.cpp game/rig_plans.cpp game/skeleton.cpp game/roster.cpp game/players.cpp game/world.cpp
+  game/heroes.cpp game/hitboxes.cpp game/rig.cpp game/rig_plans.cpp game/skeleton.cpp game/roster.cpp game/players.cpp game/world.cpp
   game/frame.cpp game/game.cpp
   game/command.cpp game/angles.cpp game/trace.cpp game/los.cpp game/kit.cpp game/enums.cpp game/modifiers.cpp
   game/modifier_values.cpp game/abilities.cpp

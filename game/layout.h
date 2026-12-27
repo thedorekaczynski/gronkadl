@@ -121,9 +121,10 @@ inline constexpr int kRewindWindowScale = 11;   // the mulss's rip disp32: the f
 inline constexpr int kRewindWindowMs = 20;      // the cmp's imm32
 
 // ---- CModelState / CModel (bones) ----
-// CModelState's runtime CTransform array: a pointer at m_modelState + 0x80,
-// stride 0x20, position first. Disassembly and live layout; guarded by the
-// rig checks (game/rig.h) rather than trusted.
+// CModelState's runtime bone array: a pointer at m_modelState + 0x80, stride
+// 0x20: position, scale, rotation (x y z w; game/hitboxes.h has the code that
+// shows it). Disassembly and live layout; guarded by the rig checks
+// (game/rig.h) rather than trusted.
 inline constexpr int kBoneArrayInModelState = 0x80;
 inline constexpr int kBoneStride = 0x20;
 // CModel, through m_hModel's ResourceBinding_t: bone-name pointers and their

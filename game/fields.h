@@ -119,6 +119,8 @@ inline Offset dormant{"CGameSceneNode", "m_bDormant", 0x103};
 inline Offset model_state{"CSkeletonInstance", "m_modelState", 0x140};
 inline Offset model{"CModelState", "m_hModel", 0xA0};             // inside m_modelState
 inline Offset model_name{"CModelState", "m_ModelName", 0xA8};     // inside m_modelState
+// uint8, sent: the index of the model's hitbox set in use (game/hitboxes.h).
+inline Offset hitbox_set{"CSkeletonInstance", "m_nHitboxSet", 0x40C};
 } // namespace node
 
 namespace pawn {

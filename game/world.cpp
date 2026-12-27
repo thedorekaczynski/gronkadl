@@ -4,6 +4,7 @@
 #include "game/fall.h"
 #include "game/fields.h"
 #include "game/heroes.h"
+#include "game/hitboxes.h"
 #include "game/items.h"
 #include "game/kit.h"
 #include "game/local.h"
@@ -252,6 +253,15 @@ void read_skeleton(uintptr_t node, Hero& h) {
         if (ok[a] && ok[b]) h.segment[h.segments++] = {pos[a], pos[b]};
     }
     if (d.head >= 0 && ok[d.head]) { h.head = pos[d.head]; h.has_head = true; }
+    // The head hitbox's centre where the model's table entry and its bone
+    // read (game/hitboxes.h); the joint is the bottom of the skull.
+    hitboxes::Bone bone;
+    V3 centre;
+    if (skeleton::head_bone(node, *rig, h.origin, bone) && hitboxes::place(bone, *rig->head_box, centre) &&
+        distance(centre, h.origin) < 400) {
+        h.head = centre;
+        h.has_head = true;
+    }
     if (d.chest >= 0 && d.pelvis >= 0 && ok[d.chest] && ok[d.pelvis]) {
         h.chest = pos[d.chest];
         h.pelvis = pos[d.pelvis];

@@ -80,8 +80,19 @@ bool build(uintptr_t model, const char* path, Rig& r) {
     snprintf(r.hero, sizeof r.hero, "%s", sel.hero);
     r.draw = rig::draw(keep, link, sel, n);
     if (sel.kept < 6 || r.draw.lines < 4) return false;
-    GK_INFO("[skeleton] %s: %d of %d bones, %d lines%s%s%s", path && path[0] ? path : "a model", sel.kept, n,
-            r.draw.lines, sel.hero[0] ? ", namespace " : "", sel.hero, r.draw.clipped ? ", clipped" : "");
+    // The head hitbox's bone, by its name in this model.
+    const hitboxes::Head* box = hitboxes::head_of(path);
+    if (box && hitboxes::head_group(box->group))
+        for (int i = 0; i < n; ++i)
+            if (name[i] && !strcmp(name[i], box->bone)) {
+                r.head_box = box;
+                r.head_bone = i;
+                break;
+            }
+    GK_INFO("[skeleton] %s: %d of %d bones, %d lines%s%s%s%s%s", path && path[0] ? path : "a model", sel.kept, n,
+            r.draw.lines, sel.hero[0] ? ", namespace " : "", sel.hero, r.draw.clipped ? ", clipped" : "",
+            r.head_box ? ", head hitbox on " : box ? ", its head hitbox's bone is missing" : "",
+            r.head_box ? r.head_box->bone : "");
     return true;
 }
 
@@ -95,7 +106,9 @@ const Rig* cached_rig(uintptr_t node, uintptr_t model) {
     e.ok = build(model, path, e.rig);
     e.rig.model = model;
     if (!e.ok) GK_INFO("[skeleton] %s: its bone metadata doesn't check out; no skeleton for it", path[0] ? path : "a model");
-    p_rigs.set("%d models cached", g_n);
+    int boxes = 0;
+    for (int i = 0; i < g_n; ++i) boxes += g_cache[i].ok && g_cache[i].rig.head_box;
+    p_rigs.set("%d models cached, %d with a head hitbox", g_n, boxes);
     return e.ok ? &e.rig : nullptr;
 }
 } // namespace
@@ -140,6 +153,29 @@ bool pose(uintptr_t node, const Rig& rig, V3 origin, V3* out, bool* ok) {
         s = e + 1;
     }
     return any;
+}
+
+static_assert(sizeof(hitboxes::Bone) == layout::kBoneStride, "a bone is read whole");
+
+bool head_bone(uintptr_t node, const Rig& rig, V3 origin, hitboxes::Bone& out) {
+    if (!rig.head_box || rig.head_bone < 0 || rig.head_bone >= rig.bones || !fields::node::hitbox_set.usable())
+        return false;
+    uint8_t set = 0;
+    if (!mem::read(node + fields::node::hitbox_set, &set, 1)) return false;
+    if (set != rig.head_box->set) {
+        if (!rig.told_set)
+            GK_INFO("[skeleton] %s: hitbox set %d in use, not %d; its head aim point stays the joint", rig.head_box->model,
+                    set, rig.head_box->set);
+        rig.told_set = true;
+        return false;
+    }
+    const uintptr_t arr = mem::rv<uintptr_t>(node + fields::node::model_state + layout::kBoneArrayInModelState);
+    hitboxes::Bone b;
+    if (arr < 0x10000 || !mem::read(arr + (uintptr_t)rig.head_bone * layout::kBoneStride, &b, sizeof b)) return false;
+    const V3 p = b.position;
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || distance(p, origin) >= 400) return false;
+    out = b;
+    return true;
 }
 
 bool model_path(uintptr_t node, char* out, size_t n) {

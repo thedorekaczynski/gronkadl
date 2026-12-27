@@ -57,7 +57,9 @@ struct Hero {
     bool has_floor = false;
     float gravity_scale = 1;           // m_flActualGravityScale
     V3 mins{}, maxs{};                 // collision bounds, relative to origin
-    V3 head{};                         // the head bone, or origin + maxs.z when no rig
+    // The head hitbox's centre (game/hitboxes.h), else the head bone, else
+    // origin + maxs.z when no rig.
+    V3 head{};
     bool has_head = false;
     // Aim's body points (rig::body_of): the top of the spine and the pelvis,
     // on any anatomy. Without a rig, fractions of the hull's height.

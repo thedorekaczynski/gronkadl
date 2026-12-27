@@ -13,7 +13,7 @@ bool bounds_rect(const Frame& f, V3 origin, V3 mins, V3 maxs, Rect& out) {
 
 // Only parts that don't swing set the box, or it breathes as limbs move.
 // Height runs from the feet to the top of
-// the skull: the head bone plus a tenth of its height for the skull above it,
+// the skull: the head point plus a tenth of its height for the skull above it,
 // so it follows crouching and sliding. Width and centre come from the
 // collision hull, which turns with nothing: not limbs, not which way the hero
 // faces.
