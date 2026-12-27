@@ -191,6 +191,8 @@ inline constexpr int kTraceStartSolid = 0xBB;  // uint8: the ray began inside so
 // native caller uses 0x3001 (no players or NPCs), which can't say "the
 // ray reached the target" by hitting it.
 inline constexpr uint64_t kTraceMask = 0x1C3003;
+// The world alone: the native caller's mask.
+inline constexpr uint64_t kWorldMask = 0x3001;
 
 // ---- an ability's property views (game/properties.h) ----
 // Each ability class keeps a view per property its code reads: built in its

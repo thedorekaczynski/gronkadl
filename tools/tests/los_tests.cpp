@@ -182,7 +182,7 @@ namespace fake = gk::test::fake;
 fake::World& g_fake = fake::world;
 constexpr uintptr_t kWorldEnt = fake::kWorld;
 uintptr_t fake_entity(uint32_t handle) { return fake::entity(handle); }
-trace::Hit fake_trace(V3 a, V3 b, uintptr_t skip) { return fake::trace(a, b, skip); }
+trace::Hit fake_trace(V3 a, V3 b, uintptr_t skip, bool world_only) { return fake::trace(a, b, skip, world_only); }
 void scene() { fake::reset(); }
 void target(uint32_t handle, V3 at) { fake::target(handle, at); }
 
@@ -243,6 +243,14 @@ GK_TEST(85, "los: walls, targets, the cache and the budget") {
               "a point well past the body, behind a wall: not visible");
         check(los::segment(kEye, close, 7, 48) == los::Seen::Visible, "a point at the body itself: visible");
         g_fake.boxes.pop_back();
+    }
+    // The world alone: a body on the way stops the sight trace, not that one.
+    {
+        float sight = -1, world = -1;
+        const V3 past{1100, 330, 45};   // on through target 7's chest
+        check(los::fraction(kEye, past, sight) && sight < 1, "the sight trace stops at the body", "%.2f", sight);
+        check(los::world(kEye, past, world) && world == 1, "the world's passes through it", "%.2f", world);
+        check(los::world(kEye, {1000, -300, 50}, world) && world < 1, "and stops at the wall");
     }
     const int calls = g_fake.calls;
     los::begin(kEye, 1, 1.02);

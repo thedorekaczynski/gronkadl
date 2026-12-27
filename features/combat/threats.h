@@ -155,13 +155,23 @@ bool from_shot(const game::threats::Threat* t, const game::fired::Shot& s, float
 bool shot_flight(const game::threats::Threat* t, const game::fired::Shot& s, float age, float sv_gravity, Flying& out);
 
 // Something a blast goes off on before it reaches you (a teammate, a
-// trooper of yours): its feet now, its velocity and its body.
+// trooper of yours): its feet at the command's time, its velocity and its
+// body.
 struct Mark {
     V3 feet{}, velocity{};
     incoming::Body body;
 };
-// The fraction of `from`..`to` clear of the world; false when unknown.
+// The fraction of `from`..`to` clear of the world (players and NPCs don't
+// stop it); false when unknown.
 using Trace = bool (*)(V3 from, V3 to, float& fraction);
+// What is known of a flight's way through the world, in seconds from its
+// sample: clear up to `clear`, meeting the world at `wall` (-1: not found
+// yet). Kept from command to command, each part is traced once.
+struct Arc {
+    float clear = 0;
+    float wall = -1;
+};
+constexpr int kArcTraces = 12;   // chords traced per call at most
 // A blast (Threat::blast: a projectile or bullet that goes off on the first
 // thing it touches) against one victim. It is flown, falling, from where it
 // is until it touches one of `marks` or the world, or its life ends (then
@@ -171,8 +181,10 @@ using Trace = bool (*)(V3 from, V3 to, float& fraction);
 //   - an area of `radius` around where it goes off on a mark or the world,
 //     when that reaches the victim or a line was written.
 // Unknown geometry ends the flight unjudged: no area. Returns how many.
+// `arc`, when given, is what an earlier call learned of this flight, moved
+// to this sample; it is traced on from there and updated.
 int from_blast(const game::threats::Threat& t, const Flying& p, float radius, const Mark* marks, int n_marks,
-               Trace trace, const Victim& v, Danger out[2]);
+               Trace trace, const Victim& v, Danger out[2], Arc* arc = nullptr);
 
 // A reviewed straight flight may have both a projectile and a weapon
 // record. A matching ability bullet is authoritative for that shot.

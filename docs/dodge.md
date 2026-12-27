@@ -80,8 +80,14 @@ A projectile or ability bullet is a Direct flight when its data says it
 flies on its own: a speed, a trigger or bullet radius, no area radius, no
 homing, no unit target, no movement and no delayed effect, and none of the
 projectile behaviours that make it stick, touch only the world or go off
-on a timer (`NOT_TOUCH` in `tools/threats.py`). No hand-made list admits
-or refuses one. A projectile or bullet falls at `sv_gravity` times its
+on a timer (`NOT_TOUCH` in `tools/threats.py`). Homing counts the
+projectile classes the server builds on its tracked projectile, not only
+the generic one: Chain Gang's chain steers at its target all the way.
+Where the server's code launches something other than the record the
+data suggests, the delivery follows the code (`DELIVERY_OVERRIDES`): Fire
+Scarabs go out as ability bullets at the weapon record's speed, size and
+gravity, and Develop Queen's queen is a unit summoned at the target, not
+a projectile. A projectile or bullet falls at `sv_gravity` times its
 own scale (`m_flGravityScale`, `m_flBulletGravityScale`, or the scale the
 fire message sends). The flight and the dash planner both bend the path:
 the planner cuts it into chords that stray under 2 units from the arc.
@@ -102,9 +108,12 @@ Each one is checked in the server's code (`BLAST` in `tools/threats.py`):
 The server centres a blast where the contact tick's step ends, up to a
 step of flight past the contact, so the area grows by that step. Its
 flight is stepped, falling, from the newest sample. Each chord of the arc
-is traced against the world once, and the bodies along it are swept a
-step at a time: your own, your teammates' and your troopers'. The result
-is up to two dangers with one source:
+is traced once against the world alone (players and NPCs don't stop that
+trace: the blast passes through its thrower's own side), and what is
+learned is kept for the rest of the flight, so later commands trace only
+what is still unknown. The bodies along it are swept a step at a time:
+your own, and your teammates' and your troopers', each moved on to the
+command's time. The result is up to two dangers with one source:
 
 - a line for the direct hit, when it touches you, flown past you as far
   as it would go otherwise, so a dash along it is judged;
@@ -143,8 +152,11 @@ when a dash pressed now has carried you out of a 16 unit shot. The dash
 then has to leave every one of them, which means getting out of the line
 and staying out of it. The planner doesn't wait on these lines, because
 they move with the clock. After a dash the attack belongs to the dash
-until its last moment has passed. If the caster is still aiming at you
-then, the next dash may go, within the stamina the dash keeps in reserve.
+until its last moment has passed (the latest line's landing as the dash
+was pressed): the lines rebuilt every command don't count until then. If
+the caster is still aiming at you then, the next dash may go, within the
+stamina the dash keeps in reserve. Its icon on Paradox's line in the
+dash's card switches it off like any other attack.
 Guards never answer a charged shot: there is no moment to time a cover to.
 The caster can turn after you. The dash only stops a shot fired along the
 aim it saw.

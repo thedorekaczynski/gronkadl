@@ -152,6 +152,13 @@ DELIVERY_OVERRIDES = {
     "ability_smoke_bomb": "None",
     # Ava swaps form and builds speed. The self target does not emit a pulse.
     "ability_nano_catform": "None",
+    # Each scarab goes out through the server's ability-bullet helper (the one
+    # Pulse Grenade and Hornet Chain use), at the weapon record's speed, size
+    # and gravity. The projectile record is never launched.
+    "mirage_fire_beetles": "Bullet",
+    # The queen is a chess piece unit summoned at the ground target, not a
+    # projectile: its projectile record is never launched.
+    "ability_chessmaster_queen": "Ground",
 }
 
 # Admission is by hostile phase, independent of the target mask or the
@@ -185,6 +192,10 @@ BLAST_ENDS = {"DetonateOnHitTarget", "DetonateOnHitWorld"}
 # moment) or the charge's end; that bullet then crosses its range in a few
 # ms. Its speed, range and gravity are her gun's (charged_shot).
 CHARGED = {"citadel_ability_chrono_kinetic_carbine"}
+# Projectile classes the server builds on CCitadelTrackedProjectile (its
+# RTTI): they steer at their target for their whole life when the tracking
+# time is 0. Chain Gang's chain is one.
+TRACKED_CLASSES = {"citadel_tracked_projectile", "punkgoat_tether_projectile"}
 TRACKED = {
     "upgrade_glitch", "upgrade_greater_withering_whip", "upgrade_withering_whip",
     "upgrade_containment", "upgrade_focus_lens", "upgrade_rupture", "upgrade_spirit_sap",
@@ -336,7 +347,7 @@ def row(a: dict, b: dict) -> dict:
     flags = strip(b.get("m_nAbilityTargetFlags"), "CITADEL_UNIT_TARGET_FLAG_")
     proj, bul = projectile(b), bullet(b)
     # Tracked item projectiles commonly omit the optional tracking timeout.
-    homing = proj is not None and (proj.get("_class") == "citadel_tracked_projectile" or
+    homing = proj is not None and (proj.get("_class") in TRACKED_CLASSES or
                                    (number(proj.get("m_flTrackingEndTime")) or 0) > 0)
     fired_as_bullet = "PROJECTILE_FIRED_AS_BULLET" in bits
     if act == "PASSIVE" or not (targets & ENEMY_HEROES):

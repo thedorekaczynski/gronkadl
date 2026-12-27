@@ -8,6 +8,7 @@
 #include "features/combat/sidestep.h"
 #include "features/combat/sweep.h"
 #include "features/combat/timed.h"
+#include "features/dodge/ledger.h"
 #include "features/parry/logic.h"
 #include "game/kit.h"
 #include "tools/tests/test.h"
@@ -700,6 +701,12 @@ bool wall_trace(V3 a, V3 b, float& frac) {
     return true;
 }
 bool blind_trace(V3, V3, float&) { return false; }
+int g_traces = 0, g_allowed = 1000;   // traces made; how many more answer
+bool counted_trace(V3 a, V3 b, float& frac) {
+    if (g_allowed-- <= 0) return false;
+    ++g_traces;
+    return wall_trace(a, b, frac);
+}
 } // namespace
 
 GK_SIM_TEST(106, "dodge: a blast goes off on you, a teammate or the world") {
@@ -760,6 +767,36 @@ GK_SIM_TEST(106, "dodge: a blast goes off on you, a teammate or the world") {
           "a touch blast fizzles there");
 }
 
+GK_SIM_TEST(106, "dodge: a blast's arc is traced once and kept as it flies") {
+    const auto& pillow = row("ability_familiar_ability02");
+    th::Flying f;
+    f.at = {0, 0, 40};
+    f.velocity = {pillow.speed, 0, 0};
+    f.life = 1.2f;
+    th::Danger d[2];
+    g_wall = 800;
+    g_traces = 0;
+    g_allowed = 1000;
+    th::Arc arc;
+    int n = th::from_blast(pillow, f, pillow.radius, nullptr, 0, counted_trace, victim({400, 0, 0}), d, &arc);
+    const int first = g_traces;
+    check(n == 2 && first > 0 && about(arc.wall, 800 / pillow.speed, .01f), "traced to the wall", "%d, %d traces", n,
+          first);
+    n = th::from_blast(pillow, f, pillow.radius, nullptr, 0, counted_trace, victim({400, 0, 0}), d, &arc);
+    check(n == 2 && g_traces == first && about(d[1].center.x, 800, 1), "kept: no trace again", "%d traces", g_traces);
+    // Out of traces after one chord: the rest is traced on the next call.
+    g_traces = 0;
+    g_allowed = 1;
+    th::Arc part;
+    n = th::from_blast(pillow, f, pillow.radius, nullptr, 0, counted_trace, victim({400, 0, 0}), d, &part);
+    check(n == 1 && d[0].line && part.wall < 0 && part.clear > 0, "one chord: the line only", "%d", n);
+    g_allowed = 1000;
+    n = th::from_blast(pillow, f, pillow.radius, nullptr, 0, counted_trace, victim({400, 0, 0}), d, &part);
+    check(n == 2 && about(part.wall, arc.wall, .001f) && g_traces == first, "then on from where it stopped",
+          "%d, %d traces", n, g_traces);
+    g_wall = 0;
+}
+
 GK_SIM_TEST(106, "dodge: a charged shot held on you is left before it can go out") {
     const auto& carbine = row("citadel_ability_chrono_kinetic_carbine");
     check(carbine.charged() && carbine.dashable() && carbine.predictable(), "Kinetic Carbine is a charged shot");
@@ -787,6 +824,17 @@ GK_SIM_TEST(106, "dodge: a charged shot held on you is left before it can go out
     step::Dash dash{393.7f, .68f, 2.f / 64, 0};
     check(step::commit(all, n, me, dash, 8, 1.f / 64, p) && (p.way == 2 || p.way == 6),
           "dash now, straight out of the line", "way %d", p.way);
+    // Once dashed, the charge is the dash's until its last moment has passed,
+    // although every command rebuilds its lines from now.
+    dodge::Ledger l;
+    for (int i = n - 1; i >= 0; --i) l.answer(d[i], dodge::kByDash, 10);
+    const double last = 10 + d[n - 1].latest + .3;
+    check(l.held(d[0], dodge::kByDash, 10.8) && l.held(d[0], dodge::kByDash, last - .05) &&
+              !l.taken(d[0], dodge::kByDash, 10.8),
+          "held by the dash through its last line, in any order", "last %.2f", last);
+    check(!l.held(d[0], dodge::kByDash, last + .05), "then the next dash may go");
+    l.take_back(dodge::kByDash, 10);
+    check(!l.held(d[0], dodge::kByDash, 10.2), "a press that started no dash holds nothing");
 }
 
 GK_SIM_TEST(106, "threats: Hotel Guest's cast is never answered, its gate is recorded") {

@@ -18,7 +18,7 @@ citadel_ability_bebop_laser_beam	channel	Leave the beam and its wider endpoint. 
 ability_punkgoat_ult	multi	Separate melee range from the later ground shockwave.
 ability_punkgoat_goatflip	path	Sweep the charge to first contact before the lift.
 ability_punkgoat_blasted	conditional	A melee hit applies stacks. The weapon buff alone has no impact.
-ability_punkgoat_tether	direct	Dash clear of the chain's projectile in flight. A chain already on you needs its break distance and movement restrictions.
+ability_punkgoat_tether	lock	The chain homes on its target for its whole flight. Confirm a chain to you before evaluating break distance and movement restrictions.
 ability_nano_clustergrenade	multi	Locate every scattered bomb and check the combined blast areas.
 ability_nano_dash	path	Resolve dash endpoint before the circular melee hit.
 ability_nano_catform	ignore	Ava changes Calico into a faster cat. No hostile area or immunity window.
@@ -83,7 +83,7 @@ ability_vampirebat_steallife	lock	Resolve which victims the cone selects and the
 ability_vampirebat_batblink	ignore	Protected travel and optional recast move Mina.
 ability_vampirebat_lovebites	conditional	A bite requires buildup on that particular hero.
 ability_vampirebat_batswarm	lock	Require individual bat targets. One lock cannot describe the whole swarm.
-mirage_fire_beetles	direct	Each scarab is its own projectile and its own line. Avoid assuming a single centerline.
+mirage_fire_beetles	direct	Each scarab is its own ability bullet and its own line. Avoid assuming a single centerline.
 mirage_tornado	path	Sweep the moving whirlwind through lift range. Emergence grants evasion to Mirage.
 mirage_sand_phantom	conditional	Consumption can precede mark expiry. Do not schedule on expiry alone.
 mirage_teleport	ignore	Arrival and barrier are movement effects. A later attack needs its own signal.
@@ -137,7 +137,7 @@ ability_magician_copyult	conditional	Copying does not launch the copied attack. 
 ability_chessmaster_throwbishop	multi	Track piece movement followed by delayed diagonal tiles. A stationary bishop alone is safe.
 ability_chessmaster_knightbuff	ignore	Promotion grants protection and moves a friendly piece. No independent enemy strike established.
 ability_chessmaster_forkpiece	multi	Recompute both rook paths after wall reflections.
-ability_chessmaster_queen	direct	Dash clear of the falling queen in flight. Its landing and delayed lines are not modelled.
+ability_chessmaster_queen	multi	The queen is a unit summoned at the target, not a projectile. Check queen landing and delayed lines separately. Reacquire after another move.
 ability_doorman_bomb	multi	Separate the initial bell impact from the later burst and knockback.
 ability_doorman_doorway	conditional	Portal traversal redirects units and projectiles. Invalidate the old path at entry.
 ability_doorman_luggage_cart	direct	Check the moving cart's swept path. Friendly-target mode and wall impacts need separate validation.

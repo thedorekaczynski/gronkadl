@@ -219,10 +219,13 @@ void on_command(game::Command& c) {
     const int n = scan.n, casts = scan.casts;
     const Picks picks = dodge::picks(dash_list());
     const th::Danger* lines[kMax];
-    int n_lines = 0, taken = 0;
+    int n_lines = 0, taken = 0, held = 0;
     for (int i = 0; i < n && n_lines < kMax; ++i) {
         if (!d[i].spatial() || !d[i].threat || !answers(dash_list(), picks, *d[i].threat)) continue;
         if (ledger().taken(d[i], kByDash, t)) { ++taken; continue; }   // an ability of yours has it
+        // A charged shot's lines are rebuilt from now every command: once
+        // dashed, it stays the dash's until its last moment has passed.
+        if (d[i].threat->charged() && ledger().held(d[i], kByDash, t)) { ++held; continue; }
         lines[n_lines++] = &d[i];
     }
 
@@ -230,8 +233,9 @@ void on_command(game::Command& c) {
         return p_dash.set("can't dash: %s; %d enemy casts, %d at you, %d selected; stamina %.2f",
                           gate::why_name(why), casts, n, n_lines, gs.stamina);
     if (!n_lines)
-        return p_dash.set("watching: %d enemy casts, %d at you, none selected%s; stamina %.2f", casts, n,
-                          taken ? " (or left to an ability)" : "", gs.stamina);
+        return p_dash.set("watching: %d enemy casts, %d at you, none selected%s%s; stamina %.2f", casts, n,
+                          taken ? " (or left to an ability)" : "", held ? " (a charged shot already dashed)" : "",
+                          gs.stamina);
 
     bool live = false;
     ss::Dash dash_v = dash_now(pawn, w.local.pawn, ground, live);

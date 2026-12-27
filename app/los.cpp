@@ -36,8 +36,8 @@ Probe p_state{"LOS", "State"};
 Probe p_counts{"LOS", "Counts"};
 Probe p_cross{"LOS", "Crosshair"};
 
-game::trace::Hit real_trace(V3 from, V3 to, uintptr_t skip) {
-    return game::trace::run(g_chain, from, to, skip, game::layout::kTraceMask);
+game::trace::Hit real_trace(V3 from, V3 to, uintptr_t skip, bool world_only) {
+    return game::trace::run(g_chain, from, to, skip, world_only ? game::layout::kWorldMask : game::layout::kTraceMask);
 }
 uintptr_t real_entity(uint32_t handle) { return game::ents::from_handle(handle); }
 

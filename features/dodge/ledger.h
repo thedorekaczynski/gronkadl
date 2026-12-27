@@ -26,7 +26,16 @@ public:
             slot = &e_[0];
             for (Entry& e : e_) if (e.until < slot->until) slot = &e;
         }
-        *slot = {d.attacker, d.source, d.threat, by, now, now + (d.latest > 0 ? d.latest : 0) + margin};
+        const double until = now + (d.latest > 0 ? d.latest : 0) + margin;
+        // Several lines of one danger: it holds until the last can land.
+        const bool again = slot->until > now && slot->by == by && same(*slot, d);
+        *slot = {d.attacker, d.source, d.threat, by, now, again && slot->until > until ? slot->until : until};
+    }
+    // Whether `by` itself answered `d` and that still holds at `now`.
+    bool held(const combat::threats::Danger& d, int by, double now) const {
+        for (const Entry& e : e_)
+            if (e.until > now && same(e, d) && e.by == by) return true;
+        return false;
     }
     // Whether someone other than `by` answered `d` and it still holds at
     // `now`; `who` gets who.

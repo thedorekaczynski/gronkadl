@@ -20,7 +20,8 @@ struct World {
 extern World world;
 
 uintptr_t entity(uint32_t handle);     // 0x10000 + handle
-game::trace::Hit trace(V3 from, V3 to, uintptr_t skip);
+// world_only: walls and the floor alone, through targets.
+game::trace::Hit trace(V3 from, V3 to, uintptr_t skip, bool world_only = false);
 
 // A fresh world: a wall at x 500..520 covering y < 0, up to 400 high.
 void reset();

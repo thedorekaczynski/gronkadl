@@ -74,7 +74,8 @@ bool has(const T::Threat* const* list, int n, const T::Threat* t) {
 int g_hero = 0;
 
 void add(const List& d, Line& l, const T::Threat* t) {
-    if (!t || t->delivery == T::Delivery::None || has(l.cell, l.n, t) || l.n >= 32) return;
+    // A charged shot targets no unit (Delivery None) but is still dodged.
+    if (!t || (t->delivery == T::Delivery::None && !t->charged()) || has(l.cell, l.n, t) || l.n >= 32) return;
     if (!d.can(*t)) return;
     l.cell[l.n++] = t;
 }

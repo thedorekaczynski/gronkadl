@@ -70,13 +70,13 @@ bool on_game_thread() {
 float dist(V3 a, V3 b) { return length(a - b); }
 
 // One trace through the attached engine, counted.
-trace::Hit run_from(V3 from, V3 to) {
+trace::Hit run_from(V3 from, V3 to, bool world_only = false) {
     const TraceFn t = g_trace.load();
     if (!t) return {};
     --g_left;
     ++g_mine.traces;
     ++g_mine.used;
-    trace::Hit h = t(from, to, g_self);
+    trace::Hit h = t(from, to, g_self, world_only);
     if (h.faulted) detach("the engine's trace faulted: LOS is off until the DLL is reloaded");
     return h;
 }
@@ -245,15 +245,20 @@ void refresh(const World& w, double now) {
     publish();
 }
 
-bool fraction(V3 from, V3 to, float& out, int reserve) {
+namespace {
+bool fraction_of(V3 from, V3 to, float& out, int reserve, bool world_only) {
     out = -1;
     if (!ready() || !g_began || !on_game_thread() || !g_self || g_left <= reserve || reserve < 0 ||
         !std::isfinite(length(from)) || !std::isfinite(length(to))) return false;
-    const trace::Hit h = run_from(from, to);
+    const trace::Hit h = run_from(from, to, world_only);
     if (!h.ran || h.faulted || h.start_solid || !(h.fraction >= 0 && h.fraction <= 1)) return false;
     out = h.fraction;
     return true;
 }
+} // namespace
+
+bool fraction(V3 from, V3 to, float& out, int reserve) { return fraction_of(from, to, out, reserve, false); }
+bool world(V3 from, V3 to, float& out, int reserve) { return fraction_of(from, to, out, reserve, true); }
 
 Seen segment(V3 from, V3 to, uint32_t target, float within) {
     if (g_state.load() != State::Ready || !g_began || !on_game_thread() || g_left <= 0 || !g_self || !target)

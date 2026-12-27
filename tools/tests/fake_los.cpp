@@ -29,7 +29,7 @@ float enter(V3 a, V3 b, V3 lo, V3 hi) {
 
 uintptr_t entity(uint32_t handle) { return handle ? 0x10000 + handle : 0; }
 
-game::trace::Hit trace(V3 a, V3 b, uintptr_t skip) {
+game::trace::Hit trace(V3 a, V3 b, uintptr_t skip, bool world_only) {
     ++world.calls;
     game::trace::Hit h;
     if (world.fault) { h.faulted = true; return h; }
@@ -43,7 +43,7 @@ game::trace::Hit trace(V3 a, V3 b, uintptr_t skip) {
         if (t < best) { best = t; ent = kWorld; }
     }
     for (const Box& x : world.boxes) {
-        if (x.entity == skip) continue;
+        if (x.entity == skip || (world_only && x.entity != kWorld)) continue;
         const float t = enter(a, b, x.lo, x.hi);
         if (t >= 0 && t < best) { best = t; ent = x.entity; }
     }

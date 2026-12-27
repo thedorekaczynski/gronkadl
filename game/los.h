@@ -42,7 +42,8 @@ constexpr double kStale = .25;     // and believed at all this long
 constexpr float kMoved = 16;       // units the eye or point may move before re-tracing
 
 // The engine, as functions: the real chain (app/los.cpp) or a test's fake.
-using TraceFn = trace::Hit (*)(V3 from, V3 to, uintptr_t skip);
+// world_only: the world alone, through players and NPCs (layout::kWorldMask).
+using TraceFn = trace::Hit (*)(V3 from, V3 to, uintptr_t skip, bool world_only);
 using EntityFn = uintptr_t (*)(uint32_t handle);
 
 void attach(TraceFn trace, EntityFn entity, const char* proof);   // -> Checking
@@ -59,6 +60,9 @@ Probe probe(V3 dir, float range);
 // A point trace from an arbitrary origin under the same command budget.
 // Reserve some traces for visibility checks later in the command.
 bool fraction(V3 from, V3 to, float& out, int reserve = 0);
+// The same against the world alone: players and NPCs don't stop it, as a
+// thrown projectile passes the thrower's own side.
+bool world(V3 from, V3 to, float& out, int reserve = 0);
 // Whether `from` reaches `to` with nothing but `target` in the way. A trace
 // stops at the target's body where it stands now; with `within` set, that
 // counts as reaching `to` only within `within` units of it. A point the

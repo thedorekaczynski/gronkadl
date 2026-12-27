@@ -122,6 +122,51 @@ Heading& heading_of(uint32_t handle) {
     return *oldest;
 }
 
+// Each blast's arc through the world (Arc), kept so a chord is traced once:
+// the trace budget is shared with the dash's own route probe.
+struct ArcMemo {
+    uint32_t source = 0;
+    const T::Threat* threat = nullptr;
+    double sample = -10;     // now() at the sample the arc counts from
+    V3 at{}, velocity{};
+    float gravity = 0;
+    Arc arc;
+};
+ArcMemo g_arcs[16];
+constexpr double kArcKept = .5;   // seconds an unused arc is kept
+constexpr float kArcSame = 16;    // units a new sample may stray from the kept flight
+
+ArcMemo* arc_memo(uint32_t source, const T::Threat* t, double sample) {
+    for (ArcMemo& m : g_arcs)
+        if (m.source == source && m.threat == t && std::fabs(sample - m.sample) < kArcKept) return &m;
+    return nullptr;
+}
+
+// What is known of this flight's arc, moved to `sample`; nothing when the
+// flight isn't the one kept (it turned, bounced or is new).
+Arc recall_arc(uint32_t source, const T::Threat* t, const Flying& f, double sample) {
+    const ArcMemo* m = source ? arc_memo(source, t, sample) : nullptr;
+    if (!m) return {};
+    const float dt = float(sample - m->sample);
+    const V3 then = m->at + m->velocity * dt - V3{0, 0, .5f * m->gravity * dt * dt};
+    if (length(then - f.at) > kArcSame) return {};
+    Arc a;
+    a.clear = std::max(0.f, m->arc.clear - dt);
+    a.wall = m->arc.wall >= 0 ? std::max(0.f, m->arc.wall - dt) : -1;
+    return a;
+}
+
+void keep_arc(uint32_t source, const T::Threat* t, const Flying& f, double sample, const Arc& a) {
+    if (!source) return;
+    ArcMemo* slot = arc_memo(source, t, sample);
+    if (!slot) {
+        slot = &g_arcs[0];
+        for (ArcMemo& m : g_arcs)
+            if (m.sample < slot->sample) slot = &m;
+    }
+    *slot = {source, t, sample, f.at, f.velocity, f.gravity, a};
+}
+
 V3 chest(V3 feet, const incoming::Body& b) { return feet + V3{0, 0, (b.low + b.high) * .5f}; }
 
 // The victim's feet `t` seconds from now (clamped to the path; now before it).
@@ -354,7 +399,7 @@ bool from_projectile(const T::Threat* t, const Flying& p, const Victim& v, Dange
 }
 
 int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* marks, int n_marks,
-               Trace trace, const Victim& v, Danger out[2]) {
+               Trace trace, const Victim& v, Danger out[2], Arc* arc) {
     if (!out) return 0;
     out[0] = out[1] = {};
     const float speed = length(p.velocity);
@@ -371,20 +416,30 @@ int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* ma
         return Sweep(a - fa, b - fb, body, size).first();
     };
     // Chords short enough that the arc strays under 4 u from them, each
-    // traced once; the bodies are checked a step at a time along it.
+    // traced once from where the world was last known; the bodies are
+    // checked a step at a time along it.
     const float chord = g > 0 ? std::min(.25f, std::sqrt(32.f / g)) : .25f;
+    constexpr float kEps = 1e-3f;
+    Arc local;
+    Arc& w = arc ? *arc : local;
+    if (!(w.clear >= 0) || !std::isfinite(w.clear + w.wall)) w = {};
+    for (int traces = 0; w.wall < 0 && w.clear < life - kEps && traces < kArcTraces; ++traces) {
+        const float a = w.clear, b = std::min(life, a + chord);
+        float frac = 1;
+        if (!trace(at(a), at(b), frac) || !(frac >= 0 && frac <= 1)) break;
+        if (frac < 1) w.wall = a + (b - a) * frac;
+        else w.clear = b;
+    }
+    const float wall = w.wall;
+    // How far the world is known: to its wall, else as far as traced clear.
+    // Past that the rest is still flown for the direct hit.
+    const float known_to = wall >= 0 ? wall : w.clear;
+    const bool known = wall >= 0 || w.clear >= life - kEps;
+    const float stop = wall >= 0 ? std::min(wall, life) : life;
     float hit_me = -1, end = -1;
     V3 where{};
-    bool known = true;
-    int traces = 0;
-    for (float a = 0; a < life && end < 0; a += chord) {
-        const float b = std::min(life, a + chord);
-        // Once the world is unknown the rest is still flown for the direct hit.
-        float frac = 1;
-        if (known && (++traces > 12 || !trace(at(a), at(b), frac) || !(frac >= 0 && frac <= 1))) known = false;
-        if (!known) frac = 1;
-        const float wall = frac < 1 ? a + (b - a) * frac : -1;
-        const float stop = wall >= 0 ? wall : b;
+    for (float a = 0; a < stop && end < 0; a += chord) {
+        const float b = std::min(stop, a + chord);
         // Only the marks this chord can reach are stepped through.
         constexpr int kMarks = 64;
         bool near[kMarks]{};
@@ -397,8 +452,8 @@ int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* ma
                                 m.body.radius + size;
             near[k] = length(c - at(mid)) <= reach;
         }
-        for (float s = a; s < stop && end < 0; s += kStep) {
-            const float e = std::min(stop, s + kStep);
+        for (float s = a; s < b && end < 0; s += kStep) {
+            const float e = std::min(b, s + kStep);
             const V3 pa = at(s), pb = at(e);
             // Before the command's run it is history: only what's ahead counts.
             if (hit_me < 0 && e > age) {
@@ -415,10 +470,10 @@ int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* ma
                 }
             }
         }
-        if (end < 0 && wall >= 0) {
-            end = wall;
-            where = at(wall);
-        }
+    }
+    if (end < 0 && wall >= 0 && wall <= life) {
+        end = wall;
+        where = at(wall);
     }
     // A removal blast also goes off where its flight runs out in the open.
     if (end < 0 && known && t.has(T::Flag::EndBlast) && p.life <= kAhead + age) {
@@ -427,6 +482,8 @@ int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* ma
     }
     // Its direct hit comes first only when it reaches you before what ends it.
     if (hit_me >= 0 && end >= 0 && hit_me > end) hit_me = -1;
+    // An end on a body past the known world may never be reached.
+    const bool end_known = end >= 0 && end <= known_to + kEps;
     int n = 0;
     const float flown = end >= 0 ? end : (known ? life : -1);
     if (hit_me >= 0 && hit_me - age <= kAhead) {
@@ -449,7 +506,7 @@ int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* ma
     // The server centres it where the contact tick's step ends: up to a
     // step of flight past the contact.
     const float reach = radius + speed * kStep;
-    if (known && end >= 0 && when > 0 && when <= kAhead && (n || touches(where, reach, feet_at(v, when), v.body))) {
+    if (end_known && when > 0 && when <= kAhead && (n || touches(where, reach, feet_at(v, when), v.body))) {
         Danger& d = out[n++];
         fill(d, t, 0, v);
         d.stage = Stage::Impact;
@@ -589,22 +646,29 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         b.high = std::max(mins.z + 2 * b.radius, maxs.z);
         return b;
     };
+    // Seen seen_age before the command: moved on to the command's time, as
+    // you are.
     for (int k = 0; k < w.heroes && n_marks < 48; ++k) {
         const game::Hero& m = w.hero[k];
         if (m.enemy || !m.alive || m.dormant || m.handle == me.handle) continue;
-        marks[n_marks++] = {m.origin, m.velocity, body_of(m.mins, m.maxs)};
+        marks[n_marks++] = {m.origin + m.velocity * seen_age, m.velocity, body_of(m.mins, m.maxs)};
     }
     for (int k = 0; k < w.units && n_marks < 48; ++k) {
         const game::Unit& u = w.unit[k];
         if (u.kind != game::UnitKind::Trooper || u.enemy || !u.alive || u.dormant) continue;
-        marks[n_marks++] = {u.origin, u.velocity, body_of(u.mins, u.maxs)};
+        marks[n_marks++] = {u.origin + u.velocity * seen_age, u.velocity, body_of(u.mins, u.maxs)};
     }
+    const double t_now = now();
     const float sv_gravity = game::convars::get_or("sv_gravity", 0);
-    const Trace world = [](V3 a, V3 b, float& frac) { return game::los::fraction(a, b, frac, game::los::kBudget / 2); };
+    // The world alone: a blast passes through the thrower's own side.
+    const Trace world = [](V3 a, V3 b, float& frac) { return game::los::world(a, b, frac, game::los::kBudget / 2); };
     auto blast = [&](const T::Threat& t, const Flying& f, uint32_t owner, uint32_t source) {
         const float r = radius_of(owner, t);
+        const double sample = t_now - f.age;
+        Arc arc = recall_arc(source, &t, f, sample);
         Danger pair[2];
-        const int k = from_blast(t, f, r > 0 ? r : t.radius, marks, n_marks, world, me, pair);
+        const int k = from_blast(t, f, r > 0 ? r : t.radius, marks, n_marks, world, me, pair, &arc);
+        keep_arc(source, &t, f, sample, arc);
         for (int i = 0; i < k; ++i) {
             pair[i].attacker = owner;
             pair[i].source = source;
@@ -616,7 +680,6 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
     // entity index, the ability by its entity's index among the shooter's
     // slots.
     game::fired::Shot shots[48];
-    const double t_now = now();
     const int ns = game::fired::recent(shots, 48, t_now, kAhead, true);
     for (int i = 0; i < ns; ++i) {
         const game::fired::Shot& s = shots[i];

@@ -19,7 +19,10 @@ bool among(uint32_t token, const uint32_t* list, int n) {
 }
 } // namespace
 
-bool stoppable(const T::Threat& t) { return t.delivery != T::Delivery::None && !t.through_invulnerable(); }
+// A charged shot targets no unit in the data, but goes out as a bullet.
+bool stoppable(const T::Threat& t) {
+    return (t.delivery != T::Delivery::None || t.charged()) && !t.through_invulnerable();
+}
 
 bool by_rule(const T::Threat& t, uint8_t rule) {
     if ((rule & Against::TrackedItems) && t.has(T::Flag::Item) && t.delivery == T::Delivery::Homing) return true;
