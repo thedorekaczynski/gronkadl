@@ -131,6 +131,12 @@ struct Timing {
 // One cast against one victim. Pure.
 bool from_cast(const game::threats::Threat& t, const Caster& c, const Timing& tm, const Victim& v, Danger& out);
 
+// A hit at the point a cast was aimed at on the ground (Threat::spot): it
+// lands `goes_off` seconds from now on everyone within `radius` of `at`, on
+// the server's next think at or past then (up to kSpotThink later). Pure.
+constexpr float kSpotThink = .1f;
+bool from_spot(const game::threats::Threat& t, V3 at, float radius, float goes_off, const Victim& v, Danger& out);
+
 // One projectile in flight against one victim. Pure.
 struct Flying {
     V3 at{}, velocity{};

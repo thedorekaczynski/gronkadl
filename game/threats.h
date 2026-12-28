@@ -36,10 +36,12 @@ enum class Delivery : uint8_t {
 // position along its velocity and gravity. Blast: a shot that explodes
 // where it first touches an enemy unit or the world, with the ability's
 // Radius. Charged: a gun bullet with an ability's radius override
-// (Kinetic Carbine), timed from the actual shot.
+// (Kinetic Carbine), timed from the actual shot. Pulse: a circle around the
+// caster when its cast delay (or channel) ends. Spot: a circle at the point
+// the cast was aimed at on the ground, `after` seconds after the delay.
 enum class Prediction : uint8_t {
     Unsupported, Direct, TrackedItem, SelectedLift, Pulse, ArmedBlast, Stake,
-    Charge, Sticky, Combustion, Venom, Escape, Daggers, Blast, Charged
+    Charge, Sticky, Combustion, Venom, Escape, Daggers, Blast, Charged, Spot
 };
 
 namespace Flag {
@@ -123,7 +125,11 @@ struct Threat {
                prediction == Prediction::Escape || prediction == Prediction::Daggers;
     }
     bool dashable() const {
-        return sidesteppable() || blast() || charged() || placed() || (timed() && prediction != Prediction::Venom);
+        return sidesteppable() || blast() || charged() || placed() || (timed() && prediction != Prediction::Venom) ||
+               (prediction == Prediction::Pulse && delivery == Delivery::Around && radius > 0) || spot();
+    }
+    bool spot() const {
+        return prediction == Prediction::Spot && delivery == Delivery::Ground && radius > 0 && after > 0;
     }
     bool predictable() const { return prediction != Prediction::Unsupported; }
     bool does(uint16_t e) const { return (effects & e) != 0; }

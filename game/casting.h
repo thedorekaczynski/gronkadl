@@ -44,8 +44,13 @@ struct Cast {
     V3 origin{};                  // the caster's feet on the server
     V3 facing{};                  // the caster's eye angles on the server (pitch, yaw, roll)
     bool has_place = false;
+    V3 target{};                  // where on the ground it was cast at (server::cast_point)
+    bool has_target = false;      // read for a cast whose hit lands there (threats::Threat::spot)
+    // Seconds after going off it still counts as under way: longer for one
+    // whose hit lands a while later (its threat's `after`).
+    float recent = .75f;
     // In its delay, channelling, or gone off within `recent` seconds.
-    bool under_way(float recent = .75f) const {
+    bool under_way() const {
         return in_delay || channelling || (completed > 0 && now - completed >= 0 && now - completed < recent);
     }
     // When the delay ends, in server time; -1 when unknown.

@@ -93,7 +93,7 @@ GK_SIM_TEST(106, "dodge: hostile effects require a prediction for the right phas
             t.delivery == T::Delivery::Unit)))) ++invalid;
         if (t.sidesteppable() && (t.radius > 0 || t.size <= 0 || t.after > 0)) ++invalid;
         if (t.predictable() && ((t.delivery == T::Delivery::None && !t.charged()) ||
-            (t.delivery == T::Delivery::Ground && t.prediction != T::Prediction::Daggers))) ++invalid;
+            (t.delivery == T::Delivery::Ground && t.prediction != T::Prediction::Daggers && !t.spot()))) ++invalid;
     }
     check(count > 100 && !invalid, "each admitted entry has compatible geometry", "%d invalid", invalid);
     for (const char* id : {"ability_blood_bomb", "citadel_ability_hornet_chain"}) {
@@ -604,12 +604,63 @@ GK_SIM_TEST(106, "threats: Scorn and Affliction pulse around the caster at the e
             inward += crossing(10.9f, -4);
         }
         check(failures == 0, "turning leaves the circular footprint unchanged", "%s", effect.id);
+        // The dash leaves it as an impact area: the circle where the caster
+        // stands, at the data's radius until the live one is read.
+        c.aim = {1, 0, 0};
+        check(t.dashable() && contact(-8, 0) && d.area && d.spatial() && !d.line && length(d.center - c.feet) < .001f &&
+                  about(d.radius, t.radius, .001f),
+              "an area the dash can leave", "%s", effect.id);
         const bool longer = effect.delay > .4f;
         check(outward == (longer ? 0 : 16), "walking out during the longer windup", "%s", effect.id);
         check(inward == (longer ? 16 : 0), "walking in during the longer windup", "%s", effect.id);
     }
     log.close();
     check(bool(log), "wrote the circle crossing samples");
+}
+
+GK_SIM_TEST(106, "threats: Crippling Slash and the satchel's burst are circles the dash can leave") {
+    const T::Threat& slash = row("ability_werewolf_cripplingslash");
+    const T::Threat& satchel = row("synth_pulse");
+    check(slash.prediction == T::Prediction::Pulse && slash.dashable() && slash.channel == 0,
+          "Crippling Slash: once, as its delay ends");
+    check(satchel.prediction == T::Prediction::Pulse && satchel.delivery == T::Delivery::Around &&
+              satchel.dashable() && satchel.channel > 0,
+          "the satchel: around Pocket, at its channel's end");
+    th::Danger d;
+    check(th::from_cast(slash, caster(), {.15f, 0}, victim({300, 0, 0}), d) && d.area &&
+              about(d.earliest, .15f, .001f) && d.earliest == d.latest,
+          "inside 10 m: an area at the delay's end");
+    check(!th::from_cast(slash, caster(), {.15f, 0}, victim({500, 0, 0}), d), "outside it: nothing");
+    // Half a second into its 1.5 s channel: it may burst at any moment until the end.
+    check(th::from_cast(satchel, caster(), {-.5f, 1.5f}, victim({400, 0, 0}), d) && d.area &&
+              d.earliest == 0 && about(d.latest, 1.f, .001f),
+          "in the channel: from now to its end", "%.2f %.2f", d.earliest, d.latest);
+    check(!th::from_cast(satchel, caster(), {-.5f, 1.5f}, victim({600, 0, 0}), d), "past 12 m: nothing");
+}
+
+GK_SIM_TEST(106, "threats: Paige's area and Icicle Drop land where they were cast, after their delay") {
+    for (const char* id : {"ability_bookworm_aoemagic", "upgrade_icicle_drop"}) {
+        const T::Threat& t = row(id);
+        check(t.spot() && t.dashable() && t.after > 0 && t.radius > 0, "a hit at the cast's ground point", "%s", id);
+        const V3 at{1000, 200, 0};
+        th::Danger d;
+        check(th::from_spot(t, at, t.radius, 1, victim(at + V3{100, 0, 0}), d) && d.area && d.spatial() &&
+                  length(d.center - at) < .001f && d.radius == t.radius && about(d.earliest, 1, .001f) &&
+                  about(d.latest, 1 + th::kSpotThink, .001f),
+              "standing in it: the area, until the next think", "%s", id);
+        check(!th::from_spot(t, at, t.radius, 1, victim(at + V3{t.radius + 60, 0, 0}), d), "outside: nothing",
+              "%s", id);
+        check(!th::from_spot(t, at, t.radius, 1, victim(at + V3{t.radius - 40, 0, 0}, {200, 0, 0}), d),
+              "walking out before it lands: nothing", "%s", id);
+        check(!th::from_spot(t, at, t.radius, 1, victim(at + V3{0, 0, t.radius + 100}), d), "a floor above: nothing",
+              "%s", id);
+        check(th::from_spot(t, at, t.radius, -.05f, victim(at), d) && d.earliest == 0,
+              "due this think: still coming", "%s", id);
+        check(!th::from_spot(t, at, t.radius, -.2f, victim(at), d), "gone off already: nothing", "%s", id);
+    }
+    const T::Threat& slash = row("ability_werewolf_cripplingslash");
+    th::Danger d;
+    check(!th::from_spot(slash, {}, 300, 1, victim({}), d), "only for a ground point");
 }
 
 GK_SIM_TEST(106, "threats: Seismic Impact around Abrams, Bullet Dance through invulnerability") {
@@ -797,6 +848,13 @@ GK_SIM_TEST(106, "dodge: a blast goes off on you, a teammate or the world") {
     const auto& pillow = row("ability_familiar_ability02");
     check(pillow.blast() && pillow.dashable() && !pillow.sidesteppable() && pillow.radius > 0,
           "Pillow Toss is a blast");
+    // Vexing Bolt flies down the aim before any recast turns it; Alchemical
+    // Flask goes off by its class's touch. Both also at their lifetime's end.
+    for (const char* id : {"ability_magician_magicbolt", "ability_warden_crowd_control"}) {
+        const auto& t = row(id);
+        check(t.blast() && t.dashable() && !t.has(T::Flag::UnitPick) && t.has(T::Flag::EndBlast) && t.radius > 100,
+              "a blast that also goes off where its flight ends", "%s", id);
+    }
     const float r = pillow.radius;
     th::Flying f;
     f.at = {0, 0, 40};

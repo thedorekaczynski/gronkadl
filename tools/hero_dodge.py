@@ -19,7 +19,7 @@ import schema
 import threats
 
 MODELS = {"direct": "Direct", "blast": "ArmedBlast", "stake": "Stake", "pulse": "Pulse", "lift": "SelectedLift",
-          "burst": "Blast", "charged": "Charged"}
+          "burst": "Blast", "charged": "Charged", "spot": "Spot"}
 UNMODELED = {"ignore", "exclude", "punch", "release", "conditional", "zone", "multi", "path", "channel",
              "escape", "timer", "lock"}
 DEADLINES = {
@@ -115,7 +115,8 @@ def responses(phase, row):
     if expected != phase or threats.prediction(row) != model:
         raise ValueError(f"Decision disagrees with the predictor for {row['id']}")
     actions = []
-    if phase in ("direct", "blast", "stake", "burst", "charged") or (row["id"] in DEADLINES and model != "Venom"):
+    if phase in ("direct", "blast", "stake", "burst", "charged", "pulse", "spot") or (
+            row["id"] in DEADLINES and model != "Venom"):
         actions.append("dash")
     if model != "Unsupported" and not (row["through"] or row["ignores"]):
         actions.append("guard")

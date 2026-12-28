@@ -112,7 +112,6 @@ int lines(const List& d, Line* out, int max) {
     }
     Line tracked, items;
     tracked.name = "Tracked items";
-    items.name = d.straight_only ? "Straight projectiles" : "Other items";
     int count = 0;
     const T::Threat* all = T::all(count);
     for (int i = 0; i < count; ++i) {
@@ -122,6 +121,8 @@ int lines(const List& d, Line* out, int max) {
         if (!it || !it->sold || it->street_brawl) continue;
         add(d, t.delivery == T::Delivery::Homing ? tracked : items, &t);
     }
+    // "Other" only beside a tracked line: the dash has none to set them apart from.
+    items.name = tracked.n ? "Other items" : "Items";
     if (tracked.n && n < max) out[n++] = tracked;
     if (items.n && n < max) out[n++] = items;
     return n;
@@ -220,6 +221,9 @@ float place(const List& d, const Line* l, int n, const Pass& p, const Picks& pic
                 case T::Prediction::Venom: kind = "Venom expiry"; break;
                 case T::Prediction::Combustion: kind = "Moving blast"; break;
                 case T::Prediction::Daggers: kind = "Ground blast"; break;
+                case T::Prediction::Spot: kind = "Ground area"; break;
+                case T::Prediction::Blast: kind = "Blast"; break;
+                case T::Prediction::Charged: kind = "Charged shot"; break;
                 case T::Prediction::Escape: kind = "Escape mark"; break;
                 default: break;
                 }

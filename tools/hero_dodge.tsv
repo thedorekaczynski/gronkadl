@@ -97,7 +97,7 @@ ability_nurse_healing_needles	ignore	The replacement needles heal allies.
 ability_nurse_fear	channel	Track cone exposure and victim facing. Turning away can change fear buildup even while in range.
 ability_bookworm_dragonfire	path	Find the spawned dragon's path and account for the persistent burn.
 ability_bookworm_knightbarrier	ignore	Ally barrier and weapon bonus.
-ability_bookworm_aoemagic	zone	Locate the chosen ground point. Leave before immobilization while accounting for the initial slow.
+ability_bookworm_aoemagic	spot	Leave the circle at the cast's ground point before it detonates. The slow inside it shortens the way out.
 ability_bookworm_knightcharge	path	Need the wave front, travel direction and width. Damage changes with distance.
 citadel_ability_chrono_pulse_grenade	burst	Leave the first pulse where the grenade is removed. Later, wider pulses are not modelled.
 citadel_ability_chrono_time_wall	zone	Test actual crossing of the wall plane. It can also invalidate other shot forecasts.
@@ -105,7 +105,7 @@ citadel_ability_chrono_kinetic_carbine	charged	The charge particle marks a held 
 citadel_ability_chrono_swap	direct	Predict first contact on the fired path. Swap resolution happens later.
 synth_barrage	multi	Test each projectile's impact area individually throughout the barrage.
 synth_plasma_flux	path	Follow the moving cloak. A recast teleports Pocket rather than starting another flight.
-synth_pulse	zone	Track Pocket's current location and actual exit. The channel can end early.
+synth_pulse	pulse	Leave the circle around Pocket from the channel's start to its end. It bursts when the channel ends, or sooner when cut.
 synth_affliction	pulse	Check for initial application nearby. Already active damage ticks are outside this defense.
 ability_ratking_scrap_grenade	multi	Recompute after every bounce or melee deflection and check the final blast separately.
 ability_ratking_ratnibble	multi	Follow individual rat leaps to their victims before repeated bites.
@@ -129,10 +129,10 @@ ability_werewolf_netshot	direct	Test first bola contact before movement is disab
 ability_werewolf_transformation	ignore	Form switch replaces the attacks. Track the active form's own casts.
 ability_werewolf_frenzy	release	Check the transformed melee cone against position and facing at release.
 ability_werewolf_maulingleap	path	Follow the leap until first contact or terrain impact.
-ability_werewolf_cripplingslash	release	Need the radial hit instant and caster center for the disarm.
-ability_magician_magicbolt	multi	Track the original and assistant bolts separately, including redirection.
+ability_werewolf_cripplingslash	pulse	Leave the circle around the caster before the delay ends. In 0.15 s only its edge can be left.
+ability_magician_magicbolt	burst	Fly each bolt from its sent velocity to its first contact or lifetime's end. A recast turns it, so read it again each command.
 ability_magician_cloneturret	multi	The summon mirrors shots from a new position. Its placement is no shot deadline.
-ability_magician_animalhexarea	zone	Need the actual hex center and start of its detonation delay. Aiming at the victim is insufficient.
+ability_magician_animalhexarea	spot	Leave the circle at the cast's ground point before its detonation delay ends.
 ability_magician_copyult	conditional	Copying does not launch the copied attack. Resolve the recast's actual identity.
 ability_chessmaster_throwbishop	multi	Track piece movement followed by delayed diagonal tiles. A stationary bishop alone is safe.
 ability_chessmaster_knightbuff	ignore	Promotion grants protection and moves a friendly piece. No independent enemy strike established.
@@ -166,7 +166,7 @@ ability_viper_debuffdagger	direct	Check the individual fired dagger. Previous st
 ability_viper_venom	timer	Require venom on the victim and verify whether protection at expiry affects damage already applied as a debuff.
 ability_viper_snakedash	ignore	Changes Vyper's own slide and turning.
 ability_viper_petrifybola	burst	Leave the direct hit and the blast where it hits a unit or the world. Run out in the open it does nothing.
-ability_warden_crowd_control	zone	Require a confirmed flask impact center and debuff radius.
+ability_warden_crowd_control	burst	Fly the flask to its first contact with an enemy unit or the world, then leave its radius there.
 ability_warden_high_alert	ignore	Speed and barrier affect the owner or allies.
 ability_warden_lock_down	escape	Measure displacement from the original mark. Check remaining distance, available movement and time before committing stamina.
 ability_warden_riot_protocol	channel	Recheck each forward pulse after charge. Kills can extend the effect.

@@ -62,8 +62,8 @@ GK_SIM_TEST(105, "threats: Broker effects belong to the correct phase and recipi
         check(nap->active && game::kit::ability(nap->name) && !th::by_id(nap->name),
               "an enemy check on waking does not send sleep to that enemy");
     if (const auto* drop = th::by_id("upgrade_icicle_drop"))
-        check(about(drop->after, 1.f) && drop->does(th::Effect::Immobilize) &&
-              drop->prediction == th::Prediction::Unsupported, "impact delay alone cannot predict a hit");
+        check(about(drop->after, 1.f) && drop->does(th::Effect::Immobilize) && drop->spot(),
+              "the impact delay lands at the cast's ground point");
     if (const auto* snare = th::by_id("upgrade_christmas_snare"))
         check(snare->does(th::Effect::Tether), "Christmas Snare tethers");
     if (const auto* sweater = th::by_id("upgrade_ugly_sweater"))

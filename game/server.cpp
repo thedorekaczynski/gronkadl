@@ -150,6 +150,15 @@ Shapes find(mem::Module m) {
         const int d = disp32(view + L::kMeleeViewField);
         if (d >= 0x100 && d < 0x10000) s.melee_view = d;
     }
+    // Optional: without it a cast aimed at the ground has no known point.
+    if (const uintptr_t info = mem::scan_unique(m, L::kCastInfoSig, &found)) {
+        const uintptr_t point = mem::scan_unique(m, L::kCastPointSig, &found);
+        const int base = disp32(info + L::kCastInfoField);
+        const int inner = point ? mem::rv<uint8_t>(point + L::kCastPointField) : -1;
+        if (point && mem::rv<uint8_t>(point + L::kCastPointField + 3) == inner + 8 && base >= 0x100 &&
+            base < 0x10000 && inner >= 0)
+            s.cast_point = base + inner;
+    }
 
     s.serial_mask = serial_mask(m, &s.why);
     s.rewind_window = rewind_window(m);
@@ -270,6 +279,20 @@ int gaze_holds(uint32_t ability, uint32_t victim) {
     for (int i = 0; i < count; ++i)
         if (same_handle(all[i], victim, shapes().serial_mask)) return 1;
     return 0;
+}
+
+bool cast_point(uint32_t ability, V3& out) {
+    const uintptr_t e = from_handle(ability);
+    if (!e || shapes().cast_point < 0) return false;
+    V3 p{};
+    if (!mem::read(e + shapes().cast_point, &p, sizeof p) || !std::isfinite(p.x) || !std::isfinite(p.y) ||
+        !std::isfinite(p.z))
+        return false;
+    // The engine's unset point is FLT_MAX in all three; a cleared one is 0.
+    constexpr float unset = 3.402823466e+38f;
+    if ((p.x == 0 && p.y == 0 && p.z == 0) || (p.x == unset && p.y == unset && p.z == unset)) return false;
+    out = p;
+    return true;
 }
 
 const char* class_name(uintptr_t e) { return e ? mem::rtti_name(e) : nullptr; }

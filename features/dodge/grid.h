@@ -23,7 +23,6 @@ struct List {
     cfg::Text* off;                                      // never answered
     uint8_t rule;                                        // counter::Against: with nothing clicked
     bool (*can)(const game::threats::Threat&);           // whether it can answer one at all
-    bool straight_only;
 };
 
 // The picks as they are in the settings now, less any that change nothing:

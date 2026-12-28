@@ -61,7 +61,8 @@ float radius_of(uint32_t owner, const T::Threat& t) {
     if (!controller || p::upgrade_tiers(controller, t.token) < 0) return 0;
     const char* key = t.prediction == T::Prediction::Stake ? "CaptureRadius" :
                       t.prediction == T::Prediction::Escape ? "EscapeRange" :
-                      t.prediction == T::Prediction::Daggers ? "ExplosionRadius" : "Radius";
+                      t.prediction == T::Prediction::Daggers ? "ExplosionRadius" :
+                      !std::strcmp(t.id, "ability_werewolf_cripplingslash") ? "SlashRadius" : "Radius";
     const auto value = p::formula(pawn, controller, t.token, key);
     return value.source == p::Source::Formula && value.v > 0 ? value.v : 0;
 }
@@ -338,6 +339,36 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
         out.size = t.size;
         out.life = life;
     }
+    // A circle around the caster as it goes off: leaving it before then
+    // escapes it, so the dash can judge it as an impact area.
+    if (t.prediction == T::Prediction::Pulse && t.delivery == T::Delivery::Around) {
+        out.area = true;
+        out.center = c.feet;
+        out.radius = t.radius;
+    }
+    return true;
+}
+
+bool from_spot(const T::Threat& t, V3 at, float radius, float goes_off, const Victim& v, Danger& out) {
+    out = {};
+    if (!t.spot() || v.path.n < 1 || !(radius > 0) || !std::isfinite(radius) || !std::isfinite(goes_off) ||
+        !std::isfinite(at.x + at.y + at.z))
+        return false;
+    const float land = std::max(0.f, goes_off), until = goes_off + kSpotThink;
+    if (until < 0 || land > kAhead) return false;
+    // Where the victim will be when it lands: inside the circle, and not a
+    // floor away from it.
+    const V3 off = feet_at(v, land) - at;
+    if (std::hypot(off.x, off.y) > radius + v.body.radius || std::fabs(off.z) > radius) return false;
+    fill(out, t, 0, v);
+    out.stage = Stage::Impact;
+    out.earliest = land;
+    out.latest = until;
+    out.sure = true;
+    out.distance = length(chest(feet_at(v, 0), v.body) - at);
+    out.area = true;
+    out.center = at;
+    out.radius = radius;
     return true;
 }
 
@@ -718,8 +749,31 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         if (!c.enemy || !c.kit) continue;
         if (casts) ++*casts;
         const T::Threat* t = T::by_id(c.kit->id);
-        if (!t || !c.in_delay || !(c.delay_end() > c.now) ||
-            (t->prediction != T::Prediction::Pulse && t->prediction != T::Prediction::SelectedLift)) continue;
+        if (!t) continue;
+        // A hit where the cast was aimed on the ground, `after` seconds after
+        // its delay ends (its cast's completion, once the delay is over).
+        if (t->spot()) {
+            const float ended = c.in_delay ? c.delay_end() : c.completed;
+            if (!c.has_target || !(ended > 0)) continue;
+            float r = radius_of(c.pawn, *t);
+            if (!(r > 0)) r = t->radius;
+            Danger d;
+            if (!from_spot(*t, c.target, r, ended + t->after - c.now, me, d)) continue;
+            d.attacker = c.pawn;
+            d.source = c.handle;
+            add(d);
+            continue;
+        }
+        const bool pulse = t->prediction == T::Prediction::Pulse;
+        if (!pulse && t->prediction != T::Prediction::SelectedLift) continue;
+        // A pulse with a channel goes off at the channel's end, or sooner
+        // when the caster cuts it: from its start to its end.
+        const float channel = pulse && t->channel > 0 ? (c.channel >= 0 ? c.channel : t->channel) : 0;
+        Timing tm;
+        if (c.in_delay && c.delay_end() > c.now) tm = {c.delay_end() - c.now, channel};
+        else if (channel > 0 && c.channelling && c.channel_start > 0 && c.channel_start + channel > c.now)
+            tm = {c.channel_start - c.now, channel};
+        else continue;
         const game::Hero* h = nullptr;
         for (int k = 0; k < w.heroes; ++k)
             if (w.hero[k].handle == c.pawn) h = &w.hero[k];
@@ -734,10 +788,13 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         const float eye = h->has_head ? std::max(32.f, h->head.z - h->origin.z) : 64.f;
         k.eye = k.feet + V3{0, 0, eye};
         k.aim = game::forward({c.facing.x, c.facing.y});
-        const Timing tm{c.delay_end() - c.now, 0};
         Danger d;
         if (from_cast(*t, k, tm, me, d)) {
             d.source = c.handle;
+            // The caster's live radius, upgrades and spirit included, when the
+            // client's formula has it; the data's base otherwise.
+            if (d.area)
+                if (const float r = radius_of(c.pawn, *t); r > 0) d.radius = r;
             add(d);
         }
     }

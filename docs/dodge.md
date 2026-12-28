@@ -32,7 +32,8 @@ so the relevant question is how much farther the marked hero must move.
 | Charged | Kinetic Carbine fired along a path that intersects your body | Check the remaining flight for an exit or cover |
 | Tracked item | Projectile with a selected or inferred victim | Cover contact |
 | Selected lift | Telekinesis in its delay with a confirmed target | Cover the lift |
-| Pulse | Scorn or Affliction in its delay | Cover the pulse near the caster |
+| Pulse | Scorn, Affliction or Crippling Slash in its delay, Enchanter's Satchel in its delay or channel | Dash out of the circle around the caster before it goes off, or cover the pulse |
+| Spot | Captivating Read or Icicle Drop cast, with the point it was cast at | Dash out of the circle at that point before it lands, or cover it |
 | Armed blast | Essence Bomb moving and then stationary | Leave the area or cover the first explosion |
 | Stake | Fired bullet flown to the first body on your side or the world | Leave the capture area or cover the initial tether |
 | Seven Static Charge | Charge modifier, carrier and live shock radius | Protect the carrier or move a bystander clear |
@@ -114,6 +115,14 @@ Each one is checked in the server's code (`BLAST` in `tools/threats.py`):
 | Petrifying Bola | the bullet's hit on an enemy unit or the world; run out in the open it does nothing | 12 m |
 | Frost Grenade | the bullet's removal: a hit, or the end of its range or lifetime | 6.5 m |
 | Pulse Grenade | the bullet's removal; its first pulse is the blast | 5.5 m |
+| Vexing Bolt | its projectile touching an enemy unit or the world, or its lifetime's end (4 s); the blast has no line-of-sight test | 3.25 m |
+| Alchemical Flask | any contact, by the projectile class's own touch handler (no `PBF_DetonateOnHit*` flag), or its lifetime's end | 5.5 m |
+
+Vexing Bolt's unit target only steers a recast: its launch always flies
+down the aim at its own speed (`InitialProjectileVelocity`, not the
+projectile record's), and a recast turns each live bolt once. Both are
+flown from the speed and heading the server sends, so the turn is taken
+up on the next command.
 
 The server centres a blast where the contact tick's step ends, up to a
 step of flight past the contact, so the area grows by that step. Its
@@ -190,6 +199,27 @@ needs a line of sight from around the impact to the victim, which this
 check doesn't model: a wall between can make it dash when it didn't need
 to.
 
+Scorn, Affliction and Crippling Slash (Pulse) are read from the listen
+server's ability while it is in its cast delay: a circle around where
+the caster stands, checked once when the delay ends. Enchanter's Satchel
+bursts around Pocket when its channel ends, and sooner when Pocket cuts
+it short, so its circle counts from the channel's start to its end. The
+radius is the caster's live one when the client's formula gives it,
+upgrades included, and the data's base otherwise. The scan reads the
+cast again on every command, so a caster who walks during the delay
+takes the circle along. Crippling Slash's 0.15 s delay leaves time to
+clear only its edge.
+
+Captivating Read and Icicle Drop (Spot) land at the point the cast was
+aimed at. Every ability keeps that point outside the schema, set before
+its cast delay starts and kept until its next cast; the server's offset
+for it is found by its code's shape (`game/layout.h`, `kCastInfoSig`).
+Captivating Read goes off `DetonationDelay` (1.25 s) after the delay ends, on
+the area's next 0.1 s think, and slows whoever stands in it until then;
+Icicle Drop lands `ImpactDelay` (1 s) after its cast. Both are checked
+once, as circles of their `Radius`. A cylinder's height and whether the
+search measures hulls or origins are not modelled.
+
 Essence Bomb's model requires the network clock and the caster's radius
 from the client formula, including known upgrades. A player already moving
 clear does not trigger a response. Contact must persist throughout the
@@ -242,6 +272,7 @@ has only the data the server sends it.
 | Death Slam locking rope | Particle attached to Lash and your hero | The same particle, when received |
 | Static Charge, Sticky Bomb, Lethal Venom, Binding Word | Active pawn modifiers | The same modifiers when available |
 | Concussive Combustion, Radiant Daggers | Server ability timers and ground points | No prediction without those fields |
+| A cast's ground point (Captivating Read, Icicle Drop) | The server ability's cast info | Not sent |
 
 In remote matches the scan can use observed countdowns, projectiles, ability
 bullets and tracked items. A cast without a projectile needs another

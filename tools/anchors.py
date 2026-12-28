@@ -76,6 +76,8 @@ ANCHORS = (
     ("kServerClockSig", "server.dll", "unique"),
     ("kMeleeTimeoutSig", "server.dll", "unique"),
     ("kMeleeViewSig", "server.dll", "unique"),
+    ("kCastInfoSig", "server.dll", "unique"),
+    ("kCastPointSig", "server.dll", "unique"),
     ("kNetHandleEncoderSig", "server.dll", "all"),
 )
 

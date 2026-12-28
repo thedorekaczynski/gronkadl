@@ -38,6 +38,7 @@ struct Shapes {
     int timeout_state = -1;     // the m_flStateStartTime the timeout test reads
     int pending = -1;           // CCitadel_Ability_HoldMelee: the pending hits' vector
     int melee_view = -1;        // pawn: the command's view angles the melee aims by; -1 not found (optional)
+    int cast_point = -1;        // ability: the point its cast was aimed at (layout.h kCastInfoSig); -1 not found (optional)
     uint32_t serial_mask = 0;   // the serial bits a handle keeps on the wire (every encoder agreeing)
     // Seconds a command's client tick may lie from the server's tick less
     // latency and still be what the rewind uses; -1 when its test isn't
@@ -90,6 +91,10 @@ bool projectile_targets(uint32_t projectile, uint32_t victim);
 // (m_vecTargetsInCone), the ones the channel's end puts to sleep. 1 yes, 0
 // no, -1 unknown.
 int gaze_holds(uint32_t ability, uint32_t victim);
+// The point an ability's cast was aimed at on the ground (`ability`, a
+// client handle): set before its cast delay starts and kept until the next
+// cast. False when unknown, unset, or not found in this build.
+bool cast_point(uint32_t ability, V3& out);
 // Check the slot against the owner and subclass. A missing client slot
 // can still have one unique match on the server pawn.
 uint32_t held_ability(uint32_t pawn, uint32_t slot, uint32_t token);

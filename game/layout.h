@@ -509,6 +509,28 @@ inline constexpr int kTimeoutState = 40, kTimeoutField = 57;
 inline constexpr const char* kMeleeViewSig = "40 53 48 83 EC 30 F2 0F 10 81 ? ? ? ? 48 8B DA 8B 81 ? ? ? ?";
 inline constexpr int kMeleeViewField = 10;
 
+// server.dll: where an ability was cast at. Every ability keeps its cast's
+// target info outside the schema, filled before the cast delay starts and
+// left alone until the next cast. The base ability's cast-delay start calls
+// the delay-start hook, then passes that info to the next call:
+//   mov rax,[rdi]; mov rcx,rdi; call [rax+hook]; lea rcx,[rdi+info]; xor edx,edx; call
+// The lea displacement (kCastInfoField) is the info's offset in the ability.
+// The point inside it is read by an accessor that falls back to a default
+// when the point isn't valid:
+//   ...; call (valid); test al,al; jne; movsd xmm0,[rip+..]; mov eax,[rip+..];
+//   jmp; movsd xmm0,[rdi+point]; mov eax,[rdi+point+8]
+// Its two displacements must agree (kCastPointField and +8 at
+// kCastPointField + 3). The angles' accessor has the same shape, so the
+// pattern keeps the point's offsets as they are, and the check is that it
+// still matches once. A point is valid unless all three coordinates are 0
+// or all are the engine's unset value (FLT_MAX).
+inline constexpr const char* kCastInfoSig = "48 8B 07 48 8B CF FF 90 ? ? ? ? 48 8D 8F ? ? ? ? 33 D2 E8";
+inline constexpr int kCastInfoField = 15;
+inline constexpr const char* kCastPointSig =
+    "48 89 5C 24 08 57 48 83 EC 20 48 8B DA 48 8B F9 E8 ? ? ? ? 84 C0 75 ? F2 0F 10 05 ? ? ? ? 8B 05 ? ? ? ? "
+    "EB ? F2 0F 10 47 38 8B 47 40";
+inline constexpr int kCastPointField = 45;
+
 // The hits a melee has chosen and not yet dealt: a vector on the ability
 // (count int32 at +0, elements at +8), 0x40 bytes each. The function that
 // adds one logs kMeleeLagcompText (when the victim's latency is clamped),

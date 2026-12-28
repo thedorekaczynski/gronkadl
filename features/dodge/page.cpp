@@ -37,15 +37,15 @@ bool guard_stops(const T::Threat& t) {
 constexpr uint8_t kRule = co::Against::Ultimates | co::Against::Disables;
 // A dash costs only stamina: by default it answers every attack it can
 // predict, not just the disables a guard's cooldown is kept for.
-const List kDash{"dash-grid", &dash_on, &dash_off, co::Against::Everything, spatial, true};
+const List kDash{"dash-grid", &dash_on, &dash_off, co::Against::Everything, spatial};
 const List kGuardLists[kGuardSetCount] = {
-    {"stone-grid", &kGuardSets[0].also, &kGuardSets[0].never, kRule | co::Against::TrackedItems, guard_stops<0>, false},
-    {"devil-grid", &kGuardSets[1].also, &kGuardSets[1].never, kRule | co::Against::TrackedItems, guard_stops<1>, false},
-    {"shadow-grid", &kGuardSets[2].also, &kGuardSets[2].never, kRule | co::Against::TrackedItems, guard_stops<2>, false},
-    {"calico-grid", &kGuardSets[3].also, &kGuardSets[3].never, kRule | co::Against::TrackedItems, guard_stops<3>, false},
-    {"pocket-grid", &kGuardSets[4].also, &kGuardSets[4].never, kRule | co::Against::TrackedItems, guard_stops<4>, false},
-    {"dynamo-grid", &kGuardSets[5].also, &kGuardSets[5].never, kRule | co::Against::TrackedItems, guard_stops<5>, false},
-    {"mina-grid", &kGuardSets[6].also, &kGuardSets[6].never, kRule | co::Against::TrackedItems, guard_stops<6>, false},
+    {"stone-grid", &kGuardSets[0].also, &kGuardSets[0].never, kRule | co::Against::TrackedItems, guard_stops<0>},
+    {"devil-grid", &kGuardSets[1].also, &kGuardSets[1].never, kRule | co::Against::TrackedItems, guard_stops<1>},
+    {"shadow-grid", &kGuardSets[2].also, &kGuardSets[2].never, kRule | co::Against::TrackedItems, guard_stops<2>},
+    {"calico-grid", &kGuardSets[3].also, &kGuardSets[3].never, kRule | co::Against::TrackedItems, guard_stops<3>},
+    {"pocket-grid", &kGuardSets[4].also, &kGuardSets[4].never, kRule | co::Against::TrackedItems, guard_stops<4>},
+    {"dynamo-grid", &kGuardSets[5].also, &kGuardSets[5].never, kRule | co::Against::TrackedItems, guard_stops<5>},
+    {"mina-grid", &kGuardSets[6].also, &kGuardSets[6].never, kRule | co::Against::TrackedItems, guard_stops<6>},
 };
 
 std::mutex g_now_lock;

@@ -43,8 +43,12 @@ bool read(uint32_t pawn, uint32_t ability, int slot, const kit::Ability* kit, Ca
     out.channel_start = mem::rv<float>(e + C::channel_start);
     out.completed = mem::rv<float>(e + C::completed);
     if (!fine(out.now) || !fine(out.delay_start) || !fine(out.channel_start) || !fine(out.completed)) return false;
+    // A hit that lands a while after the cast keeps it under way until then.
+    const threats::Threat* t = out.id ? threats::by_token(out.id) : nullptr;
+    if (t && t->spot()) out.recent = std::max(out.recent, t->after + .25f);
     // Its delay and channel only matter to a cast under way.
     if (!out.under_way()) return true;
+    if (t && t->spot()) out.has_target = server::cast_point(ability, out.target);
     if (const uintptr_t vd = server::vdata(e)) {
         float d = 0, ch = 0;
         if (server::property(vd, "AbilityCastDelay", d) && d >= 0) {

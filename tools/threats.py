@@ -165,6 +165,14 @@ DELIVERY_OVERRIDES = {
     # record's speed, size and gravity (0); the projectile record (gravity
     # 0.05) is not what flies.
     "citadel_ability_hook": "Bullet",
+    # Enchanter's Satchel: its channel's end (CCitadel_Ability_Synth_Pulse,
+    # the channel-end hook) hits every enemy within Radius of the caster's
+    # feet; nothing goes along the aim.
+    "synth_pulse": "Around",
+    # Rabbit Hex: the cast delay's end makes an area at the cast's ground
+    # point that hexes after DetonationDelay; its projectile record is never
+    # launched.
+    "ability_magician_animalhexarea": "Ground",
 }
 
 # Admission is by hostile phase, independent of the target mask or the
@@ -191,8 +199,17 @@ BLAST = {
     "ability_ice_grenade": True,                     # Frost Grenade: BULLET_REMOVED
     "citadel_ability_chrono_pulse_grenade": True,    # Pulse Grenade: the first pulse, on BULLET_REMOVED
     "ability_viper_petrifybola": False,              # Petrifying Bola: ABILITY_AS_BULLET_HIT only
+    "ability_magician_magicbolt": True,              # Vexing Bolt: the projectile's detonate on touch and at its lifetime's end
+    "ability_warden_crowd_control": True,            # Alchemical Flask: the class's touch handler explodes on any contact
 }
 BLAST_ENDS = {"DetonateOnHitTarget", "DetonateOnHitWorld"}
+# A blast whose touch is the projectile class's own handler, not a
+# DetonateOnHit flag: Alchemical Flask's OnTouch explodes it on any contact.
+TOUCH_BLASTS = {"ability_warden_crowd_control"}
+# A projectile whose ability targets a unit but whose first flight goes
+# straight down the aim: Vexing Bolt's launch always takes the eye trace's
+# point; only its recast steers a live bolt at the cast's unit.
+STRAIGHT_FIRST = {"ability_magician_magicbolt"}
 # Paradox's Kinetic Carbine: the cast makes the charge's particle on her for
 # every player, and it lasts until her next gun bullet (the shot, at any
 # moment) or the charge's end; that bullet then crosses its range in a few
@@ -252,6 +269,25 @@ TIMED = {
 }
 
 
+# Pulse: one hit on every enemy within the radius of the caster, checked once
+# when the cast delay ends (or, with a channel, when the channel does; it can
+# be cut short, so from the channel's start). Each checked in the server's
+# code (docs/dodge.md, Leaving an impact area); the data must still put it
+# around the caster with a delay and a radius.
+CIRCLES = game_art.CASTER_CIRCLES | {
+    "ability_werewolf_cripplingslash",   # the cast's completion: SlashRadius around the caster's body
+    "synth_pulse",                       # the channel's end: Radius around the caster's feet
+}
+# Spot: one hit on every enemy within the radius of the point the cast was
+# aimed at on the ground, `after` seconds after the cast delay ends (the
+# point is the ability's cast info, set before the delay starts).
+SPOTS = {
+    "ability_bookworm_aoemagic",         # the delay's end leaves an area that goes off after DetonationDelay
+    "upgrade_icicle_drop",               # the cast drops an icicle that lands after its delay
+    "ability_magician_animalhexarea",    # the delay's end leaves an area that hexes after DetonationDelay
+}
+
+
 def prediction(r: dict) -> str:
     name, delivery = r["id"], r["delivery"]
     if name in TIMED:
@@ -262,8 +298,12 @@ def prediction(r: dict) -> str:
     flies = delivery in ("Projectile", "Bullet") and name not in GUN_BUFFS and not (
         r["unit_pick"] or r["tracking"] or r["after"] or r["movement"] or r["speed"] <= 0)
     if name in BLAST:
-        ends = r["behaviors"] & BLAST_ENDS if delivery == "Projectile" else BLAST_ENDS
-        if flies and r["radius"] > 0 and ends and not (r["behaviors"] & NOT_TOUCH):
+        ends = r["behaviors"] & BLAST_ENDS if delivery == "Projectile" and name not in TOUCH_BLASTS else BLAST_ENDS
+        # One that also goes off where its flight ends may carry the lifetime's detonate.
+        stops = r["behaviors"] & NOT_TOUCH
+        if BLAST[name]:
+            stops = stops - {"DetonateOnLifetimeExpire"}
+        if flies and r["radius"] > 0 and ends and not stops:
             return "Blast"
         return "Unsupported"
     if name in CHARGED:
@@ -274,8 +314,10 @@ def prediction(r: dict) -> str:
         return "TrackedItem"
     if name == "citadel_ability_psychic_lift" and delivery == "Unit" and r["delay"] > 0:
         return "SelectedLift"
-    if name in game_art.CASTER_CIRCLES and delivery == "Around" and r["delay"] > 0 and r["radius"] > 0:
+    if name in CIRCLES and delivery == "Around" and r["delay"] > 0 and r["radius"] > 0 and not r["movement"]:
         return "Pulse"
+    if name in SPOTS and delivery == "Ground" and r["after"] > 0 and r["radius"] > 0 and not r["movement"]:
+        return "Spot"
     if name == "ability_blood_bomb" and delivery == "Projectile" and r["after"] > 0 and r["radius"] > 0:
         return "ArmedBlast"
     if name == "citadel_ability_hornet_chain" and delivery == "Bullet" and r["speed"] > 0 and r["radius"] > 0:
@@ -484,7 +526,8 @@ def row(a: dict, b: dict) -> dict:
                 charge=max(prop(b, "MaxChargeDuration") or 0, 0),
                 lock=max(prop(b, "TimeToGainLockonStack") or 0, 0), cone=max(prop(b, "LockonConeAngle") or 0, 0),
                 after=max(after) if after else 0, effects=effects,
-                unit_pick=delivery in ("Projectile", "Bullet") and ("USE_INSTANT_CAST_UNIT_TARGET_UI" in bits or loc == "UNIT"),
+                unit_pick=delivery in ("Projectile", "Bullet") and a["id"] not in STRAIGHT_FIRST and (
+                    "USE_INSTANT_CAST_UNIT_TARGET_UI" in bits or loc == "UNIT"),
                 through="PENETRATE_INVULNERABLE" in flags, ignores=ignores,
                 no_spell_block="DONT_TRIGGER_SPELL_BLOCK" in bits, gated=gated(a["id"], b, bits, flags))
 
@@ -590,7 +633,7 @@ def audit_line(owner: str, name: str, r: dict) -> str:
     """Report model eligibility. Actual timing, local state and preferences still apply."""
     model = prediction(r)
     dash = model in ("Direct", "Blast", "Charged", "ArmedBlast", "Stake", "Charge", "Sticky", "Combustion",
-                     "Escape", "Daggers")
+                     "Escape", "Daggers", "Pulse", "Spot")
     guard = model != "Unsupported" and not ((r["through"] or r["ignores"]) and not r["gated"])
     reason = {
         "Direct": "Observed flight along its velocity and gravity",
@@ -599,6 +642,7 @@ def audit_line(owner: str, name: str, r: dict) -> str:
         "TrackedItem": "Tracked flight toward victim",
         "SelectedLift": "Confirmed victim during cast delay",
         "Pulse": "Pending pulse around caster",
+        "Spot": "Pending hit at the cast's ground point",
         "ArmedBlast": "Observed stop, then first blast",
         "Stake": "Traced landing, then tether",
         "Charge": "Live charge, dash only as a bystander",
