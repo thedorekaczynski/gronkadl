@@ -200,37 +200,78 @@ SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protecte
     return SpellState::Ready;
 }
 
-int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration, bool areas) {
+namespace {
+
+// What kind of hit Counterspell can take `d` as, whenever its moment comes.
+struct SpellKind {
+    bool item = false, lift = false, shot = false, timed = false, landing = false;
+    bool any() const { return item || lift || shot || timed || landing; }
+};
+
+SpellKind spell_kind(const combat::threats::Danger& d) {
     namespace T = game::threats;
+    namespace th = combat::threats;
+    SpellKind k;
+    const auto* t = d.threat;
+    if (!t || t->through_invulnerable() || !t->spell_blockable()) return k;
+    // The scanner marks inferred victims only after comparing the
+    // projectile's recent motion against us and the nearest teammate.
+    const bool flying = d.stage == th::Stage::Flying;
+    const bool tracked = d.inferred && d.attacker && d.victim && d.attacker != d.victim &&
+                         d.source && d.distance > 0 && std::isfinite(d.distance);
+    k.item = (d.selected || tracked) && flying && t->has(T::Flag::Item) &&
+             t->prediction == T::Prediction::TrackedItem && t->delivery == T::Delivery::Homing;
+    k.lift = d.selected && d.stage == th::Stage::Casting && !strcmp(t->id, "citadel_ability_psychic_lift");
+    // Which shots are worth it is the caller's (the attacks it is set to
+    // answer).
+    k.shot = flying && d.line && d.sure && t->sidesteppable();
+    k.timed = t->timed() && d.stage == th::Stage::Impact && d.sure && d.source && (d.selected || d.area);
+    // Where a blast or Stake lands, its flight traced to the end.
+    k.landing = t->goes_off() && d.area && d.stage == th::Stage::Impact && d.sure && d.source;
+    return k;
+}
+
+} // namespace
+
+int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration, bool areas) {
     if (!dangers || !(tick > 0 && duration > 2 * tick && duration < 5)) return -1;
     int pick = -1;
     for (int i = 0; i < n; ++i) {
         const auto& d = dangers[i];
-        const auto* t = d.threat;
-        if (!t || t->through_invulnerable() || !t->spell_blockable()) continue;
         if (!(d.earliest >= tick && d.latest >= d.earliest && d.latest <= duration - tick)) continue;
-        // The scanner marks inferred victims only after comparing the
-        // projectile's recent motion against us and the nearest teammate.
-        const bool flying = d.stage == combat::threats::Stage::Flying;
-        const bool tracked = d.inferred && d.attacker && d.victim && d.attacker != d.victim &&
-                             d.source && d.distance > 0 && std::isfinite(d.distance);
-        const bool item = (d.selected || tracked) && flying && t->has(T::Flag::Item) &&
-                          t->prediction == T::Prediction::TrackedItem && t->delivery == T::Delivery::Homing;
-        const bool lift = d.selected && d.stage == combat::threats::Stage::Casting && !strcmp(t->id, "citadel_ability_psychic_lift");
-        const bool shot = flying && d.line && d.sure && t->sidesteppable() &&
-            (t->has(T::Flag::Ultimate) || t->does(T::Effect::Sleep | T::Effect::Restrict |
-             T::Effect::Immobilize | T::Effect::NoMovement | T::Effect::NoDash));
-        const bool timed = t->timed() && d.stage == combat::threats::Stage::Impact && d.sure &&
-                           d.source && (d.selected || d.area) && d.latest <= duration * .5f;
-        // Where a blast or Stake lands, its flight traced to the end: the
-        // window's middle on the landing.
-        const bool landing = t->goes_off() && d.area && d.stage == combat::threats::Stage::Impact && d.sure &&
-                             d.source && d.latest <= duration * .5f;
-        if ((areas ? !landing : !(item || lift || shot || timed)) ||
+        const SpellKind k = spell_kind(d);
+        // A bomb or a landing: the window's middle on it.
+        const bool timed = k.timed && d.latest <= duration * .5f;
+        const bool landing = k.landing && d.latest <= duration * .5f;
+        if ((areas ? !landing : !(k.item || k.lift || k.shot || timed)) ||
             (pick >= 0 && dangers[pick].earliest <= d.earliest)) continue;
         pick = i;
     }
     return pick;
+}
+
+bool spell_can(const game::threats::Threat& t) {
+    namespace T = game::threats;
+    if (t.through_invulnerable() || !t.spell_blockable()) return false;
+    // The timers on you, read from your own modifiers and particles.
+    for (const char* id : {"upgrade_target_stun", "ability_doorman_hotel", "citadel_ability_lash_ultimate",
+                           "ability_familiar_ability01"})
+        if (!strcmp(t.id, id)) return true;
+    if (!t.predictable()) return false;
+    if (t.has(T::Flag::Item) && t.prediction == T::Prediction::TrackedItem && t.delivery == T::Delivery::Homing)
+        return true;
+    return !strcmp(t.id, "citadel_ability_psychic_lift") || t.sidesteppable() || t.timed() || t.goes_off();
+}
+
+bool spell_takes(const combat::threats::Danger& d, float tick, float duration) {
+    if (!(tick > 0 && duration > 2 * tick && duration < 5)) return false;
+    if (!(d.earliest >= tick && d.latest >= d.earliest) || !std::isfinite(d.latest)) return false;
+    const SpellKind k = spell_kind(d);
+    if (!k.any()) return false;
+    // The span spell_pick waits to fit into the window when its moment
+    // comes: half of it on a bomb or a landing, the whole on the rest.
+    const bool middle = (k.timed || k.landing) && !(k.item || k.lift || k.shot);
+    return d.latest - d.earliest <= (middle ? duration * .5f : duration - tick);
 }
 
 bool heard_window(double hold, double lunge, double now, float rtt, float delay_max, float& earliest, float& latest) {

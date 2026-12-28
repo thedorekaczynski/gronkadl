@@ -154,6 +154,10 @@ void report(bool in_match, gate::Why why, float stamina) {
     set_dash_now(g_now);
 }
 
+// The dash can take `d` once it has a way out planned or pressed (order.h).
+bool dash_able(const th::Danger& d, double t) { return dash && ledger().holds(d, kByDash, t); }
+const bool g_dash_provided = (provide(Defense::Dash, dash_able), true);
+
 void on_command(game::Command& c) {
     if (!dash) return p_dash.set("off");
     const game::World& w = game::world::for_command();
@@ -222,7 +226,8 @@ void on_command(game::Command& c) {
     int n_lines = 0, taken = 0, held = 0;
     for (int i = 0; i < n && n_lines < kMax; ++i) {
         if (!d[i].spatial() || !d[i].threat || !answers(dash_list(), picks, *d[i].threat)) continue;
-        if (ledger().taken(d[i], kByDash, t)) { ++taken; continue; }   // an ability of yours has it
+        // An ability of yours has it, or one above the dash in the order can.
+        if (ledger().taken(d[i], kByDash, t) || above(Defense::Dash, d[i], t)) { ++taken; continue; }
         // A fired Carbine can appear in several command snapshots.
         if (d[i].threat->charged() && ledger().held(d[i], kByDash, t)) { ++held; continue; }
         lines[n_lines++] = &d[i];

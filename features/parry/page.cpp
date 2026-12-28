@@ -1,4 +1,6 @@
-// The Combat / Parry page.
+// The Combat / Parry page: the parry against melee. Counterspell, which
+// times the parry over an ability or item, is one of the defenses on
+// Combat / Dodge.
 #include "features/parry/settings.h"
 #include "ui/ui.h"
 
@@ -10,7 +12,6 @@ void page() {
     ui::begin_disabled(!enabled);
     ui::choice(light_melee, ui::Icon::bolt);
     ui::toggle(puddle_punch, ui::Icon::fist);
-    ui::toggle(spells, ui::Icon::shield_check);
     ui::end_disabled();
 }
 ui::Page p{"Combat", "Parry", "General", page, ui::Icon::shield, 0, 30};

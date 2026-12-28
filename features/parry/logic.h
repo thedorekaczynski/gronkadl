@@ -26,6 +26,17 @@ SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protecte
 // rest.
 int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration, bool areas = false);
 
+// Whether Counterspell can ever answer `t`: its window blocks it, and it is
+// a kind the parry can be timed against: a tracked item, Telekinesis, a
+// straight shot, a bomb on a timer, a blast or Stake where it lands, or a
+// timer read from your own modifiers (Knockdown, Hotel Guest's checkout,
+// Lash's Death Slam, Rem's Naptime).
+bool spell_can(const game::threats::Threat& t);
+// Whether a Counterspell ready now can take `d` when its moment comes: a
+// kind spell_pick answers, its whole hit inside one window, and time left
+// for a press. Which attacks it is set to answer is the caller's.
+bool spell_takes(const combat::threats::Danger& d, float tick, float duration);
+
 // A hit that lands when a timer on us runs out: Knockdown's stun, Hotel
 // Guest's checkout. Recompute it on each command so a dispel, expired timer
 // or new pawn cannot leave a scheduled press. Due when the end sits in the

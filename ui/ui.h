@@ -96,6 +96,9 @@ bool toggle(const char* label, bool* v, const char* help = nullptr, Icon icon = 
 bool slider(const char* label, float* v, float lo, float hi, const char* fmt = "%.2f", const char* help = nullptr);
 bool slider(const char* label, int* v, int lo, int hi, const char* fmt = "%d", const char* help = nullptr);
 bool select(const char* label, int* v, std::initializer_list<const char*> names, const char* help = nullptr);
+// Tabs across the card, picking what the rows under them show: the index in
+// `v`. A view, not a setting.
+bool tabs(const char* id, int* v, const char* const* names, int count);
 bool select(const char* label, int* v, const char* const* names, int count, const char* help = nullptr,
             Icon icon = Icon::None);
 bool input(const char* label, char* buf, size_t cap, const char* placeholder = nullptr, const char* help = nullptr);
@@ -141,8 +144,13 @@ struct Item {
     bool openable = false;             // clicking the row opens it
     bool open = false;                 // opened: the row stays lit while what it opened shows
     bool locked = false;               // the switch doesn't move
+    bool movable = false;              // up and down arrows before the switch: a place in a list
+    bool first = false, last = false;  // which way it can't move
+    bool gear = false;                 // room for a gear() hung on it next
+    cfg::Var* var = nullptr;           // the setting the switch shows: right-click as any bound row
+    const char* help = nullptr;        // its tooltip
 };
-struct ItemResult { bool flipped = false, opened = false; };
+struct ItemResult { bool flipped = false, opened = false; int moved = 0; /* -1 up, +1 down */ };
 ItemResult item(const Item& it);
 
 // Under the row just drawn: what it asks for before it is switched on, a line

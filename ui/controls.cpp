@@ -569,6 +569,24 @@ bool choice(cfg::Choice& v, Icon icon) {
     return true;
 }
 
+// ---- tabs ------------------------------------------------------------------------------------
+bool tabs(const char* id_text, int* v, const char* const* names, int count) {
+    count = std::min(count, (int)cfg::Choice::kMax);
+    const Rect box = canvas(M().ctrl_h + 2);
+    if (box.w <= 0 || count <= 0) return false;
+    const uint64_t id = id_of(id_text);
+    // Each tab's place, as segmented_core shares the width, for lookup.
+    float natural = 0, widths[cfg::Choice::kMax]{};
+    for (int i = 0; i < count; ++i) { widths[i] = std::ceil(tw(names[i], F_Label)) + 20; natural += widths[i]; }
+    const float k = (box.w - 4) / std::max(1.f, natural);
+    float x = box.x + 2;
+    for (int i = 0; i < count; ++i) {
+        record(id ^ (0x7a00 + (uint64_t)i), {x, box.y, widths[i] * k, box.h}, 'h', names[i], false);
+        x += widths[i] * k;
+    }
+    return segmented_core(id, box, v, names, count);
+}
+
 // ---- colour ---------------------------------------------------------------------------------------------
 bool color(cfg::Color& v, Icon icon) {
     RowSpec s{v.label()};

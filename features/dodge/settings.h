@@ -17,6 +17,21 @@ inline cfg::Text dash_on{"dodge.dash.on", "Also dashed from", "",
 inline cfg::Text dash_off{"dodge.dash.off", "Never dashed from", "",
                           "Attacks never dashed from, clicked on the card."};
 
+// Counterspell: your parry, pressed so its window covers an ability or item
+// while you hold the Counterspell item. Saved as parry.counterspell, since it
+// presses the parry.
+inline cfg::Bool counterspell{"parry.counterspell", "Counterspell", false,
+                              "Times your parry to block a selected ability or item. Needs the Counterspell item."};
+inline cfg::Text counterspell_on{"dodge.counterspell.on", "Also countered", "",
+                                 "Attacks countered besides the default, clicked on the card."};
+inline cfg::Text counterspell_off{"dodge.counterspell.off", "Never countered", "",
+                                  "Attacks never countered, clicked on the card."};
+
+// Which defense answers an attack first (order.h): their names, first to
+// last.
+inline cfg::Text defense_order{"dodge.order", "Defense order", "dash,counterspell,hero",
+                       "The defense that answers an attack first, then the ones that back it up.", cfg::NoBind};
+
 // Ivy's Stone Form: cast by itself against what its invulnerability stops.
 inline cfg::Bool stone{"ivy.dodge", "Ivy auto dodge", false,
                        "Casts Stone Form before a selected hit."};

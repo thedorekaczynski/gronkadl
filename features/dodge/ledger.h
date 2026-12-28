@@ -32,6 +32,12 @@ public:
             if (e.until > now && same(e, d) && e.by == by && !e.planned) return true;
         return false;
     }
+    // Whether `by` answered `d` or means to (a plan), still holding at `now`.
+    bool holds(const combat::threats::Danger& d, int by, double now) const {
+        for (const Entry& e : e_)
+            if (e.until > now && same(e, d) && e.by == by) return true;
+        return false;
+    }
     // Whether someone other than `by` answered `d` and it still holds at
     // `now`; `who` gets who.
     bool taken(const combat::threats::Danger& d, int by, double now, int* who = nullptr) const {

@@ -1,12 +1,12 @@
 # Aimed abilities
 
 Heroes lists dedicated controls for Sleep Dagger, Healing Needles,
-Guided Owl, Killing Blow, Assassinate and defensive abilities, a page per
-hero that has one, with the hero you play pinned first. A hero with
-nothing to set has no page. Opening Heroes, or changing heroes, selects
-the hero you play. Healing Needles' card reports the current magazine
-while Nurse Harrow is alive and in her normal form. Combat / Dodge holds
-every defensive ability's attack picks. Generic presets stay inactive,
+Guided Owl, Killing Blow and Assassinate, a page per hero that has one,
+with the hero you play pinned first. A hero with nothing to set has no
+page. Opening Heroes, or changing heroes, selects the hero you play.
+Healing Needles' card reports the current magazine while Nurse Harrow is
+alive and in her normal form. Combat / Dodge holds every defensive
+ability: its switch and its attack picks. Generic presets stay inactive,
 including their saved binds.
 
 Choose a mode on Sleep Dagger's card. An ordinary throw needs no modifier.

@@ -17,8 +17,9 @@ them.
 
 - **Category, page, tab.** The rail holds categories, the column holds
   pages, a page with more than one tab shows a tab bar. A page with
-  nothing to set doesn't exist: Heroes lists only heroes with an assist,
-  an indicator or a defensive ability.
+  nothing to set doesn't exist: Heroes lists only heroes with an assist
+  or an indicator. A hero's defensive ability is set on Combat / Dodge
+  with the other defenses.
 - **Two columns of cards.** The biggest card goes top left; the rest fill
   in beside it. Every page fits the menu's default size without
   scrolling.

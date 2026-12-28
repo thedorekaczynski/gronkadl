@@ -276,8 +276,9 @@ The log can only cover reports that reach the client and survive rotation.
 
 ## Counterspell
 
-The optional [Counterspell check](dodge.md#counterspell) runs alongside
-melee parry. [Knockdown](dodge.md#knockdown) uses the countdown on your
+The [Counterspell check](dodge.md#counterspell) presses the same parry
+for an ability or item. It is one of the defenses on Combat / Dodge, with
+its own switch, and runs whether or not Auto parry is on. [Knockdown](dodge.md#knockdown) uses the countdown on your
 hero, so it can work without seeing the enemy's cast.
 [Death Slam](dodge.md#lash-and-death-slam) uses the locking rope and taut cable on your hero.
 The candidate list records the effects that still need

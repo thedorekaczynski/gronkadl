@@ -7,15 +7,17 @@
 //   - the guards (guard.cpp): an ability of yours that protects you for a
 //     while (features/combat/guards: Ivy's Stone Form, Mirage's Dust Devil)
 //     cast just before something it stops lands (features/combat/counter).
-// What each answers is set by clicking icons (grid.h). A guard's hero page
-// has a small card beside the ability's: the switch and a way to this page.
-// Each command the dash goes first, then the guards, from one shared scan;
-// what one answered the others leave alone (ledger.h), and so do they what
-// the dash means to leave but is waiting to. Every press is followed to a
-// logged result (outcome.h).
+//   - Counterspell (features/parry, since it presses the parry): its window
+//     timed over an ability or item while you hold the item.
+// What each answers is set by clicking icons (grid.h), and which goes first
+// by the order set on the page (order.h). Each command they run from one
+// shared scan; what one answered the others leave alone (ledger.h), and so
+// do they what the dash means to leave but is waiting to. Every press is
+// followed to a logged result (outcome.h).
 #include "features/dodge/gate.h"
 #include "features/dodge/grid.h"
 #include "features/dodge/ledger.h"
+#include "features/dodge/order.h"
 
 namespace gk::game { struct Command; struct World; }
 
@@ -43,29 +45,26 @@ const List& dash_list();
 // What guard `i` (settings.h kGuardSets order) answers: whatever what it
 // grants stops, ultimates and disables by default.
 const List& guard_list(int i);
+// What Counterspell answers (features/parry/logic.h, spell_can): ultimates,
+// disables, tracked items, and bombs and blasts by default.
+const List& spell_list();
 
-// What a dodge is doing, for its card: written by its runtime each command,
+// What a dodge is doing, for its row: written by its runtime each command,
 // read by the menu. Any thread.
 struct Now {
     bool in_match = false;
-    bool applies = true;          // a guard: you hold its ability
+    bool applies = true;          // a guard: you hold its ability; Counterspell: you hold the item
     gate::Why why = gate::Why::Unknown;   // the dash: whether one can go
     float stamina = -1;           // the dash: yours, -1 unread
-    bool ready = false;           // a guard: off cooldown
+    bool ready = false;           // a guard or Counterspell: off cooldown and usable
     char last[112] = "";          // the last press, "left against Bebop's Grapple Arm"
     double last_at = -1;          // now() of it
 };
 Now dash_now();
 Now guard_now(int i);
+Now spell_now();
 void set_dash_now(const Now& n);
 void set_guard_now(int i, const Now& n);
-
-// The cards. Menu thread. A guard's card in full has its line and what it
-// is doing now; short, the switch and what it answers.
-void dash_card();
-void guard_card(int i, bool full);
-// A hero's page, beside the guard's ability `id`: the switch, what it's set
-// to, and the way to the page. Nothing when `id` isn't a guard.
-void guard_link_card(const char* id);
+void set_spell_now(const Now& n);
 
 } // namespace gk::dodge

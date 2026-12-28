@@ -141,6 +141,7 @@ struct Pass {
     gfx::Renderer* r = nullptr;
     const ui::Area* a = nullptr;
     float x0 = 0, y0 = 0, width = 210;
+    Chain chain = nullptr;
 };
 
 float place(const List& d, const Line* l, int n, const Pass& p, const Picks& picked, bool on) {
@@ -227,7 +228,10 @@ float place(const List& d, const Line* l, int n, const Pass& p, const Picks& pic
                 case T::Prediction::Escape: kind = "Escape mark"; break;
                 default: break;
                 }
-                ui::area_tooltip(box, "%s  /  %s  /  %s", name_of(t), kind, answered ? "Selected" : "Off");
+                char who[96] = "";
+                if (p.chain) p.chain(t, who, sizeof who);
+                ui::area_tooltip(box, "%s  /  %s  /  %s", name_of(t), kind,
+                                 p.chain ? (who[0] ? who : "Not answered") : answered ? "Selected" : "Off");
             }
             if (over && p.a->pressed && on && !flip(d, t))
                 notice::post(notice::Kind::Warn, "Too many icons changed: click one back first");
@@ -275,10 +279,12 @@ void tidy(const List& l) {
 
 void summary(const List& l, char* brief, size_t nb, char* names, size_t nn) {
     const Picks p = picks(l);
-    if (!p.n_on && !p.n_off)
-        snprintf(brief, nb, "%s", (l.rule & co::Against::Everything) ? "Every attack" :
-                                  (l.rule & co::Against::TrackedItems) ? "Ults, disables, items" : "Ults and disables");
-    else
+    if (!p.n_on && !p.n_off) {
+        if (l.rule & co::Against::Everything) snprintf(brief, nb, "Every attack");
+        else
+            snprintf(brief, nb, "Ults, disables%s%s", (l.rule & co::Against::TrackedItems) ? ", items" : "",
+                     (l.rule & co::Against::Delayed) ? ", bombs" : "");
+    } else
         snprintf(brief, nb, "Default, +%d -%d", p.n_on, p.n_off);
     size_t at = 0;
     names[0] = 0;
@@ -319,7 +325,7 @@ void reset(const List& l) {
     l.off->set("");
 }
 
-void grid(const List& d, bool on) {
+void grid(const List& d, bool on, Chain chain, const char* where) {
     static const char* names[80];
     static int count = 0;
     if (!count) {
@@ -354,7 +360,12 @@ void grid(const List& d, bool on) {
     width = a.rect.w;
     gfx::Renderer& r = *a.r;
     const ui::Palette& c = ui::colors();
-    const char* caption = !on ? "Enable this defense to edit" : heroes ? "Green marks selected attacks" : "Choose a hero to see abilities";
+    // What it answers with nothing clicked, or how many were set apart.
+    char brief[48], names_set[8];
+    summary(d, brief, sizeof brief, names_set, sizeof names_set);
+    char off[64];
+    snprintf(off, sizeof off, "Switch it on%s%s to edit", where ? " under " : "", where ? where : "");
+    const char* caption = !on ? off : heroes ? brief : "Choose a hero to see abilities";
     r.text({a.rect.x, a.rect.y + 2}, caption, c.faint, ui::F_Caption);
     if (any) {
         // Back to the rule.
@@ -366,7 +377,7 @@ void grid(const List& d, bool on) {
         if (over) ui::area_tooltip(link, "Restore the default selection for this defense.");
         if (over && a.pressed) reset(d);
     }
-    place(d, l, n, Pass{&r, &a, a.rect.x, a.rect.y + kCaptionH, a.rect.w}, picked, on);
+    place(d, l, n, Pass{&r, &a, a.rect.x, a.rect.y + kCaptionH, a.rect.w, chain}, picked, on);
     ui::end_area();
 }
 

@@ -356,14 +356,35 @@ rest.
 
 ## Who answers
 
-Counterspell, dash and hero defenses check incoming attacks in that order.
-They share one scan per command. Counterspell also reads Knockdown directly
-from the local hero. The ledger distinguishes attacks by caster, ability and source
-when available. A dash press that starts no dash in time gives its dangers
+Three defenses answer an attack: the dash, Counterspell and the
+defensive ability of the hero you play. Combat / Dodge lists them in the
+order they answer (`features/dodge/order`), Dash, Counterspell, Hero
+ability by default, and arrows move each up or down. An attack goes to
+the first defense that can take it:
+
+| Defense | Can take an attack when |
+|---|---|
+| Dash | it is on and has a way out pressed or planned against it |
+| Counterspell | it is on, the item was usable on the last command, the attack is in its picks, and the attack's span fits its window (half the window for a bomb or a landing, the whole window less a tick otherwise) |
+| Hero ability | it is on, it was ready on the last command, the attack is in its picks, and its cover starts before the attack lands and lasts until the attack can't land |
+
+A defense lower in the order leaves the attack alone while one above it
+can take it, and steps in when none can: out of stamina, cooling down,
+too late for its cover. What one defense answered the others leave
+alone anyway.
+
+They share one scan per command. Counterspell also reads its timers
+(Knockdown, Hotel Guest, Death Slam, Naptime) directly from the local
+hero. The ledger distinguishes attacks by caster, ability and source when
+available. A dash press that starts no dash in time gives its dangers
 back. The dash keeps its direction keys held even when an ability is
 pressed in the same command. Hero defenses use their own startup and
 duration with two ticks of scheduling slack. The entire predicted impact
 interval must fit inside protection.
+
+Each defense's picks are set on the Enemy attacks card, a tab per
+defense in the same order. An icon's tooltip names every defense that
+answers it, first to last.
 
 ## Results
 
@@ -456,7 +477,10 @@ multi-stage attacks against actual flight before extending the rules.
 
 ## Defensive abilities
 
-Each ability is opt-in under Combat / Dodge. Choose the hero under Set for. The card shows the full ability name. The
+Each ability is switched on under Combat / Dodge, Hero abilities: a
+portrait per hero. The one of the hero you play joins the defenses as
+Hero ability. Its attacks are picked under the Enemy attacks card's Hero
+ability tab, the ability chosen under Ability. The
 default guard selection covers ultimates, disables and tracked items,
 subject to per-attack choices and penetration or modifier exceptions.
 The current full invulnerability state suppresses redundant responses
@@ -490,7 +514,13 @@ unconditional hero defense.
 
 ## Counterspell
 
-Combat / Parry has an opt-in Counterspell switch under Auto parry. The
+Counterspell is one of the defenses on Combat / Dodge, with its own
+switch; Auto parry doesn't need to be on. By default it answers
+ultimates, disables, tracked items, and bombs and blasts where they land
+(`combat::counter::Against::Delayed`); its tab on the Enemy attacks card
+sets single attacks apart. Which attacks it can answer at all comes from
+`parry::spell_can`: the timers below, and the predictable tracked items,
+lifts, straight shots, bombs and blasts invulnerability stops. The
 installed item table gives `upgrade_counterspell` a base SpellParryDuration
 of 0.8 seconds and AbilityCooldown of 23 seconds. The decision uses the
 current item duration, cooldown and ordinary parry state. It skips missing
@@ -514,10 +544,11 @@ The predicted interval must fit with one tick to spare at both ends.
 Counterspell decides twice each command. Before the dash it answers
 everything in the table but the landings. After the dash and the guards
 it answers a landing that neither took, its window centred on the landing.
-The dash leaves an area for stamina alone, so a dash that has a way out
-and is waiting for its moment holds the others off. Its hold lasts three
-ticks and is renewed each command while the way out stands. Once it
-lapses (no stamina, no exit, a blocked path), the guards and Counterspell
+Each time it leaves alone an attack a defense above it in the
+[order](#who-answers) can take. With the dash above it, a dash that has a
+way out and is waiting for its moment holds Counterspell off. Its hold
+lasts three ticks and is renewed each command while the way out stands.
+Once it lapses (no stamina, no exit, a blocked path), the defenses below
 answer.
 
 These are candidates for testing. Neither the target flags nor the item
@@ -578,7 +609,7 @@ again for the trip back; the victim returns 0.5 s later
 Counterspell's block zeroes enemy spirit damage while it is up, unless the
 hit is marked to pass it, which this one isn't. Nothing in the hotel stops
 a parry: the hotel modifier's states are about teleports and the play
-area only. So the block can take the whole checkout hit. Auto parry reads
+area only. So the block can take the whole checkout hit. Counterspell reads
 the timer from your own hero's modifiers (the `CCitadel_Modifier_Base`
 from Hotel Guest applied in the same tick as
 `CCitadel_Modifier_Doorman_Hotel_Victim`), so it works whoever hosts the
@@ -609,7 +640,7 @@ enemy debuff: no ignore-invulnerability attribute in its data or its code,
 and neither the ability's target flags nor its behaviours pass a spell
 block. So a Counterspell block up on the channel's last tick refuses it.
 
-Auto parry presses Counterspell so the channel's end sits in the middle of
+Counterspell is pressed so the channel's end sits in the middle of
 the window (about 0.4 s before it at base), once per channel, while the
 gaze holds your hero:
 

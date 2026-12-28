@@ -57,7 +57,10 @@ void tidy(const List& l);
 void summary(const List& l, char* brief, size_t nb, char* names, size_t nn);
 
 // The Hero list (shared by every dodger's card) and the icons, in the open
-// card. `on`: the dodger's switch, which dims them when off.
-void grid(const List& l, bool on);
+// card. `on`: the dodger's switch, which dims them when off, and `where`
+// says where that switch is. `chain`, when given, writes who answers an
+// attack for its tooltip ("Dash, then Counterspell"; "" for nobody).
+using Chain = void (*)(const game::threats::Threat& t, char* out, size_t n);
+void grid(const List& l, bool on, Chain chain = nullptr, const char* where = nullptr);
 
 } // namespace gk::dodge

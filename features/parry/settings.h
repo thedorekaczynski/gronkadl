@@ -28,8 +28,8 @@ public:
     }
 };
 inline LightChoice light_melee;
-inline cfg::Bool spells{"parry.counterspell", "Counterspell", false,
-                        "Times a parry for tracked abilities and items, like Knockdown and Decay."};
+// Counterspell presses the parry too, but answers abilities and items: it
+// is set on Combat / Dodge (features/dodge/settings.h).
 inline cfg::Bool puddle_punch{"parry.puddle_punch", "Puddle Punch", true,
                               "Parry when Viscous's punch will reach you through the portal."};
 

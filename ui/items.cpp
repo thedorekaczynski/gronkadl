@@ -92,9 +92,18 @@ ItemResult item(const ui::Item& it) {
     const Press ps = behave(id ^ 0x5717, {sw.x - 6, rr.y, sw.w + 6, h});
     end_disabled();
     record(id ^ 0x5717, sw, 't', it.title, false);
-    const Rect body{rr.x - 6, rr.y, sw.x - 6 - (rr.x - 6), h};
+    // Left of the switch: the gear's place (gear() puts its cog there), then
+    // the arrows.
+    const float controls_l = it.gear ? sw.x - 28 : sw.x - 6;
+    // Up above down, in one narrow column.
+    constexpr float kArrow = 20;
+    const float arrow_h = std::min(18.f, std::floor((h - 6) * .5f));
+    const float arrows_l = it.movable ? controls_l - 4 - kArrow : controls_l;
+    const Rect body{rr.x - 6, rr.y, arrows_l - (rr.x - 6), h};
     const Press pb = behave(id, body);
     record(id, body, 'i', it.title, false);
+    g.items.back().var = it.var;
+    if (it.var && (pb.hovered || ps.hovered) && In().right_pressed) context_menu_for(it.var, rr);
 
     const float hv = ease_bool(id ^ 0x40, pb.hovered || ps.hovered, motion().hover);
     const float sel = ease_bool(id ^ 0x41, it.open, motion().state);
@@ -105,7 +114,7 @@ ItemResult item(const ui::Item& it) {
     const float lit = ease_bool(id ^ 0x11, it.on, motion().state);
     const float ty = line ? rr.y + 6 : rr.y + std::round((h - font_h(F_Label)) * .5f);
     const float x0 = rr.x + (it.icon != Icon::None ? 23.f : 0.f);
-    const float right = sw.x - 12;
+    const float right = arrows_l - 6;
     if (it.icon != Icon::None)
         icon({rr.x + 8, ty + font_h(F_Label) * .5f}, it.icon, mix(c.muted, c.accent, .35f + .65f * lit), F_Icon);
 
@@ -133,14 +142,47 @@ ItemResult item(const ui::Item& it) {
     if (over_side && it.side_help) area_tooltip(side_r, "%s", it.side_help);
     else if (pb.hovered && (cut_title || cut_line))
         area_tooltip({x0, rr.y, right - x0, h}, "%s%s%s", it.title, line ? "\n" : "", line ? line : "");
+    else if (pb.hovered && it.help && *it.help)
+        area_tooltip({x0, rr.y, right - x0, h}, "%s", it.help);
     if (pb.hovered && it.openable) g.cursor = 2;
     out.opened = it.openable && pb.clicked;
+
+    if (it.movable) {
+        // Up, then down; the one that can't move it is dimmed.
+        char label[64];
+        for (int k = 0; k < 2; ++k) {
+            const bool up = k == 0;
+            const Rect b{arrows_l, rr.y + std::round((h - 2 * arrow_h - 2) * .5f) + k * (arrow_h + 2), kArrow, arrow_h};
+            const uint64_t aid = id ^ (up ? 0xa7f1ull : 0xa7f2ull);
+            const bool stuck = up ? it.first : it.last;
+            begin_disabled(stuck);
+            const Press pa = behave(aid, b);
+            snprintf(label, sizeof label, "%s %s", it.title, up ? "up" : "down");
+            record(aid, b, 'u', label, false);
+            const float ah = ease_bool(aid, pa.hovered, motion().hover);
+            if (ah > .01f) R().rect(b, A(alpha(c.raised, ah)), m.radius);
+            icon(b.center(), up ? Icon::chevron_up : Icon::chevron_down,
+                 stuck ? c.faint : mix(c.muted, c.text, ah), F_IconSmall);
+            if (pa.hovered) area_tooltip(b, "%s", up ? "Answer before the one above" : "Answer after the one below");
+            if (pa.clicked) out.moved = up ? -1 : 1;
+            end_disabled();
+        }
+    }
 
     begin_disabled(it.locked);
     out.flipped = switch_at(id ^ 0x5717, sw, it.on, ps);
     end_disabled();
     g.last_id = id; g.last_rect = rr; g.last_hovered = pb.hovered || ps.hovered;
     g_item_end = g.lay.y;
+    // A gear hung on this row sits in the room left for it, titled with
+    // the row's name.
+    g.row_id = it.gear ? id : 0;
+    g.row_var = nullptr;
+    if (it.gear) {
+        g.row_rect = rr;
+        g.row_ctrl = sw;
+        snprintf(g.label.text, sizeof g.label.text, "%s", it.title);
+    }
     return out;
 }
 

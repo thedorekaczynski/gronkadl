@@ -14,13 +14,11 @@
 //     or the mode doesn't use them, so a card never changes size.
 //   - A mark it draws over enemies: it has its own switch, and runs whether
 //     or not the ability's assist is on.
-//   - A card of its own beside it, in the right column (Stone Form's dodge).
-// The biggest card comes first, top left, and the rest fill in beside it. A
+// A hero's defensive ability (Stone Form against an incoming hit) is set on
+// Combat / Dodge with the other defenses, not here. The biggest card comes first, top left, and the rest fill in beside it. A
 // form's abilities (Silver's werewolf) carry the form's name in their title.
 // Abilities nothing can assist aren't listed, and neither are heroes without
 // any. The hero you play is pinned first, under "Playing".
-#include "features/combat/guards.h"
-#include "features/dodge/dodge.h"
 #include "features/abilities/settings.h"
 #include "game/frame.h"
 #include "ui/art.h"
@@ -108,7 +106,7 @@ std::span<const Extra> extras_of(const kit::Ability& a) {
 
 bool needles(const kit::Ability& a) { return !strcmp(a.id, "ability_nurse_healing_needles"); }
 bool listed(const kit::Ability& a) {
-    return assisted(a) || !extras_of(a).empty() || needles(a) || combat::guards::find(a.id);
+    return assisted(a) || !extras_of(a).empty() || needles(a);
 }
 
 // ---- the card ----
@@ -249,17 +247,7 @@ void draw_hero() {
         ++nform;
     }
     std::stable_sort(cards.begin(), cards.end(), [](const Entry& x, const Entry& y) { return x.size > y.size; });
-    for (const Entry& e : cards)
-        if (assisted(*e.a) || !extras_of(*e.a).empty() || needles(*e.a)) ability_card(*e.a, e.tag);
-    // A guard's dodge (features/combat/guards) gets a card of its own beside
-    // the ability's, in the right column.
-    for (const Entry& e : cards)
-        if (combat::guards::find(e.a->id)) {
-            ui::column(assisted(*e.a) ? 1 : 0);
-            dodge::guard_link_card(e.a->id);
-            ui::column(-1);
-            break;
-        }
+    for (const Entry& e : cards) ability_card(*e.a, e.tag);
 }
 
 bool has_settings(const kit::Hero& h) {

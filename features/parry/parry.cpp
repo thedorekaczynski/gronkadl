@@ -19,6 +19,7 @@
 #include "features/combat/cues.h"
 #include "features/combat/incoming.h"
 #include "features/dodge/dodge.h"
+#include "features/dodge/settings.h"
 #include "features/parry/heard.h"
 #include "features/parry/light.h"
 #include "features/parry/lunge.h"
@@ -219,7 +220,7 @@ void check_input(game::Command& c) {
     g_input_free = false;
     const bool echo = g_echo_next;
     g_echo_next = false;
-    if (!enabled || !held_key.usable()) {
+    if (!(enabled || dodge::counterspell) || !held_key.usable()) {
         g_feedback = {};
         return;
     }
@@ -288,7 +289,7 @@ void observe(uint32_t pawn, float start) {
 }
 
 void interest(const ev::Tick&) {
-    if (enabled && spells) game::roster::want(game::roster::Kind::Projectile);
+    if (dodge::counterspell) game::roster::want(game::roster::Kind::Projectile);
 }
 GK_SUBSCRIBE(ev::tick, interest, ev::order::world);
 
@@ -389,21 +390,54 @@ Gaze gaze_on_us(const game::World& w, const game::LocalPlayer& me, bool hosted, 
     return g;
 }
 
+// What the last pass found of Counterspell itself, for the defense order
+// (features/dodge/order.h): whether a press could go out, and its window.
+// Game thread.
+struct SpellReady {
+    bool usable = false;
+    float tick = 0, duration = 0;
+    double at = -1;
+};
+SpellReady g_spell_ready;
+dodge::Now g_spell_now;
+
+void spell_report(bool in_match, bool applies, bool ready) {
+    g_spell_now.in_match = in_match;
+    g_spell_now.applies = applies;
+    g_spell_now.ready = ready;
+    dodge::set_spell_now(g_spell_now);
+}
+
+// Whether Counterspell can take `d` (order.h): on, able to press a moment
+// ago, set to answer it, and a kind and span its window takes.
+bool spell_able(const combat::threats::Danger& d, double t) {
+    const SpellReady r = g_spell_ready;
+    if (!dodge::counterspell || !r.usable || !(t - r.at <= .1) || !d.threat) return false;
+    const auto& list = dodge::spell_list();
+    return dodge::answers(list, dodge::picks(list), *d.threat) && spell_takes(d, r.tick, r.duration);
+}
+const bool g_spell_provided = (dodge::provide(dodge::Defense::Counterspell, spell_able), true);
+
 // Two passes a command. The first, before the dash, answers what only
-// Counterspell should: timers, Death Slam, disabling shots, tracked items.
-// The second, after the dash and the guards, answers where a blast or
-// Stake lands, when neither of those took it.
+// Counterspell can, or what it comes first for: timers, Death Slam, shots,
+// tracked items. The second, after the dash and the guards, answers where a
+// blast or Stake lands, when neither of those took it. Each attack only
+// when Counterspell is set to answer it and no defense above it in the
+// order can (features/dodge/order.h).
 void spell_pass(game::Command& c, bool areas) {
     namespace F = game::fields;
     namespace st = game::states;
     Probe& say = areas ? spell_area_status : spell_status;
-    if (!enabled || !spells) return say.set("off");
+    if (!areas) g_spell_ready.usable = false;
+    if (!dodge::counterspell) return say.set("off");
     if (!g_input_free) return say.set("parry input busy or unavailable");
     if (c.defended) return say.set("already defending");
     const auto& w = game::world::for_command();
     const auto& me = w.local;
-    if (!w.in_match || !me.valid || !me.entity || me.health <= 0)
+    if (!w.in_match || !me.valid || !me.entity || me.health <= 0) {
+        spell_report(false, false, false);
         return say.set("waiting for your hero");
+    }
     if (const double age = now() - w.time; !(age <= .1))
         return say.set("waiting for your hero: the world is %.0f ms old", age * 1000);
     if (!me.pawn || game::ents::from_handle(me.pawn) != me.entity)
@@ -426,7 +460,10 @@ void spell_pass(game::Command& c, bool areas) {
             break;
         }
     }
-    if (!e) return say.set(count > 0 ? "not equipped" : "inventory unknown");
+    if (!e) {
+        if (count > 0) spell_report(true, false, false);
+        return say.set(count > 0 ? "not equipped" : "inventory unknown");
+    }
     uint8_t cooling = 0;
     float end = 0;
     if (!mem::read(e + F::ability::cooling, &cooling, sizeof cooling) || cooling > 1 ||
@@ -447,6 +484,7 @@ void spell_pass(game::Command& c, bool areas) {
     const bool cooldown = cooling || end > clock;
     const bool disabled = !me.states.known() || me.states.has(st::items_disabled);
     const bool protected_now = me.states.has(st::invulnerable);
+    spell_report(true, true, !cooldown && !disabled);
     if (cooldown) return say.set("item cooling down");
     if (disabled || protected_now) return say.set("items unavailable or already protected");
     game::melee::Parry own;
@@ -454,6 +492,13 @@ void spell_pass(game::Command& c, bool areas) {
         return say.set("parry unavailable");
     const auto duration = game::properties::get(e, "SpellParryDuration");
     if (!duration || !(duration.v > tick && duration.v < 5)) return say.set("window unknown");
+    if (!areas) g_spell_ready = {own.cooldown_end <= clock, tick, duration.v, now()};
+    const auto& wanted_list = dodge::spell_list();
+    const dodge::Picks wanted = dodge::picks(wanted_list);
+    // A timer only when Counterspell is set to answer its ability.
+    auto wants = [&](const game::threats::Threat* t) { return t && dodge::answers(wanted_list, wanted, *t); };
+    static const auto* knockdown_t = game::threats::by_id("upgrade_target_stun");
+    static const auto* naptime_t = game::threats::by_id("ability_familiar_ability01");
     // The timers and Death Slam belong to the first pass.
     game::modifiers::DelayedStun timers[16];
     const int n = areas ? 0 : game::modifiers::delayed_stuns(me.entity, timers, 16);
@@ -476,21 +521,28 @@ void spell_pass(game::Command& c, bool areas) {
     const Pending& nap = gaze.press;
     const auto scan = dodge::dangers(c, w);
     const combat::threats::Danger* d = nullptr;
-    // Ordered by deadline. A hit already answered by a dash or guard
-    // must not hide the next actionable one.
+    // Ordered by deadline. A hit already answered by a dash or guard, or one
+    // a defense above Counterspell in the order can take, must not hide the
+    // next actionable one.
+    int left_above = 0;
     for (int i = 0; i < scan.n && !d; ++i) {
         const auto& x = scan.d[i];
-        if (spell_pick(&x, 1, tick, duration.v, areas) < 0 || dodge::ledger().taken(x, dodge::kBySpell, now()))
+        if (!wants(x.threat) || spell_pick(&x, 1, tick, duration.v, areas) < 0 ||
+            dodge::ledger().taken(x, dodge::kBySpell, sample))
             continue;
+        if (dodge::above(dodge::Defense::Counterspell, x, sample)) {
+            ++left_above;
+            continue;
+        }
         d = &x;
     }
     // A timer's hit, whichever ends first, unless a spell lands sooner.
-    const bool anvil_due = anvil.due(tick, duration.v, g_answered);
-    const bool hotel_due = hotel.due(tick, duration.v, g_checked_out);
+    const bool anvil_due = wants(knockdown_t) && anvil.due(tick, duration.v, g_answered);
+    const bool hotel_due = wants(hotel_guest) && hotel.due(tick, duration.v, g_checked_out);
     const Pending* timer = anvil_due && (!hotel_due || anvil.left <= hotel.left) ? &anvil
                          : hotel_due ? &hotel : nullptr;
-    if (rope.due(tick, duration.v, g_slam) && (!timer || rope.left < timer->left)) timer = &rope;
-    if (nap.due(tick, duration.v, g_napped) && (!timer || nap.left < timer->left)) timer = &nap;
+    if (wants(lash) && rope.due(tick, duration.v, g_slam) && (!timer || rope.left < timer->left)) timer = &rope;
+    if (wants(naptime_t) && nap.due(tick, duration.v, g_napped) && (!timer || nap.left < timer->left)) timer = &nap;
     if (timer && d && d->earliest < timer->left) timer = nullptr;
     if (!timer && !d) {
         if (n < 0) return say.set("modifier list unavailable");
@@ -498,6 +550,7 @@ void spell_pass(game::Command& c, bool areas) {
         if (hotel.serial) return say.set("Hotel Guest checkout in %.2f s", hotel.left);
         if (nap.serial) return say.set("Naptime on you in %.2f s", nap.left);
         if (in_hotel < 0) return say.set("Hotel Guest timer unreadable");
+        if (left_above) return say.set("left %d to a defense above it in the order", left_above);
         return say.set(own.cooldown_end > clock ? "parry cooling down" : "equipped, watching");
     }
     const float latest = timer ? timer->left : d->latest;
@@ -524,6 +577,9 @@ void spell_pass(game::Command& c, bool areas) {
                               : d->threat->id);
     sent(me.pawn, own.start, hosted ? clock : -1, timer ? timer->left : d->earliest, what);
     c.defended = true;
+    snprintf(g_spell_now.last, sizeof g_spell_now.last, "against %s", what + sizeof "Counterspell, " - 1);
+    g_spell_now.last_at = now();
+    dodge::set_spell_now(g_spell_now);
     if (timer == &anvil) {
         g_answered = anvil;
         GK_INFO("[parry] Counterspell pressed for Knockdown, %.3f s left, %.3f s window", anvil.left, duration.v);

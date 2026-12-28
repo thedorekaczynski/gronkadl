@@ -57,6 +57,7 @@ enum : uint8_t {
     Disables = 2,        // anything that stuns, sleeps, silences, lifts, pulls, roots, hexes or locks on
     TrackedItems = 8,    // items that follow a target
     Everything = 4,      // any ability or item invulnerability stops
+    Delayed = 16,        // a bomb on a timer, or a blast or Stake where it lands
 };
 }
 
@@ -90,6 +91,9 @@ bool by_rule(const game::threats::Threat& t, uint8_t rule);
 bool wanted(const game::threats::Threat& t, const Wants& w, uint8_t grants = Grant::Invulnerable);
 bool wanted(const threats::Danger& d, const Wants& w, uint8_t grants = Grant::Invulnerable);
 
+// Whether pressing in time answers `x`: every condition above but the last
+// (how soon it lands), so a press can still wait for it.
+bool covers(const threats::Danger& x, const Cover& c, const Wants& w);
 // The danger to answer by pressing now, or -1.
 int decide(const threats::Danger* d, int n, const Cover& c, float early, const Wants& w);
 inline int decide(const threats::Danger* d, int n, const Cover& c, float early, uint8_t rule) {

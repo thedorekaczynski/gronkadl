@@ -27,6 +27,7 @@ bool stoppable(const T::Threat& t) {
 bool by_rule(const T::Threat& t, uint8_t rule) {
     if ((rule & Against::TrackedItems) && t.has(T::Flag::Item) && t.delivery == T::Delivery::Homing) return true;
     if (rule & Against::Everything) return true;
+    if ((rule & Against::Delayed) && (t.timed() || t.goes_off())) return true;
     if ((rule & Against::Ultimates) && t.has(T::Flag::Ultimate)) return true;
     return (rule & Against::Disables) && (t.does(kDisables) || t.delivery == T::Delivery::LockOn);
 }
@@ -53,19 +54,24 @@ bool wanted(const threats::Danger& d, const Wants& w, uint8_t grants) {
     return wanted(*d.threat, w, grants);
 }
 
+bool covers(const threats::Danger& x, const Cover& c, const Wants& w) {
+    if (!(c.starts >= 0 && c.lasts > 0) || !std::isfinite(c.starts + c.lasts)) return false;
+    if (!wanted(x, w, c.grants)) return false;
+    if (x.shielded) return false;   // a body in front takes it: not worth a cooldown
+    if (x.threat && x.threat->charged() && x.stage != threats::Stage::Flying) return false;
+    if (!(x.latest >= x.earliest && x.grace >= 0) || !std::isfinite(x.latest + x.grace)) return false;
+    if (x.earliest < c.starts) return false;                   // lands before the cover: too late
+    if (x.latest - x.grace > c.starts + c.lasts) return false; // outlasts the cover
+    return true;
+}
+
 int decide(const threats::Danger* d, int n, const Cover& c, float early, const Wants& w) {
-    if (!d || !(c.starts >= 0 && c.lasts > 0 && early >= 0) ||
-        !std::isfinite(c.starts + c.lasts + early)) return -1;
+    if (!d || !(early >= 0) || !std::isfinite(early)) return -1;
     int best = -1;
     for (int i = 0; i < n; ++i) {
         const threats::Danger& x = d[i];
-        if (!wanted(x, w, c.grants)) continue;
-        if (x.shielded) continue;   // a body in front takes it: not worth a cooldown
-        if (x.threat && x.threat->charged() && x.stage != threats::Stage::Flying) continue;
-        if (!(x.latest >= x.earliest && x.grace >= 0) || !std::isfinite(x.latest + x.grace)) continue;
-        if (x.earliest < c.starts) continue;               // lands before the cover: too late
-        if (x.earliest > c.starts + early) continue;               // not yet
-        if (x.latest - x.grace > c.starts + c.lasts) continue;     // outlasts the cover
+        if (!covers(x, c, w)) continue;
+        if (x.earliest > c.starts + early) continue;   // not yet
         if (best < 0 || x.earliest < d[best].earliest) best = i;
     }
     return best;

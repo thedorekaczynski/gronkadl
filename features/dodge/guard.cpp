@@ -111,6 +111,27 @@ void report(int i, bool in_match, bool applies, bool ready) {
     set_guard_now(i, g_now[i]);
 }
 
+// The guard you hold, as the last command read it, for the defense order
+// (order.h). Game thread.
+struct Held {
+    int i = -1;
+    bool ready = false;
+    combat::counter::Cover cover;
+    double at = -10;
+};
+Held g_held;
+
+// Whether your hero's ability can take `d`: on, ready a command ago, set to
+// answer it, and its cover in time and long enough.
+bool hero_able(const th::Danger& d, double t) {
+    const Held h = g_held;
+    if (h.i < 0 || !h.ready || !(t - h.at <= .1) || !kGuardSets[h.i].on || !d.threat) return false;
+    const List& list = guard_list(h.i);
+    if (!list.can(*d.threat)) return false;
+    return combat::counter::covers(d, h.cover, dodge::picks(list).wants());
+}
+const bool g_hero_provided = (provide(Defense::Hero, hero_able), true);
+
 void run(int i, game::Command& c, const game::World& w, const game::abilities::Slot (&slots)[4], const Scan& scan) {
     const GuardSet& set = kGuardSets[i];
     Probe& p = g_probe[i];
@@ -129,15 +150,17 @@ void run(int i, game::Command& c, const game::World& w, const game::abilities::S
     uintptr_t ability = slots[s].entity;
     combat::counter::Cover cover;
     if (!g->cover(read_value, &ability, cover)) return p.set("%s's numbers can't be read", g->name);
-
-    // What isn't answered already (the dash, another ability of yours).
     const double t = now();
+    g_held = {i, ready, cover, t};
+
+    // What isn't answered already (the dash, another ability of yours) or
+    // left to a defense above this one in the order.
     th::Danger d[16];
     int n = 0, taken = 0;
     const int casts = scan.casts;
     for (int k = 0; k < scan.n && n < 16; ++k) {
         if (!scan.d[k].threat || !guard_list(i).can(*scan.d[k].threat)) continue;
-        if (ledger().taken(scan.d[k], i, t)) { ++taken; continue; }
+        if (ledger().taken(scan.d[k], i, t) || above(Defense::Hero, scan.d[k], t)) { ++taken; continue; }
         d[n++] = scan.d[k];
     }
     char first[160] = "";

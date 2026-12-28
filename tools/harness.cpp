@@ -17,6 +17,7 @@
 #include "features/chams/settings.h"
 #include "features/crosshair/crosshair.h"
 #include "features/crosshair/settings.h"
+#include "features/dodge/dodge.h"
 #include "features/mapdraw/settings.h"
 #include "features/minimap/settings.h"
 #include "features/parry/settings.h"
@@ -320,11 +321,12 @@ void reset() {
 }
 
 // Draws the world from tools/scene instead of the (absent) game, or stops.
-void esp_scene(bool on, bool full = false, bool healing = false) {
+void esp_scene(bool on, bool full = false, bool healing = false, const char* playing = nullptr) {
     static game::World world;
     static game::Matrix matrix;
     if (!on) { game::fake_frame(nullptr, nullptr); return; }
     scene::build(world);
+    if (playing) snprintf(world.local.hero, sizeof world.local.hero, "%s", playing);
     if (healing) {
         snprintf(world.local.hero, sizeof world.local.hero, "Nurse Harrow");
         world.local.clip = game::weapon::Clip::Needles;
@@ -1076,20 +1078,84 @@ int main(int argc, char** argv) {
         }},
         {"hero-list", [] { open_hero("Vindicta"); B.shot("hero-vindicta"); }},
         {"hero-dodge", [] {
-            // Combat / Dodge: the dash's card and Stone Form's side by side.
-            // Out of a match a line saying where the icons come from, in one
-            // each enemy's abilities and the items they hold; an ability's and
-            // an item's tooltip, and a click flipping one. Ivy's hero page:
-            // the small card beside Stone Form's.
+            // Combat / Dodge: the defenses in their order with arrows that
+            // move them, the hero abilities' portraits, and a tab per defense
+            // over the enemy attacks. Out of a match a line saying where the
+            // icons come from, in one each enemy's abilities and the items
+            // they hold; an ability's and an item's tooltip, and a click
+            // flipping one. Hero pages carry no dodge card: Ivy's keeps its
+            // Stone Form card, Mirage has none.
             set("ivy.dodge", "On");
             set("mirage.dodge", "On");
             set("dodge.dash", "On");
+            set("parry.counterspell", "On");
+            set("dodge.order", "dash,counterspell,hero");
             open_hero("Ivy");
             B.shot("Ivy-dodge");
-            open_hero("Mirage");
-            B.shot("Mirage-dodge");
+            if (B.listed("Mirage")) { ++failures; fprintf(stderr, "  ! Mirage has a hero page with nothing to set\n"); }
             go("Combat", "Dodge", "General");
             B.shot("dodge");
+            fits("Dodge");
+            auto order_is = [](const char* want, const char* step) {
+                const cfg::Var* v = cfg::Var::find("dodge.order");
+                char s[64] = "";
+                if (v) v->format(s, sizeof s);
+                if (strcmp(s, want)) {
+                    ++failures;
+                    fprintf(stderr, "  ! %s: the order is [%s], not [%s]\n", step, s, want);
+                }
+            };
+            {
+                // Counterspell up: it answers first. Its own up arrow is
+                // then dimmed; the dash's down puts it back.
+                B.click(B.center("Counterspell up", 'u'));
+                B.move({4, 4}); B.frames(20);
+                order_is("counterspell,dash,hero", "Counterspell up");
+                B.shot("dodge-order");
+                B.click(B.center("Counterspell up", 'u'));
+                B.frames(6);
+                order_is("counterspell,dash,hero", "the first one up");
+                B.click(B.center("Dash up", 'u'));
+                B.move({4, 4}); B.frames(20);
+                order_is("dash,counterspell,hero", "Dash up");
+                // The arrow's tooltip.
+                B.show_pointer = true;
+                B.move(B.center("Hero ability up", 'u'));
+                B.frames(60);
+                B.shot("dodge-arrow-tooltip");
+                pointer_clear("a defense's arrow");
+                B.show_pointer = false;
+                B.move({4, 4}); B.frames(10);
+            }
+            {
+                // The Counterspell tab: its own grid.
+                B.click(B.center("Counterspell", 'h'));
+                B.move({4, 4}); B.frames(20);
+                B.shot("dodge-spell");
+                if (B.item("spell-grid", 'v').w <= 0) ++failures;
+                B.click(B.center("Dash", 'h'));
+                B.move({4, 4}); B.frames(20);
+            }
+            {
+                // A hero's portrait switches their ability: Mirage, the second.
+                const Rect strip = B.item("hero-strip", 'v');
+                const Point mirage{strip.x + 36 + 15, strip.y + 18 + 15};
+                B.show_pointer = true;
+                B.move(mirage);
+                B.frames(60);
+                B.shot("dodge-heroes-tooltip");
+                pointer_clear("a hero ability's portrait");
+                B.show_pointer = false;
+                B.click(mirage);
+                B.move({4, 4}); B.frames(10);
+                const cfg::Var* v = cfg::Var::find("mirage.dodge");
+                char s[16] = "";
+                if (v) v->format(s, sizeof s);
+                if (strcmp(s, "Off")) { ++failures; fprintf(stderr, "  ! Mirage's portrait left it [%s]\n", s); }
+                B.shot("dodge-heroes-off");
+                B.click(mirage);
+                B.move({4, 4}); B.frames(10);
+            }
             {
                 // Out of a match: any hero's abilities, picked to set ahead
                 // (the first hero, by the keys), then back to none.
@@ -1117,14 +1183,37 @@ int main(int argc, char** argv) {
                 if (it.kind == 'v' && !strcmp(it.label, "dash-grid")) dash_grid = &it;
             if (!dash_grid) { ++failures; fprintf(stderr, "  ! no dash grid on the Dodge page\n"); }
             {
-                // Set for Stone Form: the second in its list.
-                const Rect r = B.item("Set for");
-                B.click({r.r() - 40, r.center().y});
-                B.frames(10);
-                B.key(VK_DOWN);
-                B.key(VK_RETURN);
-                B.frames(20);
-                B.move({4, 4}); B.frames(12);
+                // Playing Ivy: her Stone Form is the hero ability, with its
+                // state. Then the Hero ability tab, Stone Form under Ability.
+                esp_scene(true, false, false, "Ivy");
+                // What each defense reports in a match: the dash ready,
+                // Counterspell cooling down, Stone Form's last cast.
+                dodge::Now dash_now, spell_now, stone_now;
+                dash_now.in_match = spell_now.in_match = stone_now.in_match = true;
+                dash_now.why = dodge::gate::Why::Ready;
+                dash_now.stamina = 2;
+                stone_now.ready = true;
+                snprintf(stone_now.last, sizeof stone_now.last, "Haze's Sleep Dagger");
+                stone_now.last_at = now();
+                dodge::set_dash_now(dash_now);
+                dodge::set_spell_now(spell_now);
+                dodge::set_guard_now(0, stone_now);
+                B.frames(12);
+                B.shot("dodge-match-ivy");
+                dash_now.why = dodge::gate::Why::NoStamina;
+                dash_now.stamina = 0;
+                spell_now.applies = false;
+                dodge::set_dash_now(dash_now);
+                dodge::set_spell_now(spell_now);
+                B.frames(6);
+                B.shot("dodge-match-ivy-spent");
+                dodge::set_dash_now({});
+                dodge::set_spell_now({});
+                dodge::set_guard_now(0, {});
+                esp_scene(true);
+                B.frames(6);
+                B.click(B.center("Hero ability", 'h'));
+                B.move({4, 4}); B.frames(20);
                 B.shot("dodge-match-stone");
                 esp_scene(true, true);
                 B.frames(12); B.shot("dodge-full");
@@ -1197,8 +1286,8 @@ int main(int argc, char** argv) {
                 }
             }
             {
-                // Set for Dust Devil: the third, one past Stone Form.
-                const Rect r = B.item("Set for");
+                // Dust Devil under Ability: one past Stone Form.
+                const Rect r = B.item("Ability");
                 B.click({r.r() - 40, r.center().y});
                 B.frames(10);
                 B.key(VK_DOWN);
@@ -1218,16 +1307,20 @@ int main(int argc, char** argv) {
                     fits(id);
                     if (B.item(id, 'v').w <= 0) ++failures;
                 }
-                // Return to the first entry so later scenarios start on Dash.
+                // Back to Stone Form and the Dash tab, so later scenarios
+                // start there.
                 B.click({r.r() - 40, r.center().y});
                 B.frames(10);
                 for (int i = 0; i < 7; ++i) B.key(VK_UP);
                 B.key(VK_RETURN); B.frames(20);
+                B.click(B.center("Dash", 'h'));
+                B.move({4, 4}); B.frames(10);
             }
             esp_scene(false);
             set("ivy.dodge", "Off");
             set("mirage.dodge", "Off");
             set("dodge.dash", "Off");
+            set("parry.counterspell", "Off");
         }},
         {"hero-pages", [] {
             // Some abilities on, so both switch states and both of Assassinate's
