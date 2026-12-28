@@ -16,16 +16,13 @@ inline cfg::Bool heroes{"trigger.targets.heroes", "Heroes", false};
 inline cfg::Bool troopers{"trigger.targets.troopers", "Troopers", false};
 inline cfg::Bool orbs{"trigger.targets.orbs", "Soul orbs", true};
 inline cfg::Bool visible_only{"trigger.visible_only", "Visible only", true,
-                              "Clicks only when the game's line-of-sight trace reaches the target along your "
-                              "crosshair. Off, a target lined up behind a wall is clicked too."};
+                              "Clicks only when the target is in sight along your crosshair."};
 inline cfg::Bool skip_invisible{"trigger.skip_invisible", "Skip invisible heroes", true,
                                 "Doesn't click on a hero hidden from you until they show."};
 inline cfg::Bool skip_invulnerable{"trigger.skip_invulnerable", "Skip what bullets can't hurt", true,
-                                   "Doesn't click on a hero your bullets can't hurt right now: invulnerable, immune "
-                                   "to bullets or out of the game."};
+                                   "Doesn't click on a hero your bullets can't hurt right now."};
 inline cfg::Bool lead{"trigger.lead", "Lead moving targets", true,
-                      "Clicks when the bullet you'd fire now meets the target: your gun's bullet speed and drop, "
-                      "the target's movement stepped forward. Off, it clicks on where the target is."};
+                      "Clicks when the bullet you'd fire now meets the target, not where it is."};
 inline cfg::Bool require_key{"trigger.require_key", "Only while a key is held", false};
 inline cfg::Key key{"trigger.key", "Trigger key", VK_XBUTTON1};   // Mouse 4
 inline cfg::Int interval{"trigger.interval_ms", "Click interval", 90, {.lo = 20, .hi = 500, .fmt = "%d ms"},

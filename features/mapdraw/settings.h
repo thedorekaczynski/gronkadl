@@ -9,14 +9,11 @@ namespace gk::mapdraw {
 inline Feature feature{"mapdraw", "Map drawing", "Arrows on the game's own map where enemies are, for your team."};
 
 inline cfg::Bool enabled{"mapdraw.enabled", "Draw enemies on the map", false,
-                         "An arrow where each enemy you can see is, pointing the way they face, drawn with the "
-                         "game's own map drawing, so your team sees it too. Dead enemies get none."};
+                         "An arrow at each enemy you see, pointing the way they face. Your team sees it too."};
 inline cfg::Bool skip_shown{"mapdraw.skip_shown", "Skip enemies on the map", false,
-                            "Skip new arrows while the game shows the enemy on your team's map. "
-                            "Arrows already drawn fade on their own."};
+                            "No new arrows while your team's map already shows the enemy."};
 inline cfg::Float every{"mapdraw.every", "New arrow every", 2, {.lo = 1, .hi = 5, .fmt = "%.1f s", .step = .5f},
-                        "How often a new arrow follows an enemy that moves or turns. Each arrow stays on the map 8 "
-                        "seconds, so a moving enemy leaves a trail."};
+                        "How often an enemy who moves or turns gets a new arrow. Each lasts 8 s."};
 inline cfg::Float size{"mapdraw.size", "Arrow size", 2.5f, {.lo = 1, .hi = 5, .fmt = "%.1f%%", .step = .5f},
                        "How long an arrow is, as a share of the map's width."};
 

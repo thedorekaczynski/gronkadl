@@ -83,6 +83,9 @@ struct Bench {
     double t = 1;
     std::string out;
     int shots = 0;
+    // Draw a standard arrow at the mouse, `in.pointer` tall, so a shot shows
+    // what the pointer covers (a tooltip's text, say).
+    bool show_pointer = false;
 
     bool init() {
         const D3D_FEATURE_LEVEL want[] = {D3D_FEATURE_LEVEL_11_0};
@@ -137,6 +140,15 @@ struct Bench {
         ui::begin(r, in, t, (float)W, (float)H);
         ev::draw_hud.emit(r);
         ui::draw_menu();
+        if (show_pointer) {
+            const Point p = in.mouse;
+            const float h = in.pointer;
+            const Point a = p, b = {p.x, p.y + h}, c = {p.x + h * .72f, p.y + h * .72f};
+            r.set_layer(gfx::kLayerTop);
+            r.triangle(a, b, c, rgb(0xffffff));
+            const Point edge[3] = {a, b, c};
+            r.polyline(edge, 3, rgb(0x111214), 1.2f, true);
+        }
         ui::end();
         if (raster) {
             world.render(rtv.Get());
@@ -671,6 +683,20 @@ int main(int argc, char** argv) {
             ++failures;
         }
     };
+    // A tooltip shown, and none of it under the pointer's arrow.
+    static const auto pointer_clear = [](const char* where) {
+        const Rect tip = ui::detail::g.tip_rect;
+        const Point p = B.in.mouse;
+        const float h = B.in.pointer;
+        const Rect arrow{p.x, p.y, h * .72f, h};
+        if (tip.empty()) {
+            fprintf(stderr, "  ! no tooltip at %s\n", where);
+            ++failures;
+        } else if (!intersect(tip, arrow).empty()) {
+            fprintf(stderr, "  ! the tooltip at %s is under the pointer\n", where);
+            ++failures;
+        }
+    };
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     B.out = argc > 1 ? argv[1] : "shots";
     const char* only = argc > 2 ? argv[2] : nullptr;
@@ -738,7 +764,27 @@ int main(int argc, char** argv) {
             esp_scene(false);
         }},
         {"hover", [] { go("Combat", "Aim", "General"); B.move(B.center("Visible only")); B.frames(12); B.shot("hover"); }},
-        {"tooltip", [] { go("Combat", "Aim", "General"); B.move(B.center("Visible only")); B.frames(45); B.shot("tooltip"); }},
+        {"tooltip", [] {
+            // The pointer drawn as the game shows it, and the tooltip kept
+            // clear of it: anywhere along a row, and beside a sidebar icon.
+            B.show_pointer = true;
+            go("Combat", "Aim", "General");
+            const Point row = B.center("Visible only");
+            B.move(row);
+            B.frames(45);
+            B.shot("tooltip");
+            pointer_clear("a row's middle");
+            B.move({row.x, row.y + 9});
+            B.frames(45);
+            B.shot("tooltip-low");
+            pointer_clear("a row's bottom edge");
+            const Rect menu = ui::menu_rect();
+            B.move({menu.x + 22, menu.y + 140});
+            B.frames(45);
+            B.shot("tooltip-sidebar");
+            pointer_clear("a sidebar icon");
+            B.show_pointer = false;
+        }},
         {"gear", [] { go("Visuals", "Players", "ESP"); B.click(B.center("Box", 'g')); B.frames(20); B.shot("gear"); }},
         {"heads-gear", [] {
             go("Combat", "Aim", "General");
@@ -1092,15 +1138,19 @@ int main(int argc, char** argv) {
                 // under the caption.
                 const Point first{grid->rect.x + 112 + 11, grid->rect.y + 18 + 11};
                 const Point reset{grid->rect.r() - 10, grid->rect.y + 8};
+                B.show_pointer = true;
                 B.move(first);
                 B.frames(60);
                 B.shot("dodge-tooltip");
+                pointer_clear("an ability in the grid");
                 // The first item, one Haze holds: the items' first line,
                 // under the two enemies with supported attacks.
                 const Point item{grid->rect.x + 13, grid->rect.y + 18 + 2 * 27 + 4 + 18 + 11};
                 B.move(item);
                 B.frames(60);
                 B.shot("dodge-item");
+                pointer_clear("an item in the grid");
+                B.show_pointer = false;
                 B.click(first);
                 B.move({4, 4});
                 B.frames(20);
@@ -1770,6 +1820,18 @@ int main(int argc, char** argv) {
             esp::enemies_only.set(false);   // Dynamo too: an ally's cooldowns are all known
             ui::show_menu(false); B.frames(20);
             const auto own = B.shot("esp-world");
+            // Both air orb colours are in use: the scene has one orb to secure
+            // and the rest to deny.
+            for (cfg::Color* c : {&esp::orb_color, &esp::orb_deny_color}) {
+                c->set(rgb(0xffcd53));
+                B.frames(2);
+                if (B.shot(c == &esp::orb_color ? "esp-orbs-secure" : "esp-orbs-deny") == own) {
+                    fprintf(stderr, "  ! %s did not change the air orbs\n", c->label());
+                    ++failures;
+                }
+                c->reset();
+            }
+            B.frames(2);
             esp::soul_drops.set(false);
             B.frames(2);
             const auto no_bags = B.shot("esp-no-soul-bags");

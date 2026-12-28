@@ -10,11 +10,9 @@ namespace gk::chams {
 inline Feature feature{"chams", "Chams", "Colour hero models in sight and behind cover."};
 
 inline cfg::Choice style{"chams.style", "Style", 0, {"Model", "Outline fill"},
-                         "Model colours the hero's own model. Outline fill uses the game's reveal effect: one colour "
-                         "over the whole silhouette."};
+                         "Model colours the hero's own model; Outline fill colours the whole silhouette."};
 inline cfg::Bool behind{"chams.behind", "Behind walls", true,
-                        "Enemies behind cover in their own colour. Model colours the covered parts; Outline fill "
-                        "colours the whole hero while none of it is in sight."};
+                        "Enemies behind cover in their own colour."};
 inline cfg::Color hidden_color{"chams.color.hidden", "Behind walls colour", rgb(0xff3737)};
 inline cfg::Bool enabled{"chams.enabled", "Chams", false,
                          "Highlight hero models in the world."};
@@ -24,6 +22,6 @@ inline cfg::Float opacity{"chams.opacity", "Opacity", 100, {.lo = 10, .hi = 100,
 inline cfg::Bool teammates{"chams.teammates", "Teammates", false, "Teammates filled too, in their own colour."};
 inline cfg::Color team_color{"chams.color.team", "Teammates colour", rgb(0x3ecf8e)};
 inline cfg::Bool to_health{"chams.health", "Fill to health", false,
-                           "The fill reaches as high as the hero's health, as the game's own reveal does."};
+                           "The fill reaches as high as the hero's health."};
 
 } // namespace gk::chams

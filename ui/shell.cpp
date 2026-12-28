@@ -20,10 +20,10 @@ namespace detail { void brand_mark(Point c, float size, Color col); }
 using namespace detail;
 
 namespace prefs {
-cfg::Bool developer{"menu.developer", "Developer pages", false, "Shows the Developer category: diagnostics, probes and engine state."};
+cfg::Bool developer{"menu.developer", "Developer pages", false, "Shows the Developer category."};
 cfg::Key key{"menu.key", "Menu key", VK_INSERT, "Opens and closes the menu."};
 cfg::Bool take_input{"menu.take_input", "Menu takes the input", true,
-                     "While the menu is open the game gets no mouse or keyboard. Off: you can play with it open, and clicks reach both."};
+                     "While the menu is open the game gets no mouse or keyboard."};
 } // namespace prefs
 
 namespace {
@@ -185,7 +185,7 @@ void draw_rail(Rect win) {
         if (hv > .01f) R().rect(r, A(alpha(c.hover, hv)), m.radius_lg);
         icon(r.center(), cat.icon, on ? c.accent : mix(c.muted, c.text, hv), F_IconLarge);
         if (on) active_y = iy;
-        if (p.hovered) { tooltip("%s", cat.name); g.tip_anchor = {r.r() + 4, r.y, 0, 0}; g.cursor = 2; }
+        if (p.hovered) { tooltip("%s", cat.name); g.tip_anchor = {r.r() + 6, r.y, 0, r.h}; g.cursor = 2; }
         if (p.clicked) { g_search[0] = 0; if (g.focus == id_of("##search")) g.focus = 0; go(i, -1, -1); }
     };
     int bottom = -1;

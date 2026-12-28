@@ -10,9 +10,8 @@ namespace gk::screen {
 inline Feature feature{"screen", "Screen effects", "Enemy effects that cover your view, left off it."};
 
 inline cfg::Bool darkness{"screen.darkness", "Hide Eternal Night", false,
-                          "Drifter's Eternal Night no longer darkens your screen or puts its dark sphere around you."};
+                          "Drifter's Eternal Night no longer darkens your screen."};
 inline cfg::Bool whiteout{"screen.whiteout", "Hide Snowblind", false,
-                          "The Snowblind item's whiteout and snowball hits no longer cover your screen. Their slow "
-                          "still applies."};
+                          "Snowblind no longer covers your screen. Its slow still applies."};
 
 } // namespace gk::screen

@@ -10,7 +10,6 @@ namespace gk::minimap {
 inline Feature feature{"minimap", "Minimap", "Enemy heroes on the game's own minimap."};
 
 inline cfg::Bool enabled{"minimap.enabled", "Enemies on the minimap", false,
-                         "Every enemy hero on the game's own minimap, where they are now, not only the ones your "
-                         "team can see."};
+                         "Every enemy hero on the minimap, not only the ones your team sees."};
 
 } // namespace gk::minimap

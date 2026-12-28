@@ -9,34 +9,30 @@ inline Feature feature{"dodge", "Dash dodge",
                        "Dashes clear of incoming shots and predicted impact areas."};
 
 inline cfg::Bool dash{"dodge.dash", "Dash out of the way", false,
-                      "Dash when staying on your path would get you hit and a dash can clear the attack. "
-                      "Timing depends on the distance to safety and your dash speed."};
+                      "Dashes out of an attack that would hit you, when a dash can clear it."};
 inline cfg::Int dash_keep{"dodge.dash.keep", "Keep stamina", 0, {.lo = 0, .hi = 3, .fmt = "%d"},
-                          "Dashes only while this much stamina would be left after it, for your own movement."};
+                          "Dashes only while this much stamina would be left after it."};
 inline cfg::Text dash_on{"dodge.dash.on", "Also dashed from", "",
-                         "Every enemy ability and item the dash can predict is dashed from unless clicked off "
-                         "on the card."};
+                         "Every attack the dash can predict, unless clicked off on the card."};
 inline cfg::Text dash_off{"dodge.dash.off", "Never dashed from", "",
-                          "Enemy abilities and items never dashed from: their icons, clicked on the card."};
+                          "Attacks never dashed from, clicked on the card."};
 
 // Ivy's Stone Form: cast by itself against what its invulnerability stops.
 inline cfg::Bool stone{"ivy.dodge", "Ivy auto dodge", false,
-                       "Cast Stone Form before a selected hit. Timing depends on the incoming attack and landing."};
+                       "Casts Stone Form before a selected hit."};
 inline cfg::Text stone_on{"ivy.dodge.on", "Also dodged", "",
-                          "Enemy abilities and items dodged though they don't disable and aren't ultimates: their "
-                          "icons, clicked on the card."};
+                          "Attacks dodged besides disables and ultimates, clicked on the card."};
 inline cfg::Text stone_off{"ivy.dodge.off", "Never dodged", "",
-                           "Enemy abilities and items never dodged: their icons, clicked on the card."};
+                           "Attacks never dodged, clicked on the card."};
 
 // Mirage's Dust Devil: ridden out by itself against what its invulnerability
 // stops.
 inline cfg::Bool devil{"mirage.dodge", "Mirage auto dodge", false,
                        "Cast Dust Devil before a selected hit. Obstacles can shorten the trip."};
 inline cfg::Text devil_on{"mirage.dodge.on", "Also dodged", "",
-                          "Enemy abilities and items dodged though they don't disable and aren't ultimates: their "
-                          "icons, clicked on the card."};
+                          "Attacks dodged besides disables and ultimates, clicked on the card."};
 inline cfg::Text devil_off{"mirage.dodge.off", "Never dodged", "",
-                           "Enemy abilities and items never dodged: their icons, clicked on the card."};
+                           "Attacks never dodged, clicked on the card."};
 
 inline cfg::Bool shadow{"yamato.dodge", "Yamato auto dodge", false,
                         "Spends your ultimate to block a hit during the transformation channel."};
@@ -52,8 +48,7 @@ inline cfg::Text pocket_on{"pocket.dodge.on", "Also dodged", "", "Extra attacks 
 inline cfg::Text pocket_off{"pocket.dodge.off", "Never dodged", "", "Attacks to leave alone."};
 
 inline cfg::Bool dynamo{"dynamo.dodge", "Dynamo auto dodge", false,
-                        "Casts Quantum Entanglement before a selected hit: nothing lands while it lasts, and you can't "
-                        "act. It carries you toward your aim."};
+                        "Casts Quantum Entanglement before a selected hit. Carries you toward your aim."};
 inline cfg::Text dynamo_on{"dynamo.dodge.on", "Also dodged", "", "Extra attacks to answer."};
 inline cfg::Text dynamo_off{"dynamo.dodge.off", "Never dodged", "", "Attacks to leave alone."};
 

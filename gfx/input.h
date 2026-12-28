@@ -26,6 +26,10 @@ struct Input {
     // When set, the cursor is also polled from the OS each frame: a raw-input
     // game does not always deliver WM_MOUSEMOVE.
     HWND poll = nullptr;
+    // How far the pointer reaches below its tip, in the same units as
+    // `mouse`, so a tooltip can open clear of it. Measured from the cursor's
+    // image while polling; a standard arrow's otherwise.
+    float pointer = 20;
 
     void feed(UINT message, WPARAM w, LPARAM l);
     void begin();

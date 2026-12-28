@@ -5,6 +5,35 @@
 #include <cmath>
 
 namespace gk::gfx {
+namespace {
+
+// How far the system pointer reaches below its tip, in pixels: its image's
+// height under the hotspot (a monochrome cursor's mask stacks two images),
+// of which an arrow fills about three quarters. Follows the display's
+// scaling and Windows' pointer size. Cached per cursor. 0 when none shows:
+// the game hid it, and the overlay draws its own arrow.
+float pointer_reach() {
+    CURSORINFO ci{sizeof ci};
+    if (!GetCursorInfo(&ci) || !(ci.flags & CURSOR_SHOWING) || !ci.hCursor) return 0;
+    static HCURSOR last = nullptr;
+    static float reach = 0;
+    if (ci.hCursor == last) return reach;
+    last = ci.hCursor;
+    reach = 0;
+    ICONINFO ii{};
+    if (!GetIconInfo(ci.hCursor, &ii)) return reach;
+    BITMAP bm{};
+    const HBITMAP image = ii.hbmColor ? ii.hbmColor : ii.hbmMask;
+    if (image && GetObjectW(image, sizeof bm, &bm)) {
+        const int height = ii.hbmColor ? bm.bmHeight : bm.bmHeight / 2;
+        if (height > (int)ii.yHotspot) reach = .75f * float(height - (int)ii.yHotspot);
+    }
+    if (ii.hbmColor) DeleteObject(ii.hbmColor);
+    if (ii.hbmMask) DeleteObject(ii.hbmMask);
+    return reach;
+}
+
+} // namespace
 
 void Input::feed(UINT m, WPARAM w, LPARAM l) {
     // Window housekeeping (especially WM_SETCURSOR) needs no queue slot.
@@ -80,6 +109,9 @@ void Input::begin() {
     if (poll && focused) {
         POINT p{};
         if (GetCursorPos(&p) && ScreenToClient(poll, &p)) mouse = {(float)p.x / scale, (float)p.y / scale};
+        // The overlay's own arrow is drawn in the menu's units.
+        const float reach = pointer_reach();
+        pointer = reach > 0 && scale > 0 ? reach / scale : 16.f;
     }
 }
 

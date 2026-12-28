@@ -6,7 +6,7 @@
 namespace gk::hud {
 
 cfg::Bool notices{"hud.notices", "Notifications", true,
-                  "Short messages on screen, like a saved config or a feature that was switched off after an error."};
+                  "Short messages on screen, like a saved config."};
 cfg::Float notice_time{"hud.notices.time", "Show for", 4.f, {.lo = 2, .hi = 10, .fmt = "%.1f s", .step = .5f},
                        "How long each one stays. Problems stay twice as long."};
 cfg::Int notices_x{"hud.notices.x", "Notifications x", -1, {.lo = -1, .hi = 16384}, nullptr, cfg::NoBind};

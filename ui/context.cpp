@@ -250,11 +250,19 @@ void draw_tooltip() {
     for (int i = 0; i < lines; ++i) w = std::max(w, r.text_width(std::string_view(starts[i], ends[i] - starts[i]), F_Small));
     const float lh = font_h(F_Small) + 3;
     const float bw = std::ceil(w + 2 * padx), bh = std::ceil(lines * lh - 3 + 2 * pady);
-    // Below the row it explains, aligned to the cursor; above when no room.
-    Rect a = g.tip_anchor;
-    Rect box{g.in->mouse.x - 12, a.b() + 6, bw, bh};
-    if (box.b() > r.height() - 8) box.y = a.y - 6 - bh;
+    // Below the row it explains and below the pointer, which reaches
+    // `pointer` under its tip, aligned to it; above the row when there's no
+    // room. An anchor with no width is the edge beside what it explains (the
+    // sidebar's icons): the box starts there, centred on it, clear of the
+    // pointer on the icon.
+    const Rect a = g.tip_anchor;
+    const Point m = g.in->mouse;
+    const float reach = std::clamp(g.in->pointer, 0.f, 64.f);
+    Rect box{m.x - 12, std::max(a.b() + 6, m.y + reach + 4), bw, bh};
+    if (a.w <= 0) box = {a.x, a.y + (a.h - bh) * .5f, bw, bh};
+    else if (box.b() > r.height() - 8) box.y = std::min(a.y, m.y) - 6 - bh;
     box.x = std::clamp(box.x, 8.f, std::max(8.f, r.width() - 8 - bw));
+    box.y = std::clamp(box.y, 8.f, std::max(8.f, r.height() - 8 - bh));
     g.tip_rect = box;
     r.set_layer(kLayerTooltip);
     r.set_channel(gfx::Channel::Front);

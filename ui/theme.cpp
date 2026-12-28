@@ -5,14 +5,13 @@ namespace gk::ui {
 namespace prefs {
 cfg::Choice accent{"menu.accent", "Accent colour", 0,
                    {kAccents[0].name, kAccents[1].name, kAccents[2].name, kAccents[3].name, kAccents[4].name, kAccents[5].name, kAccents[6].name},
-                   "The one colour the menu uses for what is on, selected or active."};
+                   "The menu's colour for what is on, selected or active."};
 cfg::Choice density{"menu.density", "Density", 0, {"Compact", "Comfortable"},
-                    "Compact fits more on screen; Comfortable gives every row more room."};
+                    "Compact fits more on screen; Comfortable gives rows more room."};
 cfg::Int opacity{"menu.opacity", "Background opacity", 97, {.lo = 70, .hi = 100, .fmt = "%d%%"},
                  "How much of the game shows through the menu."};
 cfg::Float scale{"menu.scale", "Menu size", 1, {.lo = .75f, .hi = 1.5f, .fmt = "%.2fx", .step = .05f},
-                 "On top of the automatic size, which follows your screen height. Takes effect when you let go of "
-                 "the slider."};
+                 "Scales the automatic size. Applies when you let go of the slider."};
 } // namespace prefs
 
 namespace {

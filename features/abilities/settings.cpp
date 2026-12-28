@@ -12,69 +12,60 @@ namespace kit = game::kit;
 
 // ---- an ability's own ----
 cfg::Bool needles_allies{"abilities.ability_nurse_healing_needles.on", "Allies only while loaded", true,
-                         "Aim and Trigger use only allied heroes while Healing Needles are equipped. "
-                         "Putting the clip away restores your usual targets."};
+                         "Aim and Trigger target only allies while Healing Needles are equipped."};
 cfg::Bool needles_status{"abilities.ability_nurse_healing_needles.status", "Show in Keybinds", true,
                          "Shows when Healing Needles are loaded, even without a key bind."};
 cfg::Float snipe_cone{"vindicta.silent_cone", "Target cone", 8, {.lo = 2, .hi = 40, .fmt = "%.0f\xC2\xB0"},
                       "pSilent: how far from the crosshair a target may be."};
 cfg::Bool snipe_draw{"vindicta.draw_cone", "Draw when scoped", true,
-                     "pSilent: while you are scoped, this cone is drawn in place of aim's FOV circle. It is measured "
-                     "through the zoomed view, so it covers exactly what the shot may reach."};
+                     "Draws the pSilent cone in place of aim's FOV circle while scoped."};
 cfg::Color snipe_color{"vindicta.cone_color", "Cone colour", rgb(0xffffff, .35f)};
 cfg::Choice snipe_priority{"vindicta.priority", "Priority", 0, {"Crosshair", "Lowest health"},
-                           "Who your shot goes to when the cone holds more than one enemy: the one nearest your "
-                           "crosshair, or the one with the least health."};
+                           "Who your shot goes to when the cone holds several enemies."};
 cfg::Bool snipe_auto{"vindicta.auto_fire", "Fire when lethal", true,
-                     "Fire automatically at lethal charge. You can still shoot early. Dynamic always does."};
+                     "Fire automatically at lethal charge. Dynamic always does."};
 cfg::Float snipe_margin{"vindicta.margin_hp", "Kill margin", 15, {.lo = 0, .hi = 100, .fmt = "%.0f HP"},
-                        "Extra damage required on top of their health, for regeneration and rounding."};
+                        "Extra damage required on top of their health."};
 cfg::Bool snipe_esp{"vindicta.esp", "Kill charge", true,
-                    "Above each enemy in range: Assassinate's icon and the charge a body shot needs to kill them, "
-                    "after their spirit resistance and barrier. Yellow until you are scoped and charged that far, "
-                    "then green. Automatic shots still need a target under the crosshair or in sight inside the cone. "
-                    "Nothing when a full charge won't kill. The resistance estimate can miss items."};
+                    "Charge a body shot needs to kill each enemy in range. Green once scoped and charged that far."};
 cfg::Float snipe_range{"vindicta.esp_range", "Kill charge range", 100, {.lo = 10, .hi = 300, .fmt = "%.0f m"},
                        "Drawn only on enemies this close."};
 cfg::Bool owl_esp{"talon.owl_esp", "Owl targets", true,
-                  "While Guided Owl is ready, red means lethal and orange means within the HP buffer. "
-                  "Show distance adds metres below the owl."};
+                  "While Guided Owl is ready: red is lethal, orange is near lethal."};
 cfg::Bool owl_wide{"talon.owl_mapwide", "Map-wide", true,
                    "Allow marks and alerts at any distance."};
 cfg::Float owl_range{"talon.owl_range", "Range", 100, {.lo = 10, .hi = 300, .fmt = "%.0f m"},
                      "Without Map-wide, marked only on enemies this close."};
 cfg::Bool owl_distance{"talon.owl_distance", "Show distance", true, "Metres to the target under the owl and in alerts."};
 cfg::Float owl_buffer{"talon.owl_buffer", "Near lethal", 100, {.lo = 0, .hi = 500, .fmt = "%.0f HP", .step = 5},
-                      "Also show enemies within this much health of a kill. Set to zero for lethal targets only."};
+                      "Also show enemies within this much health of a kill."};
 cfg::Bool owl_notify{"talon.owl_notify", "Owl alerts", true,
                      "Show the enemy, distance and damage still needed when Guided Owl is ready."};
 cfg::Bool blow_esp{"shiv.blow_esp", "Executable", true,
-                   "While it's ready: Killing Blow's icon over enemies it would execute now, under its health "
-                   "threshold, not immune, and within its leap and slash."};
+                   "While it's ready: Killing Blow's icon over enemies it would execute now."};
 cfg::Choice stone_target{"ivy.target", "Target", StoneClosest, {"Closest", "Crosshair"},
-                         "Which enemy to land on: the closest to you, or the one nearest your crosshair."};
+                         "Which enemy to land on: closest to you, or to your crosshair."};
 cfg::Float stone_range{"ivy.range", "Range", 800, {.lo = 200, .hi = 3000, .fmt = "%.0f u", .step = 25},
-                       "Only enemies this close along the ground are picked. Stone Form's stun reaches "
-                       "5.75 m (226 u) around where you land."};
+                       "Only enemies this close are picked. Stone Form's stun reaches 5.75 m (226 u)."};
 cfg::Float stone_strength{"ivy.speed", "Speed", 100, {.lo = 10, .hi = 100, .fmt = "%.0f%%", .step = 5},
-                          "How much of Stone Form's movement speed it may use. Under 100% you may not keep up "
-                          "with a hero running away."};
+                          "How much of Stone Form's movement speed it may use."};
 // ---- a switch, a mode and the aiming of each assisted ability ----
 namespace {
 
 constexpr const char* kAiming[] = {"pSilent", "Steer camera", "Wait for crosshair"};
 constexpr const char* kAimHelp =
-    "Aims this ability's cast. pSilent points only the cast at the target: the camera never moves. Steer camera "
-    "turns your view onto the target first. Wait for crosshair moves nothing and holds the cast until you are "
-    "on target. Aim away from enemy heroes to cast normally.";
+    "Aims this ability's cast. Aim away from enemy heroes to cast normally.";
+constexpr const char* kAimingHelps[] = {"Moves only the cast; your view stays put.",
+                                        "Turns your view onto the target first.",
+                                        "Holds the cast until you are on target."};
 
 // The abilities with modes of their own; every other aimed ability takes kAiming.
 struct Own { const char* id; const char* const* names; int count; const char* help; const char* const* helps = nullptr; };
 constexpr const char* kSnipe[] = {"Trigger", "pSilent", "Dynamic"};
 constexpr const char* kSnipeHelps[] = {
-    "Fires when the enemy under your crosshair dies to the shot. Moves nothing.",
+    "Fires when the enemy under your crosshair dies to the shot.",
     "Your shot goes to an enemy in the cone.",
-    "Your shot goes to an enemy in the cone, and it fires by itself the moment the shot would kill anyone in it.",
+    "Your shot goes to the cone, and fires by itself when it would kill anyone in it.",
 };
 constexpr const char* kBlow[] = {"pSilent", "Auto kill"};
 // count 0: no mode. The flow: press 3, the game casts Stone Form; holding 3
@@ -83,16 +74,12 @@ constexpr const char* kBlow[] = {"pSilent", "Auto kill"};
 // and casts.
 constexpr Own kOwn[] = {
     {"citadel_ability_tengu_stone_form", nullptr, 0,
-     "While it's on and you're in Stone Form, moves your hero over the closest enemy hero so you land on them. "
-     "To have it only while you hold Stone Form's key, right-click this switch and bind it to that key with "
-     "Hold: the game still gets the key and casts."},
+     "In Stone Form, moves you over an enemy hero so you land on them."},
     {"citadel_ability_hornet_snipe", kSnipe, 3,
-     "Trigger checks the enemy under your crosshair. pSilent aims the shot at a visible enemy in the cone. "
-     "Dynamic does both: your shot goes to the cone, and a kill anywhere in it fires by itself.",
+     "Trigger checks your crosshair, pSilent aims into the cone, Dynamic does both.",
      kSnipeHelps},
     {"citadel_ability_shiv_killing_blow", kBlow, 2,
-     "Executes. pSilent: your press goes to an enemy in range that it kills, instead of whoever is under the "
-     "crosshair. Auto kill: cast by itself the moment an enemy in range can be executed."},
+     "pSilent sends your press to an enemy it kills. Auto kill casts it by itself."},
 };
 const Own* own_of(const kit::Ability& a) {
     for (const Own& o : kOwn) if (!strcmp(o.id, a.id)) return &o;
@@ -135,17 +122,15 @@ Aimed::Aimed(const kit::Ability& a)
       p_response(path_of(a, "response_ms")), p_speed(path_of(a, "speed")), p_alignment(path_of(a, "alignment")),
       p_yaw(path_of(a, "yaw_only")), p_ready(path_of(a, "ready")), p_ready_kills(path_of(a, "ready_kills")),
       visible_only(p_visible.c_str(), "Visible only", true,
-                   "Checks sight and the predicted projectile path. Cover or an intervening trooper cancels a pending cast."),
+                   "Cover or a trooper in the projectile's path cancels a pending cast."),
       cone(p_cone.c_str(), "Tracking cone", 20, {.lo = 2, .hi = 90, .fmt = "%.0f\xC2\xB0"},
-           "How far a hero can move from your crosshair during a cast. Start near a hero to use the assist."),
+           "How far a hero can move from your crosshair during a cast."),
       point(p_point.c_str(), "Aim at", point_for(a), {"Head", "Chest", "Pelvis"},
-            "Where on the hero the cast goes. A cast on the ground always goes to their feet."),
-      circle(p_circle.c_str(), "Cone circle", true, "The target cone, drawn around the crosshair while the cast waits "
-                                                    "or goes out."),
+            "Where on the hero the cast goes. Ground casts go to their feet."),
+      circle(p_circle.c_str(), "Cone circle", true, "Draws the target cone while a cast waits or goes out."),
       color(p_color.c_str(), "Circle colour", rgb(0xffffff, .35f)),
       sure(p_sure.c_str(), "Check escape paths", false,
-           "Only cast at a hero if the shot covers every movement path tested. "
-           "Leave off to use their predicted path. Manual throws are unaffected."),
+           "Only cast when the shot covers every movement path tested."),
       // Timing is tuned here, not by the player: these six are fixed values,
       // outside the registry, so no menu row, config entry or bind reaches them.
       request(p_request.c_str(), "Request", RequestPress, {"Press", "Hold"}, nullptr, cfg::Detached),
@@ -159,14 +144,12 @@ Aimed::Aimed(const kit::Ability& a)
       alignment(p_alignment.c_str(), "Cast alignment", .35f, {.lo = .05f, .hi = 1, .fmt = "%.2f\xC2\xB0"}, nullptr,
                 cfg::Detached),
       yaw_only(p_yaw.c_str(), "Yaw only", false,
-               "pSilent and Steer camera turn only left and right: up and down stay yours, and the cast waits until "
-               "your own aim's height is on them."),
+               "Only left and right are aimed; the cast waits for your own aim's height."),
       ready(p_ready.c_str(), "Ready mark", false,
             "Show a green icon for an eligible target, even with the assist off.",
             !strcmp(a.id, "ability_sleep_dagger") ? cfg::Detached : 0),
       ready_kills(p_ready_kills.c_str(), "Only when it kills", false,
-                  "The mark only while its Damage, after their spirit resist and barrier, takes all their health. "
-                  "A grey mark with \"?\" when that can't be read (an ability whose damage isn't one hit).",
+                  "The mark only when its damage kills. A grey \"?\" when that can't be read.",
                   !strcmp(a.id, "ability_sleep_dagger") ? cfg::Detached : 0) {}
 
 namespace {
@@ -178,6 +161,8 @@ struct PerAbility {
             mode.emplace(mode_path.c_str(), "Mode", 0, o ? o->names : kAiming, o ? o->count : 3, o ? o->help : kAimHelp);
             if (o && o->helps)
                 for (int i = 0; i < o->count && i < cfg::Choice::kMax; ++i) mode->helps[i] = o->helps[i];
+            if (!o)
+                for (int i = 0; i < 3 && i < cfg::Choice::kMax; ++i) mode->helps[i] = kAimingHelps[i];
         }
         if (!o) aimed.emplace(a);
         assist = {&on, mode ? &*mode : nullptr, aimed ? &*aimed : nullptr};

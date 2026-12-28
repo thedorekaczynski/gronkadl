@@ -55,7 +55,7 @@ Now g_dash_now, g_guard_now[kGuardSetCount];
 // the hero you play until picked.
 cfg::Choice g_for{"dodge.page.for", "Set for", 0, {"Dash", "Ivy", "Mirage", "Yamato", "Calico",
                   "Pocket", "Dynamo", "Mina"},
-                  "Choose Dash or a hero's defensive ability. Green frames show its selected attacks.", cfg::NoSave | cfg::NoBind};
+                  "Choose Dash or a hero's defense. Green frames show its selected attacks.", cfg::NoSave | cfg::NoBind};
 bool g_for_picked = false;
 
 ui::Icon icon_of(const char* id, ui::Icon fallback) {

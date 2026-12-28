@@ -50,9 +50,7 @@
 namespace gk::developer {
 
 cfg::Bool netlog{"developer.netlog", "Network log", false,
-                 "Writes what the network tells this client to the log, as [netlog] lines: the command clock and "
-                 "round trip, enemy cast fields, enemy projectiles' headings, your states, hits on you and the "
-                 "particles enemy abilities make.",
+                 "Writes what the network tells this client to the log, as [netlog] lines.",
                  cfg::NoBind};
 
 namespace {

@@ -12,11 +12,11 @@
 namespace gk::hud {
 
 cfg::Bool keybinds{"hud.keybinds", "Keybinds list", true,
-                   "A panel on screen listing your key binds and whether each is on. Drag it while the menu is open."};
+                   "A panel listing your key binds and whether each is on."};
 cfg::Int keybinds_x{"hud.keybinds.x", "Keybinds list x", -1, {.lo = -1, .hi = 16384}, nullptr, cfg::NoBind};
 cfg::Int keybinds_y{"hud.keybinds.y", "Keybinds list y", -1, {.lo = -1, .hi = 16384}, nullptr, cfg::NoBind};
 cfg::Bool keybinds_active_only{"hud.keybinds.active_only", "Only binds that are on", false,
-                               "Lists only the binds that are on right now, and hides the panel while none is."};
+                               "Lists only binds that are on; hidden while none is."};
 cfg::Bool keybinds_mode{"hud.keybinds.mode", "Show hold or toggle", true, "Each bind's mode, beside its key."};
 
 namespace {

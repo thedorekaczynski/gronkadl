@@ -6,7 +6,6 @@
 namespace gk::combat {
 
 inline cfg::Int reaction_ms{"combat.reaction_ms", "Acquisition delay", 100, {.lo = 0, .hi = 500, .fmt = "%d ms"},
-                            "How long a new target has to be there before trigger clicks on it. Shared by "
-                            "trigger and mouse aim; silent aim has its own reaction in Response."};
+                            "How long a new target has to be there before trigger clicks on it."};
 
 } // namespace gk::combat

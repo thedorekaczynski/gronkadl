@@ -25,10 +25,10 @@ inline cfg::Bool dot{"crosshair.dot", "Centre dot", false};
 inline cfg::Bool outline{"crosshair.outline", "Outline", true, "A dark edge that keeps it readable on bright scenes."};
 
 inline cfg::Bool ring{"crosshair.ring", "Spread ring", true,
-                      "The edge of the cone your next shot is fired in, from the game's own spread."};
+                      "The edge of your next shot's spread cone."};
 inline cfg::Color ring_color{"crosshair.ring_color", "Ring colour", rgb(0xffffff, .45f)};
 inline cfg::Bool ring_ticks{"crosshair.ring_ticks", "Edge ticks", true, "Four marks on the cone's edge."};
 inline cfg::Bool shotgun{"crosshair.shotgun", "Shotgun mode", true,
-                         "A gun that fires several pellets a shot draws a circle on the cone's edge instead."};
+                         "Pellet guns draw a circle on the cone's edge instead."};
 
 } // namespace gk::crosshair

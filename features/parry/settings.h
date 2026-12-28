@@ -25,10 +25,7 @@ public:
 inline LightSetting light_melee{"parry.light", "Light melee", true,
                                 "Wait for a light swing before parrying. A quick hit can leave too little time."};
 inline cfg::Bool spells{"parry.counterspell", "Counterspell", false,
-                        "Time a parry for Decay and other tracked items, Knockdown, Hotel Guest's checkout, Naptime's "
-                        "sleep, Telekinesis, "
-                        "Sleep Dagger, Grapple Arm, Entangling Bola, Paradoxical Swap, Capacitor, Death Slam's rope "
-                        "on you and delayed impacts with a known deadline."};
+                        "Times a parry for tracked abilities and items, like Knockdown and Decay."};
 inline cfg::Bool puddle_punch{"parry.puddle_punch", "Puddle Punch", true,
                               "Parry when Viscous's punch will reach you through the portal."};
 

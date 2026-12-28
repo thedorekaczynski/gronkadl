@@ -14,18 +14,17 @@
 namespace gk::hud {
 
 cfg::Bool spectators{"hud.spectators", "Spectator list", true,
-                     "A panel on screen naming whoever is spectating you: dead teammates, spectators and GOTV, "
-                     "while their camera is on you. Hidden while nobody is. Drag it while the menu is open."};
+                     "A panel naming whoever is spectating you. Hidden while nobody is."};
 cfg::Int spectators_x{"hud.spectators.x", "Spectator list x", -1, {.lo = -1, .hi = 16384}, nullptr, cfg::NoBind};
 cfg::Int spectators_y{"hud.spectators.y", "Spectator list y", -1, {.lo = -1, .hi = 16384}, nullptr, cfg::NoBind};
 cfg::Bool spectators_always{"hud.spectators.always", "Show while nobody is", false,
-                            "Keeps the panel on screen with \"Nobody is watching you\" instead of hiding it."};
+                            "Keeps the panel up with \"Nobody is watching you\"."};
 cfg::Bool spectators_what{"hud.spectators.what", "Show what they are", true,
                           "Beside each name: a dead teammate's hero, \"spectator\" or GOTV."};
 cfg::Bool spectators_teammates{"hud.spectators.teammates", "Dead teammates", true,
                                "Lists teammates whose death camera is on you."};
 cfg::Bool spectators_pulse{"hud.spectators.pulse", "Flash on a new watcher", true,
-                           "The panel's edge lights up for a moment when someone starts watching."};
+                           "The panel's edge flashes when someone starts watching."};
 cfg::Bool spectators_notify{"hud.spectators.notify", "Notify on a new watcher", false,
                             "A notification with their name when someone starts watching you."};
 
