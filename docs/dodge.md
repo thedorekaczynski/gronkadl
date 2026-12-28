@@ -326,9 +326,12 @@ process is already in the server's time.
   matches the scan uses heading: the client's `C_CitadelTrackedProjectile`
   declares no field to receive the target in. A tracked projectile flies
   at its target from its launch and turns toward it every tick. Its
-  heading is sampled once per world: its launch velocity
-  (`m_vInitialVelocity`) in the world it first shows in, then its own
-  move. As soon as the middle of the samples so far is within 10 degrees
+  heading is sampled once per world: in the world it first shows in, its
+  first step, from its launch point (`m_vInitialPosition`) to where it
+  shows; then its own move. Both arrive with its creation, a tick of
+  flight apart, and in recorded matches that step points at the victim
+  more closely than the launch velocity (`m_vInitialVelocity`), which the
+  launch code builds from the caster's eye angles. As soon as the middle of the samples so far is within 10 degrees
   of you, and the nearest teammate's at least 8 degrees further off, you
   are taken as the victim (`threats::heading_on`, `Danger::inferred`) for
   the rest of its flight. It isn't judged again: close in, a sidestep

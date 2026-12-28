@@ -39,8 +39,8 @@
 // A tracked item's victim: the server's target when the match's server is
 // in this process. Elsewhere the client isn't sent it, but a homing
 // projectile flies at its target from its launch and turns toward it every
-// tick: once its heading (its launch velocity in the world it first shows
-// in, then its own move, Unit::motion) is on you and clearly off every
+// tick: once its heading (its first step from its launch point in the world
+// it first shows in, then its own move, Unit::motion) is on you and clearly off every
 // teammate (heading_on), you are taken as the victim (Danger::inferred) for
 // the rest of its flight.
 // The victim is a vertical capsule (incoming::Body). A projectile or bullet

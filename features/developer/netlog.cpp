@@ -210,9 +210,10 @@ struct Flight {
     float first = 0, last = 0;
     int n = 0;
     float to_you[kSamples]{}, to_mate[kSamples]{}, launch_off[kSamples]{};
-    // Its launch velocity (m_vInitialVelocity) off you and the nearest
-    // teammate in the world it first shows in; -1 unread.
-    float launch_you = -1, launch_mate = -1;
+    // Its launch velocity (m_vInitialVelocity) and its first step (from
+    // m_vInitialPosition to where it first shows) off you and the nearest
+    // teammate, in the world it first shows in; -1 unread.
+    float launch_you = -1, launch_mate = -1, step_you = -1, step_mate = -1;
     char mate[24]{};
     bool seen = false;   // in this command's world
 };
@@ -242,12 +243,13 @@ void report(const game::World& w, const Flight& f) {
         b += snprintf(mate + b, sizeof mate - b, "%s%.1f", i ? "," : "", f.to_mate[i]);
         c += snprintf(launch + c, sizeof launch - c, "%s%.1f", i ? "," : "", f.launch_off[i]);
     }
-    GK_INFO("[netlog] projectile: %s's %s (%s), %d samples over %.3f s from clock %.4f; at first sight its launch "
-            "velocity is %.1f degrees off you, %.1f off the nearest teammate; its move, degrees off you: %s; off the "
-            "nearest teammate (%s): %s; the launch velocity off its move: %s",
+    GK_INFO("[netlog] projectile: %s's %s (%s), %d samples over %.3f s from clock %.4f; at first sight its first "
+            "step is %.1f degrees off you, %.1f off the nearest teammate, its launch velocity %.1f off you, %.1f off "
+            "the nearest teammate; its move, degrees off you: %s; off the nearest teammate (%s): %s; the launch "
+            "velocity off its move: %s",
             hero_name(w, f.owner), k ? k->name : t ? t->id : "unknown", t ? game::threats::delivery_name(t->delivery) : "?",
-            f.n, f.last - f.first, f.first, f.launch_you, f.launch_mate, you, f.mate[0] ? f.mate : "none", mate,
-            launch);
+            f.n, f.last - f.first, f.first, f.step_you, f.step_mate, f.launch_you, f.launch_mate, you,
+            f.mate[0] ? f.mate : "none", mate, launch);
 }
 
 void projectiles(const game::World& w) {
@@ -279,8 +281,11 @@ void projectiles(const game::World& w) {
         const bool launched = length(u.launch_velocity) >= 1;
         f->launch_off[f->n] = launched && length(u.motion) >= 1 ? off_deg({}, u.launch_velocity, u.motion) : -1;
         if (f->n == 0 && launched) f->launch_you = off_deg(u.origin, u.launch_velocity, you);
+        const V3 step = u.origin - u.launch_at;
+        const bool stepped = f->n == 0 && length(u.launch_at) > 0 && length(step) >= 1;
+        if (stepped) f->step_you = off_deg(u.origin, step, you);
         // The teammate whose line is closest to the heading.
-        float best = 1e9f, best_launch = 1e9f;
+        float best = 1e9f, best_launch = 1e9f, best_step = 1e9f;
         const char* who = "";
         for (int h = 0; h < w.heroes; ++h) {
             const game::Hero& m = w.hero[h];
@@ -290,8 +295,11 @@ void projectiles(const game::World& w) {
             if (d >= 0 && d < best) { best = d; who = m.name; }
             const float l = f->n == 0 && launched ? off_deg(u.origin, u.launch_velocity, chest) : -1;
             if (l >= 0 && l < best_launch) best_launch = l;
+            const float s = stepped ? off_deg(u.origin, step, chest) : -1;
+            if (s >= 0 && s < best_step) best_step = s;
         }
         if (f->n == 0 && best_launch < 1e8f) f->launch_mate = best_launch;
+        if (best_step < 1e8f) f->step_mate = best_step;
         f->to_mate[f->n] = best < 1e8f ? best : -1;
         if (who[0]) snprintf(f->mate, sizeof f->mate, "%s", who);
         ++f->n;

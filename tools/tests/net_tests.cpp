@@ -137,7 +137,7 @@ GK_SIM_TEST(111, "threats: a homing projectile's heading names its victim") {
     check(th::heading_on(on_you, mate_far, 5), "on you, a teammate well off: you");
     check(!th::heading_on(on_you, mate_near, 5), "a teammate in the same line: not sure");
     check(th::heading_on(on_you, none, 5), "no teammates: you");
-    check(th::heading_on(on_you, mate_far, 1), "the launch alone: you");
+    check(th::heading_on(on_you, mate_far, 1), "the first step alone: you");
     const float glitch[] = {40}, glitch_mate[] = {60};
     check(!th::heading_on(glitch, glitch_mate, 1), "one sample far off you: not you");
     check(!th::heading_on(on_you, mate_near, 1), "one sample, a teammate in the same line: not sure");

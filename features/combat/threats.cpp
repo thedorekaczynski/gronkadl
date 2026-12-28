@@ -964,14 +964,18 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
                 hd.serial = w.serial;
                 if (fresh && !hd.on) {
                     // Its own move. In the world it first shows in, before a
-                    // move is measured, its launch velocity
-                    // (m_vInitialVelocity): a tick sooner.
+                    // move is measured, its first step: from where it was
+                    // launched (m_vInitialPosition) to where it shows, a tick
+                    // sooner. In recorded matches that step already points at
+                    // its target; the launch velocity is only the caster's
+                    // aim (the projectile's launch code).
                     const float moved = length(u.motion);
-                    const float launched = hd.n == 0 ? length(u.launch_velocity) : 0.f;
-                    const V3 dir = moved >= 1      ? u.motion * (1 / moved)
-                                 : launched >= 1   ? u.launch_velocity * (1 / launched)
-                                                   : V3{};
-                    const bool known = moved >= 1 || launched >= 1;
+                    const V3 step = u.origin - u.launch_at;
+                    const float stepped = hd.n == 0 && length(u.launch_at) > 0 ? length(step) : 0.f;
+                    const V3 dir = moved >= 1   ? u.motion * (1 / moved)
+                                 : stepped >= 1 ? step * (1 / stepped)
+                                                : V3{};
+                    const bool known = moved >= 1 || stepped >= 1;
                     const float off_you = known ? angle_off(u.origin, dir, chest(lp.origin, me.body)) : -1;
                     float off_mate = -1;
                     for (int k = 0; k < w.heroes && off_you >= 0; ++k) {
