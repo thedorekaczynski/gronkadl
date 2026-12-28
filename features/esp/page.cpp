@@ -67,6 +67,9 @@ void world() {
 
     ui::card("Soul orbs");
     ui::toggle_color(orbs, orb_color, ui::Icon::circle_dot);
+    ui::begin_disabled(!orbs);
+    ui::color(orb_deny_color, ui::Icon::ban);
+    ui::end_disabled();
     ui::toggle_color(ground_orbs, ground_orb_color, ui::Icon::circle);
     ui::begin_disabled(!ground_orbs);
     ui::toggle(own_ground, ui::Icon::users);

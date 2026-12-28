@@ -83,7 +83,11 @@ void draw_units(gfx::Renderer& r, const game::Frame& f, Counts& n) {
             // Still rising out of the body: shown, so it is seen arriving,
             // but faint, since a shot can't take it yet.
             const bool rising = game::rising(u, w.clock);
-            mark::orb(r, b, rising ? alpha(orb_color, .4f) : (Color)orb_color, orb_style);
+            // An orb carries the team of the side that didn't make the kill,
+            // which can only deny it (docs/architecture.md, Air orbs).
+            const bool deny = w.local.valid && w.local.team > 0 && u.team == w.local.team;
+            const Color c = deny ? (Color)orb_deny_color : (Color)orb_color;
+            mark::orb(r, b, rising ? alpha(c, .4f) : c, orb_style);
             ++n.orbs;
             break;
         }

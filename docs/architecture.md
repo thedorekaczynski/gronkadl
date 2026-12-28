@@ -238,11 +238,19 @@ sends up, which a shot secures or denies. A shot takes it only between
 the body (drawn faint, never shot); after, it is spent, though the entity can
 linger (dropped from the world). Aim and trigger target only these.
 
+The server gives an air orb the team of the side that didn't make the kill:
+a trooper's or hero's own team, or, for a neutral, the team opposite its
+killer. A shot from another team secures it; one from the orb's own team
+counts only while denying is allowed (`citadel_orb_allow_deny`), as a deny.
+Visuals / World / Air orbs draws the two in separate colours.
+
 A ground orb is `C_Citadel_Pickup_AssignedCurrencies`, prefab
 `dropped_soul_orb`, which the server's trooper-death code spawns under the
 trooper with the missed bounty. It is vacuumed up by its own team from 659
 units and expires (`m_bSameTeamOnly`, `m_eCollectionMethod = VacuumTrigger`);
 once taken it flies to its `m_hVacuumTarget` and is dropped from the world.
+When one is collected or runs out the server clears its `m_bActive` and hides
+or removes it a moment later, so an inactive one is dropped too.
 Visuals / World / Ground orbs shows these drops. Our team only is on
 by default and hides unassigned drops as well as enemy drops. The filter
 leaves air orbs alone. Ground drops cannot be shot.

@@ -374,6 +374,21 @@ bool read_window(uintptr_t e, float clock, Unit& u) {
     return !(clock > 0 && clock > until);
 }
 
+// A pickup (a ground orb, a soul bag) still there for someone to take. The
+// server clears m_bActive when one is collected or runs out, then hides or
+// removes it a moment later; until then the client keeps drawing it. One
+// being taken flies to its m_hVacuumTarget: a handle there means taken,
+// whether or not that entity reached this client.
+bool pickup_open(uintptr_t e) {
+    namespace pickup = f::pickup;
+    uint8_t active = 0;
+    uint32_t target = 0;
+    if (!pickup::active.usable() || !pickup::vacuum_target.usable() ||
+        !mem::read(e + pickup::active, &active, sizeof active) || active != 1 ||
+        !mem::read(e + pickup::vacuum_target, &target, sizeof target)) return false;
+    return target == 0 || (target & 0x7FFF) == 0x7FFF;
+}
+
 // The vault states seen this session, for the probe: the client names none.
 uint32_t g_vault_seen = 0;   // bit n: state n seen (0..31)
 int g_vault_odd = -1;        // a value outside 0..31, if any
@@ -421,11 +436,7 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     case roster::Kind::Orb: u.kind = UnitKind::Orb; break;
     case roster::Kind::SoulDrop: {
         namespace pickup = f::pickup;
-        uint8_t active = 0;
-        uint32_t target = 0;
-        if (!pickup::active.usable() || !pickup::reward.usable() || !pickup::vacuum_target.usable() ||
-            !mem::read(e + pickup::active, &active, sizeof active) || active != 1 ||
-            !mem::read(e + pickup::vacuum_target, &target, sizeof target) || ents::from_handle(target) ||
+        if (!pickup_open(e) || !pickup::reward.usable() ||
             !mem::read(e + pickup::reward, &u.drop_value, sizeof u.drop_value) || u.drop_value <= 0) return false;
         u.kind = UnitKind::SoulDrop;
         float scale = 0;
@@ -443,8 +454,7 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
     default: return false;   // a kind this read doesn't know is left out, not taken for a trooper
     }
     if (u.kind == UnitKind::Orb && !read_window(e, clock, u)) return false;
-    // A ground orb already taken: flying to whoever took it.
-    if (u.kind == UnitKind::GroundOrb && ents::from_handle(mem::rv<uint32_t>(e + f::pickup::vacuum_target))) return false;
+    if (u.kind == UnitKind::GroundOrb && !pickup_open(e)) return false;
     u.origin = mem::rv<V3>(node + f::node::abs_origin);
     if (!finite(u.origin)) return false;
     u.team = mem::rv<uint8_t>(e + f::entity::team);

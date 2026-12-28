@@ -148,7 +148,9 @@ void build(game::World& w) {
         w.unit[w.units++] = unit(game::UnitKind::Trooper, {1150.f + (i % 2) * 40, -560.f - i * 85, 0}, true, hp[i]);
     w.unit[w.units++] = unit(game::UnitKind::Trooper, {420, -420, 0}, false, 275);
     const V3 orbs[] = {{380, -120, 34}, {450, -170, 30}, {610, 330, 40}, {5200, 200, 40}};
-    for (const V3& o : orbs) w.unit[w.units++] = unit(game::UnitKind::Orb, o, false, 0);
+    // An orb carries the team of the side that lost the kill: the first is the
+    // other team's (yours to secure), the rest your own (yours only to deny).
+    for (const V3& o : orbs) w.unit[w.units++] = unit(game::UnitKind::Orb, o, &o == orbs, 0);
     // The second is still rising out of its trooper: its window opens in half a second.
     w.unit[w.units - 3].from = 100.5f;
     w.unit[w.units - 3].until = 103.5f;

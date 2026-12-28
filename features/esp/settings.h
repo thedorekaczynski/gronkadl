@@ -18,8 +18,7 @@ inline cfg::Color box_hidden{"esp.color.hidden", "Behind cover", rgb(0xf0a92e, .
 inline cfg::Color box_team{"esp.color.team", "Teammates", rgb(0x3ecf8e, .9f), "Shown unless Enemies only is on."};
 inline cfg::Choice box_style{"esp.box.style", "Box style", 0, {"Corners", "Full", "Rounded"}};
 inline cfg::Choice box_fit{"esp.box.fit", "Box fit", 0, {"Tight body", "Full bounds"},
-                           "Tight body runs from the feet to the top of the head, so it follows crouching. "
-                           "Full bounds is the collision hull."};
+                           "Tight body follows crouching; Full bounds is the collision hull."};
 inline cfg::Bool hero_name{"esp.hero_name", "Hero name", true};
 inline cfg::Bool player_name{"esp.player_name", "Player name", false};
 inline cfg::Color name_color{"esp.color.name", "Name colour", rgb(0xeceef0)};
@@ -31,19 +30,17 @@ inline cfg::Color skeleton_color{"esp.color.skeleton", "Skeleton colour", rgb(0x
 inline cfg::Bool portrait{"esp.portrait", "Hero portrait", false, "The hero's picture beside the box."};
 inline cfg::Bool abilities{"esp.abilities", "Ability cooldowns", true, "Their abilities, dimmed while on cooldown."};
 inline cfg::Bool upgrades{"esp.abilities.upgrades", "Upgrade pips", true,
-                          "Under each ability, a mark for each of its three upgrades: lit once bought."};
+                          "A mark per upgrade under each ability, lit once bought."};
 inline cfg::Bool unsecured{"esp.unsecured", "Unsecured souls", false,
-                           "The souls a kill on them drops in a soul bag. Shown when the game sends the amount "
-                           "and a bag would drop."};
+                           "The souls a kill on them drops in a soul bag."};
 inline cfg::Color unsecured_color{"esp.color.unsecured", "Unsecured souls colour", rgb(0x83efd4)};
 inline cfg::Bool distance{"esp.distance", "Distance", false, "How far the hero is from you, in metres."};
 inline cfg::Bool status{"esp.status", "Invulnerable, invisible", true,
-                        "A word over the hero while they can't be hurt (Invulnerable, Bullet immune, Spirit immune) "
-                        "or are hidden from you (Invisible)."};
+                        "A word over the hero while they can't be hurt or are invisible."};
 inline cfg::Bool enemies_only{"esp.enemies_only", "Enemies only", false};
 inline cfg::Bool visible_only{"esp.visible_only", "Only heroes in sight", false};
 inline cfg::Float hide_text_below{"esp.hide_text_below", "Hide labels below", 28, {.lo = 0, .hi = 160, .fmt = "%.0f px"},
-                                  "Boxes shorter than this lose their labels. Boxes stay at any range."};
+                                  "Boxes shorter than this lose their labels."};
 
 // Where each element sits around the box (features/esp/layout): a side and an
 // order, 0 nearest. Set by dragging, on the menu preview; never shown
@@ -77,14 +74,16 @@ static_assert(sizeof spot / sizeof spot[0] == layout::kElements, "a saved spot f
 // ---- troopers and soul orbs ----
 inline cfg::Bool troopers{"esp.troopers", "Troopers", false};
 inline cfg::Color trooper_color{"esp.color.trooper", "Trooper colour", rgb(0x4d9bf0)};
-inline cfg::Bool orbs{"esp.orbs", "Air orbs", false, "The soul orbs that float up: shoot one to secure or deny it."};
-inline cfg::Color orb_color{"esp.color.orb", "Air orb colour", rgb(0x8be9ff)};
+inline cfg::Bool orbs{"esp.orbs", "Air orbs", false,
+                      "Soul orbs that float up: shoot one to secure or deny it."};
+inline cfg::Color orb_color{"esp.color.orb", "Orbs to secure", rgb(0x8be9ff), "From a kill your team made."};
+inline cfg::Color orb_deny_color{"esp.color.orb_deny", "Orbs to deny", rgb(0xff8fb1),
+                                 "From a kill the other team made: your shot only denies it."};
 inline cfg::Bool soul_drops{"esp.soul_drops", "Dropped souls", false,
-                            "A circle around each soul bag a player dropped, as big as the bag a punch takes, "
-                            "with its souls."};
+                            "A circle around each soul bag a player dropped, with its souls."};
 inline cfg::Color drop_color{"esp.color.soul_drop", "Dropped souls colour", rgb(0x83efd4)};
 inline cfg::Bool ground_orbs{"esp.ground_orbs", "Ground orbs", false,
-                             "The souls a trooper leaves on the ground: its team collects them by walking close."};
+                             "The souls a trooper leaves on the ground."};
 inline cfg::Bool own_ground{"esp.ground_orbs.own", "Our team only", true, "Hide enemy and unassigned ground orbs."};
 inline cfg::Color ground_orb_color{"esp.color.ground_orb", "Ground orb colour", rgb(0xf2c94c)};
 inline cfg::Choice orb_style{"esp.orbs.style", "Orb marker", 3, {"Box", "Corners", "Cross", "Dot"},
