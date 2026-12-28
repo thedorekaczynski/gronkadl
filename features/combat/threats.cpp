@@ -1,4 +1,5 @@
 #include "features/combat/threats.h"
+#include "features/combat/cues.h"
 #include "features/combat/landing.h"
 #include "features/combat/timed.h"
 #include "game/entities.h"
@@ -14,6 +15,7 @@
 #include <cstring>
 #include "game/casting.h"
 #include "game/convars.h"
+#include "game/lagcomp.h"
 #include "game/net.h"
 #include "game/particles.h"
 #include "core/mem.h"
@@ -33,11 +35,13 @@ constexpr float kLockAngle = 60;      // degrees: in front of a lock-on caster
 constexpr uint32_t kIndexMask = 0x7FFF; // an entity handle's index bits
 
 // Each homing projectile's last headings: degrees off the line to you and to
-// the nearest teammate, one sample per world (heading_on).
+// the nearest teammate, one sample per world (heading_on), until they name
+// you.
 struct Heading {
     uint32_t handle = 0;
     uint64_t serial = 0;    // the world the newest sample came from
     int n = 0;              // samples kept, the newest at (n - 1) % kKeep
+    bool on = false;        // named you: kept for its flight
     static constexpr int kKeep = 8;
     float you[kKeep]{}, mate[kKeep]{};
 };
@@ -348,6 +352,32 @@ bool from_cast(const T::Threat& t, const Caster& c, const Timing& tm, const Vict
         out.center = c.feet;
         out.radius = t.radius;
     }
+    return true;
+}
+
+bool lift_from_particle(const game::particles::Particle& p, const game::Hero* heroes, int n, const Victim& v,
+                        float since, float seen_age, Danger& out) {
+    out = {};
+    static const T::Threat* lift = T::by_id("citadel_ability_psychic_lift");
+    cues::Cue cue;
+    if (!lift || !(lift->delay > 0) || !(since >= 0) || !(seen_age >= 0) || !std::isfinite(since) ||
+        v.path.n < 1 || p.ended > 0 || !p.has_field(lift->id, "m_TargetParticle") ||
+        !cues::read(p, heroes, n, v.handle, cue) || !cue.you)
+        return false;
+    const game::Hero* h = nullptr;
+    for (int k = 0; k < n; ++k)
+        if (heroes[k].handle == cue.caster && heroes[k].enemy && heroes[k].alive) h = &heroes[k];
+    if (!h) return false;
+    Caster k;
+    k.picked = v.handle;
+    k.handle = h->handle;
+    k.feet = h->origin;
+    k.eye = h->origin + V3{0, 0, h->has_head ? std::max(32.f, h->head.z - h->origin.z) : 64.f};
+    // A unit cast's aim plays no part: it is on you.
+    const V3 to = chest(feet_at(v, 0), v.body) - k.eye;
+    k.aim = length(to) > 1 ? to * (1 / length(to)) : V3{1, 0, 0};
+    if (!from_cast(*lift, k, {lift->delay - since - seen_age, 0}, v, out)) return false;
+    out.source = p.index;
     return true;
 }
 
@@ -686,9 +716,12 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         me.path.p[i] = lp.origin + lp.velocity * t;
     }
     // How much older than the command's run what the client sees is: the
-    // commands' lead, and a tick of interpolation.
+    // commands' lead, and the client's interpolation (its lerp, the server's
+    // m_fLerpTime for it; at least a tick).
     const game::net::Clock clock = game::net::clock();
-    const float seen_age = clock.known ? clock.lead_s() + clock.interval : 0;
+    const game::lagcomp::Rules lag = game::lagcomp::rules(command_tick);
+    const float interp = lag.lerp > 0 && lag.lerp < .25f ? std::fmax(clock.interval, lag.lerp) : clock.interval;
+    const float seen_age = clock.known ? clock.lead_s() + interp : 0;
     int n = 0;
     // Full invulnerability only. Damage immunity alone need not block a disable.
     const bool protected_now = lp.states.known() && lp.states.has(game::states::invulnerable);
@@ -856,6 +889,22 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         }
     }
 
+    // Telekinesis with no server here: its cast particle (m_TargetParticle)
+    // is created as the cast starts, on the hero it lifts, so the lift
+    // comes the cast delay after it. The particle came seen_age before the
+    // command runs, and has waited here since.
+    if (const T::Threat* lift = T::by_id("citadel_ability_psychic_lift");
+        lift && lift->delay > 0 && !game::server::ready()) {
+        game::particles::Particle ps[8];
+        const int np = game::particles::for_ability(lift->token, ps, 8, t_now, lift->delay + .25f);
+        for (int i = 0; i < np; ++i) {
+            Danger d;
+            if (ps[i].time > 0 && t_now >= ps[i].time &&
+                lift_from_particle(ps[i], w.hero, w.heroes, me, float(t_now - ps[i].time), seen_age, d))
+                add(d);
+        }
+    }
+
     // A projectile's velocity now: its launch arc when where it is lies on
     // it (the server sets the launch and gravity does the rest); else, for
     // one that falls, its own move, since the velocity the server sends for
@@ -910,12 +959,20 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
             } else {
                 // Its heading against you and your teammates, once per world.
                 Heading& hd = heading_of(u.handle);
-                if (hd.serial != w.serial) {
-                    hd.serial = w.serial;
-                    // Its own move: the sent velocity can point off its path while it turns.
-                    const float speed = length(u.motion);
-                    const V3 dir = speed >= 1 ? u.motion * (1 / speed) : V3{};
-                    const float off_you = speed >= 1 ? angle_off(u.origin, dir, chest(lp.origin, me.body)) : -1;
+                const bool fresh = hd.serial != w.serial;
+                // After the verdict too: the oldest serial is the slot given away.
+                hd.serial = w.serial;
+                if (fresh && !hd.on) {
+                    // Its own move. In the world it first shows in, before a
+                    // move is measured, its launch velocity
+                    // (m_vInitialVelocity): a tick sooner.
+                    const float moved = length(u.motion);
+                    const float launched = hd.n == 0 ? length(u.launch_velocity) : 0.f;
+                    const V3 dir = moved >= 1      ? u.motion * (1 / moved)
+                                 : launched >= 1   ? u.launch_velocity * (1 / launched)
+                                                   : V3{};
+                    const bool known = moved >= 1 || launched >= 1;
+                    const float off_you = known ? angle_off(u.origin, dir, chest(lp.origin, me.body)) : -1;
                     float off_mate = -1;
                     for (int k = 0; k < w.heroes && off_you >= 0; ++k) {
                         const game::Hero& m = w.hero[k];
@@ -927,8 +984,13 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
                     hd.you[hd.n % Heading::kKeep] = off_you;
                     hd.mate[hd.n % Heading::kKeep] = off_mate;
                     ++hd.n;
+                    // A tracked projectile keeps its target, so once its
+                    // heading names you it stays yours. Close in, a sidestep
+                    // turns its line far off yours while a teammate's stays
+                    // steady: judged again there, it would let go of you.
+                    hd.on = heading_on(hd.you, hd.mate, std::min(hd.n, Heading::kKeep));
                 }
-                if (!heading_on(hd.you, hd.mate, std::min(hd.n, Heading::kKeep))) continue;
+                if (!hd.on) continue;
                 inferred = true;
             }
             f.target = me.handle;

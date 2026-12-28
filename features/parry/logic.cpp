@@ -191,14 +191,18 @@ bool Pending::due(float tick, float window, const Pending& answered) const {
 }
 
 SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protected_now, bool castable,
-                       float now, float start, float cooldown_end, float duration, float latest, float tick) {
+                       float now, float start, float cooldown_end, float duration, float latest, float tick,
+                       float success_end) {
     if (!equipped || cooling || disabled || protected_now || !(now > 0 && tick > 0 && duration > 2 * tick &&
         latest >= tick && latest + tick <= duration && duration < 5) || !std::isfinite(start) ||
         !std::isfinite(now) || !std::isfinite(cooldown_end)) return SpellState::Unavailable;
-    if (start > 0 && start <= now && start + duration >= now + latest + tick) return SpellState::Covered;
+    if (start > 0 && start <= now && parry_end(start, duration, success_end) >= now + latest + tick)
+        return SpellState::Covered;
     if (!castable || cooldown_end > now) return SpellState::Unavailable;
     return SpellState::Ready;
 }
+
+float spell_place(bool tracked) { return tracked ? kSpellPlaceTracked : kSpellPlace; }
 
 namespace {
 
@@ -240,10 +244,10 @@ int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float 
         const auto& d = dangers[i];
         if (!(d.earliest >= tick && d.latest >= d.earliest && d.latest <= duration - tick)) continue;
         const SpellKind k = spell_kind(d);
-        // A bomb or a landing: the window's middle on it.
-        const bool timed = k.timed && d.latest <= duration * .5f;
-        const bool landing = k.landing && d.latest <= duration * .5f;
-        if ((areas ? !landing : !(k.item || k.lift || k.shot || timed)) ||
+        // Pressed only once the hit sits well inside the window, so one that
+        // comes a little sooner or later than foreseen still falls inside it.
+        if (!(d.latest <= duration * spell_place(k.item))) continue;
+        if ((areas ? !k.landing : !(k.item || k.lift || k.shot || k.timed)) ||
             (pick >= 0 && dangers[pick].earliest <= d.earliest)) continue;
         pick = i;
     }
@@ -268,10 +272,8 @@ bool spell_takes(const combat::threats::Danger& d, float tick, float duration) {
     if (!(d.earliest >= tick && d.latest >= d.earliest) || !std::isfinite(d.latest)) return false;
     const SpellKind k = spell_kind(d);
     if (!k.any()) return false;
-    // The span spell_pick waits to fit into the window when its moment
-    // comes: half of it on a bomb or a landing, the whole on the rest.
-    const bool middle = (k.timed || k.landing) && !(k.item || k.lift || k.shot);
-    return d.latest - d.earliest <= (middle ? duration * .5f : duration - tick);
+    // The span spell_pick waits to fit into the window when its moment comes.
+    return d.latest - d.earliest <= duration * spell_place(k.item);
 }
 
 bool heard_window(double hold, double lunge, double now, float rtt, float delay_max, float& earliest, float& latest) {
@@ -299,10 +301,22 @@ bool PressGate::open(double now, uint64_t k) const {
     return !(k && k == key);
 }
 
-void PressGate::pressed(double now, uint64_t k, float active, float lag) {
+void PressGate::pressed(double now, uint64_t k, float active, float lag_s) {
     at = now;
     key = k;
-    hold = (active > 0 && active < 5 ? active : 5.f) + (lag >= 0 && lag < 1 ? lag : 1.f);
+    lag = lag_s >= 0 && lag_s < 1 ? lag_s : 1.f;
+    hold = (active > 0 && active < 5 ? active : 5.f) + lag;
+}
+
+void PressGate::release(bool forget) {
+    at = -1;
+    hold = 0;
+    if (forget) key = 0;
+}
+
+float parry_end(float start, float active, float success_end) {
+    const float full = start + active;
+    return success_end > start && success_end < full && std::isfinite(success_end) ? success_end : full;
 }
 
 const char* act_name(Act a) {
@@ -347,7 +361,7 @@ Decision decide(const combat::incoming::Danger* d, int n, const Own& own, float 
     // The hit is checked against the parry every tick from when it's queued
     // (the earliest) to its deadline (the latest): up at any of them is
     // enough. Up now and still up when it's queued: covered.
-    const float up_until = own.start + own.active;
+    const float up_until = parry_end(own.start, own.active, own.success_end);
     if (own.start > 0 && own.start <= now && up_until > now + x.earliest + tick) { out.act = Act::Covered; return out; }
     if (pressed_at >= 0 && pressed_at <= now && now - pressed_at < retry && pressed_at > own.start) {
         out.act = Act::Pressed;

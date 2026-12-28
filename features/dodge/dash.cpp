@@ -181,8 +181,9 @@ void on_command(game::Command& c) {
     else if (states.has(st::air_dashing)) g_air_dashed = true;
 
     // The last press: keep its keys while the dash takes its direction, and
-    // see whether it went.
-    const double confirm = 8 * g_press.tick;
+    // see whether it went. The client predicts its own dash: its state shows
+    // a tick after the press, so one not seen in four didn't start.
+    const double confirm = 4 * g_press.tick;
     if (t - g_press.at < confirm && dashing && !g_press.seen) {
         g_press.seen = true;
         ++g_dashes;

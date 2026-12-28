@@ -38,10 +38,11 @@
 //
 // A tracked item's victim: the server's target when the match's server is
 // in this process. Elsewhere the client isn't sent it, but a homing
-// projectile turns toward its target every tick: once its heading (its own
-// move, Unit::motion) has stayed on you, and clearly off every teammate,
-// for a few samples (heading_on), you are taken as the victim
-// (Danger::inferred).
+// projectile flies at its target from its launch and turns toward it every
+// tick: once its heading (its launch velocity in the world it first shows
+// in, then its own move, Unit::motion) is on you and clearly off every
+// teammate (heading_on), you are taken as the victim (Danger::inferred) for
+// the rest of its flight.
 // The victim is a vertical capsule (incoming::Body). A projectile or bullet
 // falls at sv_gravity times its own scale (Threat::gravity, or the fire
 // message's).
@@ -56,6 +57,8 @@
 #include "game/threats.h"
 #include "game/world.h"
 #include <cstdint>
+
+namespace gk::game::particles { struct Particle; }
 
 namespace gk::combat::threats {
 
@@ -134,6 +137,15 @@ struct Timing {
 
 // One cast against one victim. Pure.
 bool from_cast(const game::threats::Threat& t, const Caster& c, const Timing& tm, const Victim& v, Danger& out);
+
+// Telekinesis on `v` from its cast particle (m_TargetParticle), for a
+// match whose server isn't in this process. The particle is created as the
+// cast starts, on the hero it lifts, by an enemy hero in `heroes` holding
+// it (combat/cues); the lift comes the data's cast delay later. `since`:
+// seconds since the particle arrived; `seen_age`: how much older than the
+// command's run what the client sees is. Pure.
+bool lift_from_particle(const game::particles::Particle& p, const game::Hero* heroes, int n, const Victim& v,
+                        float since, float seen_age, Danger& out);
 
 // A hit at the point a cast was aimed at on the ground (Threat::spot): it
 // lands `goes_off` seconds from now on everyone within `radius` of `at`, on
@@ -222,7 +234,9 @@ bool charged_shot(const game::threats::Threat& t, const game::fired::Shot& s,
 // (`off_mate`, negative when none), at least kHeadingSamples read (both
 // non-negative where a teammate exists), the middle value off you within
 // kHeadingOn and the teammates' at least kHeadingApart further off. Pure.
-constexpr int kHeadingSamples = 3;
+// One sample is enough: a tracked projectile flies at its target from its
+// launch, and every tick of waiting comes off the time to answer it.
+constexpr int kHeadingSamples = 1;
 constexpr float kHeadingOn = 10, kHeadingApart = 8;
 bool heading_on(const float* off_you, const float* off_mate, int n);
 

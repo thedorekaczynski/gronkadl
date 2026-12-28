@@ -24,6 +24,9 @@ struct Watch {
     uint16_t effects = 0;              // what it applies (game::threats::Effect)
     float pressed = 0;                 // clock at the press
     float lands = 0;                   // clock it was to land at
+    // The round trip at the press: a report of the landing reaches us that
+    // much after `lands` (the press goes up to the server, the report down).
+    float trip = 0;
     float until = 0;                   // clock it could still land by, and the reports' delay
     char by[48] = "";                  // "Dash right", "Quantum Entanglement"
     char what[96] = "";                // "Billy's Chain Gang"

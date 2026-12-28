@@ -90,7 +90,8 @@ void verdict(const Watch& w, char* out, size_t n) {
     if (w.absorbed > 0 && at < n) at += snprintf(out + at, n - at, ", %.1f absorbed", w.absorbed);
     if (w.state[0] && at < n) at += snprintf(out + at, n - at, ", %s", w.state);
     if (hit && w.hit_at >= 0 && at < n)
-        at += snprintf(out + at, n - at, " (%+.0f ms from the predicted landing)", (w.hit_at - w.lands) * 1000);
+        at += snprintf(out + at, n - at, " (%+.0f ms from the predicted landing)",
+                       (w.hit_at - w.lands - w.trip) * 1000);
     if (w.went && at < n) at += snprintf(out + at, n - at, "; dashed %.0f ms after the press", (w.went_at - w.pressed) * 1000);
     if (w.dash && w.went && w.way < 0 && at < n) at += snprintf(out + at, n - at, ", direction unknown");
     if (w.cover_on >= 0 && at < n) {

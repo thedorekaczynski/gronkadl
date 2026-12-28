@@ -29,6 +29,7 @@
 #include "game/fields.h"
 #include "game/hits.h"
 #include "game/kit.h"
+#include "game/lagcomp.h"
 #include "game/layout.h"
 #include "game/local.h"
 #include "game/netmsg.h"
@@ -126,10 +127,11 @@ void clock(const game::Command& c, const game::World& w) {
         last_lead = lead;
         last_behind = behind;
         last_rtt = mean;
+        const game::lagcomp::Rules lag = game::lagcomp::rules(c.tick);
         GK_INFO("[netlog] clock: command #%u client tick %d, tick base %d (%+d), sim time %.4f (/tick base %.6f), "
-                "acked #%u (%u behind); round trip %s; %s",
+                "acked #%u (%u behind); round trip %s; lerp %.4f s; %s",
                 c.number, c.tick, tick_base, lead, sim, tick_base > 0 ? sim / tick_base : 0.f, acked, behind, rtt,
-                server);
+                lag.lerp, server);
     }
     p_clock.set("tick base %+d of client tick; acked %u behind; rtt %s", lead, behind, rtt);
     g_rtt_min = 1e9f;
@@ -207,7 +209,10 @@ struct Flight {
     uint32_t handle = 0, owner = 0, ability = 0;
     float first = 0, last = 0;
     int n = 0;
-    float to_you[kSamples]{}, to_mate[kSamples]{}, sent_off[kSamples]{};
+    float to_you[kSamples]{}, to_mate[kSamples]{}, launch_off[kSamples]{};
+    // Its launch velocity (m_vInitialVelocity) off you and the nearest
+    // teammate in the world it first shows in; -1 unread.
+    float launch_you = -1, launch_mate = -1;
     char mate[24]{};
     bool seen = false;   // in this command's world
 };
@@ -230,17 +235,19 @@ const char* hero_name(const game::World& w, uint32_t handle) {
 void report(const game::World& w, const Flight& f) {
     const game::threats::Threat* t = game::threats::by_token(f.ability);
     const game::kit::Ability* k = t ? game::kit::ability(t->id) : nullptr;
-    char you[kSamples * 7 + 1] = "", mate[kSamples * 7 + 1] = "", sent[kSamples * 7 + 1] = "";
+    char you[kSamples * 7 + 1] = "", mate[kSamples * 7 + 1] = "", launch[kSamples * 7 + 1] = "";
     size_t a = 0, b = 0, c = 0;
     for (int i = 0; i < f.n; ++i) {
         a += snprintf(you + a, sizeof you - a, "%s%.1f", i ? "," : "", f.to_you[i]);
         b += snprintf(mate + b, sizeof mate - b, "%s%.1f", i ? "," : "", f.to_mate[i]);
-        c += snprintf(sent + c, sizeof sent - c, "%s%.1f", i ? "," : "", f.sent_off[i]);
+        c += snprintf(launch + c, sizeof launch - c, "%s%.1f", i ? "," : "", f.launch_off[i]);
     }
-    GK_INFO("[netlog] projectile: %s's %s (%s), %d samples over %.3f s from clock %.4f; its move, degrees off you: "
-            "%s; off the nearest teammate (%s): %s; the sent velocity off its move: %s",
+    GK_INFO("[netlog] projectile: %s's %s (%s), %d samples over %.3f s from clock %.4f; at first sight its launch "
+            "velocity is %.1f degrees off you, %.1f off the nearest teammate; its move, degrees off you: %s; off the "
+            "nearest teammate (%s): %s; the launch velocity off its move: %s",
             hero_name(w, f.owner), k ? k->name : t ? t->id : "unknown", t ? game::threats::delivery_name(t->delivery) : "?",
-            f.n, f.last - f.first, f.first, you, f.mate[0] ? f.mate : "none", mate, sent);
+            f.n, f.last - f.first, f.first, f.launch_you, f.launch_mate, you, f.mate[0] ? f.mate : "none", mate,
+            launch);
 }
 
 void projectiles(const game::World& w) {
@@ -267,9 +274,13 @@ void projectiles(const game::World& w) {
         if (f->n >= kSamples || f->last == w.clock) continue;
         f->last = w.clock;
         f->to_you[f->n] = off_deg(u.origin, u.motion, you);
-        f->sent_off[f->n] = length(u.motion) >= 1 ? off_deg({}, u.velocity, u.motion) : -1;
+        // Unit::velocity falls back to the move when none reads (game/world),
+        // so the launch velocity is the one worth comparing.
+        const bool launched = length(u.launch_velocity) >= 1;
+        f->launch_off[f->n] = launched && length(u.motion) >= 1 ? off_deg({}, u.launch_velocity, u.motion) : -1;
+        if (f->n == 0 && launched) f->launch_you = off_deg(u.origin, u.launch_velocity, you);
         // The teammate whose line is closest to the heading.
-        float best = 1e9f;
+        float best = 1e9f, best_launch = 1e9f;
         const char* who = "";
         for (int h = 0; h < w.heroes; ++h) {
             const game::Hero& m = w.hero[h];
@@ -277,7 +288,10 @@ void projectiles(const game::World& w) {
             const V3 chest = m.has_body ? m.chest : m.origin + V3{0, 0, 50};
             const float d = off_deg(u.origin, u.motion, chest);
             if (d >= 0 && d < best) { best = d; who = m.name; }
+            const float l = f->n == 0 && launched ? off_deg(u.origin, u.launch_velocity, chest) : -1;
+            if (l >= 0 && l < best_launch) best_launch = l;
         }
+        if (f->n == 0 && best_launch < 1e8f) f->launch_mate = best_launch;
         f->to_mate[f->n] = best < 1e8f ? best : -1;
         if (who[0]) snprintf(f->mate, sizeof f->mate, "%s", who);
         ++f->n;

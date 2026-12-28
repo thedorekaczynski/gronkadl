@@ -225,13 +225,20 @@ GK_SIM_TEST(106, "parry: Counterspell uses confirmed single impacts inside the w
     namespace th = combat::threats;
     th::Danger d[2]{};
     d[0].threat = game::threats::by_id("upgrade_glitch");
-    d[0].earliest = d[0].latest = .3f;
+    d[0].earliest = d[0].latest = .2f;
     const auto pick = [&] { return parry::spell_pick(d, 2, 1.f/64, .8f); };
     check(pick() < 0, "no blind parry on an item windup");
     d[0].stage = th::Stage::Flying;
     check(pick() < 0, "missing item lock");
     d[0].selected = true;
     check(pick() == 0, "Cursed Relic in flight");
+    d[0].earliest = d[0].latest = .6f;
+    check(pick() < 0, "a tracked item 0.6 s out waits: a chase can land after a window opened now");
+    d[0].earliest = d[0].latest = .3f;
+    check(pick() < 0, "and still at 0.3 s: its flight is foreseen at its soonest");
+    d[0].earliest = d[0].latest = .8f * parry::kSpellPlaceTracked;
+    check(pick() == 0, "pressed with its hit a third into the window, more of it after");
+    d[0].earliest = d[0].latest = .2f;
     for (const char* id : {"upgrade_glitch", "upgrade_withering_whip", "upgrade_greater_withering_whip",
                            "upgrade_containment", "upgrade_focus_lens", "upgrade_rupture", "upgrade_spirit_sap"}) {
         d[0].threat = game::threats::by_id(id);
@@ -241,7 +248,7 @@ GK_SIM_TEST(106, "parry: Counterspell uses confirmed single impacts inside the w
         d[0].selected = true;
     }
     d[1].threat = game::threats::by_id("citadel_ability_psychic_lift");
-    d[1].earliest = d[1].latest = .2f;
+    d[1].earliest = d[1].latest = .15f;
     check(pick() == 0, "unconfirmed lift cannot displace the item");
     d[1].selected = true;
     check(pick() == 1, "earlier lift wins");
@@ -902,6 +909,40 @@ GK_SIM_TEST(106, "parry: one press per heavy, none while its parry would be up")
     unread.pressed(at, 0, NAN, lag);
     check(!unread.open(at + 2, 0) && unread.open(at + 6, 0), "an unread parry length holds for the longest it lasts");
     check(parry::PressGate{}.open(at, 0) && !parry::PressGate{}.open(NAN, 0), "never pressed: open, on a real clock");
+
+    // The parry it raised is over early (it blocked a hit): released, the
+    // heavy it answered still never pressed for again.
+    gate.release(false);
+    check(gate.open(at + .3, 2) && !gate.open(at + .3, 1), "released: another heavy at once, not the same one");
+    // The press raised no parry: released and forgotten, the same heavy again.
+    gate.pressed(at, 1, active, lag);
+    gate.release(true);
+    check(gate.open(at + lag, 1), "a press that raised nothing: the same heavy can be pressed for again");
+}
+
+GK_SIM_TEST(106, "parry: a blocked parry is over at its success end") {
+    // Up at 10 for 0.75 s; a block at 10.2 sets the success end 0.3 s later.
+    check(parry::parry_end(10, .75f, 10.5f) == 10.5f, "blocked: over at the success end");
+    check(parry::parry_end(10, .75f, 9.4f) == 10.75f, "an older parry's success: the full length");
+    check(parry::parry_end(10, .75f, 0) == 10.75f, "never blocked: the full length");
+    check(parry::parry_end(10, .75f, 11) == 10.75f, "a success end past the length doesn't lengthen it");
+    check(parry::parry_end(10, .75f, NAN) == 10.75f, "unread: the full length");
+    // A heavy landing at 10.6: the blocked parry no longer covers it.
+    combat::incoming::Danger d{};
+    d.from = combat::incoming::From::Heard;
+    d.parryable = true;
+    d.earliest = .4f;
+    d.latest = .5f;
+    const float tick = 1.f / 64;
+    check(parry::decide(&d, 1, {true, 10, .75f, 0, 0}, 10.2f, tick, -1, .12f).act == Act::Covered,
+          "unblocked, it covers a hit at 10.6");
+    check(parry::decide(&d, 1, {true, 10, .75f, 0, 10.5f}, 10.2f, tick, -1, .12f).act != Act::Covered,
+          "blocked at 10.2, it doesn't");
+    // Counterspell's window the same way.
+    check(parry::spell_state(true, false, false, false, true, 10.2f, 10, 0, .8f, .4f, tick) == parry::SpellState::Covered,
+          "Counterspell's window unblocked: covered");
+    check(parry::spell_state(true, false, false, false, true, 10.2f, 10, 0, .8f, .4f, tick, 10.5f) ==
+          parry::SpellState::Ready, "blocked at 10.2: ready to press again");
 }
 
 GK_SIM_TEST(106, "parry: the press leads the soonest hit by half the parry's spare room") {

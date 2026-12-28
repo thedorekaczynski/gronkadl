@@ -149,7 +149,10 @@ void follow(const combat::threats::Danger& d, const char* by, float hold, bool i
             return;
         }
     }
-    if (slot) *slot = outcome::start(d, attacker, t, delay, hold, by, what, is_dash, yaw);
+    if (slot) {
+        *slot = outcome::start(d, attacker, t, delay, hold, by, what, is_dash, yaw);
+        slot->trip = c.known ? c.round_trip() : 0.f;
+    }
 }
 
 } // namespace gk::dodge

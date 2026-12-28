@@ -295,6 +295,7 @@ has only the data the server sends it.
 | Your own states | the client | the same |
 | Knockdown countdown | The delayed stun modifier on your hero | The same local modifier, when available |
 | Death Slam locking rope | Particle attached to Lash and your hero | The same particle, when received |
+| Telekinesis on you | The server's selected pawn and cast delay | Its cast particle on your hero, sent as the cast starts |
 | Static Charge, Sticky Bomb, Lethal Venom, Binding Word, Lightning Scroll | Active pawn modifiers | The same modifiers when available |
 | Concussive Combustion, Radiant Daggers | Server ability timers and ground points | No prediction without those fields |
 | A cast's ground point (Captivating Read, Icicle Drop) | The server ability's cast info | Not sent |
@@ -312,8 +313,9 @@ the server. The client's view of other entities is a snapshot no newer than
 the command's client tick, and the command runs some ticks after it
 (`game/net`: the controller's predicted tick base against the client tick,
 and the commands in flight against the server's newest processed one). A
-projectile or bullet seen on the client is flown forward by that lead and a
-tick of interpolation before it is judged. A cast read from a server in this
+projectile or bullet seen on the client is flown forward by that lead and
+the client's interpolation (`game/lagcomp`: `cl_interp_ratio` over the
+update rate, at least a tick) before it is judged. A cast read from a server in this
 process is already in the server's time.
 
 ## When a hit lands
@@ -321,10 +323,16 @@ process is already in the server's time.
 - Cursed Relic, Rusted Barrel, Disarming Hex and the other tracked items:
   on a listen server, the scan matches the projectile's selected pawn by
   index and serial. A missing or different target skips the cast. In remote
-  matches the scan uses heading. A homing projectile turns toward its target
-  every tick, so once the middle of its last samples is within 10 degrees
+  matches the scan uses heading: the client's `C_CitadelTrackedProjectile`
+  declares no field to receive the target in. A tracked projectile flies
+  at its target from its launch and turns toward it every tick. Its
+  heading is sampled once per world: its launch velocity
+  (`m_vInitialVelocity`) in the world it first shows in, then its own
+  move. As soon as the middle of the samples so far is within 10 degrees
   of you, and the nearest teammate's at least 8 degrees further off, you
-  are taken as the victim (`threats::heading_on`, `Danger::inferred`). From
+  are taken as the victim (`threats::heading_on`, `Danger::inferred`) for
+  the rest of its flight. It isn't judged again: close in, a sidestep
+  turns its line far off you while a teammate's stays steady. From
   the observed position and velocity, step toward the moving victim each
   tick and check the whole segment against the moving body, including a
   partial final tick. A timed lock stops steering at its deadline. Repeat on
@@ -336,8 +344,13 @@ process is already in the server's time.
   a projectile record. The server stores a pawn handle just after the crash
   position at cast start, then applies the lift at channel start. Only act
   during a pending delay for that pawn. Use the delay start and scaled
-  delay (0.45 s base), independent of subsequent aim and distance. This
-  needs the server in this process.
+  delay (0.45 s base), independent of subsequent aim and distance. With
+  the server in this process, that is its own record. In remote matches
+  the cast particle (`m_TargetParticle`, `particles/abilities/wraith/`
+  `wraith_psychic_lift_cast.vpcf`) is sent as the cast starts, created on
+  the hero it lifts (`combat/cues`). The lift is taken to come the base
+  delay after the particle was created: the time since it arrived plus the
+  commands' lead and a tick. A delay an item shortens isn't seen this way.
 - Other cast geometry remains available to offline tests. The command
   scan never spends a response on a guessed target from aim alone.
   A flight prediction cannot guarantee
@@ -378,7 +391,7 @@ the first defense that can take it:
 | Defense | Can take an attack when |
 |---|---|
 | Dash | it is on and has a way out pressed or planned against it |
-| Counterspell | it is on, the item was usable on the last command, the attack is in its picks, and the attack's span fits its window (half the window for a bomb or a landing, the whole window less a tick otherwise) |
+| Counterspell | it is on, the attack is in its picks, and on the last command either a press could go out (the item usable, no parry press still settling) and the attack's span fits half its window (three tenths for a tracked item), or a window already up covers the hit |
 | Hero ability | it is on, it was ready on the last command, the attack is in its picks, and its cover starts before the attack lands and lasts until the attack can't land |
 
 A defense lower in the order leaves the attack alone while one above it
@@ -539,7 +552,15 @@ of 0.8 seconds and AbilityCooldown of 23 seconds. The decision uses the
 current item duration, cooldown and ordinary parry state. It skips missing
 inventory, unknown times, disabled items and existing invulnerability.
 An existing parry that covers the hit suppresses another defensive action.
-The predicted interval must fit with one tick to spare at both ends.
+The predicted interval must fit with one tick to spare at both ends, and
+the press waits until the hit's latest time sits in the window's middle,
+so a hit that comes a little earlier or later than foreseen still falls
+inside. A tracked item waits until its hit sits at three tenths of the
+window: its flight is foreseen at its soonest, and it only comes later
+than that (a dash, a teleport or a run while it chases you).
+Counterspell counts as able for the defenses below it only while a press
+can go out, or while a window already up covers the hit; a window ended
+by a block is over at its success end.
 
 | Candidate | Evidence required before pressing | Still to establish in a match |
 |---|---|---|
@@ -547,7 +568,7 @@ The predicted interval must fit with one tick to spare at both ends.
 | [Lightning Scroll](#delayed-effects) | Its 3 s timer on your hero, left by an enemy ultimate's hit | Whether the strike's damage and stun are both blocked at expiry |
 | Cursed Relic, Disarming Hex, Rusted Barrel | Tracked projectile locked to the local pawn | Which disable and damage components are blocked |
 | Decay, Focus Lens, Slowing Hex, Spirit Sap | Same selected victim and current flight | Initial application versus subsequent ticks |
-| Wraith Telekinesis | Confirmed victim during the delay | Lift and subsequent effects separately |
+| Wraith Telekinesis | Confirmed victim during the delay: the server's pick, or the cast particle on your hero | Lift and subsequent effects separately; the particle's timing in remote matches |
 | [Lash Death Slam](#lash-and-death-slam) | Active locking rope or taut cable from an enemy Lash to your hero | Timing across interruptions, reacquisition and delayed release |
 | Where a blast or Stake lands | Its flight traced to the end, the area reaching you, and neither the dash nor a guard taking it | Which parts of the blast or the capture are blocked |
 | [Doorman Hotel Guest's checkout](#hotel-guest) | The hotel's timer on your own hero, applied with the hotel | That the hit lands on the timer's last tick, and the block's sound and heal on it |

@@ -137,11 +137,21 @@ GK_SIM_TEST(111, "threats: a homing projectile's heading names its victim") {
     check(th::heading_on(on_you, mate_far, 5), "on you, a teammate well off: you");
     check(!th::heading_on(on_you, mate_near, 5), "a teammate in the same line: not sure");
     check(th::heading_on(on_you, none, 5), "no teammates: you");
-    check(!th::heading_on(on_you, mate_far, 2), "two samples: too few");
+    check(th::heading_on(on_you, mate_far, 1), "the launch alone: you");
+    const float glitch[] = {40}, glitch_mate[] = {60};
+    check(!th::heading_on(glitch, glitch_mate, 1), "one sample far off you: not you");
+    check(!th::heading_on(on_you, mate_near, 1), "one sample, a teammate in the same line: not sure");
     const float off_you[] = {25, 24, 26};
     check(!th::heading_on(off_you, none, 3), "heading 25 degrees off: not you");
-    const float unread[] = {-1, 2, -1, 3};
-    check(!th::heading_on(unread, none, 4), "two read samples of four: too few");
+    const float unread[] = {-1, -1, -1};
+    check(!th::heading_on(unread, none, 3), "nothing read: not you");
+    // A hex that hit you, with a teammate 11 degrees off, as a match logged
+    // it: the first move names you; close in, your sidestep turns its line
+    // further off you than the teammate's (the scan keeps the first verdict).
+    const float hex_you[] = {2.5f, 2.9f, 3.7f, 4.4f, 5.4f, 6.2f, 7.8f, 8.7f};
+    const float hex_mate[] = {11.5f, 11, 11, 10.8f, 10.5f, 10.7f, 11, 11.1f};
+    check(th::heading_on(hex_you, hex_mate, 1), "its first move names you");
+    check(!th::heading_on(hex_you, hex_mate, 8), "eight samples in, the same rule lets go");
 }
 
 GK_SIM_TEST(111, "threats: a projectile seen late is flown forward by its age") {

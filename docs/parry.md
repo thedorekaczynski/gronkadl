@@ -252,7 +252,14 @@ Each command, on the game thread (`features/parry`):
    client sees a press only a round trip after it is sent. So a heavy heard
    by its sounds is pressed for once, and after any press, Counterspell's
    included, no other goes out until its parry would be over: its active
-   time plus a round trip and four ticks (at least 0.12 s).
+   time plus a round trip and four ticks (at least 0.12 s). The parry is
+   followed every command, whichever defense pressed. A parry that blocks
+   a hit is over at its success end (`m_flParrySuccessEndTime`, the block
+   plus 0.3 s), so the hold ends with the first command that runs after
+   it. A press whose parry doesn't show within that round trip and four
+   ticks, and two ticks more, started none: the hold ends, and the attack
+   it was for can be pressed for again (Counterspell gives the attack
+   back to the other defenses).
    Before a press the game's own cast check is asked: stunned, silenced or
    parry disabled, no press goes out. When it can't be asked, timing
    decides alone. The command after a press can carry that key's release

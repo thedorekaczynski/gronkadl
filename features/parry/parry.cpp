@@ -59,6 +59,7 @@ namespace inc = combat::incoming;
 game::enums::Value held_key{"IN_", "ABILITY_HELD", 1ll << 42};
 
 constexpr float kRetry = .12f;   // the least time a press takes to show
+constexpr float kNoStartSlack = .03f;   // past the gate's lag before a press counts as raising no parry
 constexpr float kLightLogRange = 400;   // a light unanswered nearer than this gets a log line
 constexpr int kMaxDangers = 8;
 
@@ -74,7 +75,11 @@ Probe p_feedback{"Parry", "Press feedback"};
 // m_flParrySuccessEndTime after it says the parry blocked a hit.
 char g_last_for[96] = "";
 double g_last_sent = 0;
+bool g_last_spell = false;   // the last press was Counterspell's
 float g_success_end = -1;   // as last read; negative before the first read
+// The start of the parry our last press raised (the abilities' clock), until
+// it is over; 0 for none (follow_parry).
+float g_raised = 0;
 
 Probe p_parry{"Parry", "Auto parry"};
 Probe p_seen{"Parry", "Incoming"};
@@ -94,6 +99,7 @@ Pending g_checked_out;   // the last Hotel Guest checkout pressed for
 Pending g_slam;          // the last Death Slam pressed for
 Pending g_napped;        // the last Naptime pressed for
 Pending g_gaze_logged;   // the last Naptime gaze on us written to the log
+Pending* g_spell_timer = nullptr;   // which of those the last press answered
 
 // Keep the last actionable observation per attacker, even after its
 // prediction expires. The damage callback can run between commands.
@@ -187,6 +193,31 @@ void landed(const game::hits::Hit& hit) {
 }
 GK_SUBSCRIBE(game::hits::on_hit, landed, 0);
 
+// The last hit on us reported with nothing taken: what a parry that just
+// succeeded stopped, which needn't be what it was pressed for.
+struct Stopped {
+    double at = 0;
+    char what[64]{};
+};
+Stopped g_stopped;
+std::mutex g_stopped_lock;
+
+void stopped(const game::hits::Hit& hit) {
+    if (hit.damage != 0 || hit.absorbed > 0 || !(hit.pre > 0)) return;
+    const auto& w = game::world::for_command();
+    if (!w.local.valid || !w.local.pawn || hit.victim != game::hits::index_of(w.local.pawn)) return;
+    const char* who = "unknown";
+    for (int i = 0; i < w.heroes; ++i)
+        if (game::hits::index_of(w.hero[i].handle) == hit.attacker) who = w.hero[i].name;
+    const auto* ability = hit.ability_id ? game::threats::by_token(hit.ability_id) : nullptr;
+    const auto* kit = ability ? game::kit::ability(ability->id) : nullptr;
+    std::lock_guard lock(g_stopped_lock);
+    g_stopped.at = hit.time;
+    snprintf(g_stopped.what, sizeof g_stopped.what, "%s's %s (%.0f)", who,
+             kit ? kit->name : ability ? ability->id : "hit", hit.pre);
+}
+GK_SUBSCRIBE(game::hits::on_hit, stopped, 1);
+
 void reset_spell(const char*) {
     g_answered = {};
     g_checked_out = {};
@@ -206,7 +237,10 @@ void reset_spell(const char*) {
     g_presses = g_parries = 0;
     g_last_for[0] = 0;
     g_last_sent = 0;
+    g_last_spell = false;
     g_success_end = -1;
+    g_raised = 0;
+    g_spell_timer = nullptr;
     p_feedback.set("waiting for a press");
 }
 GK_SUBSCRIBE(ev::session_reset, reset_spell, 0);
@@ -216,14 +250,17 @@ GK_SUBSCRIBE(ev::session_reset, reset_spell, 0);
 // After our own press the game can send the key's release edge on the next
 // command. A player holding the key would have stopped the press, and a new
 // tap adds a subtick step, so a bare release then is the press's own.
+void follow_parry(const game::Command& c);
 void check_input(game::Command& c) {
     g_input_free = false;
     const bool echo = g_echo_next;
     g_echo_next = false;
     if (!(enabled || dodge::counterspell) || !held_key.usable()) {
         g_feedback = {};
+        g_raised = 0;
         return;
     }
+    follow_parry(c);
     const double t = now();
     const auto key = (uint64_t)held_key.wide();
     const auto input = c.input(key);
@@ -248,13 +285,18 @@ bool refused(uintptr_t ability, char* why, size_t n) {
     return true;
 }
 
+// A press went out: the parry it raises should show within the gate's lag
+// (follow_parry gives up on it after that, and two ticks more).
 void sent(uint32_t pawn, float previous, float server, float expected, const char* what) {
-    g_feedback = {pawn, previous, g_gate.at, g_gate.at + g_gate.hold, server, expected};
+    g_feedback = {pawn, previous, g_gate.at, g_gate.at + g_gate.lag + kNoStartSlack, server, expected};
     g_pressed_at = server;
     g_echo_next = true;
     ++g_presses;
     snprintf(g_last_for, sizeof g_last_for, "%s", what);
+    g_last_spell = !strncmp(what, "Counterspell, ", sizeof "Counterspell, " - 1);
     g_last_sent = now();
+    g_raised = 0;
+    g_spell_timer = nullptr;
     p_feedback.set("waiting for parry start");
 }
 
@@ -264,16 +306,26 @@ void blocked(const game::melee::Parry& mine) {
     const float was = g_success_end;
     g_success_end = mine.success_end;
     if (was < 0 || !(mine.success_end > was + .001f)) return;
-    GK_INFO("[parry] blocked: the parry stopped a hit (success until %.3f), the last press %.0f ms before, for %s",
-            mine.success_end, g_last_sent > 0 ? (now() - g_last_sent) * 1000 : -1., g_last_for[0] ? g_last_for : "none");
+    // The hit reported stopped around now: the report and the success ride
+    // the same snapshot, give or take one.
+    char what[80] = "";
+    {
+        std::lock_guard lock(g_stopped_lock);
+        if (g_stopped.at > 0 && std::fabs(now() - g_stopped.at) < .25)
+            snprintf(what, sizeof what, "; the hit it stopped: %s", g_stopped.what);
+    }
+    GK_INFO("[parry] blocked: the parry stopped a hit (success until %.3f), the last press %.0f ms before, for %s%s",
+            mine.success_end, g_last_sent > 0 ? (now() - g_last_sent) * 1000 : -1., g_last_for[0] ? g_last_for : "none",
+            what);
 }
 
-void observe(uint32_t pawn, float start) {
-    if (!g_feedback.pawn) return;
+// Whether `start` is the parry the last press raised.
+bool observe(uint32_t pawn, float start) {
+    if (!g_feedback.pawn) return false;
     const double t = now();
     if (!g_feedback.observe(pawn, start, t)) {
         if (!g_feedback.pawn) p_feedback.set("no matching start observed");
-        return;
+        return false;
     }
     ++g_parries;
     const double visible = (t - g_feedback.sent) * 1000;
@@ -286,6 +338,64 @@ void observe(uint32_t pawn, float start) {
         p_feedback.set("start visible after %.0f ms", visible);
         GK_INFO("[parry] start visible after %.1f ms", visible);
     }
+    return true;
+}
+
+// A press whose parry never showed: the attack can be pressed for again,
+// and Counterspell's answer goes back to the other defenses.
+void no_start(double t) {
+    GK_INFO("[parry] the press for %s started no parry in %.0f ms; it can be pressed for again",
+            g_last_for[0] ? g_last_for : "none", (t - g_feedback.sent) * 1000);
+    g_gate.release(true);
+    if (g_last_spell) {
+        dodge::ledger().take_back(dodge::kBySpell, g_feedback.sent);
+        if (g_spell_timer) *g_spell_timer = {};
+    }
+    g_spell_timer = nullptr;
+    g_pressed_at = -1;
+    g_feedback = {};
+    p_feedback.set("the last press started no parry");
+}
+
+// Every command, whichever defense presses or none: our parry as the client
+// reads it. A press whose parry never shows is released (no_start); the
+// parry a press raised frees the gate once it is over, a blocked one at its
+// success end rather than its full length (logic.h, parry_end), so the next
+// attack isn't held off by a parry already gone.
+void follow_parry(const game::Command& c) {
+    const game::World& w = game::world::for_command();
+    if (!w.in_match || !w.local.valid || !w.local.entity || !w.local.pawn || w.local.health <= 0 ||
+        game::ents::from_handle(w.local.pawn) != w.local.entity || !(now() - w.time <= .1)) return;
+    const bool hosted = game::server::ready();
+    const auto net = game::net::clock();
+    const float tick = hosted ? game::server::interval() : net.interval;
+    if (!(tick > 0 && tick < 1)) return;
+    // Every enemy's light melee cues, read on every command whoever hosts and
+    // whatever answers, so a match the game hosts logs them too.
+    if (enabled.get() && light_melee.get() != LightOff)
+        light::poll(w, now(), net.known ? std::fmax(net.lead_s(), net.round_trip()) : 0.f, tick);
+    game::melee::Parry mine;
+    if (!game::melee::parry(w.local.entity, mine) || !std::isfinite(mine.start)) return;
+    const double t = now();
+    if (g_feedback.pawn && t > g_feedback.expires) {
+        if (g_feedback.pawn == w.local.pawn && mine.start > g_feedback.previous)
+            g_feedback.expires = t;   // it started after all, later than its lag
+        else
+            no_start(t);
+    }
+    if (observe(w.local.pawn, mine.start)) g_raised = mine.start;
+    blocked(mine);
+    if (!(g_raised > 0)) return;
+    if (mine.start != g_raised) {   // a parry since, not ours
+        g_raised = 0;
+        return;
+    }
+    const auto pause = game::rules::pause();
+    if (!hosted && (!net.known || net.tick != c.tick || !pause.known || pause.paused)) return;
+    const float clock = hosted ? game::server::time() : (net.runs_at() - pause.total_ticks) * tick;
+    if (!std::isfinite(clock) || clock < parry_end(mine.start, mine.active, mine.success_end) + tick) return;
+    g_gate.release(false);
+    g_raised = 0;
 }
 
 void interest(const ev::Tick&) {
@@ -394,8 +504,9 @@ Gaze gaze_on_us(const game::World& w, const game::LocalPlayer& me, bool hosted, 
 // (features/dodge/order.h): whether a press could go out, and its window.
 // Game thread.
 struct SpellReady {
-    bool usable = false;
+    bool usable = false;        // a press can go out
     float tick = 0, duration = 0;
+    float up = 0;               // seconds the window already up still runs, at `at`
     double at = -1;
 };
 SpellReady g_spell_ready;
@@ -412,9 +523,12 @@ void spell_report(bool in_match, bool applies, bool ready) {
 // ago, set to answer it, and a kind and span its window takes.
 bool spell_able(const combat::threats::Danger& d, double t) {
     const SpellReady r = g_spell_ready;
-    if (!dodge::counterspell || !r.usable || !(t - r.at <= .1) || !d.threat) return false;
+    if (!dodge::counterspell || !(r.at >= 0 && t - r.at <= .1) || !d.threat) return false;
     const auto& list = dodge::spell_list();
-    return dodge::answers(list, dodge::picks(list), *d.threat) && spell_takes(d, r.tick, r.duration);
+    if (!dodge::answers(list, dodge::picks(list), *d.threat)) return false;
+    if (r.usable) return spell_takes(d, r.tick, r.duration);
+    // No press can go out, but a window already up takes what lands inside it.
+    return r.up > 0 && d.latest >= 0 && d.latest + r.tick <= r.up - float(t - r.at);
 }
 const bool g_spell_provided = (dodge::provide(dodge::Defense::Counterspell, spell_able), true);
 
@@ -428,7 +542,7 @@ void spell_pass(game::Command& c, bool areas) {
     namespace F = game::fields;
     namespace st = game::states;
     Probe& say = areas ? spell_area_status : spell_status;
-    if (!areas) g_spell_ready.usable = false;
+    if (!areas) g_spell_ready = {};
     if (!dodge::counterspell) return say.set("off");
     if (!g_input_free) return say.set("parry input busy or unavailable");
     if (c.defended) return say.set("already defending");
@@ -492,7 +606,14 @@ void spell_pass(game::Command& c, bool areas) {
         return say.set("parry unavailable");
     const auto duration = game::properties::get(e, "SpellParryDuration");
     if (!duration || !(duration.v > tick && duration.v < 5)) return say.set("window unknown");
-    if (!areas) g_spell_ready = {own.cooldown_end <= clock, tick, duration.v, now()};
+    // A press only with the gate open too: a defense below it in the order
+    // mustn't leave an attack to a press that can't go out.
+    if (!areas) {
+        const float up = own.start > 0 && own.start <= clock
+                       ? parry_end(own.start, duration.v, own.success_end) - clock : 0.f;
+        g_spell_ready = {own.cooldown_end <= clock && g_gate.open(now(), 0), tick, duration.v, std::fmax(0.f, up),
+                         now()};
+    }
     const auto& wanted_list = dodge::spell_list();
     const dodge::Picks wanted = dodge::picks(wanted_list);
     // A timer only when Counterspell is set to answer its ability.
@@ -556,7 +677,7 @@ void spell_pass(game::Command& c, bool areas) {
     const float latest = timer ? timer->left : d->latest;
     const auto state = spell_state(e != 0, cooldown, disabled, protected_now,
                                    game::orders::check(own.entity) == game::orders::kSuccess,
-                                   clock, own.start, own.cooldown_end, duration.v, latest, tick);
+                                   clock, own.start, own.cooldown_end, duration.v, latest, tick, own.success_end);
     if (state == SpellState::Covered) {
         c.defended = true;
         return say.set("inside parry window");
@@ -576,6 +697,11 @@ void spell_pass(game::Command& c, bool areas) {
              : d->kit         ? d->kit->name
                               : d->threat->id);
     sent(me.pawn, own.start, hosted ? clock : -1, timer ? timer->left : d->earliest, what);
+    g_spell_timer = timer == &anvil ? &g_answered
+                  : timer == &rope  ? &g_slam
+                  : timer == &nap   ? &g_napped
+                  : timer           ? &g_checked_out
+                                    : nullptr;
     c.defended = true;
     snprintf(g_spell_now.last, sizeof g_spell_now.last, "against %s", what + sizeof "Counterspell, " - 1);
     g_spell_now.last_at = now();
@@ -605,9 +731,10 @@ void spell_pass(game::Command& c, bool areas) {
     } else {
         dodge::ledger().answer(*d, dodge::kBySpell, t);
         const char* name = d->kit ? d->kit->name : d->threat->id;
-        GK_INFO("[parry] Counterspell pressed for %s, %.3f s left, %.3f s window, %s", name, d->earliest,
+        // Under three ticks left, a late snapshot or a lost command misses it.
+        GK_INFO("[parry] Counterspell pressed for %s, %.3f s left, %.3f s window, %s%s", name, d->earliest,
                 duration.v, d->inferred ? "tracked heading" : d->area ? "where it lands, no dash took it"
-                : d->line ? "in flight" : "target or timer");
+                : d->line ? "in flight" : "target or timer", d->earliest < 3 * tick ? ", late: under three ticks left" : "");
         say.set("pressed for %s in %.2f s", name, d->earliest);
     }
 }
@@ -626,7 +753,9 @@ void heard_path(game::Command& c, const game::World& w) {
     // match is paused (game/rules); the game's time doesn't.
     const game::rules::Pause pause = game::rules::pause();
     if (pause.paused || !pause.known) return say("the match's pause time can't be read");
-    const float now_s = w.clock - pause.total_ticks * tick;
+    // When this command runs on the server, as Counterspell counts: the
+    // predicted times are measured from it.
+    const float now_s = (clk.runs_at() - pause.total_ticks) * tick;
     if (!(tick > 0) || !(now_s > 0)) return say("the clock doesn't read yet");
     // A predicted acknowledgement can be only one command behind while
     // commands are still running several ticks ahead of enemy snapshots.
@@ -634,11 +763,7 @@ void heard_path(game::Command& c, const game::World& w) {
     const float delay_max = game::convars::get_or("citadel_melee_hit_delay_max_time", .16f);
     game::melee::Parry mine;
     Own own;
-    if (game::melee::parry(w.local.entity, mine)) {
-        own = {true, mine.start, mine.active, mine.cooldown_end};
-        observe(w.local.pawn, mine.start);
-        blocked(mine);
-    }
+    if (game::melee::parry(w.local.entity, mine)) own = {true, mine.start, mine.active, mine.cooldown_end, mine.success_end};
     Heard heard_now[16];
     const int n = heard(heard_now, 16);
     const double t = now();
@@ -860,15 +985,8 @@ void on_command(game::Command& c) {
     if (w.local.health <= 0 || !w.local.pawn || game::ents::from_handle(w.local.pawn) != w.local.entity ||
         !(now() - w.time <= .1)) return say("waiting for your hero");
     feature.set(Health::Ok);
-    // Every enemy's light melee cues, read on every command whoever hosts,
-    // so a match the game hosts logs them too.
+    // The light melee cues are read in follow_parry, every command.
     const bool lights = light_melee.get() != LightOff;
-    if (lights) {
-        const auto clk = game::net::clock();
-        const float poll_tick = game::server::ready() ? game::server::interval() : clk.interval;
-        if (poll_tick > 0 && poll_tick < 1)
-            light::poll(w, now(), clk.known ? std::fmax(clk.lead_s(), clk.round_trip()) : 0.f, poll_tick);
-    }
     if (!g_input_free) return say("parry input busy or unavailable");
     if (!game::server::ready()) return heard_path(c, w);
 
@@ -877,11 +995,7 @@ void on_command(game::Command& c) {
 
     game::melee::Parry mine;
     Own own;
-    if (game::melee::parry(w.local.entity, mine)) {
-        own = {true, mine.start, mine.active, mine.cooldown_end};
-        observe(w.local.pawn, mine.start);
-        blocked(mine);
-    }
+    if (game::melee::parry(w.local.entity, mine)) own = {true, mine.start, mine.active, mine.cooldown_end, mine.success_end};
 
     inc::Danger dangers[kMaxDangers];
     int seen = 0;

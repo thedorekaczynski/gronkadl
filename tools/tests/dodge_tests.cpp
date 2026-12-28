@@ -11,6 +11,7 @@
 #include "features/dodge/ledger.h"
 #include "features/parry/logic.h"
 #include "game/kit.h"
+#include "game/particles.h"
 #include "tools/tests/test.h"
 #include <cmath>
 #include <fstream>
@@ -123,7 +124,7 @@ GK_SIM_TEST(106, "dodge: seven delayed effects require their own event and windo
         f.target = v.handle;
         check(t.timed() && t.after > 0 && !th::from_cast(t, c, {.2f, 0}, v, d) &&
               !th::from_projectile(&t, f, v, d), "no response on cast or delivery", "%s", id);
-        Event e{3, v.handle, 10, 10 - t.after, 10};
+        combat::timed::Event e{3, v.handle, 10, 10 - t.after, 10};
         if (t.prediction == T::Prediction::Daggers) e.carrier = 0;
         if (t.prediction == T::Prediction::Combustion) e.carrier = e.caster;
         e.radius = t.radius;
@@ -539,6 +540,46 @@ GK_SIM_TEST(106, "threats: Telekinesis lifts the hero Wraith picked, as its dela
     check(!th::from_cast(lift, locked, {.12f, 1.25f}, v, d), "selected teammate even while facing us");
     // Out of its 10 m.
     check(!th::from_cast(lift, caster(), {.45f, 1.25f}, victim({600, 0, 0}), d), "out of reach: nothing");
+}
+
+GK_SIM_TEST(106, "threats: Telekinesis on you from its cast particle, with no server") {
+    namespace pt = game::particles;
+    const T::Threat& lift = row("citadel_ability_psychic_lift");
+    const auto* kit = game::kit::ability("citadel_ability_psychic_lift");
+    check(kit && lift.delay > 0, "the kit and the delay are there");
+    if (!kit) return;
+    // Wraith (index 5, an enemy holding it) and you (index 7, the victim's handle).
+    game::Hero heroes[2];
+    heroes[0].handle = 5 | 3u << 15; heroes[0].enemy = true; heroes[0].alive = true;
+    heroes[0].slot[3].kit = kit;
+    heroes[1].handle = 9 | 3u << 15; heroes[1].alive = true;
+    const th::Victim v = victim({300, 0, 0});
+    // As a match logged it: on the hero it lifts, Wraith on points 0 and 2.
+    pt::Particle p;
+    p.name = pt::hash("particles/abilities/wraith/wraith_psychic_lift_cast.vpcf");
+    p.first = pt::named(p.name, p.named);
+    p.index = 40;
+    p.entity = 7;
+    p.points = 4;
+    for (int i = 0; i < 4; ++i) { p.point[i].point = i; p.point[i].entity = i % 2 ? 7 : 5; }
+    th::Danger d;
+    check(th::lift_from_particle(p, heroes, 2, v, .05f, .12f, d), "the particle on you names the lift");
+    check(d.selected && d.stage == th::Stage::Casting && d.attacker == heroes[0].handle && d.source == 40,
+          "Wraith's lift, picked, still casting");
+    check(about(d.earliest, lift.delay - .17f, .001f) && about(d.latest, d.earliest, .001f),
+          "the delay less the particle's age at the command", "%.3f", d.earliest);
+    check(parry::spell_pick(&d, 1, 1.f / 64, .8f) == 0, "Counterspell takes it");
+    check(!th::lift_from_particle(p, heroes, 2, v, lift.delay, .12f, d), "its moment gone: nothing");
+    p.ended = 1;
+    check(!th::lift_from_particle(p, heroes, 2, v, .05f, .12f, d), "a cast cut short: nothing");
+    p.ended = 0;
+    p.entity = 9;
+    for (int i = 1; i < 4; i += 2) p.point[i].entity = 9;
+    check(!th::lift_from_particle(p, heroes, 2, v, .05f, .12f, d), "on a teammate: not yours");
+    p.entity = 7;
+    for (int i = 1; i < 4; i += 2) p.point[i].entity = 7;
+    heroes[0].slot[3].kit = nullptr;
+    check(!th::lift_from_particle(p, heroes, 2, v, .05f, .12f, d), "no involved enemy holds it: nothing");
 }
 
 GK_SIM_TEST(106, "threats: Knockdown's stun lands 2 s after the cast") {

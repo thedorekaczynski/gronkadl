@@ -16,9 +16,21 @@ namespace gk::game::particles { struct Particle; }
 
 namespace gk::parry {
 
+// Covered: our spell window, up since `start` until parry_end with
+// `success_end`, still up when the hit lands.
 enum class SpellState { Unavailable, Ready, Covered };
 SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protected_now, bool castable,
-                       float now, float start, float cooldown_end, float duration, float latest, float tick);
+                       float now, float start, float cooldown_end, float duration, float latest, float tick,
+                       float success_end = 0);
+
+// How far into Counterspell's window a hit is placed, as a share of it:
+// pressed once the hit is that close. The middle for most, so a hit a little
+// sooner or later than foreseen still falls inside. A tracked item's flight
+// is foreseen as the soonest it can reach you (it steering at you every
+// tick), and a dash, a teleport or a run only makes it later: less before
+// it, more after.
+constexpr float kSpellPlace = .5f, kSpellPlaceTracked = .3f;
+float spell_place(bool tracked);
 
 // First supported spell reaching us during one confirmed parry window.
 // `areas`: only where a blast or Stake is known to land, for the pass after
@@ -104,6 +116,7 @@ struct Own {
     float start = 0;              // m_flParryStartTime
     float active = 0;             // m_flActiveTime
     float cooldown_end = 0;       // m_flCooldownEnd
+    float success_end = 0;        // m_flParrySuccessEndTime; 0 unread (parry_end)
 };
 
 enum class Act : uint8_t {
@@ -154,13 +167,24 @@ float press_lead(float earliest, float latest, float active, float tick);
 // the press can show, `lag` after it is sent. An unread length holds for
 // the longest a parry can be up. Times are core/clock seconds: the game's
 // time can step back between commands. Pure.
+// Once the parry a press raised is over (a block ends it early: parry_end),
+// or the press raised none, the gate is released: no hold left, and with
+// `forget` the threat it answered may be pressed for again.
 struct PressGate {
     double at = -1;      // when the last press went out; negative for never
     float hold = 0;      // seconds after it that no press goes out
+    float lag = 0;       // seconds after it the parry it raised should show
     uint64_t key = 0;    // what it answered; 0 for nothing kept
     bool open(double now, uint64_t key) const;
     void pressed(double now, uint64_t key, float active, float lag);
+    void release(bool forget);
 };
+
+// When a parry that started at `start` and lasts `active` is over: at its
+// success end (m_flParrySuccessEndTime, a block's time plus 0.3 s) when it
+// blocked a hit after it started, since the server ends it there; else when
+// its time runs out. Pure.
+float parry_end(float start, float active, float success_end);
 
 // Match at most one new start to a press. Visibility is measured on the
 // monotonic client clock. Only a locally hosted match has a server sample.
