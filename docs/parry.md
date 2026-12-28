@@ -179,12 +179,23 @@ trip plus two ticks, less the age of the cue and the command's travel
 allowance, and skips the light when less than one tick remains. The press
 can't tell a light from a heavy: that shows 13 ticks later as a charge,
 and a heavy from that press then finds the parry spent (the press gate
-holds the heavy's own press back until it is over).
+holds the heavy's own press back until it is over). A heavy can be
+launched from twice a light's reach and steered during its charge and
+dash, so a parry raised at its press can end before the strike. A press
+is therefore answered only while the attacker stands within the strike's
+own reach, tested on every command until the light could have come: a
+press from farther waits for the attacker to step in, and a heavy from it
+keeps the parry for its own contact ([Predicting a heavy](#predicting-a-heavy)).
+Replayed over public matches at a 7-tick round trip, answering presses
+within the wider margins below parried 107 of 177 light hits and 283 of
+418 heavy ones and spent 117 parries on heavies that hit nothing; within
+the strike's own reach it parried 89 lights and 295 heavies and spent 94.
 
 **Light melee** chooses:
 
-- **From its press** (the default): the parry goes up at the press, or at
-  the swing when no press was seen.
+- **From its press** (the default): the parry goes up at the press while
+  the attacker is within the strike's reach, or at the swing when no
+  press was answered.
 - **On its swing**: only once it swings. The five locks lifting on
   consecutive reads within the light hold confirm a release, and a gap
   breaks that transition. The light's particle can also confirm a swing
@@ -197,12 +208,14 @@ actual queued hit, its deadline takes precedence. A light within 400 units
 that goes unanswered logs why: no full tick left, out of reach, a blocked
 path, a press already out, or the parry not castable.
 
-Before a press the attacker must be within the strike's reach plus 43
-units and within its half angle plus 15 degrees of its view's yaw, or
-within 60 units from any side, with a clear path. Replays of 177 light hits
-on heroes put a fifth of them outside the strike's own shape at the
-trigger; these margins widen the reach check. Passing it alone cannot confirm
-a swing or a block.
+Before answering a swing the attacker must be within the strike's reach
+plus 43 units and within its half angle plus 15 degrees of its view's yaw,
+or within 60 units from any side, with a clear path; before answering a
+press, within the strike's reach itself, with the same angle. Replays of
+177 light hits on heroes put a fifth of them outside the strike's own
+shape at the trigger; these margins widen the reach check. Passing it
+alone cannot confirm a swing or a block. A press near enough for a swing
+but past the strike logs that it is held.
 
 Each light hit on the local hero logs which cue came first and how long
 before the hit, and a rise of the parry's `m_flParrySuccessEndTime` logs a

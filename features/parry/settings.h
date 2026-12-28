@@ -17,7 +17,7 @@ public:
         : Choice("parry.light", "Light melee", LightPress, {"Off", "On its swing", "From its press"},
                  "When the parry goes up for a light melee.") {
         helps[LightSwing] = "Waits for the swing, which often leaves no time to parry.";
-        helps[LightPress] = "Parries as a close enemy presses melee. A heavy from that press finds it spent.";
+        helps[LightPress] = "Parries as an enemy in striking reach presses melee. A heavy from farther is parried at contact.";
     }
     bool parse(std::string_view value) override {
         // A switch's saved value: on parries from the press.

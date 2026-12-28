@@ -1,4 +1,5 @@
 #include "features/parry/light.h"
+#include "features/parry/melee_data.generated.h"
 #include "game/angles.h"
 #include "game/states.h"
 #include <cmath>
@@ -160,6 +161,11 @@ bool window(const Light& l, double now, float rtt, float delay_max, float max_ho
         latest = press + max_hold + delay;
     }
     return latest >= tick;
+}
+
+Reach reach_for(bool press) {
+    return {melee_data::kAttackLength + (press ? 0.f : kGateExtra), melee_data::kHalfAngle + kGateAngleExtra,
+            kGateClose};
 }
 
 bool gate(V3 a, float eye_yaw, V3 me, float reach, float half_angle, float close) {

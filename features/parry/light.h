@@ -17,7 +17,9 @@
 // tick or none. A 0.75 s parry pressed at the press spans the release and
 // that delay, but the press is shared with heavies: a charge 13 ticks later
 // leaves the attack to the heavy's own timing, and a parry pressed for the
-// press is spent by then. Light melee chooses: the swing only, or the press.
+// press is spent by then. So a press is answered only while the attacker
+// stands within the strike's own reach (reach_for). Light melee chooses: the
+// swing only, or the press.
 //
 // Pure: the tests drive it; light.cpp feeds it from the game.
 #include "core/base.h"
@@ -106,6 +108,20 @@ bool window(const Light& l, double now, float rtt, float delay_max, float max_ho
 // these margins, against 46 % at the strike's own reach and angle (kGate*).
 bool gate(V3 attacker_feet, float eye_yaw, V3 my_feet, float reach, float half_angle, float close);
 inline constexpr float kGateExtra = 43, kGateAngleExtra = 15, kGateClose = 60;
+
+// What a light's cue is answered within. A swing: the margins above. A
+// press, which a heavy shares for its first 13 ticks: the strike's own reach
+// (the angle keeps its margin), tested on every command until the light
+// could have come, so a press from farther waits for the attacker to step
+// in, and a heavy from it keeps the parry for its own contact. Replayed
+// over the same matches at a 7-tick round trip, the press at these margins
+// parried 107 of 177 light hits and 283 of 418 heavy ones, with 117 parries
+// spent on heavies that hit nothing; within the strike's own reach, 89
+// lights, 295 heavies and 94 spent.
+struct Reach {
+    float reach, half_angle, close;
+};
+Reach reach_for(bool press);
 
 } // namespace gk::parry::light
 

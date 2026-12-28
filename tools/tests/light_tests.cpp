@@ -249,3 +249,16 @@ GK_SIM_TEST(106, "light: the reach as replays parry it") {
     check(!L::gate(a, 0, {0, 0, reach + 5}, reach, half, L::kGateClose), "height counts");
     check(!L::gate(a, NAN, {10, 0, 0}, reach, half, L::kGateClose), "no view, no gate");
 }
+
+GK_SIM_TEST(106, "light: a press is answered within the strike's own reach") {
+    const auto press = L::reach_for(true), swing = L::reach_for(false);
+    check(press.reach == parry::melee_data::kAttackLength, "a press: the strike's own reach");
+    check(swing.reach == parry::melee_data::kAttackLength + L::kGateExtra, "a swing: with room");
+    check(press.half_angle == swing.half_angle && press.close == swing.close, "the same angle and close range");
+    auto in = [](const L::Reach& r, V3 me) { return L::gate({0, 0, 0}, 0, me, r.reach, r.half_angle, r.close); };
+    const V3 edge{236, 0, 0};   // 6 m ahead, facing you
+    check(in(swing, edge), "6 m ahead: near enough for a swing");
+    check(!in(press, edge), "but its press waits");
+    check(in(press, {177, 0, 0}), "4.5 m ahead: its press is answered");
+    check(in(press, {-50, 0, 0}), "close behind: its press is answered");
+}

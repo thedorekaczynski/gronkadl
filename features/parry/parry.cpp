@@ -851,9 +851,24 @@ void heard_path(game::Command& c, const game::World& w) {
                 continue;
             }
             // A press out of reach is any melee anywhere: only a swing's is worth a line.
-            if (!light::gate(h->origin, angles.y, w.local.origin, melee_data::kAttackLength + light::kGateExtra,
-                             melee_data::kHalfAngle + light::kGateAngleExtra, light::kGateClose)) {
-                skip("out of reach", !from_press);
+            const auto reach = light::reach_for(from_press);
+            if (!light::gate(h->origin, angles.y, w.local.origin, reach.reach, reach.half_angle, reach.close)) {
+                const auto wide = light::reach_for(false);
+                if (!from_press ||
+                    !light::gate(h->origin, angles.y, w.local.origin, wide.reach, wide.half_angle, wide.close)) {
+                    skip("out of reach", !from_press);
+                    continue;
+                }
+                // Near enough for a swing, past the strike itself: the press
+                // waits, checked again each command (light.h, reach_for).
+                record(w.local.pawn, h->handle, false, "light: press held, past the strike's reach");
+                static uint64_t held = 0;
+                if (held != l.key()) {
+                    held = l.key();
+                    GK_INFO("[parry] %s melee press held: %.1f m, past the strike's %.1f m; the parry goes up if it "
+                            "comes within it, a heavy at its contact", h->name,
+                            distance(h->origin, w.local.origin) / 39.37f, reach.reach / 39.37f);
+                }
                 continue;
             }
             inc::Danger hit;
