@@ -39,9 +39,11 @@ enum class Delivery : uint8_t {
 // (Kinetic Carbine), timed from the actual shot. Pulse: a circle around the
 // caster when its cast delay (or channel) ends. Spot: a circle at the point
 // the cast was aimed at on the ground, `after` seconds after the delay.
-// Timer: a passive item's proc leaves a timer on its victim, `after` long and
-// not reducible, and its hit lands on the victim when it runs out
-// (Lightning Scroll); only protection answers it.
+// Timer: a timer on its victim, not reducible, whose hit lands on the victim
+// when it runs out; only protection answers it. A passive item's proc leaves
+// one `after` long (Lightning Scroll). A channel on one picked hero gives it
+// the caster's channel time, of which `after` is the base, as duration items
+// only lengthen it (Still Life; Flag::Channelled).
 enum class Prediction : uint8_t {
     Unsupported, Direct, TrackedItem, SelectedLift, Pulse, ArmedBlast, Stake,
     Charge, Sticky, Combustion, Venom, Escape, Daggers, Blast, Charged, Spot, Timer
@@ -127,7 +129,8 @@ struct Threat {
         return attached() || prediction == Prediction::Combustion || prediction == Prediction::Venom ||
                prediction == Prediction::Escape || prediction == Prediction::Daggers || prediction == Prediction::Timer;
     }
-    // A timer on its victim that lands wherever they are: Venom, a proc's.
+    // A timer on its victim that lands wherever they are: Venom, a proc's, a
+    // channel's.
     bool on_victim() const { return prediction == Prediction::Venom || prediction == Prediction::Timer; }
     bool dashable() const {
         return sidesteppable() || blast() || charged() || placed() || (timed() && !on_victim()) ||

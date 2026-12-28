@@ -41,6 +41,7 @@ so the relevant question is how much farther the marked hero must move.
 | Infernus Concussive Combustion | Ignition and detonation times on the caster | Leave the moving blast or protect at detonation |
 | Vyper Lethal Venom | Venom on your hero with a readable expiry | Try protection at expiry only |
 | Lightning Scroll | Its timer on your hero, 3 s from the ultimate's hit that left it | Protection at expiry only |
+| Violet Still Life | Its buildup on your hero, as long as Violet's channel | Protection at the channel's end only |
 | Warden Binding Word | Debuff on your hero and original escape mark | Finish the remaining distance or protect at expiry |
 | Celeste Radiant Daggers | Paired explosion positions and deadlines | Leave an imminent blast or cover its impact |
 
@@ -53,7 +54,7 @@ Opening an enabled grid discards obsolete overrides for unsupported attacks.
 
 ## Delayed effects
 
-The initial cast, throw or selection cannot trigger these seven responses.
+The initial cast, throw or selection cannot trigger these eight responses.
 The scan checks each countdown again on every command. It matches the
 enemy caster and ability to the active modifier on the correct pawn.
 Losing the modifier removes that prediction. A dropped Sticky Bomb needs
@@ -71,6 +72,28 @@ only that item makes its class, so an enemy's item list need not be read.
 A timer of any other length is not taken as the item's. Counterspell
 puts the strike in the middle of its window, and a hero's guard covers
 it. Moving does not help, so the dash leaves it alone.
+
+[Still Life](abilities/artist.md) is a channel on one enemy hero picked
+at the cast, AbilityChannelTime long (2.6 s at base, longer with Violet's
+duration items). The channel's start gives that hero
+`modifier_citadel_artist_buildup` (the client's
+`CCitadel_Modifier_Artist_BuildUp`; nothing else in the data makes it) for the
+channel's own length, which nothing on the victim shortens. While Violet
+keeps the victim in her cone and in sight, it deals DPS every
+TickInterval. Losing them for longer than m_flBuildupGracePeriod (0.45 s)
+ends the channel early. When the channel runs out and Violet still sees
+the victim, the server stuns them for StunDuration (0.9 s) and deals
+Damage, directly: the data keeps its projectile
+(m_bShouldUseProjectiles) off. The channel's end removes the buildup
+either way. The stun is an ordinary enemy debuff and the damage spirit
+damage, so a Counterspell block up then stops both. The scan reads the
+buildup on your own hero every command, whoever hosts the match. Its end
+is the channel's, and a buildup shorter than the data's length is not
+taken as Still Life's. Counterspell puts the end in the middle of its
+window, and a hero's guard covers it. The dash leaves it alone. A channel
+ended early takes the buildup, and the press, with it. If Violet loses
+sight of you in the last 0.45 s, the channel still runs out with no stun,
+and the press is spent.
 
 Static Charge and Sticky Bomb both have a base 3.5 s countdown. A nearby
 carrier can move the center. The planner projects the carrier's velocity
@@ -296,7 +319,7 @@ has only the data the server sends it.
 | Knockdown countdown | The delayed stun modifier on your hero | The same local modifier, when available |
 | Death Slam locking rope | Particle attached to Lash and your hero | The same particle, when received |
 | Telekinesis on you | The server's selected pawn and cast delay | Its cast particle on your hero, sent as the cast starts |
-| Static Charge, Sticky Bomb, Lethal Venom, Binding Word, Lightning Scroll | Active pawn modifiers | The same modifiers when available |
+| Static Charge, Sticky Bomb, Lethal Venom, Binding Word, Lightning Scroll, Still Life | Active pawn modifiers | The same modifiers when available |
 | Concussive Combustion, Radiant Daggers | Server ability timers and ground points | No prediction without those fields |
 | A cast's ground point (Captivating Read, Icicle Drop) | The server ability's cast info | Not sent |
 
@@ -491,7 +514,7 @@ in this version.
 | Selection or effect | Examples | Decision |
 |---|---|---|
 | Tracked item | Cursed Relic, Disarming Hex, Rusted Barrel, Decay, Focus Lens, Slowing Hex, Spirit Sap | Predict contact after launch. Never dash. |
-| Selected unit | Telekinesis, Knockdown, Phantom Strike | Telekinesis uses the selected victim. Counterspell can time Knockdown from the victim's countdown. Phantom Strike has no verified advance warning. |
+| Selected unit | Telekinesis, Knockdown, Still Life, Phantom Strike | Telekinesis uses the selected victim. Counterspell can time Knockdown from the victim's countdown and Still Life from the buildup on the victim. Phantom Strike has no verified advance warning. |
 | Lock builds over time | Death Slam, Nox Nostra | Counterspell can use the Death Slam rope. Nox Nostra has no equivalent check. |
 | Unit selection with an ambiguous projectile | Vortex Web, Rake, Audience Participation | Exclude from dash until the collision behavior is verified. |
 | Target or modifier can bypass invulnerability | Bullet Dance, Vexing Bolt, Eternal Night, Shining Wonder | Do not spend a guard on the assumption it stops every effect. |
@@ -569,6 +592,7 @@ by a block is over at its success end.
 |---|---|---|
 | Knockdown | Active delayed stun from Knockdown on your hero | Whether the scheduled parry prevents the stun at expiry |
 | [Lightning Scroll](#delayed-effects) | Its 3 s timer on your hero, left by an enemy ultimate's hit | Whether the strike's damage and stun are both blocked at expiry |
+| [Violet Still Life](#delayed-effects) | Its buildup on your hero while Violet channels | Whether the stun and the damage are both blocked at the channel's end |
 | Cursed Relic, Disarming Hex, Rusted Barrel | Tracked projectile locked to the local pawn | Which disable and damage components are blocked |
 | Decay, Focus Lens, Slowing Hex, Spirit Sap | Same selected victim and current flight | Initial application versus subsequent ticks |
 | Wraith Telekinesis | Confirmed victim during the delay: the server's pick, or the cast particle on your hero | Lift and subsequent effects separately; the particle's timing in remote matches |

@@ -164,7 +164,7 @@ constexpr Threat kThreats[] = {
     {"citadel_ability_hornet_snipe", 0x2E37520Bu, Delivery::Aimed, uint16_t(Flag::Ultimate), 0.f, 0.f, 3.937e+04f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_artist_homingbrush", 0x31DDBCA1u, Delivery::Homing, uint16_t(0), 0.1f, 0.f, 0.f, 98.42f, 1380.f, 30.f, 3.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_artist_rollingprojectile", 0xCA07B921u, Delivery::Projectile, uint16_t(0), 0.2f, 0.f, 0.f, 590.5f, 975.f, 65.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
-    {"ability_artist_tether", 0xD75815DAu, Delivery::Homing, uint16_t(Flag::Channelled), 0.f, 2.6f, 984.2f, 0.f, 3500.f, 15.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Stun | Effect::Pull)},
+    {"ability_artist_tether", 0xD75815DAu, Delivery::Unit, uint16_t(Flag::Channelled), 0.f, 2.6f, 984.2f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 2.6f, uint16_t(Effect::Stun), Prediction::Timer},
     {"ability_artist_bamboogrove", 0x9601CF32u, Delivery::Around, uint16_t(Flag::Channelled | Flag::Ultimate), 0.f, 0.6f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Silence)},
     {"viscous_goo_grenade", 0xC189E6EEu, Delivery::Projectile, uint16_t(0), 0.001f, 0.f, 0.f, 196.8f, 1600.f, 12.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"viscous_restorative_goo", 0xE1CA9E43u, Delivery::None, uint16_t(0), 0.1f, 0.f, 787.4f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},

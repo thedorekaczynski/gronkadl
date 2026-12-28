@@ -5,6 +5,7 @@
 #include "game/threats.h"
 #include <algorithm>
 #include "core/mem.h"
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -181,26 +182,40 @@ float ground_dash_cut(uintptr_t entity, uint32_t pawn) {
     return ok && sources <= 1 ? cut : threats::most_dash_cut();
 }
 
+constexpr TimerClass kTimerClasses[] = {
+    {"citadel_ability_static_charge", "CCitadel_Modifier_StaticCharge", false},
+    {"citadel_ability_sticky_bomb", "CCitadel_Modifier_StickyBombAttached", false},
+    {"ability_warden_lock_down", "CCitadel_Modifier_LockDown_Debuff", false},
+    {"ability_viper_venom", "CCitadel_Modifier_Viper_Venom", false},
+    // Lightning Scroll's timer (modifier_ultimate_burst_delayed_effect),
+    // made by the item's proc on whoever its owner's ultimate hits.
+    {"upgrade_ultimate_burst", "CCitadel_Modifier_UltimateBurst_DelayedEffect", true},
+    // Still Life's buildup (modifier_citadel_artist_buildup), given to the
+    // hero the channel picked for the caster's channel time; the data makes
+    // it nowhere else (tools/threats.py, CHANNEL_TIMERS).
+    {"ability_artist_tether", "CCitadel_Modifier_Artist_BuildUp", true},
+};
+
+const TimerClass* timer_classes(int& n) {
+    n = int(std::size(kTimerClasses));
+    return kTimerClasses;
+}
+
 int timed_effects(uintptr_t entity, TimedEffect* out, int cap) {
     namespace m = f::modifier;
     using P = threats::Prediction;
     if (!out || cap <= 0 || !m::serial.usable() || !m::applied.usable() || !m::duration.usable()) return -1;
-    // `own`: only that ability makes the class, so the class alone names it,
-    // whichever ability id its maker gave the modifier.
-    static const struct { const threats::Threat* t; const char* name; bool own; } types[] = {
-        {threats::by_id("citadel_ability_static_charge"), "CCitadel_Modifier_StaticCharge", false},
-        {threats::by_id("citadel_ability_sticky_bomb"), "CCitadel_Modifier_StickyBombAttached", false},
-        {threats::by_id("ability_warden_lock_down"), "CCitadel_Modifier_LockDown_Debuff", false},
-        {threats::by_id("ability_viper_venom"), "CCitadel_Modifier_Viper_Venom", false},
-        // Lightning Scroll's timer (modifier_ultimate_burst_delayed_effect),
-        // made by the item's proc on whoever its owner's ultimate hits.
-        {threats::by_id("upgrade_ultimate_burst"), "CCitadel_Modifier_UltimateBurst_DelayedEffect", true},
-    };
+    static const auto types = [] {
+        std::array<const threats::Threat*, std::size(kTimerClasses)> t{};
+        for (size_t i = 0; i < t.size(); ++i) t[i] = threats::by_id(kTimerClasses[i].id);
+        return t;
+    }();
     int n = 0;
     const bool ok = active(entity, [&](uintptr_t p, uint32_t token) {
         const threats::Threat* t = nullptr;
-        for (const auto& type : types)
-            if (type.t && (type.own || type.t->token == token) && mem::rtti_is(p, type.name)) t = type.t;
+        for (size_t i = 0; i < types.size(); ++i)
+            if (types[i] && (kTimerClasses[i].own || types[i]->token == token) && mem::rtti_is(p, kTimerClasses[i].cls))
+                t = types[i];
         if (!t || !t->timed()) return true;
         TimedEffect s;
         s.ability = t->token;

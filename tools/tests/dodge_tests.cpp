@@ -108,13 +108,13 @@ GK_SIM_TEST(106, "dodge: hostile effects require a prediction for the right phas
     }
 }
 
-GK_SIM_TEST(106, "dodge: seven delayed effects require their own event and window") {
+GK_SIM_TEST(106, "dodge: eight delayed effects require their own event and window") {
     using namespace combat::timed;
     constexpr float tick = 1.f / 64;
     const auto v = victim({});
     for (const char* id : {"citadel_ability_static_charge", "citadel_ability_sticky_bomb", "ability_viper_venom",
                            "ability_fire_bomb", "ability_warden_lock_down", "ability_unicorn_luminousstrike",
-                           "upgrade_ultimate_burst"}) {
+                           "upgrade_ultimate_burst", "ability_artist_tether"}) {
         const auto& t = row(id);
         th::Danger d;
         th::Caster c = caster();
@@ -151,10 +151,19 @@ GK_SIM_TEST(106, "dodge: seven delayed effects require their own event and windo
             continue;
         }
         if (t.prediction == T::Prediction::Timer) {
-            // Not reducible: a timer of another length isn't the proc's.
+            // Not reducible: a timer shorter than the data's isn't its own.
             e.carrier = v.handle;
             e.start = 8;
-            check(!sees(9.9f) && !t.dashable(), "a proc's timer keeps its length");
+            check(!sees(9.9f) && !t.dashable(), "a timer keeps at least its length", "%s", id);
+            // A channel's runs the caster's channel time, which duration
+            // items lengthen; a proc's is the item's to a tick.
+            const bool channel = t.has(T::Flag::Channelled);
+            e.start = 10 - 1.4f * t.after;
+            check(sees(9.9f) == channel, "only a channel's timer runs longer", "%s", id);
+            check(sees(10 - 1.1f * t.after) == channel && (!channel || d.earliest > t.after),
+                  "a lengthened channel's timer counts down from its own length", "%s", id);
+            e.start = 10 - (kChannelStretch * t.after + .1f);
+            check(!sees(9.9f), "a timer past any lengthening is a bad read", "%s", id);
             continue;
         }
         check(t.dashable() && sees(9.75f) && d.area, "observed area", "%s", id);

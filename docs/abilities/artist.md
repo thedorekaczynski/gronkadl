@@ -249,7 +249,18 @@ Modifiers:
 - `modifier_base` (m_BuffModifier)
 
 <!-- study:ability_artist_tether -->
-_Not studied yet._
+From server.dll's `CCitadel_Ability_Artist_Tether`:
+
+| Stage | What the server does |
+|---|---|
+| Channel start | Sets `m_pSelectedTarget` to the hero picked at the cast. Gives Violet `m_SelfModifier` and the target `m_BuildupModifier` (`modifier_citadel_artist_buildup`), each for her channel time as the ability evaluates it, items included. No target ends the channel. |
+| Each channel tick | The target counts as seen when it is in her targeting cone (`m_bBuildupRequiresLook`) and in her line of sight (`m_bBuildupRequiresLOS`). `m_bBuildupRequiresRange` is off. While seen, `m_tLastSuccessfulLookTime` is now, and every TickInterval (0.15 s) the target takes DPS x TickInterval as ability damage. Unseen for longer than `m_flBuildupGracePeriod` (0.45 s), the channel ends early with the fail sound. |
+| Channel end | Run out (not cut short): a line-of-sight test from Violet's eyes to the target sets `m_bSuccess`. Success applies `m_StunModifier` for StunDuration (0.9 s, +0.45 s with T3) and deals Damage (60 at base) on that tick. The tracked projectile flies only with `m_bShouldUseProjectiles`, which the data keeps off. The buildup is removed whichever way the channel ended. |
+
+The buildup is shown on the target's HUD as a reversed progress bar, and
+its duration is not reducible (`m_bDurationReducible` false), so on the
+victim's own pawn it runs from the channel's start to its end. Counterspell
+is timed from it ([docs/dodge.md](../dodge.md#delayed-effects)).
 
 <!-- /study -->
 

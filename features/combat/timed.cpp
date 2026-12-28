@@ -11,17 +11,22 @@ namespace gk::combat::timed {
 namespace T = game::threats;
 using P = T::Prediction;
 
+float longest(const T::Threat& t, float tick) {
+    return t.prediction == P::Timer && t.has(T::Flag::Channelled) ? kChannelStretch * t.after : t.after + tick;
+}
+
 bool predict(const T::Threat& t, const Event& e, const threats::Victim& v,
              float now, float tick, float age, threats::Danger& out) {
     out = {};
     const float left = e.end - now;
+    const float most = longest(t, tick);
     if (!t.timed() || !e.caster || e.caster == v.handle || !e.source || e.source == UINT32_MAX ||
         !v.handle || v.path.n < 2 || v.path.n > Track::kMax ||
-        !(now > 0 && tick > 0 && tick < .1f && left >= tick && left <= t.after + tick &&
+        !(now > 0 && tick > 0 && tick < .1f && left >= tick && left <= most &&
           left <= threats::kAhead && left <= v.path.span())) return false;
     if (t.prediction != P::Daggers) {
         const float duration = e.end - e.start;
-        if (!(e.start > 0 && e.start <= now && duration > 0 && duration <= t.after + tick)) return false;
+        if (!(e.start > 0 && e.start <= now && duration > 0 && duration <= most)) return false;
         if (t.prediction != P::Venom && duration < t.after - tick) return false;
     }
     const bool self = e.carrier == v.handle;
@@ -130,9 +135,9 @@ void scan(const game::World& w, const threats::Victim& me, int command_tick,
             }
         }
     }
-    // Your own timers every command: Venom, Binding Word's mark, and a proc's
-    // (Lightning Scroll), which any enemy's items can carry. Others' only
-    // while an enemy has something that attaches.
+    // Your own timers every command: Venom, Binding Word's mark, a proc's
+    // (Lightning Scroll), which any enemy's items can carry, and a channel's
+    // (Still Life). Others' only while an enemy has something that attaches.
     auto inspect = [&](uint32_t carrier, V3 origin, V3 velocity) {
         game::modifiers::TimedEffect effects[16];
         const int n = game::modifiers::timed_effects(game::ents::from_handle(carrier), effects, 16);
@@ -140,8 +145,9 @@ void scan(const game::World& w, const threats::Victim& me, int command_tick,
             const auto& s = effects[j];
             const auto* t = T::by_token(s.ability);
             if (!t || (!t->attached() && carrier != me.handle)) continue;
-            // A proc's timer on you is an enemy's, whoever reads as its
-            // caster: the item reaches only enemies, and its class names it.
+            // A Timer on you is an enemy's, whoever reads as its caster: the
+            // item's proc and Still Life reach only enemy heroes, and its
+            // class names it.
             const bool proc = t->prediction == P::Timer && carrier == me.handle;
             bool hostile = proc;
             for (int i = 0; i < w.heroes; ++i) {

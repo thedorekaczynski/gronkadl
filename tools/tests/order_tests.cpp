@@ -7,6 +7,7 @@
 #include "features/parry/logic.h"
 #include "game/threats.h"
 #include "tools/tests/test.h"
+#include <cmath>
 #include <cstring>
 
 using namespace gk;
@@ -58,7 +59,8 @@ GK_SIM_TEST(103, "parry: Counterspell answers by default ultimates, disables, tr
     };
     for (const char* id : {"citadel_ability_sticky_bomb", "ability_familiar_ability02", "upgrade_target_stun",
                            "ability_doorman_hotel", "citadel_ability_lash_ultimate", "ability_familiar_ability01",
-                           "ability_sleep_dagger", "citadel_ability_hornet_chain", "upgrade_ultimate_burst"})
+                           "ability_sleep_dagger", "citadel_ability_hornet_chain", "upgrade_ultimate_burst",
+                           "ability_artist_tether"})
         check(answers(id), "answered by default", "%s", id);
     const auto* sticky = game::threats::by_id("citadel_ability_sticky_bomb");
     check(sticky && !co::by_rule(*sticky, co::Against::Ultimates | co::Against::Disables) &&
@@ -72,6 +74,15 @@ GK_SIM_TEST(103, "parry: Counterspell answers by default ultimates, disables, tr
               !scroll->dashable() && scroll->spell_blockable() && !scroll->through_invulnerable() &&
               co::by_rule(*scroll, co::Against::Disables),
           "Lightning Scroll: a 3 s timer to a stun, a disable, blockable, not dashable");
+    // Still Life: the stun lands on its one victim when the channel ends,
+    // timed from the buildup on you; a guard answers it too, the dash never.
+    const auto* still = game::threats::by_id("ability_artist_tether");
+    check(still && still->prediction == game::threats::Prediction::Timer && std::fabs(still->after - 2.6f) < 1e-4f &&
+              still->delivery == game::threats::Delivery::Unit && still->has(game::threats::Flag::Channelled) &&
+              !still->has(game::threats::Flag::Item) && still->does(game::threats::Effect::Stun) &&
+              !still->does(game::threats::Effect::Pull) && !still->dashable() && still->spell_blockable() &&
+              !still->through_invulnerable() && co::by_rule(*still, co::Against::Disables),
+          "Still Life: the channel's timer to a stun, a disable, blockable, not dashable");
 }
 
 GK_SIM_TEST(103, "parry: Counterspell can take an attack when its window fits the span") {

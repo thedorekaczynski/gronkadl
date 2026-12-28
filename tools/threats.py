@@ -175,7 +175,25 @@ DELIVERY_OVERRIDES = {
     # point that hexes after DetonationDelay; its projectile record is never
     # launched.
     "ability_magician_animalhexarea": "Ground",
+    # Still Life: the stun lands on the hero picked at the cast when the
+    # channel ends (CHANNEL_TIMERS); its tracked projectile record flies
+    # only with m_bShouldUseProjectiles, which the data keeps off.
+    "ability_artist_tether": "Unit",
 }
+
+# A channel on one hero picked at the cast that ends in its hit. The
+# server's channel-start hook gives the victim the timer modifier (the first
+# field) for the caster's channel time, items included, and the channel's
+# end lands the hit (CCitadel_Ability_Artist_Tether: when the channel ran
+# out and the caster still has the victim in sight, m_StunModifier for
+# StunDuration and Damage, applied directly; the timer is removed either
+# way, and losing sight for m_flBuildupGracePeriod ends the channel early).
+# The data must keep the hit direct (no projectile), the timer's length the
+# channel's (not reducible), the hit's modifier (the second field) an
+# ordinary debuff, and the timer's class made by this ability alone, since
+# game/modifiers reads it by class; check_channel_timers stops the tool
+# otherwise.
+CHANNEL_TIMERS = {"ability_artist_tether": ("m_BuildupModifier", "m_StunModifier")}
 
 # Admission is by hostile phase, independent of the target mask or the
 # presence of a projectile record. A targeted teleport has no measured
@@ -271,6 +289,9 @@ TIMED = {
     # The timer on the victim is modifier_ultimate_burst_delayed_effect, its
     # length DelayBeforeStun and not reducible (game_art.TIMER_PROCS).
     "upgrade_ultimate_burst": ("Timer", "Unit", "DelayBeforeStun", None),
+    # The timer on the victim is the channel's (CHANNEL_TIMERS): its base
+    # length, which the caster's duration items only lengthen.
+    "ability_artist_tether": ("Timer", "Unit", "AbilityChannelTime", None),
 }
 
 
@@ -376,6 +397,56 @@ def check_defaults(game: Path) -> None:
             got = struct.unpack("<f", schema.default(image, cls, key))[0]
             if abs(got - want) > 1e-6:
                 raise SystemExit(f"{cls}.{key}: the constructor stores {got}, not {want}: update DEFAULTS")
+
+
+def classes(node, out: dict[str, int]) -> None:
+    """How often each modifier class is named anywhere under `node`."""
+    if isinstance(node, dict):
+        cls = node.get("_class")
+        if isinstance(cls, str) and cls.startswith("modifier_"):
+            out[cls] = out.get(cls, 0) + 1
+        for v in node.values():
+            classes(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            classes(v, out)
+
+
+def check_channel_timers(data: dict) -> None:
+    """Stop unless the data still holds what CHANNEL_TIMERS rests on."""
+    for name, (timer_field, hit_field) in CHANNEL_TIMERS.items():
+        b = data.get(name)
+        if not isinstance(b, dict):
+            raise SystemExit(f"{name}: not in abilities.vdata: update CHANNEL_TIMERS")
+        bits = strip(b.get("m_AbilityBehaviorsBits"), "CITADEL_ABILITY_BEHAVIOR_")
+        flags = strip(b.get("m_nAbilityTargetFlags"), "CITADEL_UNIT_TARGET_FLAG_")
+        timer, hit = b.get(timer_field), b.get(hit_field)
+        problems = []
+        # The parser keeps KV3's booleans as their words.
+        if str(b.get("m_bShouldUseProjectiles", "false")) != "false":
+            problems.append("its hit flies as a projectile")
+        if "CHANNELLED" not in bits or (prop(b, "AbilityChannelTime") or 0) <= 0:
+            problems.append("it is not a channel")
+        if not isinstance(timer, dict) or not str(timer.get("_class", "")).startswith("modifier_"):
+            problems.append(f"{timer_field} is not a modifier")
+        else:
+            if str(timer.get("m_bDurationReducible")) != "false":
+                problems.append(f"{timer_field}'s length can be cut")
+            counts: dict[str, int] = {}
+            for other in data.values():
+                classes(other, counts)
+            if counts.get(timer["_class"], 0) != 1:
+                problems.append(f"{timer['_class']} is made elsewhere too")
+        if not isinstance(hit, dict) or not str(hit.get("_class", "")).startswith("modifier_"):
+            problems.append(f"{hit_field} is not a modifier")
+        elif "MODIFIER_ATTRIBUTE_IGNORE_INVULNERABLE" in str(hit.get("m_nAttributes", "")) or \
+                str(hit.get("m_eDebuffType", "")).endswith("_NO"):
+            problems.append(f"{hit_field} is not an ordinary debuff")
+        if "DONT_TRIGGER_SPELL_BLOCK" in bits or "PENETRATE_INVULNERABLE" in flags:
+            problems.append("a spell block no longer stops it")
+        if problems:
+            raise SystemExit(f"{name}: CHANNEL_TIMERS no longer holds: " + "; ".join(problems) +
+                             ". Check the server's code again and update CHANNEL_TIMERS.")
 
 
 def prop(b: dict, key: str) -> float | None:
@@ -516,6 +587,11 @@ def row(a: dict, b: dict) -> dict:
         _, _, time_key, radius_key = TIMED[a["id"]]
         after = [prop(b, time_key) or 0]
         radii = [prop(b, radius_key) or 0] if radius_key else []
+    if a["id"] in CHANNEL_TIMERS:
+        # Its PullDistance pulls only with the timer's m_bPullOnFull set.
+        timer = b.get(CHANNEL_TIMERS[a["id"]][0]) or {}
+        if str(timer.get("m_bPullOnFull")) != "true" and "Pull" in effects:
+            effects.remove("Pull")
     if a["id"] == "ability_blood_bomb":
         behavior = strip((proj or {}).get("m_nBehaviors"), "PBF_")
         if {"StickToWorld", "StartDetonateTimeOnHitWorld"} <= behavior:
@@ -658,7 +734,7 @@ def audit_line(owner: str, name: str, r: dict) -> str:
         "Combustion": "Active fuse around moving caster",
         "Escape": "Remaining distance from original mark",
         "Venom": "Venom expiry on victim, protection only",
-        "Timer": "Proc timer's expiry on victim, protection only",
+        "Timer": "Timer's expiry on victim, protection only",
         "Daggers": "Paired pending explosion time and position",
     }.get(model)
     if not reason:
@@ -708,6 +784,7 @@ def build(game: Path, cli: Path, audit: Path | None = None) -> str:
     if not isinstance(inherited, dict) or set(inherited) != INHERITED_BULLET:
         raise SystemExit("common_properties' bullet record changed: check INHERITED_BULLET")
     check_defaults(game)
+    check_channel_timers(data)
     guns = guns_of(heroes_text)
     rows, seen = [], set()
     report = ["# Dodge eligibility", "",

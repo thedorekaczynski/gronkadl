@@ -4,6 +4,7 @@
 #include "features/parry/logic.h"
 #include "game/items.h"
 #include "game/kit.h"
+#include "game/modifiers.h"
 #include "game/properties.h"
 #include "game/roster.h"
 #include "game/threats.h"
@@ -156,6 +157,20 @@ GK_TEST(105, "rtti_is: the installed client's projectile classes and their base"
     check(!is(".?AVC_CitadelPlayerPawn@@", kBase, found) && found, "a hero isn't");
     check(!is(".?AVC_Citadel_Projectile_Bebop_Hook@@", "C_CitadelProjectil", found), "a name's prefix isn't a match");
     check(!mem::rtti_is(0, kBase) && !mem::rtti_is(img.m.base, ""), "nothing for a null object or an empty name");
+}
+
+GK_TEST(105, "timed: every timer class read from a pawn is a class in the installed client") {
+    Image img;
+    if (!img.load()) { skip("no installed Deadlock found (set GK_CLIENT_DLL)"); return; }
+    int n = 0;
+    const auto* classes = game::modifiers::timer_classes(n);
+    check(n > 0, "the list has classes");
+    for (int i = 0; i < n; ++i) {
+        const std::string rtti = std::string(".?AV") + classes[i].cls + "@@";
+        check(mem::rtti_vtable(img.m, rtti.c_str()) != 0, "the timer's class", "%s", classes[i].cls);
+        const auto* t = th::by_id(classes[i].id);
+        check(t && t->timed(), "a timed threat names it", "%s", classes[i].id);
+    }
 }
 
 GK_TEST(105, "parry: Naptime's gaze modifier is a class in the installed client") {

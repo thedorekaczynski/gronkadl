@@ -115,6 +115,15 @@ struct TimedEffect : DelayedStun {
 };
 // Only hostile-phase modifier classes are eligible. The caller checks teams.
 int timed_effects(uintptr_t entity, TimedEffect* out, int cap);
+// The client classes timed_effects reads, each with the ability or item it
+// names by its VData name. `own`: only that one makes the class, so the
+// class alone names it, whichever ability id its maker gave the modifier.
+struct TimerClass {
+    const char* id;
+    const char* cls;
+    bool own;
+};
+const TimerClass* timer_classes(int& n);
 float ground_dash_cut(uintptr_t entity, uint32_t pawn);
 
 // Every state that's on, by the game's name, comma-separated, for people
