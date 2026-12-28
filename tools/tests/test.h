@@ -5,9 +5,13 @@
 // and main.cpp runs them by order (then name). The order keeps cases that
 // share the log file (log, crash, events) apart; pure ones go after.
 //
-//   gk_tests.exe <scratch folder> [--simulation] [filter]
+//   gk_tests.exe <scratch folder> [--simulation] [--times] [--jobs n] [filter]
 //
 // A filter runs only the cases whose name contains it ("projection").
+// --jobs n splits the cases over n processes, each with a scratch folder of
+// its own (--shard k/n is one of them); a case must not need another case to
+// have run before it in the same process, except the shared-log ones, which
+// stay together. --times lists the slowest cases.
 #pragma once
 #include <cstddef>
 #include <cstdint>

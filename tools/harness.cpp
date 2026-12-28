@@ -66,8 +66,16 @@ extern cfg::Bool keybinds_active_only, spectators_always;
 namespace {
 
 // Scripts run in step with the frames while a script scenario is on (their
-// host runs here in place of its thread, on real time).
+// host runs here in place of its thread, on the clock run_for moves on).
 bool g_script_steps = false;
+
+// The wall clock, which advance() doesn't move: what a scenario really took.
+double real_now() {
+    LARGE_INTEGER f{}, t{};
+    QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&t);
+    return (double)t.QuadPart / (double)f.QuadPart;
+}
 
 int failures = 0;
 
@@ -124,10 +132,12 @@ struct Bench {
         }
     }
 
+    // Whether the last frame built hasn't been drawn yet: shot() draws it.
+    bool owed = false;
+
+    // Builds a frame and, with `raster`, draws it at once.
     void frame(bool raster = true) {
         if (g_script_steps) script::step(now());
-        const float clear[4] = {0, 0, 0, 1};
-        if (raster) ctx->ClearRenderTargetView(rtv.Get(), clear);
         // As app/render.cpp does it: the frame, the world, then HUD and menu on top.
         ev::frame.emit({(float)W, (float)H, t});
         if (ui::font_generation() != world_fonts) {
@@ -135,7 +145,7 @@ struct Bench {
             world_fonts = ui::font_generation();
         }
         world.begin((float)W, (float)H, 1);
-        if (raster) backdrop();
+        backdrop();
         world.set_layer(0);
         ev::draw_world.emit(world);
         ui::begin(r, in, t, (float)W, (float)H);
@@ -151,18 +161,24 @@ struct Bench {
             r.polyline(edge, 3, rgb(0x111214), 1.2f, true);
         }
         ui::end();
-        if (raster) {
-            world.render(rtv.Get());
-            r.render(rtv.Get());
-            ui::profile::rendered(r.stats(), world.stats().batches);
-        }
+        owed = true;
+        if (raster) draw();
         t += 1.0 / 60;
     }
-    // Advance every input, layout and animation step. Only the last image
-    // survives a sequence. Direct frame() calls still submit every draw.
+    // Draws the last frame built (software rendering: the costly part).
+    void draw() {
+        const float clear[4] = {0, 0, 0, 1};
+        ctx->ClearRenderTargetView(rtv.Get(), clear);
+        world.render(rtv.Get());
+        r.render(rtv.Get());
+        ui::profile::rendered(r.stats(), world.stats().batches);
+        owed = false;
+    }
+    // Advance every input, layout and animation step. None is drawn: a shot
+    // draws the last one. Direct frame() calls still draw every frame.
     void frames(int n) {
         static const bool all = getenv("GK_RASTER_ALL") != nullptr;
-        for (int i = 0; i < n; ++i) frame(all || i + 1 == n);
+        for (int i = 0; i < n; ++i) frame(all);
     }
 
     // ---- input, in logical units ----
@@ -176,41 +192,41 @@ struct Bench {
         // Only a second click in the same place can be a double-click.
         const double wait = in.press_time + .41 - now();
         if (wait > 0 && std::fabs(in.mouse.x - in.press_at.x) < 5 && std::fabs(in.mouse.y - in.press_at.y) < 5)
-            Sleep((DWORD)std::ceil(wait * 1000));
-        in.feed(WM_LBUTTONDOWN, MK_LBUTTON, at(p)); frame();
+            advance(wait);
+        in.feed(WM_LBUTTONDOWN, MK_LBUTTON, at(p)); frames(1);
         in.feed(WM_LBUTTONUP, 0, at(p)); frames(2);
     }
     void rclick(Point p) {
         move(p, 2);
-        in.feed(WM_RBUTTONDOWN, MK_RBUTTON, at(p)); frame();
+        in.feed(WM_RBUTTONDOWN, MK_RBUTTON, at(p)); frames(1);
         in.feed(WM_RBUTTONUP, 0, at(p)); frames(2);
     }
     void drag(Point a, Point b, int steps = 8) {
         move(a, 2);
-        in.feed(WM_LBUTTONDOWN, MK_LBUTTON, at(a)); frame();
+        in.feed(WM_LBUTTONDOWN, MK_LBUTTON, at(a)); frames(1);
         for (int i = 1; i <= steps; ++i) {
             const float k = (float)i / steps;
-            in.feed(WM_MOUSEMOVE, MK_LBUTTON, at({a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k})); frame();
+            in.feed(WM_MOUSEMOVE, MK_LBUTTON, at({a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k})); frames(1);
         }
         in.feed(WM_LBUTTONUP, 0, at(b)); frames(2);
     }
     // A drag that stays held, for a shot of what shows only mid-drag; end it with release().
     void hold(Point a, Point b, int steps = 8) {
         move(a, 2);
-        in.feed(WM_LBUTTONDOWN, MK_LBUTTON, at(a)); frame();
+        in.feed(WM_LBUTTONDOWN, MK_LBUTTON, at(a)); frames(1);
         for (int i = 1; i <= steps; ++i) {
             const float k = (float)i / steps;
-            in.feed(WM_MOUSEMOVE, MK_LBUTTON, at({a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k})); frame();
+            in.feed(WM_MOUSEMOVE, MK_LBUTTON, at({a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k})); frames(1);
         }
         frames(2);
     }
     void release(Point b) { in.feed(WM_LBUTTONUP, 0, at(b)); frames(2); }
     void key(int vk, bool ctrl = false) {
         if (ctrl) in.feed(WM_KEYDOWN, VK_CONTROL, 0);
-        in.feed(WM_KEYDOWN, vk, 0); frame();
+        in.feed(WM_KEYDOWN, vk, 0); frames(1);
         in.feed(WM_KEYUP, vk, 0);
         if (ctrl) in.feed(WM_KEYUP, VK_CONTROL, 0);
-        frame();
+        frames(1);
     }
     void type(const char* s) { for (; *s; ++s) in.feed(WM_CHAR, (WPARAM)(unsigned char)*s, 0); frames(2); }
     void wheel(Point p, float notches) {
@@ -236,6 +252,7 @@ struct Bench {
 
     // Saves the frame, cropped to the menu window plus its shadow (or `crop`).
     std::vector<uint8_t> shot(const char* name, Rect crop = {}) {
+        if (owed) draw();
         if (crop.empty()) {
             // The window and anything open over it, plus room for shadows.
             Rect m = ui::menu_rect();
@@ -487,10 +504,33 @@ game::properties::Snapshot g_script_values;
 game::players::Snapshot g_script_players;
 game::Matrix g_script_matrix;
 
-// Frames for `seconds` of real time: the script host's clock.
+// Frames, drawn only at the end, until the hero model being read on its own
+// thread is in (at most 3 s).
+void settle_model() {
+    for (int i = 0; i < 600; ++i) {
+        B.frame(false);
+        if (i >= 2 && !esp::model_loading()) break;
+        Sleep(5);
+    }
+    B.frames(2);
+}
+
+// Frames through `seconds` on the clock (the script host's): the clock is
+// moved on (core/clock advance) rather than waited for. A frame every 0.1 s
+// (the scripts' tick), then the last 0.2 s a frame's time apart so motion
+// settles; only the last frame is drawn.
 void run_for(double seconds) {
-    const double end = now() + seconds;
-    while (now() < end) B.frames(1);
+    constexpr double kCoarse = .1, kFine = 1.0 / 60, kSettle = .2;
+    const int coarse = std::max(0, (int)std::floor((seconds - kSettle) / kCoarse));
+    for (int i = 0; i < coarse; ++i) {
+        advance(kCoarse);
+        B.frame(false);
+    }
+    const int fine = std::max(1, (int)std::ceil((seconds - coarse * kCoarse) / kFine));
+    for (int i = 0; i < fine; ++i) {
+        advance(kFine);
+        B.frame(false);
+    }
 }
 
 std::shared_ptr<const script::View> script_view(const char* file) {
@@ -1762,6 +1802,8 @@ int main(int argc, char** argv) {
             ui::show_menu(true);
             B.frames(30);
             dev("Menu", "Draw calls");
+            // The page reads the last frame drawn: draw two, so it reads its own.
+            B.frame(); B.frame();
             B.shot("developer-draw-calls");
             B.click(B.center("Close", 'w'));
             dev("Log", "Totals");
@@ -1805,7 +1847,7 @@ int main(int argc, char** argv) {
         {"chams", [] {
             chams::enabled.set(true);
             go("Visuals", "Players", "Chams");
-            for (int i = 0; i < 100; ++i) { B.frames(1); Sleep(10); }
+            settle_model();
             B.shot("chams-model");
             fits("Chams");
             ui::prefs::scale.set(.75f); B.frames(20);
@@ -1825,8 +1867,8 @@ int main(int argc, char** argv) {
             esp::portrait.set(true);
             esp::player_name.set(true);
             go("Visuals", "Players", "ESP");
-            // The mesh is read on a thread of its own: give it a moment.
-            for (int i = 0; i < 150; ++i) { B.frames(1); Sleep(10); }
+            // The mesh is read on a thread of its own.
+            settle_model();
             B.shot("esp-layout");
             fits("Players", true);
             // At the smallest menu size the hero still stands in its box.
@@ -1874,7 +1916,7 @@ int main(int argc, char** argv) {
             fits("Players after drag", true);
             // The next hero, by the picker's arrow.
             B.click(esp::layout_next_arrow());
-            for (int i = 0; i < 150; ++i) { B.frames(1); Sleep(10); }
+            settle_model();
             B.shot("esp-layout-next-hero");
             for (auto& s : esp::spot) { s.side.reset(); s.order.reset(); }
             esp::portrait.reset();
@@ -2271,9 +2313,9 @@ int main(int argc, char** argv) {
         printf("%s\n", s.name);
         fflush(stdout);
         reset();
-        const double start = now();
+        const double start = real_now();
         s.run();
-        printf("  duration %.3f s\n", now() - start);
+        printf("  duration %.3f s\n", real_now() - start);
     }
     crash::uninstall();
     log::close();

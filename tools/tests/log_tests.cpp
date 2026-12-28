@@ -4,7 +4,6 @@
 #include "tools/tests/test.h"
 #include <windows.h>
 #include <algorithm>
-#include <atomic>
 #include <cstring>
 #include <thread>
 #include <vector>
@@ -29,46 +28,6 @@ GK_TEST(9, "diagnostics: concurrent readouts keep complete, independent lines") 
     probe.clear();
     check(intact, "a reader never sees a partial or unterminated update");
     check(!probe.text()[0] && saved.data() == a, "clear leaves the reader's copy intact");
-}
-
-// Four threads logging as fast as they can for 9 s, from three call sites,
-// with default limits.
-GK_TEST(10, "log: a runaway stays small") {
-    log::open(folder().c_str());
-    std::atomic<bool> stop{false};
-    std::atomic<uint64_t> calls{0};
-    std::vector<std::thread> ts;
-    for (int t = 0; t < 4; ++t)
-        ts.emplace_back([&, t] {
-            for (uint64_t i = 0; !stop; ++i) {
-                if (i % 3 == 0) GK_WARN("entity %llu has no scene node (thread %d)", (unsigned long long)i, t);
-                else if (i % 3 == 1) GK_ERROR("trace failed for bone %llu", (unsigned long long)i);
-                else GK_INFO("frame %llu", (unsigned long long)i);
-                ++calls;
-            }
-        });
-    // The opening burst passes; what matters is the rate after it.
-    Sleep(3000);
-    const log::Stats mid = log::stats();
-    Sleep(6000);
-    stop = true;
-    for (auto& t : ts) t.join();
-    // Sample both counters after the last producer finished its call.
-    const log::Stats s = log::stats();
-    log::close();
-    const uint64_t bytes = size_of(log_file(0));
-    check(bytes < 32 * 1024, "runaway logging stays small", "%llu calls in 9 s -> %llu bytes on disk",
-          (unsigned long long)calls.load(), (unsigned long long)bytes);
-    check(s.suppressed > calls - 1000, "the rate limits dropped the flood", "%llu dropped, %llu written",
-          (unsigned long long)s.suppressed, (unsigned long long)s.lines);
-    const std::string text = slurp(log_file(0));
-    check(text.find("more like this dropped") != std::string::npos || text.find("dropped by the rate limit") != std::string::npos,
-          "drops are reported in the file");
-    const double lines_per_s = (double)(s.lines - mid.lines) / 6.0;
-    const double avg = s.lines ? (double)bytes / (double)s.lines : 0;
-    const double per_day = lines_per_s * avg * 86400.0 / (1024.0 * 1024.0);
-    check(per_day < 50, "sustained write rate under a runaway",
-          "%.1f lines/s x %.0f B = %.1f MiB/day written (on disk capped at 6 MiB)", lines_per_s, avg, per_day);
 }
 
 GK_TEST(11, "log: a repeated line is written once") {

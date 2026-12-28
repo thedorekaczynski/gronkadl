@@ -121,6 +121,8 @@ void side_band(gfx::Renderer& r, Rect b, int side, Color c) {
 
 } // namespace
 
+bool model_loading() { return g_mesh.state() == gfx::Mesh::State::Loading; }
+
 void model_preview(Color front, Color back) {
     ui::card("Preview");
     const auto a = ui::area("model-preview", 284);

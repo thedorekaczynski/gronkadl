@@ -22,6 +22,7 @@
 #include "ui/icon_codes.generated.h"
 #include <windows.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -230,12 +231,13 @@ std::shared_ptr<const script::View> view_of(const std::string& file) {
     return nullptr;
 }
 
-// Steps the host for `seconds` of real time.
+// Steps the host through `seconds` on the clock, every 5 ms, moving the
+// clock on (core/clock advance) rather than waiting for it.
 void run_host(double seconds) {
     const double end = now() + seconds;
     while (now() < end) {
         script::step(now());
-        Sleep(2);
+        advance(std::fmin(.005, std::fmax(0.0, end - now())));
     }
 }
 

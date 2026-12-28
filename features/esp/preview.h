@@ -14,5 +14,7 @@ void model_preview(Color front, Color back);
 Rect layout_box();
 Point layout_next_arrow();
 bool layout_fits();
+// Whether the hero model is still being read (for the harness, before a shot).
+bool model_loading();
 
 } // namespace gk::esp
