@@ -269,7 +269,14 @@ Each command, on the game thread (`features/parry`):
    followed every command, whichever defense pressed. A parry that blocks
    a hit is over at its success end (`m_flParrySuccessEndTime`, the block
    plus 0.3 s), so the hold ends with the first command that runs after
-   it. A press whose parry doesn't show within that round trip and four
+   it. The block zeroes the parry's start on the server, so the parry is
+   still known as the one pressed by its success end rising after that
+   start. Every hit the server checks before the success end is parried
+   as well, so none is pressed for. A blocked melee sends no damage
+   report: the block closes each heavy whose lunge was heard, or was due
+   after its charge, before the block and within the lunge, the hit's
+   delay and a round trip of it, so its sounds don't read as a heavy still
+   coming once the block has reset the cooldown. A press whose parry doesn't show within that round trip and four
    ticks, and two ticks more, started none: the hold ends, and the attack
    it was for can be pressed for again (Counterspell gives the attack
    back to the other defenses).

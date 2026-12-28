@@ -979,6 +979,61 @@ GK_SIM_TEST(106, "parry: concurrent charge sounds stay with their pawn and seria
     check(!book.record(70, 14, false, false, {}), "an expired charge cannot identify another lunge");
 }
 
+GK_SIM_TEST(106, "parry: a block closes the heavy it could have stopped, not the next one") {
+    const double to_lunge = parry::kHoldToLunge, span = parry::kLunge + .16 + .11;
+    parry::HeardBook book;
+    // Charged at 10, lunged at 10.36: the parry blocks at 10.47.
+    book.record(70, 10, true, false, {});
+    book.record(70, 10.36, false, false, {});
+    // Another enemy only charging: its strike can't have come yet.
+    book.record(134, 10.3, true, false, {});
+    uint32_t out[4]{};
+    check(book.blocked(10.47, to_lunge, span, out, 4) == 1 && out[0] == 70, "the lunging heavy is closed");
+    parry::Heard left[2];
+    int n = 0;
+    for (const auto& h : book.entries)
+        if (h.handle && n < 2) left[n++] = h;
+    check(n == 1 && left[0].handle == 134 && left[0].hold == 10.3, "the one still charging is kept");
+    // A charge with no lunge heard, due before the block: closed too.
+    book.record(90, 20, true, false, {});
+    check(book.blocked(20.5, to_lunge, span) == 1, "a heavy whose lunge was due is closed");
+    // A lunge long before the block isn't the hit it stopped.
+    book.record(91, 30, false, false, {});
+    check(book.blocked(31.5, to_lunge, span) == 0, "an old lunge stays");
+    check(book.blocked(NAN, to_lunge, span) == 0, "an unread block closes nothing");
+}
+
+GK_SIM_TEST(106, "parry: the parry we raised, through a block") {
+    using parry::Raised;
+    const float tick = 1.f / 64;
+    // Raised at 10 for 0.75 s.
+    check(parry::raised(10, 10, .75f, 0, 10.4f, tick) == Raised::Up, "up within its length");
+    check(parry::raised(10, 10, .75f, 0, 10.8f, tick) == Raised::Over, "over after it");
+    // A block at 10.2: the server zeroes the start and sets the success end.
+    check(parry::raised(10, 0, .75f, 10.5f, 10.4f, tick) == Raised::Up, "blocked: still ours until the success end");
+    check(parry::raised(10, 0, .75f, 10.5f, 10.52f, tick) == Raised::Over, "and over after it");
+    check(parry::raised(10, 0, .75f, 9.5f, 10.4f, tick) == Raised::Other, "an older success: not this parry");
+    check(parry::raised(10, 11, .75f, 0, 11.2f, tick) == Raised::Other, "a newer start: not ours");
+    check(parry::raised(10, 0, .75f, 10.5f, NAN, tick) == Raised::Up, "no clock: held");
+}
+
+GK_SIM_TEST(106, "parry: a hit checked before a block's success end is covered") {
+    combat::incoming::Danger d{};
+    d.from = combat::incoming::From::Heard;
+    d.parryable = true;
+    const float tick = 1.f / 64;
+    // Blocked: start zeroed, the success end at 10.5; now 10.3.
+    const parry::Own own{true, 0, .75f, 0, 10.5f};
+    d.earliest = .05f;
+    d.latest = .2f;
+    check(parry::decide(&d, 1, own, 10.3f, tick, -1, .12f).act == Act::Covered, "queued at 10.35: covered");
+    d.earliest = .3f;
+    d.latest = .5f;
+    check(parry::decide(&d, 1, own, 10.3f, tick, -1, .12f).act == Act::Press, "queued at 10.6: pressed for");
+    check(parry::decide(&d, 1, {true, 0, .75f, 0, 9.0f}, 10.3f, tick, -1, .12f).act == Act::Press,
+          "an old success end covers nothing");
+}
+
 GK_SIM_TEST(106, "parry: a press accounts for at most one observed start") {
     const parry::Feedback sent{18, 0, 10, 10.9};
     auto f = sent;

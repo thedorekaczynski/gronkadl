@@ -301,7 +301,7 @@ void sent(uint32_t pawn, float previous, float server, float expected, const cha
 }
 
 // Our parry blocked a hit: the server set m_flParrySuccessEndTime anew.
-void blocked(const game::melee::Parry& mine) {
+void blocked(const game::World& w, const game::melee::Parry& mine, float rtt) {
     if (!(mine.success_end >= 0) || !std::isfinite(mine.success_end)) return;
     const float was = g_success_end;
     g_success_end = mine.success_end;
@@ -314,9 +314,23 @@ void blocked(const game::melee::Parry& mine) {
         if (g_stopped.at > 0 && std::fabs(now() - g_stopped.at) < .25)
             snprintf(what, sizeof what, "; the hit it stopped: %s", g_stopped.what);
     }
-    GK_INFO("[parry] blocked: the parry stopped a hit (success until %.3f), the last press %.0f ms before, for %s%s",
+    // A blocked melee sends no damage report: close the heavies it could
+    // have stopped, or their sounds still read as coming and the parry, its
+    // cooldown just reset by the block, is pressed again for nothing.
+    const float delay_max = game::convars::get_or("citadel_melee_hit_delay_max_time", .16f);
+    uint32_t closed[4]{};
+    const int n = close_blocked(now(), kHoldToLunge, kLunge + delay_max + rtt, closed, 4);
+    char heavies[96] = "";
+    for (int i = 0; i < n && i < 4; ++i) {
+        const char* name = "an enemy";
+        for (int k = 0; k < w.heroes; ++k)
+            if (w.hero[k].handle == closed[i]) name = w.hero[k].name;
+        const size_t at = strlen(heavies);
+        snprintf(heavies + at, sizeof heavies - at, "%s%s", i ? ", " : "; closes the heavy of ", name);
+    }
+    GK_INFO("[parry] blocked: the parry stopped a hit (success until %.3f), the last press %.0f ms before, for %s%s%s",
             mine.success_end, g_last_sent > 0 ? (now() - g_last_sent) * 1000 : -1., g_last_for[0] ? g_last_for : "none",
-            what);
+            what, heavies);
 }
 
 // Whether `start` is the parry the last press raised.
@@ -384,18 +398,21 @@ void follow_parry(const game::Command& c) {
             no_start(t);
     }
     if (observe(w.local.pawn, mine.start)) g_raised = mine.start;
-    blocked(mine);
+    blocked(w, mine, net.known ? std::fmax(net.lead_s(), net.round_trip()) : 0.f);
     if (!(g_raised > 0)) return;
-    if (mine.start != g_raised) {   // a parry since, not ours
+    const auto pause = game::rules::pause();
+    const bool clocked = hosted || (net.known && net.tick == c.tick && pause.known && !pause.paused);
+    const float clock = !clocked ? NAN : hosted ? game::server::time() : (net.runs_at() - pause.total_ticks) * tick;
+    switch (raised(g_raised, mine.start, mine.active, mine.success_end, clock, tick)) {
+    case Raised::Other:   // a parry since, not ours
+        g_raised = 0;
+        return;
+    case Raised::Up: return;
+    case Raised::Over:
+        g_gate.release(false);
         g_raised = 0;
         return;
     }
-    const auto pause = game::rules::pause();
-    if (!hosted && (!net.known || net.tick != c.tick || !pause.known || pause.paused)) return;
-    const float clock = hosted ? game::server::time() : (net.runs_at() - pause.total_ticks) * tick;
-    if (!std::isfinite(clock) || clock < parry_end(mine.start, mine.active, mine.success_end) + tick) return;
-    g_gate.release(false);
-    g_raised = 0;
 }
 
 void interest(const ev::Tick&) {

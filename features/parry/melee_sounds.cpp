@@ -126,6 +126,13 @@ bool finish_swing(uint32_t handle, double time) {
     return matched;
 }
 
+int close_blocked(double at, double to_lunge, double span, uint32_t* out, int max) {
+    AcquireSRWLockExclusive(&g_lock);
+    const int n = g_heard.blocked(at, to_lunge, span, out, max);
+    ReleaseSRWLockExclusive(&g_lock);
+    return n;
+}
+
 int heard(Heard* out, int max, double within) {
     const double t = now();
     int n = 0;

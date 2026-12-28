@@ -319,6 +319,13 @@ float parry_end(float start, float active, float success_end) {
     return success_end > start && success_end < full && std::isfinite(success_end) ? success_end : full;
 }
 
+Raised raised(float raised_at, float start, float active, float success_end, float clock, float tick) {
+    const bool blocked = !(start > 0) && success_end > raised_at && std::isfinite(success_end);
+    if (start != raised_at && !blocked) return Raised::Other;
+    const float end = blocked ? success_end : parry_end(start, active, success_end);
+    return std::isfinite(clock) && clock >= end + tick ? Raised::Over : Raised::Up;
+}
+
 const char* act_name(Act a) {
     switch (a) {
     case Act::Press: return "press";
@@ -363,6 +370,9 @@ Decision decide(const combat::incoming::Danger* d, int n, const Own& own, float 
     // enough. Up now and still up when it's queued: covered.
     const float up_until = parry_end(own.start, own.active, own.success_end);
     if (own.start > 0 && own.start <= now && up_until > now + x.earliest + tick) { out.act = Act::Covered; return out; }
+    // After a block the server still parries every hit it checks before the
+    // success end, with the start zeroed.
+    if (own.success_end > now + x.earliest + tick && own.success_end - now <= 1) { out.act = Act::Covered; return out; }
     if (pressed_at >= 0 && pressed_at <= now && now - pressed_at < retry && pressed_at > own.start) {
         out.act = Act::Pressed;
         return out;

@@ -186,6 +186,14 @@ struct PressGate {
 // its time runs out. Pure.
 float parry_end(float start, float active, float success_end);
 
+// The parry a press raised, which started at `raised`, as the client reads
+// the parry now (`start`, `active`, `success_end`) at `clock`, all on the
+// abilities' clock. A block zeroes the server's start and sets the success
+// end: still that parry, over at its success end. A start that is neither
+// is a newer parry. Pure.
+enum class Raised : uint8_t { Up, Over, Other };
+Raised raised(float raised_at, float start, float active, float success_end, float clock, float tick);
+
 // Match at most one new start to a press. Visibility is measured on the
 // monotonic client clock. Only a locally hosted match has a server sample.
 struct Feedback {

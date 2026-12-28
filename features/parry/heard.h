@@ -35,6 +35,25 @@ struct HeardBook {
         return false;
     }
 
+    // A blocked hit sends no damage report, so a block (the parry's success
+    // end rising, seen at `at`) closes every swing whose strike could be the
+    // one it stopped: its lunge heard, or due `to_lunge` after its charge,
+    // no later than the block, and the block within `span` of it. Writes
+    // their attackers to `out` (up to `max`); the number closed.
+    int blocked(double at, double to_lunge, double span, uint32_t* out = nullptr, int max = 0) {
+        int n = 0;
+        if (!(at > 0) || !std::isfinite(at)) return 0;
+        for (auto& h : entries) {
+            if (!h.handle) continue;
+            const double lunge = h.lunge > 0 ? h.lunge : h.hold > 0 ? h.hold + to_lunge : 0;
+            if (!(lunge > 0) || lunge > at || at - lunge > span) continue;
+            if (out && n < max) out[n] = h.handle;
+            h = {};
+            ++n;
+        }
+        return n;
+    }
+
     double record(uint32_t handle, double time, bool charge, bool air, V3 launch) {
         if (!handle || handle == UINT32_MAX || !(time > 0) || !std::isfinite(time)) return 0;
         auto last = [](const Heard& h) { return h.lunge > h.hold ? h.lunge : h.hold; };
@@ -59,6 +78,8 @@ struct HeardBook {
 // thread.
 int heard(Heard* out, int max, double within = 1.5);
 bool finish_swing(uint32_t handle, double time);
+// HeardBook::blocked on the heavies heard. Any thread.
+int close_blocked(double at, double to_lunge, double span, uint32_t* out, int max);
 
 // How far the pawn `handle`'s view is turned from looking from `from` at
 // `at`, in degrees; -1 when its angles don't read.
