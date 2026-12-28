@@ -17,8 +17,10 @@
 #include "game/net.h"
 #include "game/particles.h"
 #include "core/mem.h"
+#include "core/log.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <iterator>
 
 namespace gk::combat::threats {
@@ -614,12 +616,59 @@ bool shot_flight(const T::Threat* t, const game::fired::Shot& s, float age, floa
     return true;
 }
 
+bool fit_launch(V3 launch_at, V3 launch_velocity, float gravity, V3 seen, ArcFit& out) {
+    out = {};
+    const float across = std::hypot(launch_velocity.x, launch_velocity.y);
+    if (!(across >= 50) || !std::isfinite(across) || !(gravity >= 0) || !std::isfinite(gravity) ||
+        (launch_at.x == 0 && launch_at.y == 0 && launch_at.z == 0)) return false;
+    const V3 d = seen - launch_at;
+    const float along = (d.x * launch_velocity.x + d.y * launch_velocity.y) / across;
+    // The networked points round, and the server steps the arc a tick at a
+    // time: a few units, growing with the flight.
+    const float tolerance = 16 + .02f * std::fabs(along);
+    if (along < -tolerance) return false;
+    const float flown = std::max(0.f, along / across);
+    const V3 on = launch_at + launch_velocity * flown - V3{0, 0, .5f * gravity * flown * flown};
+    out.flown = flown;
+    out.off = length(on - seen);
+    out.velocity = launch_velocity - V3{0, 0, gravity * flown};
+    return out.off <= tolerance;
+}
+
 bool from_shot(const T::Threat* t, const game::fired::Shot& s, float age, const Victim& v, Danger& out,
                float sv_gravity) {
     out = {};
     Flying f;
     return shot_flight(t, s, age, sv_gravity, f) && from_projectile(t, f, v, out);
 }
+
+namespace {
+
+// Once per projectile, near you: how its launch arc, the velocity the
+// server sends and its own move agree, so a match log shows which one its
+// flight follows.
+void note_flight(const game::Unit& u, const T::Threat& t, float g, V3 me, bool on_arc, const ArcFit& fit,
+                 float clock_flown, const char* used) {
+    static uint32_t noted[32];
+    static int next = 0, lines = 0;
+    if (lines >= 64 || length(u.motion) < 1 || length(u.origin - me) > 3000) return;
+    for (uint32_t h : noted)
+        if (h == u.handle) return;
+    noted[next] = u.handle;
+    next = (next + 1) % 32;
+    ++lines;
+    const auto* kit = game::kit::ability(t.id);
+    auto across = [](V3 v) { return std::hypot(v.x, v.y); };
+    char arc[64];
+    if (length(u.launch_velocity) < 1) snprintf(arc, sizeof arc, "no launch read");
+    else snprintf(arc, sizeof arc, "launch arc %s, %.0f u off at %.2f s", on_arc ? "fits" : "off", fit.off, fit.flown);
+    GK_INFO("[threats] %s in flight %.2f s by the clock: %s; across/up u/s: sent %.0f/%+.0f, its own move "
+            "%.0f/%+.0f, the arc's %.0f/%+.0f; falls at %.0f u/s2; flown on %s",
+            kit ? kit->name : t.id, clock_flown, arc, across(u.velocity), u.velocity.z, across(u.motion), u.motion.z,
+            across(fit.velocity), fit.velocity.z, g, used);
+}
+
+} // namespace
 
 int scan(const game::World& w, Danger* out, int max, int* casts, int command_tick) {
     if (casts) *casts = 0;
@@ -807,6 +856,19 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         }
     }
 
+    // A projectile's velocity now: its launch arc when where it is lies on
+    // it (the server sets the launch and gravity does the rest); else, for
+    // one that falls, its own move, since the velocity the server sends for
+    // it can lag its flight; else that sent velocity.
+    auto flight_of = [&](const game::Unit& u, const T::Threat& t, float g) {
+        ArcFit fit;
+        const bool on_arc = fit_launch(u.launch_at, u.launch_velocity, g, u.origin, fit);
+        const bool moved = length(u.motion) >= 1;
+        const char* used = on_arc ? "the launch arc" : g > 0 && moved ? "its own move" : "the sent velocity";
+        note_flight(u, t, g, lp.origin, on_arc, fit, u.born > 0 ? w.clock - seen_age - u.born : -1, used);
+        return on_arc ? fit.velocity : g > 0 && moved ? u.motion : u.velocity;
+    };
+
     // Projectiles in flight (the owl is one).
     for (int i = 0; i < w.units; ++i) {
         const game::Unit& u = w.unit[i];
@@ -824,13 +886,14 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
             continue;
         }
         if (t->blast()) {
-            // Its sent velocity, falling from here; nothing until it has one.
-            if (t->delivery != T::Delivery::Projectile || length(u.velocity) < 1) continue;
+            // Its flight now, falling from here; nothing until it has one.
+            if (t->delivery != T::Delivery::Projectile) continue;
             Flying f;
             f.at = u.origin;
             f.age = seen_age;
-            f.velocity = u.velocity;
             f.gravity = sv_gravity * t->gravity;
+            f.velocity = flight_of(u, *t, f.gravity);
+            if (length(f.velocity) < 1) continue;
             if (u.lifetime > 0 && u.born > 0) f.life = std::max(0.f, u.born + u.lifetime - w.clock);
             blast(*t, f, u.owner, u.handle);
             continue;
@@ -875,9 +938,9 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         // A homing one's heading is its own move (Unit::motion); a straight
         // one's sent velocity is its flight.
         const bool homes = t && (t->delivery == T::Delivery::Homing || t->tracking > 0);
-        f.velocity = homes && length(u.motion) >= 1 ? u.motion : u.velocity;
         f.launch_speed = u.speed;
         f.gravity = homes ? 0 : sv_gravity * t->gravity;
+        f.velocity = homes ? (length(u.motion) >= 1 ? u.motion : u.velocity) : flight_of(u, *t, f.gravity);
         if (u.lifetime > 0 && u.born > 0) f.life = std::max(0.f, u.born + u.lifetime - w.clock);
         if (t && t->tracking > 0 && u.born > 0) f.tracking = std::max(0.f, u.born + t->tracking - w.clock);
         Danger d;

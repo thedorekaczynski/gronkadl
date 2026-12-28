@@ -142,6 +142,9 @@ struct Unit {
     uint32_t owner = 0;                // the owner's handle (a hero pawn, or what it spawned)
     uint32_t ability = 0;
     float speed = 0, lifetime = 0, born = 0;
+    // A projectile's launch as the server set it: where it started and its
+    // velocity then (m_vInitialPosition, m_vInitialVelocity). 0 unread.
+    V3 launch_at{}, launch_velocity{};
 };
 
 // A soul orb still rising out of the body: its window hasn't opened, so a

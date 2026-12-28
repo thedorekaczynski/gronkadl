@@ -51,6 +51,7 @@ inline Offset sim_time{"C_BaseEntity", "m_flSimulationTime", 0x3C0};
 namespace projectile {
 inline Offset ability{"C_CitadelProjectile", "m_abilityID", 0xC40};
 inline Offset initial_velocity{"C_CitadelProjectile", "m_vInitialVelocity", 0xC28};
+inline Offset initial_position{"C_CitadelProjectile", "m_vInitialPosition", 0xC34};
 inline Offset spawn{"C_CitadelProjectile", "m_vecSpawnPosition", 0xC50};
 inline Offset speed{"C_CitadelProjectile", "m_flProjectileSpeed", 0xC5C};
 inline Offset lifetime{"C_CitadelProjectile", "m_flMaxLifetime", 0xC60};

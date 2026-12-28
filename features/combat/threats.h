@@ -154,6 +154,18 @@ struct Flying {
 };
 bool from_projectile(const game::threats::Threat* t, const Flying& p, const Victim& v, Danger& out);
 
+// Where `seen` lies on the arc a projectile was launched on (its launch
+// point and velocity, falling at `gravity`), found from how far it has gone
+// across the ground, so no clock is needed. False when the launch is
+// unreadable, near vertical, or `seen` is off the arc by more than the
+// tolerance (it bounced, turned or was slowed). Pure.
+struct ArcFit {
+    float flown = 0;   // seconds since the launch
+    float off = 0;     // units between `seen` and the arc at that time
+    V3 velocity{};     // the arc's velocity then
+};
+bool fit_launch(V3 launch_at, V3 launch_velocity, float gravity, V3 seen, ArcFit& out);
+
 // One ability bullet the server said was fired (GE_FireBullets, as an
 // ability bullet), `age` seconds ago, against one victim: where it is now
 // along its own direction, at its speed (the message's, else the threat's),

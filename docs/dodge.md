@@ -103,6 +103,15 @@ a second at 800), so its arc is flown launched that much lower. The
 flight and the dash planner both bend the path: the planner cuts it into
 chords that stray under 2 units from the arc.
 
+A projectile entity's velocity now comes from its launch, which the
+server sends (`m_vInitialPosition`, `m_vInitialVelocity`): how far it has
+gone along its heading gives its time in flight, and the arc at that time
+gives its velocity, while it is still within a few units of that arc. Off
+the arc (it bounced, turned or slowed), one that falls flies on from its
+own move across the last tick, and one that doesn't from the velocity the
+server sends for it. A homing projectile flies on from its own move. The
+log notes, once per projectile near you, how the three agree.
+
 ## Blasts
 
 A blast is a projectile or ability bullet that goes off on the first

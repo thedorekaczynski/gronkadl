@@ -963,6 +963,42 @@ GK_SIM_TEST(106, "dodge: a blast's arc is traced once and kept as it flies") {
     g_wall = 0;
 }
 
+GK_SIM_TEST(106, "threats: a projectile's flight read from its launch arc") {
+    // Pillow Toss: 1300 u/s across, 120 up, falling at 400 u/s2.
+    const V3 at{0, 0, 40}, v0{1300, 0, 120};
+    const float g = 400;
+    th::ArcFit fit;
+    check(th::fit_launch(at, v0, g, {650, 0, 50}, fit) && about(fit.flown, .5f, .001f) && fit.off < .01f &&
+              about(fit.velocity.x, 1300, .01f) && about(fit.velocity.z, -80, .01f),
+          "on the arc: half a second flown, falling 80 u/s", "%.3f s, %.1f off, z %.1f", fit.flown, fit.off,
+          fit.velocity.z);
+    check(th::fit_launch(at, v0, g, {650, 6, 47}, fit) && fit.off > 6 && fit.off < 8, "a few units off still fits",
+          "%.1f", fit.off);
+    check(!th::fit_launch(at, v0, g, {650, 0, 150}, fit) && fit.off > 90, "a bounce leaves the arc", "%.1f", fit.off);
+    check(!th::fit_launch(at, v0, g, {650, 120, 50}, fit), "a turn leaves the arc");
+    check(!th::fit_launch(at, v0, g, {-200, 0, 40}, fit), "behind its launch");
+    check(!th::fit_launch(at, {20, 0, 900}, g, {5, 0, 200}, fit), "near vertical: across tells nothing");
+    check(!th::fit_launch({}, {}, g, {650, 0, 50}, fit), "no launch read");
+    // Aimed down the lane at an angle: the time comes from the distance
+    // along its heading, whatever its direction.
+    const V3 diag{919.2f, 919.2f, 120};
+    const float t = .8f;
+    const V3 seen = at + diag * t - V3{0, 0, .5f * g * t * t};
+    const bool diagonal = th::fit_launch(at, diag, g, seen, fit);
+    check(diagonal && about(fit.flown, t, .001f) && about(fit.velocity.z, 120 - g * t, .1f), "aimed diagonally",
+          "%.3f s", fit.flown);
+    // From the arc's velocity the pillow lands where the arc does; from a
+    // velocity that has lost its rise it lands far short.
+    const float land = (120 + std::sqrt(120.f * 120 + 2 * g * 40)) / g;   // z 40 to 0
+    const float flown = .05f;
+    const V3 now = at + v0 * flown - V3{0, 0, .5f * g * flown * flown};
+    th::fit_launch(at, v0, g, now, fit);
+    const float left_arc = (fit.velocity.z + std::sqrt(fit.velocity.z * fit.velocity.z + 2 * g * now.z)) / g;
+    const float left_flat = std::sqrt(2 * now.z / g);
+    check(about(flown + left_arc, land, .001f) && left_flat < left_arc - .2f,
+          "the arc's velocity lands on time, a flat one early", "%.2f s against %.2f s", left_arc, left_flat);
+}
+
 GK_SIM_TEST(106, "dodge: Kinetic Carbine needs a fired gun bullet and a reachable exit") {
     const auto& carbine = row("citadel_ability_chrono_kinetic_carbine");
     check(carbine.charged() && carbine.dashable() && carbine.predictable(), "Kinetic Carbine is a charged shot");

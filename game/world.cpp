@@ -484,6 +484,11 @@ bool read_unit(const roster::Entry& r, int local_team, float clock, Unit& u) {
         if (!std::isfinite(u.speed) || u.speed < 0) u.speed = 0;
         if (!std::isfinite(u.lifetime) || u.lifetime < 0) u.lifetime = 0;
         if (!std::isfinite(u.born)) u.born = 0;
+        if (p::initial_position.usable() && p::initial_velocity.usable()) {
+            u.launch_at = mem::rv<V3>(e + p::initial_position);
+            u.launch_velocity = mem::rv<V3>(e + p::initial_velocity);
+            if (!finite(u.launch_at) || !finite(u.launch_velocity)) u.launch_at = u.launch_velocity = {};
+        }
         // As the server sent it, else its own move since the last build.
         u.velocity = velocity_of(e, false);
         const V3 moved = moved_since(r.handle, u.origin, g_time);
