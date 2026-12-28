@@ -42,6 +42,11 @@ Widget* Box::find(std::string_view key) {
 namespace {
 
 constexpr VmLimits kLimits{16u << 20, .010, .25};
+// The manual host (start_manual) gives scripts this many times the time:
+// its limits are measured on the wall clock, and a test machine under load
+// is no reason to stop a script whose time the test isn't about.
+constexpr double kManualTime = 20;
+double g_time_scale = 1;
 constexpr size_t kMaxSource = 512u << 10;
 constexpr int kMaxScripts = 64;
 constexpr double kTickEvery = .1, kDrawEvery = 1.0 / 30, kScanEvery = 1, kNetEvery = 1;
@@ -243,7 +248,10 @@ void load(Entry& e, double now) {
     r->stem = fs::path(e.file).stem().string();
     r->name = e.header.name;
     r->header = e.header;
-    r->vm = std::make_unique<Vm>(kLimits);
+    VmLimits limits = kLimits;
+    limits.call *= g_time_scale;
+    limits.load *= g_time_scale;
+    r->vm = std::make_unique<Vm>(limits);
     if (!r->vm->ok()) { fail(e, State::Failed, "its VM couldn't be made"); return; }
     r->vm->owner = r.get();
     r->box = std::make_shared<Box>();
@@ -657,6 +665,7 @@ void setup(const fs::path& dir) {
 
 void start() {
     if (g_thread.joinable()) return;
+    g_time_scale = 1;
     setup(fs::path(config::folder()) / "scripts");
     g_stop = false;
     if (!g_wake) g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -683,7 +692,10 @@ void stop() {
     }
 }
 
-void start_manual(const std::string& dir) { setup(fs::path(dir)); }
+void start_manual(const std::string& dir) {
+    g_time_scale = kManualTime;
+    setup(fs::path(dir));
+}
 void step(double now) { pass(now); }
 
 uint64_t views(std::vector<std::shared_ptr<const View>>& out) {

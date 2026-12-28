@@ -230,7 +230,8 @@ struct TextMetrics {
 void set_text_metrics(std::shared_ptr<const TextMetrics> m);
 
 // For the harness and tests: a host that doesn't watch the folder or start a
-// thread; step() runs one pass of the loop at `now`.
+// thread, and gives scripts more time before stopping one (its limits are on
+// the wall clock); step() runs one pass of the loop at `now`.
 void start_manual(const std::string& dir);
 void step(double now);
 
