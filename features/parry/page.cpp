@@ -8,7 +8,7 @@ void page() {
     ui::card("Parry");
     ui::toggle(enabled, ui::Icon::shield);
     ui::begin_disabled(!enabled);
-    ui::toggle(light_melee, ui::Icon::bolt);
+    ui::choice(light_melee, ui::Icon::bolt);
     ui::toggle(puddle_punch, ui::Icon::fist);
     ui::toggle(spells, ui::Icon::shield_check);
     ui::end_disabled();

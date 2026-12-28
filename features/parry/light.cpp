@@ -29,7 +29,8 @@ constexpr float kLogRange = 1400;   // the swing sound's own reach: past it, no 
 SRWLOCK g_lock = SRWLOCK_INIT;
 Book g_book;
 std::atomic<float> g_rtt{0}, g_tick{1.f / 64};
-std::atomic<long> g_presses{0}, g_by_mask{0}, g_by_particle{0}, g_alone{0}, g_heavies{0}, g_sent{0};
+std::atomic<long> g_presses{0}, g_by_mask{0}, g_by_particle{0}, g_alone{0}, g_heavies{0}, g_from_press{0},
+    g_from_swing{0};
 Probe p_light{"Parry", "Light melee"};
 
 void say() {
@@ -38,9 +39,9 @@ void say() {
     if (t < next) return;
     next = t + .5;
     p_light.set("%ld presses seen; light swings: %ld by the locks, %ld by the particle, %ld with no press seen; "
-                "%ld heavy charges; %ld parry presses for swings",
+                "%ld heavy charges; parried from the press %ld, from the swing %ld",
                 g_presses.load(), g_by_mask.load(), g_by_particle.load(), g_alone.load(), g_heavies.load(),
-                g_sent.load());
+                g_from_press.load(), g_from_swing.load());
 }
 
 void where(const game::Hero& h, const game::World& w, char* out, size_t n) {
@@ -122,14 +123,15 @@ void poll(const game::World& w, double t, float rtt, float tick) {
             GK_INFO("[melee] %s light swing, %.0f ticks after its press (locks), %s", h.name, (l.swing - l.press) / tick,
                     at);
         else if (l.press > 0)
-            GK_INFO("[melee] %s heavy charge, %.0f ticks after its press", h.name, (l.heavy - l.press) / tick);
+            GK_INFO("[melee] %s heavy charge, %.0f ticks after its press%s", h.name, (l.heavy - l.press) / tick,
+                    l.pressed ? ": the parry pressed for it as a light is spent" : "");
         else GK_INFO("[melee] %s heavy charge with no press seen", h.name);
     }
 }
 
-int lights(Light* out, int max, double t) {
+int lights(Light* out, int max, double t, bool presses) {
     AcquireSRWLockShared(&g_lock);
-    const int n = g_book.open(out, max, t);
+    const int n = g_book.open(out, max, t, 1, presses);
     ReleaseSRWLockShared(&g_lock);
     return n;
 }
@@ -151,7 +153,7 @@ void pressed(const Light& l) {
     AcquireSRWLockExclusive(&g_lock);
     g_book.mark_pressed(l.handle, l.key());
     ReleaseSRWLockExclusive(&g_lock);
-    ++g_sent;
+    ++(l.swing > 0 ? g_from_swing : g_from_press);
     say();
 }
 

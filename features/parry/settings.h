@@ -10,20 +10,24 @@ inline Feature feature{"parry", "Auto parry", "Parries melee that will connect."
 
 inline cfg::Bool enabled{"parry.enabled", "Auto parry", false,
                          "Parries incoming melee hits. Your own parry key takes priority."};
-class LightSetting final : public cfg::Bool {
+enum LightMode { LightOff, LightSwing, LightPress };
+class LightChoice final : public cfg::Choice {
 public:
-    using cfg::Bool::Bool;
+    LightChoice()
+        : Choice("parry.light", "Light melee", LightPress, {"Off", "On its swing", "From its press"},
+                 "When the parry goes up for a light melee.") {
+        helps[LightSwing] = "Waits for the swing, which often leaves no time to parry.";
+        helps[LightPress] = "Parries as a close enemy presses melee. A heavy from that press finds it spent.";
+    }
     bool parse(std::string_view value) override {
-        // Both saved choices that enabled lights now wait for a swing.
-        if (value == "From its press" || value == "On its swing" || value == "2") {
-            set(true);
-            return true;
-        }
-        return cfg::Bool::parse(value);
+        // A switch's saved value: on parries from the press.
+        const bool on = value == "true" || value == "on";
+        if (!on && value != "false" && value != "off") return cfg::Choice::parse(value);
+        set(on ? LightPress : LightOff);
+        return true;
     }
 };
-inline LightSetting light_melee{"parry.light", "Light melee", true,
-                                "Wait for a light swing before parrying. A quick hit can leave too little time."};
+inline LightChoice light_melee;
 inline cfg::Bool spells{"parry.counterspell", "Counterspell", false,
                         "Times a parry for tracked abilities and items, like Knockdown and Decay."};
 inline cfg::Bool puddle_punch{"parry.puddle_punch", "Puddle Punch", true,

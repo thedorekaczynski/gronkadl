@@ -890,11 +890,17 @@ int main(int argc, char** argv) {
             B.shot("parry");
             fits("Parry");
             set("parry.enabled", "On");
-            for (const char* mode : {"On its swing", "From its press", "1", "2"}) {
+            const struct { const char* value; int mode; } modes[] = {
+                {"On its swing", parry::LightSwing}, {"1", parry::LightSwing}, {"true", parry::LightPress},
+                {"2", parry::LightPress}, {"From its press", parry::LightPress}};
+            for (const auto& m : modes) {
                 set("parry.light", "Off");
-                if (parry::light_melee.get()) { ++failures; fprintf(stderr, "  ! light melee stayed on\n"); }
-                set("parry.light", mode);
-                if (!parry::light_melee.get()) { ++failures; fprintf(stderr, "  ! light melee stayed off\n"); }
+                if (parry::light_melee.get() != parry::LightOff) { ++failures; fprintf(stderr, "  ! light melee stayed on\n"); }
+                set("parry.light", m.value);
+                if (parry::light_melee.get() != m.mode) {
+                    ++failures;
+                    fprintf(stderr, "  ! light melee \"%s\" read as %d\n", m.value, parry::light_melee.get());
+                }
             }
             B.frames(12);
             B.shot("parry-light");

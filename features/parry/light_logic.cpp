@@ -116,12 +116,13 @@ void Book::finish(uint32_t handle, double at) {
     e->light.landed = at;
 }
 
-int Book::open(Light* out, int max, double now, double within) const {
+int Book::open(Light* out, int max, double now, double within, bool presses) const {
     int n = 0;
     for (const Entry& e : entries) {
         const Light& l = e.light;
-        if (n >= max || !l.handle || l.heavy || l.landed || l.pressed ||
-            !(l.swing > 0 && now >= l.swing && now - l.swing <= within)) continue;
+        if (n >= max || !l.handle || l.heavy || l.landed || l.pressed) continue;
+        const double cue = l.swing > 0 ? l.swing : presses ? l.press : 0;
+        if (!(cue > 0 && now >= cue && now - cue <= within)) continue;
         out[n++] = l;
     }
     return n;
@@ -141,12 +142,23 @@ void Book::mark_pressed(uint32_t handle, uint64_t key) {
         if (handle && e.handle == handle && e.light.handle && e.light.key() == key) e.light.pressed = true;
 }
 
-bool window(const Light& l, double now, float rtt, float delay_max, float tick, float& latest) {
-    latest = 0;
-    if (l.heavy || l.landed || l.pressed || !(l.swing > 0 && l.swing <= now) || !std::isfinite(now) ||
-        !(rtt >= 0 && rtt < 1 && delay_max >= 0 && delay_max < 1 && tick > 0 && tick < 1)) return false;
+bool window(const Light& l, double now, float rtt, float delay_max, float max_hold, float tick, float& earliest,
+            float& latest) {
+    earliest = latest = 0;
+    const double cue = l.swing > 0 ? l.swing : l.press;
+    if (l.heavy || l.landed || l.pressed || !(cue > 0 && cue <= now) || !std::isfinite(now) ||
+        !(rtt >= 0 && rtt < 1 && delay_max >= 0 && delay_max < 1 && max_hold > 0 && max_hold < 1 && tick > 0 &&
+          tick < 1)) return false;
     const float delay = std::fmin(delay_max, rtt + 2 * tick);
-    latest = delay - rtt - float(now - l.swing);
+    if (l.swing > 0) {
+        latest = delay - rtt - float(now - l.swing);
+    } else {
+        // Seen from where a press sent now reaches the server, the
+        // attacker's press came a round trip before we read it.
+        const float press = float(l.press - now) - rtt;
+        earliest = std::fmax(0.f, press + tick);
+        latest = press + max_hold + delay;
+    }
     return latest >= tick;
 }
 

@@ -1,8 +1,10 @@
 #include "features/aim/settings.h"
 #include "features/aim/feel.h"
+#include "features/parry/settings.h"
 #include "platform/binds.h"
 #include "platform/config.h"
 #include "tools/tests/test.h"
+#include <filesystem>
 #include <fstream>
 
 using namespace gk;
@@ -50,6 +52,28 @@ GK_TEST(180, "profiles: pSilent remembers each hit chance") {
     aim::profile.reset();
     aim::legit_chance.reset();
     aim::aggressive_chance.reset();
+}
+
+GK_TEST(180, "profiles: Light melee saved as a switch loads into its choice") {
+    config::set_folder((folder() + "/profiles").c_str());
+    std::filesystem::create_directories(folder() + "/profiles/configs");
+    const auto path = folder() + "/profiles/configs/light.json";
+    parry::light_melee.set(parry::LightSwing);
+    std::ofstream(path) << R"({"settings":{"parry.light":true}})";
+    check(config::load("light") && parry::light_melee == parry::LightPress, "on loads as from its press");
+    std::ofstream(path) << R"({"settings":{"parry.light":false}})";
+    check(config::load("light") && parry::light_melee == parry::LightOff, "off stays off");
+    std::ofstream(path) << R"({"settings":{"parry.light":"On its swing"}})";
+    check(config::load("light") && parry::light_melee == parry::LightSwing, "a named choice is itself");
+    check(config::save("light") && (parry::light_melee.reset(), config::load("light")) &&
+              parry::light_melee == parry::LightSwing,
+          "and saves by its name");
+    std::ofstream(path) << R"({"settings":{"aim.profile":true}})";
+    // A load starts from the defaults: a value the choice can't read leaves its own.
+    aim::profile.set(aim::profile.def() == aim::Legit ? aim::Aggressive : aim::Legit);
+    check(config::load("light") && aim::profile == aim::profile.def(), "another choice ignores a switch's value");
+    parry::light_melee.reset();
+    aim::profile.reset();
 }
 
 GK_TEST(180, "profiles: save the switch beneath a hold and release before loading") {

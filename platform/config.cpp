@@ -54,6 +54,8 @@ bool assign(cfg::Var& v, const json& j) {
         if (!j.is_number()) return false;
         { auto& f = static_cast<cfg::Float&>(v); f.set(f.clamp(j.get<float>())); } return true;
     default:
+        // A switch saved where a choice now stands: the choice reads it, or keeps its own.
+        if (j.is_boolean()) return v.parse(j.get<bool>() ? "true" : "false");
         return j.is_string() && v.parse(j.get<std::string>());
     }
 }

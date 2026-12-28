@@ -38,6 +38,7 @@ const char* from_name(From f) {
     case From::Dash: return "dash";
     case From::Punch: return "punch";
     case From::Heard: return "heard";
+    case From::LightPress: return "light press";
     case From::LightSwing: return "light swing";
     default: return "none";
     }
