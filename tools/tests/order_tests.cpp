@@ -58,12 +58,20 @@ GK_SIM_TEST(103, "parry: Counterspell answers by default ultimates, disables, tr
     };
     for (const char* id : {"citadel_ability_sticky_bomb", "ability_familiar_ability02", "upgrade_target_stun",
                            "ability_doorman_hotel", "citadel_ability_lash_ultimate", "ability_familiar_ability01",
-                           "ability_sleep_dagger", "citadel_ability_hornet_chain"})
+                           "ability_sleep_dagger", "citadel_ability_hornet_chain", "upgrade_ultimate_burst"})
         check(answers(id), "answered by default", "%s", id);
     const auto* sticky = game::threats::by_id("citadel_ability_sticky_bomb");
     check(sticky && !co::by_rule(*sticky, co::Against::Ultimates | co::Against::Disables) &&
               co::by_rule(*sticky, co::Against::Delayed),
           "Sticky Bomb counts as a bomb, not a disable");
+    // Lightning Scroll: a stun on a timer its item leaves on you, which a
+    // hero's guard answers too and the dash never can.
+    const auto* scroll = game::threats::by_id("upgrade_ultimate_burst");
+    check(scroll && scroll->prediction == game::threats::Prediction::Timer && scroll->after == 3 &&
+              scroll->does(game::threats::Effect::Stun) && scroll->has(game::threats::Flag::Item) &&
+              !scroll->dashable() && scroll->spell_blockable() && !scroll->through_invulnerable() &&
+              co::by_rule(*scroll, co::Against::Disables),
+          "Lightning Scroll: a 3 s timer to a stun, a disable, blockable, not dashable");
 }
 
 GK_SIM_TEST(103, "parry: Counterspell can take an attack when its window fits the span") {

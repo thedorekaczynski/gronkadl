@@ -107,12 +107,13 @@ GK_SIM_TEST(106, "dodge: hostile effects require a prediction for the right phas
     }
 }
 
-GK_SIM_TEST(106, "dodge: six delayed effects require their own event and window") {
+GK_SIM_TEST(106, "dodge: seven delayed effects require their own event and window") {
     using namespace combat::timed;
     constexpr float tick = 1.f / 64;
     const auto v = victim({});
     for (const char* id : {"citadel_ability_static_charge", "citadel_ability_sticky_bomb", "ability_viper_venom",
-                           "ability_fire_bomb", "ability_warden_lock_down", "ability_unicorn_luminousstrike"}) {
+                           "ability_fire_bomb", "ability_warden_lock_down", "ability_unicorn_luminousstrike",
+                           "upgrade_ultimate_burst"}) {
         const auto& t = row(id);
         th::Danger d;
         th::Caster c = caster();
@@ -137,7 +138,7 @@ GK_SIM_TEST(106, "dodge: six delayed effects require their own event and window"
         e.source = 0;
         check(!sees(9.9f), "missing source", "%s", id);
         e.source = 12;
-        if (t.attached() || t.prediction == T::Prediction::Venom) {
+        if (t.attached() || t.on_victim()) {
             check(sees(9.9f) && !d.spatial() && d.selected, "no dash against own timer", "%s", id);
             e.carrier = 4;
             check(sees(9.9f) == t.attached() && d.area == t.attached(), "bystander policy", "%s", id);
@@ -146,6 +147,13 @@ GK_SIM_TEST(106, "dodge: six delayed effects require their own event and window"
             e.carrier = v.handle;
             e.start = 8;
             check(sees(9.9f) && !t.dashable(), "shortened venom duration");
+            continue;
+        }
+        if (t.prediction == T::Prediction::Timer) {
+            // Not reducible: a timer of another length isn't the proc's.
+            e.carrier = v.handle;
+            e.start = 8;
+            check(!sees(9.9f) && !t.dashable(), "a proc's timer keeps its length");
             continue;
         }
         check(t.dashable() && sees(9.75f) && d.area, "observed area", "%s", id);

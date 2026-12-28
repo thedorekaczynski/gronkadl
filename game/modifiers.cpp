@@ -185,20 +185,25 @@ int timed_effects(uintptr_t entity, TimedEffect* out, int cap) {
     namespace m = f::modifier;
     using P = threats::Prediction;
     if (!out || cap <= 0 || !m::serial.usable() || !m::applied.usable() || !m::duration.usable()) return -1;
-    static const struct { const threats::Threat* t; const char* name; } types[] = {
-        {threats::by_id("citadel_ability_static_charge"), "CCitadel_Modifier_StaticCharge"},
-        {threats::by_id("citadel_ability_sticky_bomb"), "CCitadel_Modifier_StickyBombAttached"},
-        {threats::by_id("ability_warden_lock_down"), "CCitadel_Modifier_LockDown_Debuff"},
-        {threats::by_id("ability_viper_venom"), "CCitadel_Modifier_Viper_Venom"},
+    // `own`: only that ability makes the class, so the class alone names it,
+    // whichever ability id its maker gave the modifier.
+    static const struct { const threats::Threat* t; const char* name; bool own; } types[] = {
+        {threats::by_id("citadel_ability_static_charge"), "CCitadel_Modifier_StaticCharge", false},
+        {threats::by_id("citadel_ability_sticky_bomb"), "CCitadel_Modifier_StickyBombAttached", false},
+        {threats::by_id("ability_warden_lock_down"), "CCitadel_Modifier_LockDown_Debuff", false},
+        {threats::by_id("ability_viper_venom"), "CCitadel_Modifier_Viper_Venom", false},
+        // Lightning Scroll's timer (modifier_ultimate_burst_delayed_effect),
+        // made by the item's proc on whoever its owner's ultimate hits.
+        {threats::by_id("upgrade_ultimate_burst"), "CCitadel_Modifier_UltimateBurst_DelayedEffect", true},
     };
     int n = 0;
     const bool ok = active(entity, [&](uintptr_t p, uint32_t token) {
         const threats::Threat* t = nullptr;
         for (const auto& type : types)
-            if (type.t && type.t->token == token && mem::rtti_is(p, type.name)) t = type.t;
+            if (type.t && (type.own || type.t->token == token) && mem::rtti_is(p, type.name)) t = type.t;
         if (!t || !t->timed()) return true;
         TimedEffect s;
-        s.ability = token;
+        s.ability = t->token;
         if (n == cap || !mem::read(p + m::serial, &s.serial, sizeof s.serial) ||
             !mem::read(p + m::caster, &s.caster, sizeof s.caster) ||
             !mem::read(p + m::applied, &s.applied, sizeof s.applied) ||

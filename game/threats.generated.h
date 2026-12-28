@@ -217,6 +217,7 @@ constexpr Threat kThreats[] = {
     {"upgrade_thermal_detonator", 0x73364FEEu, Delivery::Bullet, uint16_t(Flag::Item), 0.2f, 0.f, 0.f, 393.7f, 1600.f, 1.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"upgrade_to_all_a_good_night", 0x026A255Fu, Delivery::Around, uint16_t(Flag::Item), 0.f, 0.f, 0.f, 1181.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Sleep | Effect::Immobilize)},
     {"upgrade_ugly_sweater", 0xF244CE5Eu, Delivery::Around, uint16_t(Flag::Item), 0.f, 0.f, 0.f, 590.5f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Silence | Effect::Immobilize | Effect::NoDash)},
+    {"upgrade_ultimate_burst", 0x1D6B9ABFu, Delivery::Unit, uint16_t(Flag::Item), 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 3.f, uint16_t(Effect::Stun), Prediction::Timer},
     {"upgrade_unstable_concoction", 0x5CE583FBu, Delivery::Around, uint16_t(Flag::Channelled | Flag::Item), 0.f, 0.f, 0.f, 866.1f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Stun)},
     {"upgrade_white_elephant", 0x0949313Fu, Delivery::Unit, uint16_t(Flag::Item), 0.f, 0.f, 787.4f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"upgrade_withering_whip", 0xAE2B01FFu, Delivery::Homing, uint16_t(Flag::Item), 0.1f, 0.f, 1260.f, 0.f, 1560.f, 15.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0), Prediction::TrackedItem},

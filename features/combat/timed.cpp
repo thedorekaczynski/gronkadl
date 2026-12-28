@@ -26,13 +26,14 @@ bool predict(const T::Threat& t, const Event& e, const threats::Victim& v,
     }
     const bool self = e.carrier == v.handle;
     const bool escape = t.prediction == P::Escape;
-    if ((escape || t.prediction == P::Venom) && !self) return false;
+    if ((escape || t.on_victim()) && !self) return false;
     if (t.attached() && !e.carrier) return false;
     if (t.prediction == P::Combustion && e.carrier != e.caster) return false;
     if (t.prediction == P::Daggers && e.carrier) return false;
 
-    // A carrier cannot outrun an attached charge or bomb. Venom also
-    // follows its victim. Binding Word instead tests travel from the mark.
+    // A carrier cannot outrun an attached charge or bomb. Venom and a
+    // proc's timer land on their victim wherever they are. Binding Word
+    // instead tests travel from the mark.
     const bool area = !self || escape;
     V3 center = e.center;
     if (area) {
@@ -93,7 +94,7 @@ void scan(const game::World& w, const threats::Victim& me, int command_tick,
         if (predict(t, e, me, now, tick, age, d)) add(d);
     };
 
-    bool attachments = false, marks = false;
+    bool attachments = false;
     for (int i = 0; i < w.heroes; ++i) {
         const auto& h = w.hero[i];
         if (!h.enemy || !h.handle) continue;
@@ -101,7 +102,6 @@ void scan(const game::World& w, const threats::Victim& me, int command_tick,
             const auto* t = sl.kit ? T::by_id(sl.kit->id) : nullptr;
             if (!t || !t->timed()) continue;
             attachments |= t->attached();
-            marks |= t->prediction == P::Venom || t->prediction == P::Escape;
             if (!hosted || !h.alive || h.dormant ||
                 (t->prediction != P::Combustion && t->prediction != P::Daggers)) continue;
             const auto ability = game::server::held_ability(h.handle, sl.handle, t->token);
@@ -130,7 +130,9 @@ void scan(const game::World& w, const threats::Victim& me, int command_tick,
             }
         }
     }
-    if (!attachments && !marks) return;
+    // Your own timers every command: Venom, Binding Word's mark, and a proc's
+    // (Lightning Scroll), which any enemy's items can carry. Others' only
+    // while an enemy has something that attaches.
     auto inspect = [&](uint32_t carrier, V3 origin, V3 velocity) {
         game::modifiers::TimedEffect effects[16];
         const int n = game::modifiers::timed_effects(game::ents::from_handle(carrier), effects, 16);
@@ -138,15 +140,19 @@ void scan(const game::World& w, const threats::Victim& me, int command_tick,
             const auto& s = effects[j];
             const auto* t = T::by_token(s.ability);
             if (!t || (!t->attached() && carrier != me.handle)) continue;
-            bool hostile = false;
+            // A proc's timer on you is an enemy's, whoever reads as its
+            // caster: the item reaches only enemies, and its class names it.
+            const bool proc = t->prediction == P::Timer && carrier == me.handle;
+            bool hostile = proc;
             for (int i = 0; i < w.heroes; ++i) {
                 const auto& h = w.hero[i];
                 if (!h.enemy || h.handle != s.caster) continue;
                 for (const auto& sl : h.slot)
                     if (sl.kit && !std::strcmp(sl.kit->id, t->id)) hostile = true;
             }
-            if (!hostile || !game::ents::from_handle(s.caster)) continue;
-            Event e{s.caster, carrier, s.serial, s.applied, s.applied + s.duration};
+            if (!hostile || (!proc && !game::ents::from_handle(s.caster))) continue;
+            const uint32_t caster = proc && !s.caster ? UINT32_MAX : s.caster;
+            Event e{caster, carrier, s.serial, s.applied, s.applied + s.duration};
             if (t->prediction == P::Escape) {
                 e.center = s.mark;
                 e.radius = threats::radius_of(s.caster, *t);

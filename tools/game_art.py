@@ -6,8 +6,8 @@
 Writes:
   assets/game_art.png         one atlas: every released hero's icon and card,
                               the icon of every ability in their kits, and of
-                              every active item the shop sells (the shop's
-                              own icon, in colour)
+                              every active item the shop sells and each
+                              TIMER_PROCS item (the shop's own icon, in colour)
   game/kit.generated.h        the table game/kit.cpp serves: heroes, their
                               abilities, the names the game shows, atlas cells,
                               and the marks: white glyphs drawn here for what
@@ -173,6 +173,12 @@ def heroes(heroes_vdata: str) -> list[tuple[str, str]]:
 # NONE describes the targeting UI. These casts apply to nearby enemies
 # around the caster, while other NONE casts follow a direction.
 CASTER_CIRCLES = frozenset({"ability_intimidate", "synth_affliction"})
+# Passive items whose proc leaves a timer on the enemy hero it lands on, its
+# hit coming when the timer runs out. Listed with the actives (their icon),
+# and in tools/threats.py as a Timer. Lightning Scroll: its owner's ultimate
+# hit gives each enemy hero modifier_ultimate_burst_delayed_effect for
+# DelayBeforeStun, not reducible; the strike and its stun come at its end.
+TIMER_PROCS = frozenset({"upgrade_ultimate_burst"})
 
 
 def build_kit(heroes_vdata: str, abilities_vdata: str, hero_names: dict, ability_names: dict):
@@ -339,7 +345,8 @@ def table(kit, cells, atlas_size, actives=(), drawn=()) -> str:
     for h, f, ff in zip(kit, first, form_first):
         lines.append(f"    {{{c_string(h['code'])}, {c_string(h['name'])}, {h['id']}, {cell('i:' + h['code'])}, "
                      f"{cell('c:' + h['code'])}, {f}, {len(h['abilities'])}, {ff}, {len(h['forms'])}}},")
-    lines += ["};", "", "// Every active item the shop sells: its name, the name the shop shows, its icon."]
+    lines += ["};", "", "// Every active item the shop sells, and each passive one whose proc times a hit on",
+              "// an enemy (Lightning Scroll): its name, the name the shop shows, its icon."]
     lines += ["constexpr Ability kItems[] = {"]
     lines += [f"    {{{c_string(i['name'])}, {c_string(i['display'] or i['name'])}, \"\", -1, 0, "
               f"{cell('t:' + i['name'])}, Aim::Self, {'Flag::Picture' if i.get('picture') else '0'}}},"
@@ -385,15 +392,16 @@ def is_picture(img: Image.Image) -> bool:
 
 
 def actives_of(abilities_text: str, game: Path) -> list[dict]:
-    """Every active item the shop sells, with its image path: the shop's own
-    icon (m_strShopIconLarge, in colour), else its ability image."""
+    """Every active item the shop sells, and each TIMER_PROCS item, with its
+    image path: the shop's own icon (m_strShopIconLarge, in colour), else
+    its ability image."""
     import items as item_data  # here, not at the top: tools/items.py imports this module
     import source2
     data = source2.KV3.parse(abilities_text)
     names = item_tokens(game)
     out = []
     for i in item_data.items_of(data, {}, names):
-        if not (i["active"] and i["sold"]):
+        if not (i["sold"] and (i["active"] or i["name"] in TIMER_PROCS)):
             continue
         b = data[i["name"]]
         shop = image_path(str(b.get("m_strShopIconLarge", "")))

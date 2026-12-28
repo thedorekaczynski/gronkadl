@@ -243,7 +243,8 @@ constexpr Hero kHeroes[] = {
     {"yamato", "Yamato", 27, {342, 1410, 64, 64}, {1104, 446, 106, 144}, 175, 4, 1, 0},
 };
 
-// Every active item the shop sells: its name, the name the shop shows, its icon.
+// Every active item the shop sells, and each passive one whose proc times a hit on
+// an enemy (Lightning Scroll): its name, the name the shop shows, its icon.
 constexpr Ability kItems[] = {
     {"upgrade_ability_power_shard", "Echo Shard", "", -1, 0, {478, 1410, 64, 64}, Aim::Self, Flag::Picture},
     {"upgrade_ability_refresher", "Refresher", "", -1, 0, {546, 1410, 64, 64}, Aim::Self, Flag::Picture},
@@ -319,14 +320,15 @@ constexpr Ability kItems[] = {
     {"upgrade_thermal_detonator", "Alchemical Fire", "", -1, 0, {410, 1682, 64, 64}, Aim::Self, Flag::Picture},
     {"upgrade_to_all_a_good_night", "To All A Good Night", "", -1, 0, {478, 1682, 64, 64}, Aim::Self, Flag::Picture},
     {"upgrade_ugly_sweater", "Ugly Sweater", "", -1, 0, {546, 1682, 64, 64}, Aim::Self, Flag::Picture},
-    {"upgrade_unstable_concoction", "Unstable Concoction", "", -1, 0, {614, 1682, 64, 64}, Aim::Self, Flag::Picture},
-    {"upgrade_unstoppable", "Unstoppable", "", -1, 0, {682, 1682, 64, 64}, Aim::Self, Flag::Picture},
-    {"upgrade_warp_stone", "Warp Stone", "", -1, 0, {750, 1682, 64, 64}, Aim::Self, Flag::Picture},
-    {"upgrade_white_elephant", "White Elephant", "", -1, 0, {818, 1682, 64, 64}, Aim::Self, Flag::Picture},
-    {"upgrade_withering_whip", "Rusted Barrel", "", -1, 0, {886, 1682, 64, 64}, Aim::Self, Flag::Picture},
-    {"upgrade_yule_log", "Yule Log", "", -1, 0, {954, 1682, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_ultimate_burst", "Lightning Scroll", "", -1, 0, {614, 1682, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_unstable_concoction", "Unstable Concoction", "", -1, 0, {682, 1682, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_unstoppable", "Unstoppable", "", -1, 0, {750, 1682, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_warp_stone", "Warp Stone", "", -1, 0, {818, 1682, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_white_elephant", "White Elephant", "", -1, 0, {886, 1682, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_withering_whip", "Rusted Barrel", "", -1, 0, {954, 1682, 64, 64}, Aim::Self, Flag::Picture},
+    {"upgrade_yule_log", "Yule Log", "", -1, 0, {1022, 1682, 64, 64}, Aim::Self, Flag::Picture},
 };
-constexpr int kItemCount = 80;
+constexpr int kItemCount = 81;
 
 // White glyphs drawn by the tool, for what the icon font has none of.
 constexpr Mark kMarks[] = {

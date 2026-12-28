@@ -39,9 +39,12 @@ enum class Delivery : uint8_t {
 // (Kinetic Carbine), timed from the actual shot. Pulse: a circle around the
 // caster when its cast delay (or channel) ends. Spot: a circle at the point
 // the cast was aimed at on the ground, `after` seconds after the delay.
+// Timer: a passive item's proc leaves a timer on its victim, `after` long and
+// not reducible, and its hit lands on the victim when it runs out
+// (Lightning Scroll); only protection answers it.
 enum class Prediction : uint8_t {
     Unsupported, Direct, TrackedItem, SelectedLift, Pulse, ArmedBlast, Stake,
-    Charge, Sticky, Combustion, Venom, Escape, Daggers, Blast, Charged, Spot
+    Charge, Sticky, Combustion, Venom, Escape, Daggers, Blast, Charged, Spot, Timer
 };
 
 namespace Flag {
@@ -52,7 +55,7 @@ enum : uint16_t {
     Through = 1 << 3,      // its targeting takes invulnerable heroes (PENETRATE_INVULNERABLE)
     Ignores = 1 << 4,      // a modifier it applies lands through invulnerability (IGNORE_INVULNERABLE)
     UnitPick = 1 << 6,     // unit selection with a projectile, no proof it can miss
-    Item = 1 << 5,         // an active item, not a hero's ability
+    Item = 1 << 5,         // an item (active, or a proc's timer), not a hero's ability
     // Counterspell never blocks it (CITADEL_ABILITY_BEHAVIOR_DONT_TRIGGER_SPELL_BLOCK).
     NoSpellBlock = 1 << 7,
     // Its first modifier is an ordinary debuff that everything else it does
@@ -122,10 +125,12 @@ struct Threat {
     bool attached() const { return prediction == Prediction::Charge || prediction == Prediction::Sticky; }
     bool timed() const {
         return attached() || prediction == Prediction::Combustion || prediction == Prediction::Venom ||
-               prediction == Prediction::Escape || prediction == Prediction::Daggers;
+               prediction == Prediction::Escape || prediction == Prediction::Daggers || prediction == Prediction::Timer;
     }
+    // A timer on its victim that lands wherever they are: Venom, a proc's.
+    bool on_victim() const { return prediction == Prediction::Venom || prediction == Prediction::Timer; }
     bool dashable() const {
-        return sidesteppable() || blast() || charged() || placed() || (timed() && prediction != Prediction::Venom) ||
+        return sidesteppable() || blast() || charged() || placed() || (timed() && !on_victim()) ||
                (prediction == Prediction::Pulse && delivery == Delivery::Around && radius > 0) || spot();
     }
     bool spot() const {
@@ -143,7 +148,7 @@ struct Threat {
 };
 
 // By the ability's VData name, or by its token; null when it isn't a kit
-// ability or an active item that reaches enemies.
+// ability, an active item that reaches enemies or a proc's timer.
 const Threat* by_id(const char* id);
 const Threat* by_token(uint32_t token);
 // The whole table.

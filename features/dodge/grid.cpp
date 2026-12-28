@@ -220,6 +220,7 @@ float place(const List& d, const Line* l, int n, const Pass& p, const Picks& pic
                 case T::Prediction::Sticky:
                 case T::Prediction::Charge: kind = "Attached blast"; break;
                 case T::Prediction::Venom: kind = "Venom expiry"; break;
+                case T::Prediction::Timer: kind = "Timer on you"; break;
                 case T::Prediction::Combustion: kind = "Moving blast"; break;
                 case T::Prediction::Daggers: kind = "Ground blast"; break;
                 case T::Prediction::Spot: kind = "Ground area"; break;

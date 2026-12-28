@@ -40,6 +40,7 @@ so the relevant question is how much farther the marked hero must move.
 | Bebop Sticky Bomb | Attached bomb and carrier | Protect the carrier or move a bystander clear |
 | Infernus Concussive Combustion | Ignition and detonation times on the caster | Leave the moving blast or protect at detonation |
 | Vyper Lethal Venom | Venom on your hero with a readable expiry | Try protection at expiry only |
+| Lightning Scroll | Its timer on your hero, 3 s from the ultimate's hit that left it | Protection at expiry only |
 | Warden Binding Word | Debuff on your hero and original escape mark | Finish the remaining distance or protect at expiry |
 | Celeste Radiant Daggers | Paired explosion positions and deadlines | Leave an imminent blast or cover its impact |
 
@@ -52,12 +53,24 @@ Opening an enabled grid discards obsolete overrides for unsupported attacks.
 
 ## Delayed effects
 
-The initial cast, throw or selection cannot trigger these six responses.
+The initial cast, throw or selection cannot trigger these seven responses.
 The scan checks each countdown again on every command. It matches the
 enemy caster and ability to the active modifier on the correct pawn.
 Losing the modifier removes that prediction. A dropped Sticky Bomb needs
 a new attachment. Venom can have a shortened countdown. Its expiration
 is a candidate for protection and still needs a damage check in a bot match.
+
+Lightning Scroll is a passive item. When its owner's ultimate hits an
+enemy hero, the item's proc gives that hero
+`modifier_ultimate_burst_delayed_effect` (the client's
+`CCitadel_Modifier_UltimateBurst_DelayedEffect`) for DelayBeforeStun,
+3 s, which nothing shortens. When it runs out, lightning strikes that hero
+wherever they are: Damage and a StunDuration stun (0.75 s, 1.5 s
+upgraded). The scan reads that timer on your own hero every command, and
+only that item makes its class, so an enemy's item list need not be read.
+A timer of any other length is not taken as the item's. Counterspell
+puts the strike in the middle of its window, and a hero's guard covers
+it. Moving does not help, so the dash leaves it alone.
 
 Static Charge and Sticky Bomb both have a base 3.5 s countdown. A nearby
 carrier can move the center. The planner projects the carrier's velocity
@@ -282,7 +295,7 @@ has only the data the server sends it.
 | Your own states | the client | the same |
 | Knockdown countdown | The delayed stun modifier on your hero | The same local modifier, when available |
 | Death Slam locking rope | Particle attached to Lash and your hero | The same particle, when received |
-| Static Charge, Sticky Bomb, Lethal Venom, Binding Word | Active pawn modifiers | The same modifiers when available |
+| Static Charge, Sticky Bomb, Lethal Venom, Binding Word, Lightning Scroll | Active pawn modifiers | The same modifiers when available |
 | Concussive Combustion, Radiant Daggers | Server ability timers and ground points | No prediction without those fields |
 | A cast's ground point (Captivating Read, Icicle Drop) | The server ability's cast info | Not sent |
 
@@ -531,6 +544,7 @@ The predicted interval must fit with one tick to spare at both ends.
 | Candidate | Evidence required before pressing | Still to establish in a match |
 |---|---|---|
 | Knockdown | Active delayed stun from Knockdown on your hero | Whether the scheduled parry prevents the stun at expiry |
+| [Lightning Scroll](#delayed-effects) | Its 3 s timer on your hero, left by an enemy ultimate's hit | Whether the strike's damage and stun are both blocked at expiry |
 | Cursed Relic, Disarming Hex, Rusted Barrel | Tracked projectile locked to the local pawn | Which disable and damage components are blocked |
 | Decay, Focus Lens, Slowing Hex, Spirit Sap | Same selected victim and current flight | Initial application versus subsequent ticks |
 | Wraith Telekinesis | Confirmed victim during the delay | Lift and subsequent effects separately |

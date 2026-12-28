@@ -74,7 +74,8 @@ struct Mark { const char* name; Cell icon; };
 
 std::span<const Hero> heroes();         // by display name
 std::span<const Ability> abilities();
-// Every active item the shop sells, as an Ability with no hero (slot -1):
+// Every active item the shop sells, and each passive one whose proc times a
+// hit on an enemy (Lightning Scroll), as an Ability with no hero (slot -1):
 // its name, the name the shop shows and its icon. ability(id) finds these too.
 std::span<const Ability> items();
 std::span<const Form> forms();

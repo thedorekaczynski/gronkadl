@@ -6,7 +6,8 @@
 
 Writes game/threats.generated.h, the table game/threats.cpp serves: for each
 ability in every hero's kit (game/kit.h), then each active item the shop
-sells that can reach an enemy hero, how it gets to its victim, its timing
+sells that can reach an enemy hero, and each passive item whose proc leaves
+a timer on its victim (game_art.TIMER_PROCS), how it gets to its victim, its timing
 and size, what its modifiers do to whoever they land on, and what the game's
 targeting lets through invulnerability. DELIVERY_OVERRIDES explains the
 cases where the targeting flags disagree with the action.
@@ -20,7 +21,8 @@ From scripts/abilities.vdata:
              Projectile  an entity projectile flying on its own
              Bullet    fired as an ability bullet (PROJECTILE_FIRED_AS_BULLET,
                        or PROJECTILE with only a bullet record)
-             Unit      on a unit picked at the cast (USE_INSTANT_CAST_UNIT_TARGET_UI)
+             Unit      on a unit picked at the cast (USE_INSTANT_CAST_UNIT_TARGET_UI),
+                       or a TIMER_PROCS item's, on each enemy hero its proc picks
              Ground    at a point on the ground (GROUND, MINIMAP_GROUND)
              Around    around the caster (SELF, CUSTOM, DEPLOYED_OBJECT,
                        or an explicit caster circle with no targeting UI)
@@ -266,6 +268,9 @@ TIMED = {
     "ability_viper_venom": ("Venom", "Unit", "VenomDuration", None),
     "ability_warden_lock_down": ("Escape", "Unit", "EscapeTime", "EscapeRange"),
     "ability_unicorn_luminousstrike": ("Daggers", "Ground", "PreExplosionDuration", "ExplosionRadius"),
+    # The timer on the victim is modifier_ultimate_burst_delayed_effect, its
+    # length DelayBeforeStun and not reducible (game_art.TIMER_PROCS).
+    "upgrade_ultimate_burst": ("Timer", "Unit", "DelayBeforeStun", None),
 }
 
 
@@ -434,7 +439,10 @@ def row(a: dict, b: dict) -> dict:
     homing = proj is not None and (proj.get("_class") in TRACKED_CLASSES or
                                    (number(proj.get("m_flTrackingEndTime")) or 0) > 0)
     fired_as_bullet = "PROJECTILE_FIRED_AS_BULLET" in bits
-    if act == "PASSIVE" or not (targets & ENEMY_HEROES):
+    if a["id"] in game_art.TIMER_PROCS and act == "PASSIVE" and targets & ENEMY_HEROES:
+        # No cast: its proc lands on each enemy hero its owner's hit picks.
+        delivery = "Unit"
+    elif act == "PASSIVE" or not (targets & ENEMY_HEROES):
         delivery = "None"
     elif prop(b, "TimeToGainLockonStack") is not None:
         delivery = "LockOn"
@@ -650,6 +658,7 @@ def audit_line(owner: str, name: str, r: dict) -> str:
         "Combustion": "Active fuse around moving caster",
         "Escape": "Remaining distance from original mark",
         "Venom": "Venom expiry on victim, protection only",
+        "Timer": "Proc timer's expiry on victim, protection only",
         "Daggers": "Paired pending explosion time and position",
     }.get(model)
     if not reason:
@@ -721,10 +730,11 @@ def build(game: Path, cli: Path, audit: Path | None = None) -> str:
                 report.append(audit_line(h["name"], a["name"], rows[-1]))
     if not rows:
         raise SystemExit("no abilities: has the format changed?")
-    # Every active item the shop sells that can reach an enemy hero.
+    # Every active item the shop sells that can reach an enemy hero, and the
+    # passive ones whose proc leaves a timer on it.
     n_kit = len(rows)
     for i in items.items_of(data, {}, game_art.item_tokens(game) if audit else {}):
-        if not (i["active"] and i["sold"]):
+        if not (i["sold"] and (i["active"] or i["name"] in game_art.TIMER_PROCS)):
             continue
         r = row({"id": i["name"]}, data[i["name"]])
         if audit and not i["street_brawl"]:
