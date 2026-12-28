@@ -141,8 +141,11 @@ command's time. The result is up to two dangers with one source:
   either side of the contact, when it reaches you or the direct hit does.
 
 The dash has to clear both: stepping out of the line next to the wall it
-lands on is no exit. A teammate or trooper in front takes the hit, and
-then only the area counts. An unknown trace (no visibility chain, or the
+lands on is no exit. A teammate or trooper in front is predicted to take
+the hit, but they can step aside, so the direct hit on you behind them
+still counts for the dash: its line runs on past them as far as the world
+lets it, and a dash back along it is no exit either. Guards leave that
+shielded hit alone; it isn't worth a cooldown. An unknown trace (no visibility chain, or the
 trace budget spent) leaves the direct hit alone. A touch blast that ends
 its flight without touching anything goes off on nothing; a removal blast
 goes off where it ends. Frost Grenade also stops on its thrower's own

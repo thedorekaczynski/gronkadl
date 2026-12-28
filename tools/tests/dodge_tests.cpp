@@ -880,12 +880,36 @@ GK_SIM_TEST(106, "dodge: a blast goes off on you, a teammate or the world") {
     // Off to the side, open ground: it goes off on nothing near you.
     g_wall = 0;
     check(th::from_blast(pillow, f, r, nullptr, 0, wall_trace, victim({400, 150, 0}), d) == 0, "a clean miss");
-    // A teammate in front takes it.
+    // A teammate in front takes it, unless they step aside: the blast at
+    // them, and the direct hit on you behind them, its line flown on past you.
     th::Mark mate{{200, 0, 0}, {}, victim({}).body};
-    n = th::from_blast(pillow, f, r, &mate, 1, wall_trace, victim({300, 0, 0}), d);
-    check(n == 1 && d[0].area && d[0].center.x < 200, "a teammate in front: the blast at them", "%d", n);
-    check(th::from_blast(pillow, f, r, &mate, 1, wall_trace, victim({600, 0, 0}), d) == 0,
-          "a teammate far in front: out of reach");
+    g_wall = 800;
+    n = th::from_blast(pillow, f, r, &mate, 1, wall_trace, victim({450, 0, 0}), d);
+    check(n == 2 && d[0].line && d[0].shielded && d[1].area && !d[1].shielded && d[1].center.x < 200 &&
+              about(d[0].life, 800 / pillow.speed, .02f),
+          "a teammate in front: the blast at them, the shielded hit on you", "%d", n);
+    // Along the line no longer counts as clear: the pillow reaches you there too.
+    me.feet = {450, 0, 0};
+    step::Way way[8];
+    step::ways(0, way);
+    const th::Danger* shield[2] = {&d[0], &d[1]};
+    const step::Pick around = step::best(shield, 2, me, {}, 8);
+    check(around.clears && around.way >= 0 && std::fabs(way[around.way].dir.y) > .5f,
+          "a dash leaves both, off the line rather than along it", "way %d: line %.0f %.0f %.0f, area %.0f %.0f %.0f",
+          around.way, step::room(d[0], me, {}, way[0].dir), step::room(d[0], me, {}, way[2].dir),
+          step::room(d[0], me, {}, way[4].dir), step::room(d[1], me, {}, way[0].dir),
+          step::room(d[1], me, {}, way[2].dir), step::room(d[1], me, {}, way[4].dir));
+    // A guard doesn't spend its cooldown on what the teammate takes.
+    th::Danger open = d[0];
+    open.shielded = false;
+    const co::Cover cover{0, 3};
+    check(co::decide(&open, 1, cover, 1, co::Against::Everything) == 0 &&
+              co::decide(&d[0], 1, cover, 1, co::Against::Everything) < 0,
+          "guards skip the shielded hit");
+    g_wall = 0;
+    n = th::from_blast(pillow, f, r, &mate, 1, wall_trace, victim({600, 0, 0}), d);
+    check(n == 2 && d[0].shielded && d[1].area && length(d[1].center - V3{600, 0, 0}) > d[1].radius + 16,
+          "a teammate far in front: their blast out of reach, the hit if they step aside", "%d", n);
     // Unknown geometry: the direct hit alone.
     n = th::from_blast(pillow, f, r, nullptr, 0, blind_trace, victim({400, 0, 0}), d);
     check(n == 1 && d[0].line, "no trace: the line only", "%d", n);

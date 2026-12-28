@@ -461,21 +461,23 @@ int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* ma
     const float stop = wall >= 0 ? std::min(wall, life) : life;
     float hit_me = -1, end = -1;
     V3 where{};
-    for (float a = 0; a < stop && end < 0; a += chord) {
+    // Past a body's contact the flight is still swept for you: that body
+    // may step aside.
+    for (float a = 0; a < stop && (end < 0 || hit_me < 0); a += chord) {
         const float b = std::min(stop, a + chord);
         // Only the marks this chord can reach are stepped through.
         constexpr int kMarks = 64;
         bool near[kMarks]{};
         const float mid = (a + b) * .5f;
         const float half = length(at(b) - at(a)) * .5f + 4;
-        for (int k = 0; k < n_marks && k < kMarks; ++k) {
+        for (int k = 0; k < n_marks && k < kMarks && end < 0; ++k) {
             const Mark& m = marks[k];
             const V3 c = m.feet + m.velocity * (mid - age) + V3{0, 0, (m.body.low + m.body.high) * .5f};
             const float reach = half + length(m.velocity) * (b - a) * .5f + (m.body.high - m.body.low) * .5f +
                                 m.body.radius + size;
             near[k] = length(c - at(mid)) <= reach;
         }
-        for (float s = a; s < b && end < 0; s += kStep) {
+        for (float s = a; s < b && (end < 0 || hit_me < 0); s += kStep) {
             const float e = std::min(b, s + kStep);
             const V3 pa = at(s), pb = at(e);
             // Before the command's run it is history: only what's ahead counts.
@@ -494,6 +496,7 @@ int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* ma
             }
         }
     }
+    const bool on_body = end >= 0;
     if (end < 0 && wall >= 0 && wall <= life) {
         end = wall;
         where = at(wall);
@@ -503,18 +506,23 @@ int from_blast(const T::Threat& t, const Flying& p, float radius, const Mark* ma
         end = p.life;
         where = at(end);
     }
-    // Its direct hit comes first only when it reaches you before what ends it.
-    if (hit_me >= 0 && end >= 0 && hit_me > end) hit_me = -1;
+    // Its direct hit comes first only when it reaches you before what ends
+    // it. A body in front only shields you while it stays there.
+    const bool shielded = hit_me >= 0 && on_body && hit_me > end;
+    if (hit_me >= 0 && end >= 0 && hit_me > end && !shielded) hit_me = -1;
     // An end on a body past the known world may never be reached.
     const bool end_known = end >= 0 && end <= known_to + kEps;
     int n = 0;
-    const float flown = end >= 0 ? end : (known ? life : -1);
+    // A shielded hit's line runs on past the body, as far as the world lets it.
+    const float flown = shielded ? (wall >= 0 ? std::min(wall, life) : known ? life : -1)
+                                 : end >= 0 ? end : (known ? life : -1);
     if (hit_me >= 0 && hit_me - age <= kAhead) {
         Danger& d = out[n++];
         fill(d, t, 0, v);
         d.stage = Stage::Flying;
         d.earliest = d.latest = hit_me - age;
         d.sure = true;
+        d.shielded = shielded;
         d.distance = length(chest(feet_at(v, 0), v.body) - at(age));
         d.line = true;
         d.from = p.at;

@@ -72,7 +72,11 @@ struct Danger {
     float latest = 0;                            // seconds from now it can still land (a channel's end)
     bool selected = false;                       // victim confirmed by a matching target handle
     bool sure = false;                           // in flight and touching the victim's path: no pick to guess
-    bool stoppable = false;                      // invulnerability on the victim when it lands stops it
+    // A body in front (a teammate, a trooper) is predicted to take it first.
+    // The dash still clears it, since that body may step aside; guards don't
+    // spend a cooldown on it.
+    bool shielded = false;
+    bool stoppable = false;                     // invulnerability on the victim when it lands stops it
     bool inferred = false;                       // the victim judged from a homing projectile's heading
     uint32_t source = 0;                         // what it comes from: the projectile's or cast ability's handle, a shot's id
     float distance = 0;                          // from the caster or the projectile to the victim, units
