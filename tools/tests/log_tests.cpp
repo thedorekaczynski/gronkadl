@@ -85,11 +85,15 @@ GK_TEST(12, "log: rotation keeps the newest lines") {
     lim.site_burst = lim.burst = 1e9f;
     lim.site_rate = lim.rate = 1e9f;
     log::open(folder().c_str(), lim);
-    // Paced a little, as a real burst is: the queue is drained, not dropped.
+    // Paced by the writer, as a real burst is: the queue is drained, not
+    // dropped, however slowly a loaded machine runs the writer.
+    const uint64_t base = log::stats().lines;
     for (int i = 0; i < 6000; ++i) {
         GK_INFO("line %05d of the rotation test, padded to a realistic length", i);
-        if (i % 500 == 499) Sleep(5);
+        if (i % 500 == 499)
+            for (int wait = 0; wait < 400 && log::stats().lines < base + i + 1; ++wait) Sleep(5);
     }
+    const uint64_t dropped = log::stats().queue_drops;
     log::close();
     uint64_t total = 0, largest = 0;
     for (int i = 0; i < 3; ++i) {
@@ -103,5 +107,6 @@ GK_TEST(12, "log: rotation keeps the newest lines") {
     const std::string newest = slurp(log_file(0)) + slurp(log_file(1));
     const std::string all = newest + slurp(log_file(2));
     check(newest.find("line 05999") != std::string::npos && all.find("line 00000") == std::string::npos,
-          "the newest lines are kept, the oldest dropped");
+          "the newest lines are kept, the oldest dropped", "%llu dropped from the queue",
+          (unsigned long long)dropped);
 }
