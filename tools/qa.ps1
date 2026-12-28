@@ -14,6 +14,17 @@ param([ValidateNotNullOrEmpty()][string]$Out = "build\qa", [switch]$Quick)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $root
+# QA runs behind whatever else the machine is doing: below normal priority,
+# and with eight or more logical processors, off the lowest three eighths
+# of them. Every step's programs inherit both.
+$me = Get-Process -Id $PID
+$me.PriorityClass = 'BelowNormal'
+$cpus = [Environment]::ProcessorCount
+if ($cpus -ge 8 -and $cpus -lt 64) {
+    $all = ([long]1 -shl $cpus) - 1
+    $kept = ([long]1 -shl [int][Math]::Floor($cpus * 3 / 8)) - 1
+    $me.ProcessorAffinity = [IntPtr]($all -band -bnot $kept)
+}
 # The tests manage their own scratch trees. Never give them an existing tree.
 $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
 if ($Out.Contains('%')) { throw 'The command shell expands percent signs in output paths.' }
