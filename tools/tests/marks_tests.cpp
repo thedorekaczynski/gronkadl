@@ -287,7 +287,15 @@ GK_TEST(59, "rules: an entity's own times are read on the ability clock after a 
     orb.until = 1972;
     check(game::rising(orb, game::entity_clock(w)), "an orb still rising stays rising");
     check(!game::rising(orb, w.clock), "on the simulation time it would read as long open");
+    // Loaded during a pause: nothing held yet, so the ability clock reads 0
+    // (Pause::clock). The simulation time would be ahead by every earlier
+    // pause, so it is never used in its place: unknown stays unknown.
     w.ability_clock = 0;
+    check(game::entity_clock(w) == 0, "ability clock unknown: the entity clock is unknown, not the simulation time");
+    check(!game::rising(orb, game::entity_clock(w)), "an unknown clock calls no orb rising");
+    // With no pause count at all, the ability clock is the simulation time
+    // itself (Pause::clock), and so is the entity clock.
+    w.ability_clock = game::rules::Pause{}.clock(w.clock, 0, 0);
     check(game::entity_clock(w) == 2000, "pause count unknown: the simulation time");
 }
 

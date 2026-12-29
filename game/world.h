@@ -200,10 +200,13 @@ struct World {
 };
 
 // The clock an entity's own times are on (a projectile's creation, a soul
-// orb's window, as `ability_clock`): the server's game time, which stands
-// still while the match is paused, so it runs behind `clock` by every
-// paused tick. `clock` when the pause count can't be read. Pure.
-inline float entity_clock(const World& w) { return w.ability_clock > 0 ? w.ability_clock : w.clock; }
+// orb's window): the server's game time, which stands still while the match
+// is paused, so it runs behind `clock` by every paused tick. That is
+// `ability_clock`, which is already `clock` when the pause count can't be
+// read. 0, unknown, while paused with no reading held yet (loaded during a
+// pause): `clock` then runs ahead by every earlier pause, so it is never
+// used in its place. Pure.
+inline float entity_clock(const World& w) { return w.ability_clock; }
 
 // A pawn's velocity in units/s, read now (any thread that may read the
 // game). The local pawn's is the predicted one, what it does this tick;
