@@ -71,7 +71,7 @@ hit delay. A charge sound alone cannot use that extra time.
 
 Auto parry reads the ability's cooldown, including reductions such as
 Rebuttal. Light attacks have no advance sound cue: they are known by their
-press or their swing instead ([Light melee](#light-melee)).
+swing instead ([Light melee](#light-melee)).
 
 ## How the server runs a melee
 
@@ -171,55 +171,53 @@ every client (`features/parry/light`):
   every player but the attacker, on the attacker's pawn. Its sound,
   `<Hero>.Melee.Swing`, comes about two ticks later, so it isn't used.
 
-The press is at most 0.2 s before the trigger, and the hit's delay at most
-0.16 s after it: a 0.75 s parry pressed at the press covers both for every
-release up to a round trip of about 0.15 s. The swing leaves little time:
-the check allows up to the smaller of the game's hit delay cap and a round
-trip plus two ticks, less the age of the cue and the command's travel
-allowance, and skips the light when less than one tick remains. The press
-can't tell a light from a heavy: that shows 13 ticks later as a charge,
-and a heavy from that press then finds the parry spent (the press gate
-holds the heavy's own press back until it is over). A heavy can be
-launched from twice a light's reach and steered during its charge and
-dash, so a parry raised at its press can end before the strike. A press
-is therefore answered only while the attacker stands within the strike's
-own reach, tested on every command until the light could have come: a
-press from farther waits for the attacker to step in, and a heavy from it
-keeps the parry for its own contact ([Predicting a heavy](#predicting-a-heavy)).
-Replayed over public matches at a 7-tick round trip, answering presses
-within the wider margins below parried 107 of 177 light hits and 283 of
-418 heavy ones and spent 117 parries on heavies that hit nothing; within
-the strike's own reach it parried 89 lights and 295 heavies and spent 94.
+**The press is only noted.** Nothing before the release tells a light
+from a heavy. A light triggers on its release, at most 0.2 s after the
+press. A heavy shows its charge 13 ticks after the press, lunges 0.35 s
+later and can be steered through its charge and dash, holding its contact
+off to the dash's end. A parry raised at the press is spent before such a
+heavy lands, and its 4.5 s cooldown leaves the attacks after it open. So
+nothing is pressed for a press: a heavy is answered at its own contact
+([Predicting a heavy](#predicting-a-heavy)), a light at its swing.
+
+**The swing leaves a tick.** The server queues a light's hit at its trigger
+and deals it the victim's own latency, a tick, its queued commands and its
+lerp later, at most `citadel_melee_hit_delay_max_time` (0.16 s). A command
+runs as many ticks after its client tick as that latency and queue
+(`game/net`), so the hit is due that lead, a tick and the lerp after the
+swing's tick. Measured in remote matches: every light that landed showed
+its swing 7 ticks before the hit, with commands running 6 ticks ahead. The
+parry is pressed in the first command that sees the swing, while that
+command runs no later than the tick the hit is due; on that tick itself,
+the server's order within the tick decides. A lead past the cap, a late
+snapshot or a lost command leaves no time.
 
 **Light melee** chooses:
 
-- **From its press** (the default): the parry goes up at the press while
-  the attacker is within the strike's reach, or at the swing when no
-  press was answered.
-- **On its swing**: only once it swings. The five locks lifting on
-  consecutive reads within the light hold confirm a release, and a gap
-  breaks that transition. The light's particle can also confirm a swing
-  on its own.
+- **On its swing** (the default): the five locks lifting on consecutive
+  reads within the light hold confirm a release, and a gap breaks that
+  transition. The light's particle can also confirm a swing on its own. A
+  saved press option loads as this.
 - **Off**: no light melee is parried. Heavies still are.
 
 A charge leaves the attack to the heavy parry. A hit on you retires the
 light. Seeing both cues gives one attempt. Where the server supplies an
 actual queued hit, its deadline takes precedence. A light within 400 units
-that goes unanswered logs why: no full tick left, out of reach, a blocked
-path, a press already out, or the parry not castable.
+that goes unanswered logs why, with the swing's tick, the tick a press
+would run on and the tick the hit is due: its hit due before a press can
+run, out of reach, a blocked path, a press already out, or the parry not
+castable.
 
 Before answering a swing the attacker must be within the strike's reach
 plus 43 units and within its half angle plus 15 degrees of its view's yaw,
-or within 60 units from any side, with a clear path; before answering a
-press, within the strike's reach itself, with the same angle. Replays of
-177 light hits on heroes put a fifth of them outside the strike's own
-shape at the trigger; these margins widen the reach check. Passing it
-alone cannot confirm a swing or a block. A press near enough for a swing
-but past the strike logs that it is held.
+or within 60 units from any side, with a clear path. Replays of 177 light
+hits on heroes put a fifth of them outside the strike's own shape at the
+trigger; these margins widen the reach check. Passing it alone cannot
+confirm a swing or a block.
 
-Each light hit on the local hero logs which cue came first and how long
-before the hit, and a rise of the parry's `m_flParrySuccessEndTime` logs a
-block with what the last press was for.
+Each light hit on the local hero logs how long before the hit its press
+and its swing came, the swing in ticks too, and a rise of the parry's
+`m_flParrySuccessEndTime` logs a block with what the last press was for.
 
 ## Puddle Punch
 

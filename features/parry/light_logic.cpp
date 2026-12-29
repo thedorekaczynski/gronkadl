@@ -2,6 +2,7 @@
 #include "features/parry/melee_data.generated.h"
 #include "game/angles.h"
 #include "game/states.h"
+#include <algorithm>
 #include <cmath>
 
 namespace gk::parry::light {
@@ -57,7 +58,7 @@ Book::Entry* Book::slot(uint32_t handle) {
     return pick;
 }
 
-Cue Book::read(uint32_t handle, Read r, double now, float max_hold, float tick) {
+Cue Book::read(uint32_t handle, Read r, double now, float max_hold, float tick, int client_tick) {
     if (!handle || !std::isfinite(now)) return Cue::None;
     Entry* e = slot(handle);
     if (now < e->at) return Cue::None;
@@ -85,12 +86,13 @@ Cue Book::read(uint32_t handle, Read r, double now, float max_hold, float tick) 
     if (r.mask == Mask::Swung && continuous && was_nine && l.press > 0 && !l.swing && !l.heavy && !l.landed &&
         now - l.press <= max_hold + 2 * tick) {
         l.swing = now;
+        l.swing_tick = client_tick;
         return Cue::Swing;
     }
     return Cue::None;
 }
 
-Cue Book::particle(uint32_t handle, double at, float max_hold, float rtt, float tick) {
+Cue Book::particle(uint32_t handle, double at, float max_hold, float rtt, float tick, int client_tick) {
     if (!handle || !std::isfinite(at)) return Cue::None;
     Entry* e = slot(handle);
     Light& l = e->light;
@@ -100,12 +102,14 @@ Cue Book::particle(uint32_t handle, double at, float max_hold, float rtt, float 
     if (l.press > 0 && !l.landed && !(l.heavy > 0) && at >= l.press && at - l.press <= max_hold + rtt + 2 * tick) {
         if (l.swing > 0) return Cue::None;   // the locks told it first
         l.swing = at;
+        l.swing_tick = client_tick;
         l.by_particle = true;
         return Cue::Swing;
     }
     // The same swing told twice.
     if (l.swing > 0 && !(l.heavy > 0) && std::fabs(at - l.swing) <= rtt + 2 * tick) return Cue::None;
     l = {handle, 0, at};
+    l.swing_tick = client_tick;
     l.by_particle = true;
     return Cue::Swing;
 }
@@ -117,12 +121,12 @@ void Book::finish(uint32_t handle, double at) {
     e->light.landed = at;
 }
 
-int Book::open(Light* out, int max, double now, double within, bool presses) const {
+int Book::open(Light* out, int max, double now, double within) const {
     int n = 0;
     for (const Entry& e : entries) {
         const Light& l = e.light;
         if (n >= max || !l.handle || l.heavy || l.landed || l.pressed) continue;
-        const double cue = l.swing > 0 ? l.swing : presses ? l.press : 0;
+        const double cue = l.swing;
         if (!(cue > 0 && now >= cue && now - cue <= within)) continue;
         out[n++] = l;
     }
@@ -143,29 +147,26 @@ void Book::mark_pressed(uint32_t handle, uint64_t key) {
         if (handle && e.handle == handle && e.light.handle && e.light.key() == key) e.light.pressed = true;
 }
 
-bool window(const Light& l, double now, float rtt, float delay_max, float max_hold, float tick, float& earliest,
+int due_tick(const Light& l, int lead, float lerp, float delay_max, float tick) {
+    if (!(l.swing > 0) || l.swing_tick <= 0 || lead < 0 || lead > 64 || !(tick > 0 && tick < 1) ||
+        !(delay_max >= 0 && delay_max < 1) || !(lerp >= 0 && lerp < 1)) return 0;
+    const int cap = int(delay_max / tick + 1e-3f);
+    const int delay = std::min(cap, lead + 1 + int(std::lround(lerp / tick)));
+    return l.swing_tick + delay;
+}
+
+bool window(const Light& l, int client_tick, int lead, float lerp, float delay_max, float tick, float& earliest,
             float& latest) {
     earliest = latest = 0;
-    const double cue = l.swing > 0 ? l.swing : l.press;
-    if (l.heavy || l.landed || l.pressed || !(cue > 0 && cue <= now) || !std::isfinite(now) ||
-        !(rtt >= 0 && rtt < 1 && delay_max >= 0 && delay_max < 1 && max_hold > 0 && max_hold < 1 && tick > 0 &&
-          tick < 1)) return false;
-    const float delay = std::fmin(delay_max, rtt + 2 * tick);
-    if (l.swing > 0) {
-        latest = delay - rtt - float(now - l.swing);
-    } else {
-        // Seen from where a press sent now reaches the server, the
-        // attacker's press came a round trip before we read it.
-        const float press = float(l.press - now) - rtt;
-        earliest = std::fmax(0.f, press + tick);
-        latest = press + max_hold + delay;
-    }
+    if (l.heavy || l.landed || l.pressed || client_tick <= 0) return false;
+    const int due = due_tick(l, lead, lerp, delay_max, tick);
+    if (!due || client_tick < l.swing_tick) return false;
+    latest = float(due - (client_tick + lead) + 1) * tick;
     return latest >= tick;
 }
 
-Reach reach_for(bool press) {
-    return {melee_data::kAttackLength + (press ? 0.f : kGateExtra), melee_data::kHalfAngle + kGateAngleExtra,
-            kGateClose};
+Reach reach_for_swing() {
+    return {melee_data::kAttackLength + kGateExtra, melee_data::kHalfAngle + kGateAngleExtra, kGateClose};
 }
 
 bool gate(V3 a, float eye_yaw, V3 me, float reach, float half_angle, float close) {

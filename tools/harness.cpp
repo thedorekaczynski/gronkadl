@@ -933,8 +933,8 @@ int main(int argc, char** argv) {
             fits("Parry");
             set("parry.enabled", "On");
             const struct { const char* value; int mode; } modes[] = {
-                {"On its swing", parry::LightSwing}, {"1", parry::LightSwing}, {"true", parry::LightPress},
-                {"2", parry::LightPress}, {"From its press", parry::LightPress}};
+                {"On its swing", parry::LightSwing}, {"1", parry::LightSwing}, {"true", parry::LightSwing},
+                {"2", parry::LightSwing}, {"From its press", parry::LightSwing}};
             for (const auto& m : modes) {
                 set("parry.light", "Off");
                 if (parry::light_melee.get() != parry::LightOff) { ++failures; fprintf(stderr, "  ! light melee stayed on\n"); }

@@ -1,4 +1,4 @@
-// features/parry/light: a light from its swing, or from its press.
+// features/parry/light: a light from its swing; its press only noted.
 #include "features/parry/light.h"
 #include "features/parry/logic.h"
 #include "features/parry/melee_data.generated.h"
@@ -33,24 +33,30 @@ game::modifiers::States mask(bool locks, bool held, bool charge = false) {
     return s;
 }
 
-// The first command (one a tick from `t0`) whose decision is Press, as
-// seconds after `t0`; -1 when none is within `ticks`.
-float first_press(const L::Light& l, double t0, float rtt, int ticks) {
+// The first command, one a client tick from `tick0`, whose decision is
+// Press, as commands after it; -1 when none is within `commands`.
+int first_press(const L::Light& l, int tick0, int lead, int commands, float lerp = 0) {
     const parry::Own own{true, 0, kActive, 0};
-    for (int j = 0; j < ticks; ++j) {
-        const double t = t0 + j * kTick;
+    for (int j = 0; j < commands; ++j) {
         float e = 0, lt = 0;
-        if (!L::window(l, t, rtt, kDelayMax, kHold, kTick, e, lt)) return -1;
+        if (!L::window(l, tick0 + j, lead, lerp, kDelayMax, kTick, e, lt)) return -1;
         inc::Danger d;
-        d.from = l.swing > 0 ? inc::From::LightSwing : inc::From::LightPress;
+        d.from = inc::From::LightSwing;
         d.parryable = true;
         d.earliest = e;
         d.latest = lt;
         const Act act = parry::decide(&d, 1, own, 100.f + j * kTick, kTick, -1, .12f).act;
-        if (act == Act::Press) return (float)(t - t0);
+        if (act == Act::Press) return j;
         if (act == Act::Late) return -1;
     }
     return -1;
+}
+
+// A light whose swing came on client tick `tick`, at `t` seconds.
+L::Light swung(int tick, double t = 10.0) {
+    L::Light l{7, 0, t};
+    l.swing_tick = tick;
+    return l;
 }
 
 } // namespace
@@ -75,9 +81,10 @@ GK_SIM_TEST(106, "light: a press rises once, from a read without it") {
     check(b.read(7, pressed, 10.2, kHold, kTick) == L::Cue::Press, "idle, then the nine: a press");
     check(b.read(7, pressed, 10.21, kHold, kTick) == L::Cue::None, "still held: not a second one");
     b.read(7, pressed, 10.2 + 5 * kTick, kHold, kTick);
-    check(b.read(7, swung, 10.2 + 6 * kTick, kHold, kTick) == L::Cue::Swing, "the locks off 6 ticks on: the swing");
+    check(b.read(7, swung, 10.2 + 6 * kTick, kHold, kTick, 506) == L::Cue::Swing, "the locks off 6 ticks on: the swing");
     L::Light l;
-    check(b.last(7, l) && l.press == 10.2 && std::fabs(l.swing - (10.2 + 6 * kTick)) < 1e-9, "both times kept");
+    check(b.last(7, l) && l.press == 10.2 && std::fabs(l.swing - (10.2 + 6 * kTick)) < 1e-9 && l.swing_tick == 506,
+          "both times and the swing's tick kept");
     check(b.read(7, idle, 10.5, kHold, kTick) == L::Cue::None && b.read(7, pressed, 11.0, kHold, kTick) == L::Cue::Press,
           "the next press is its own");
     check(b.read(7, charge, 11.0 + 13 * kTick, kHold, kTick) == L::Cue::Heavy, "the charge 13 ticks on: a heavy");
@@ -91,7 +98,7 @@ GK_SIM_TEST(106, "light: a press rises once, from a read without it") {
     check(b.read(9, pressed, 13.1, kHold, kTick) == L::Cue::Press && b.read(10, pressed, 13.12, kHold, kTick) == L::Cue::Press,
           "each presses");
     check(b.read(9, swung, 13.1 + 20 * kTick, kHold, kTick) == L::Cue::None, "a swing past the longest hold isn't its");
-    check(b.open(open, 4, 13.2) == 0, "neither press is a confirmed light");
+    check(b.open(open, 4, 13.2) == 0, "neither press is a light under way");
     b.read(10, pressed, 13.20, kHold, kTick);
     check(b.read(10, swung, 13.21, kHold, kTick) == L::Cue::Swing && b.open(open, 4, 13.21) == 1 &&
           open[0].handle == 10, "one attacker releases while the other remains unconfirmed");
@@ -103,27 +110,31 @@ GK_SIM_TEST(106, "light: a swing particle joins its attacker's open press") {
     const L::Read idle{L::Mask::Idle, false}, pressed{L::Mask::Pressed, true};
     b.read(7, idle, 10.0, kHold, kTick);
     b.read(7, pressed, 10.1, kHold, kTick);
-    check(b.particle(7, 10.1 + 8 * kTick, kHold, .06f, kTick) == L::Cue::Swing, "within the hold: its swing");
+    check(b.particle(7, 10.1 + 8 * kTick, kHold, .06f, kTick, 708) == L::Cue::Swing, "within the hold: its swing");
     L::Light l;
-    check(b.last(7, l) && l.press == 10.1 && l.by_particle, "the same light, the particle first");
+    check(b.last(7, l) && l.press == 10.1 && l.by_particle && l.swing_tick == 708,
+          "the same light, the particle first, its tick kept");
     const uint64_t key = l.key();
     check(b.particle(7, 10.1 + 9 * kTick, kHold, .06f, kTick) == L::Cue::None, "told twice: once");
-    check(b.particle(7, 11.0, kHold, .06f, kTick) == L::Cue::Swing && b.last(7, l) && !(l.press > 0) && l.key() != key,
+    check(b.particle(7, 11.0, kHold, .06f, kTick, 760) == L::Cue::Swing && b.last(7, l) && !(l.press > 0) &&
+              l.key() != key && l.swing_tick == 760,
           "a swing with no press seen: its own light");
     check(b.particle(8, 11.0, kHold, .06f, kTick) == L::Cue::Swing && b.last(7, l) && l.handle == 7,
           "another hero's particle leaves it alone");
 }
 
-GK_SIM_TEST(106, "light: a shared start never spends a heavy parry") {
+GK_SIM_TEST(106, "light: a press by itself never opens a parry") {
     for (double after : {.140, .203}) {
         L::Book b;
         b.read(7, {L::Mask::Idle}, 9.9, kHold, kTick);
         b.read(7, {L::Mask::Pressed, true}, 10, kHold, kTick);
         L::Light open[2];
-        check(b.open(open, 2, 10.05) == 0, "on its swing, a press by itself never fires");
+        check(b.open(open, 2, 10.0) == 0 && b.open(open, 2, 10.05) == 0, "a press alone opens nothing");
         check(b.read(7, {L::Mask::Charging, true}, 10 + after, kHold, kTick) == L::Cue::Heavy &&
               b.particle(7, 10 + after + kTick, kHold, .06f, kTick) == L::Cue::None &&
               b.open(open, 2, 10.3) == 0, "charge owns the attack even with a conflicting particle");
+        L::Light l;
+        check(b.last(7, l) && !l.pressed, "and no parry was spent on its press");
     }
     L::Book b;
     b.read(1, {L::Mask::Idle}, 1, kHold, kTick);
@@ -146,84 +157,53 @@ GK_SIM_TEST(106, "light: a shared start never spends a heavy parry") {
 
 GK_SIM_TEST(106, "light: a quick release opens once and closes on contact") {
     L::Book b;
-    b.read(7, {L::Mask::Idle}, 9.9, kHold, kTick);
-    b.read(7, {L::Mask::Pressed, true}, 10, kHold, kTick);
+    b.read(7, {L::Mask::Idle}, 9.9, kHold, kTick, 634);
+    b.read(7, {L::Mask::Pressed, true}, 10, kHold, kTick, 640);
     L::Light ready[2];
-    b.read(7, {L::Mask::Pressed, true}, 10.078, kHold, kTick);
-    check(b.read(7, {L::Mask::Swung}, 10.089, kHold, kTick) == L::Cue::Swing &&
-          b.open(ready, 2, 10.089) == 1 && first_press(ready[0], 10.089, .06f, 4) == 0,
+    b.read(7, {L::Mask::Pressed, true}, 10.078, kHold, kTick, 645);
+    check(b.read(7, {L::Mask::Swung}, 10.089, kHold, kTick, 646) == L::Cue::Swing &&
+          b.open(ready, 2, 10.089) == 1 && first_press(ready[0], 646, 6, 4) == 0,
           "the first command after release can press");
     b.mark_pressed(7, ready[0].key());
-    check(b.particle(7, 10.10, kHold, .06f, kTick) == L::Cue::None &&
+    check(b.particle(7, 10.10, kHold, .06f, kTick, 647) == L::Cue::None &&
           !b.open(ready, 2, 10.10), "particle and mask cannot double press");
-    b.read(7, {L::Mask::Pressed, true}, 11, kHold, kTick);
-    check(b.particle(7, 10.98, kHold, .06f, kTick) == L::Cue::None, "older particle ignored");
+    b.read(7, {L::Mask::Pressed, true}, 11, kHold, kTick, 704);
+    check(b.particle(7, 10.98, kHold, .06f, kTick, 703) == L::Cue::None, "older particle ignored");
     b.finish(7, 11.05);
-    check(b.particle(7, 11.06, kHold, .06f, kTick) == L::Cue::None &&
+    check(b.particle(7, 11.06, kHold, .06f, kTick, 708) == L::Cue::None &&
           !b.open(ready, 2, 11.06), "a hit retires the cue before the next command");
-    check(b.particle(7, 12, kHold, .06f, kTick) == L::Cue::Swing && b.open(ready, 2, 12) == 1,
+    check(b.particle(7, 12, kHold, .06f, kTick, 768) == L::Cue::Swing && b.open(ready, 2, 12) == 1,
           "a later swing can stand alone");
 }
 
-GK_SIM_TEST(106, "light: from its swing, one command or none") {
-    L::Light l{7, 0, 10.0};
-    check(first_press(l, 10.0, .06f, 8) == 0, "the swing's first command presses");
-    float lt = 0;
-    float e = 0;
-    check(!L::window(l, 10.0 + 3 * kTick, .06f, kDelayMax, kHold, kTick, e, lt) || lt < kTick,
-          "three ticks on, it's over or lands before a press", "latest %.3f", lt);
-    check(L::window(l, 10.0 + kTick - .001, .06f, kDelayMax, kHold, kTick, e, lt) &&
-              !L::window(l, 10.0 + kTick + .001, .06f, kDelayMax, kHold, kTick, e, lt),
-          "a full tick must remain");
-    check(first_press(l, 10.0, .15f, 8) < 0, "at 150 ms the hit's delay is spent before any press");
-    L::Light heavy{7, 10.0, 0, 10.2};
-    check(!L::window(heavy, 10.0, .06f, kDelayMax, kHold, kTick, e, lt), "a heavy has no light window");
-}
-
-GK_SIM_TEST(106, "light: from its press, the parry goes up at the press and spans the light") {
-    const L::Read idle{L::Mask::Idle, false}, pressed{L::Mask::Pressed, true};
-    L::Book b;
-    b.read(7, idle, 9.9, kHold, kTick);
-    b.read(7, pressed, 10.0, kHold, kTick);
-    L::Light open[2];
-    check(b.open(open, 2, 10.0) == 0, "on its swing: the press alone opens nothing");
-    check(b.open(open, 2, 10.0, 1, true) == 1 && open[0].press == 10.0 && !(open[0].swing > 0),
-          "from its press: the press opens a light");
+GK_SIM_TEST(106, "light: from its swing, the hit is due a lead and a tick on") {
+    // Commands run 6 ticks after their client tick: the hit is due 7 ticks
+    // after the swing, as remote matches measured.
+    const L::Light l = swung(1000);
+    check(L::due_tick(l, 6, 0, kDelayMax, kTick) == 1007, "due a lead and a tick after the swing");
     float e = 0, lt = 0;
-    const bool on = L::window(open[0], 10.0, .06f, kDelayMax, kHold, kTick, e, lt);
-    check(on && e == 0 && std::fabs(lt - (kHold + 2 * kTick)) < 1e-4f,
-          "the window runs to the longest hold and the hit's delay", "earliest %.3f latest %.3f", e, lt);
-    for (float rtt : {.03f, .06f, .1f, .15f})
-        check(first_press(open[0], 10.0, rtt, 4) == 0, "the press's first command presses", "round trip %.0f ms",
-              rtt * 1000);
-    b.mark_pressed(7, open[0].key());
-    check(b.particle(7, 10.1, kHold, .06f, kTick) == L::Cue::Swing && b.open(open, 2, 10.1, 1, true) == 0,
-          "its swing after: no second press");
-    // Pressed for at the press, then charged: the heavy finds the parry spent.
-    L::Book s;
-    s.read(5, idle, 5.0, kHold, kTick);
-    s.read(5, pressed, 5.1, kHold, kTick);
-    check(s.open(open, 2, 5.1, 1, true) == 1, "its press opens");
-    s.mark_pressed(5, open[0].key());
-    L::Light l;
-    check(s.read(5, {L::Mask::Charging, true}, 5.1 + 13 * kTick, kHold, kTick) == L::Cue::Heavy && s.last(5, l) &&
-              l.pressed && l.heavy > 0 && s.open(open, 2, 5.4, 1, true) == 0,
-          "a heavy from it keeps the press's mark and opens nothing");
-    // A press long over has no window: its hit came or never will.
-    L::Light old{7, 10.0};
-    check(!L::window(old, 10.4, .06f, kDelayMax, kHold, kTick, e, lt), "past the hold and the delay: none");
-    // A swing with no press seen still opens with presses on.
-    L::Book c;
-    check(c.particle(9, 12.0, kHold, .06f, kTick) == L::Cue::Swing && c.open(open, 2, 12.0, 1, true) == 1 &&
-              open[0].swing == 12.0 && first_press(open[0], 12.0, .06f, 4) == 0,
-          "a swing alone, from its press: still pressed on the swing");
-    // A press that charges before any parry goes out is the heavy's.
-    L::Book d;
-    d.read(4, idle, 1.0, kHold, kTick);
-    d.read(4, pressed, 1.1, kHold, kTick);
-    check(d.read(4, {L::Mask::Charging, true}, 1.1 + 13 * kTick, kHold, kTick) == L::Cue::Heavy &&
-              d.open(open, 2, 1.1 + 13 * kTick, 1, true) == 0,
-          "a charged press isn't a light any more");
+    check(L::window(l, 1000, 6, 0, kDelayMax, kTick, e, lt) && e == 0 && std::fabs(lt - 2 * kTick) < 1e-6f,
+          "the swing's own command runs a tick before it is due", "latest %.4f", lt);
+    check(L::window(l, 1001, 6, 0, kDelayMax, kTick, e, lt) && std::fabs(lt - kTick) < 1e-6f,
+          "the next runs on the due tick itself");
+    check(!L::window(l, 1002, 6, 0, kDelayMax, kTick, e, lt), "two commands on, it is past");
+    check(first_press(l, 1000, 6, 4) == 0, "pressed on the swing's own command");
+    check(first_press(l, 1001, 6, 4) == 0, "and still on the next");
+    check(first_press(l, 1002, 6, 4) < 0, "never later");
+    // The lerp the server adds is more time.
+    check(L::due_tick(l, 6, 2 * kTick, kDelayMax, kTick) == 1009, "two ticks of lerp: two more");
+    // The server's cap: past it the delay stops growing with the lead.
+    check(L::due_tick(l, 12, 0, kDelayMax, kTick) == 1010, "capped at citadel_melee_hit_delay_max_time");
+    check(!L::window(l, 1000, 12, 0, kDelayMax, kTick, e, lt), "a 12-tick lead outruns the capped delay");
+    // Nothing to judge without the swing's tick, before it, or for a heavy.
+    L::Light no_tick{7, 0, 10.0};
+    check(!L::window(no_tick, 1000, 6, 0, kDelayMax, kTick, e, lt), "no swing tick: no window");
+    check(!L::window(l, 999, 6, 0, kDelayMax, kTick, e, lt), "a command before the swing: none");
+    L::Light heavy = swung(1000);
+    heavy.heavy = 10.2;
+    check(!L::window(heavy, 1000, 6, 0, kDelayMax, kTick, e, lt), "a heavy has no light window");
+    L::Light press_only{7, 10.0};
+    check(!L::window(press_only, 1000, 6, 0, kDelayMax, kTick, e, lt), "a press alone has none");
 }
 
 GK_SIM_TEST(106, "light: one press per confirmed swing") {
@@ -237,8 +217,10 @@ GK_SIM_TEST(106, "light: one press per confirmed swing") {
 }
 
 GK_SIM_TEST(106, "light: the reach as replays parry it") {
+    const auto r0 = L::reach_for_swing();
     const float reach = parry::melee_data::kAttackLength + L::kGateExtra,
                 half = parry::melee_data::kHalfAngle + L::kGateAngleExtra;
+    check(r0.reach == reach && r0.half_angle == half && r0.close == L::kGateClose, "a swing: the strike with room");
     const V3 a{0, 0, 0};
     check(L::gate(a, 0, {reach - 1, 0, 0}, reach, half, L::kGateClose), "just inside the reach, ahead");
     check(!L::gate(a, 0, {reach + 1, 0, 0}, reach, half, L::kGateClose), "just past it");
@@ -248,17 +230,4 @@ GK_SIM_TEST(106, "light: the reach as replays parry it") {
     check(L::gate(a, 0, {-59, 0, 0}, reach, half, L::kGateClose), "close behind it");
     check(!L::gate(a, 0, {0, 0, reach + 5}, reach, half, L::kGateClose), "height counts");
     check(!L::gate(a, NAN, {10, 0, 0}, reach, half, L::kGateClose), "no view, no gate");
-}
-
-GK_SIM_TEST(106, "light: a press is answered within the strike's own reach") {
-    const auto press = L::reach_for(true), swing = L::reach_for(false);
-    check(press.reach == parry::melee_data::kAttackLength, "a press: the strike's own reach");
-    check(swing.reach == parry::melee_data::kAttackLength + L::kGateExtra, "a swing: with room");
-    check(press.half_angle == swing.half_angle && press.close == swing.close, "the same angle and close range");
-    auto in = [](const L::Reach& r, V3 me) { return L::gate({0, 0, 0}, 0, me, r.reach, r.half_angle, r.close); };
-    const V3 edge{236, 0, 0};   // 6 m ahead, facing you
-    check(in(swing, edge), "6 m ahead: near enough for a swing");
-    check(!in(press, edge), "but its press waits");
-    check(in(press, {177, 0, 0}), "4.5 m ahead: its press is answered");
-    check(in(press, {-50, 0, 0}), "close behind: its press is answered");
 }

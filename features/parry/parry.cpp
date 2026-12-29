@@ -9,8 +9,9 @@
 // sounds instead (heard.h), and Puddle Punch by its portal particles.
 // The charge and then the lunge 0.35 s later warn of the heavy, and
 // the parry leads predicted contact. A light melee makes no sound
-// before it hits. Its press (shared with a heavy) or its swing, the locks
-// lifting on release or the swing particle, tell it (light.h).
+// before it hits. Its swing, the locks lifting on release or the swing
+// particle, tells it; its press, shared with a heavy, is only noted
+// (light.h).
 // Our own parry is read from the client, in the server's time. One press
 // per parry: a second press restarts the parry, so after a press no other
 // goes out, on any path, until its parry would be over (logic.h, PressGate).
@@ -40,6 +41,7 @@
 #include "game/states.h"
 #include "game/enums.h"
 #include "game/convars.h"
+#include "game/lagcomp.h"
 #include "game/melee.h"
 #include "game/net.h"
 #include "game/rules.h"
@@ -179,8 +181,9 @@ void landed(const game::hits::Hit& hit) {
                            hit.time - l.first() < 1;
         if (!known) snprintf(cues, sizeof cues, ", no light cue");
         else if (l.press > 0 && l.swing > 0)
-            snprintf(cues, sizeof cues, ", light cue: press %.0f ms before, swing %.0f ms before",
-                     (hit.time - l.press) * 1000, (hit.time - l.swing) * 1000);
+            snprintf(cues, sizeof cues, ", light cue: press %.0f ms before, swing %.0f ms (%ld ticks) before",
+                     (hit.time - l.press) * 1000, (hit.time - l.swing) * 1000,
+                     game::net::interval() > 0 ? std::lround((hit.time - l.swing) / game::net::interval()) : -1L);
         else
             snprintf(cues, sizeof cues, ", %s %.0f ms before", l.press > 0 ? "melee press" : "light swing",
                      (hit.time - l.first()) * 1000);
@@ -387,7 +390,7 @@ void follow_parry(const game::Command& c) {
     // Every enemy's light melee cues, read on every command whoever hosts and
     // whatever answers, so a match the game hosts logs them too.
     if (enabled.get() && light_melee.get() != LightOff)
-        light::poll(w, now(), net.known ? std::fmax(net.lead_s(), net.round_trip()) : 0.f, tick);
+        light::poll(w, now(), net.known ? std::fmax(net.lead_s(), net.round_trip()) : 0.f, tick, c.tick);
     game::melee::Parry mine;
     if (!game::melee::parry(w.local.entity, mine) || !std::isfinite(mine.start)) return;
     const double t = now();
@@ -831,65 +834,52 @@ void heard_path(game::Command& c, const game::World& w) {
         travel = at.travel;
         cue = sound.hold > 0 ? sound.hold : sound.lunge;
     }
-    // A light from its swing, and with From its press from the press as
-    // well, which a heavy shares (light.h).
+    // A light from its swing. Its press is shared with heavies and only
+    // noted (light.h): a heavy is answered at its own contact.
     light::Light chosen{};
     float facing = -1;
+    // The client's lerp, which the server adds to a light's hit delay.
+    const auto lag = game::lagcomp::rules(c.tick);
+    const float lerp = lag.known && lag.lerp >= 0 && lag.lerp < 1 ? lag.lerp : 0.f;
     if (light_melee.get() != LightOff) {
         light::Light ls[16];
-        const int nl = light::lights(ls, 16, t, light_melee.get() == LightPress);
+        const int nl = light::lights(ls, 16, t);
         for (int i = 0; i < nl; ++i) {
             const light::Light& l = ls[i];
             const game::Hero* h = nullptr;
             for (int k = 0; k < w.heroes; ++k)
                 if (w.hero[k].handle == l.handle) h = &w.hero[k];
             if (!h || !h->enemy || !h->alive || h->dormant || !(h->maxs.z > h->mins.z)) continue;
-            const bool from_press = !(l.swing > 0);
+            const int due = light::due_tick(l, clk.lead, lerp, delay_max, tick);
             // Why a light near us goes unanswered, once per light.
-            auto skip = [&](const char* why, bool log) {
+            auto skip = [&](const char* why) {
                 char reason[48];
                 snprintf(reason, sizeof reason, "light: %s", why);
                 record(w.local.pawn, h->handle, false, reason);
                 static uint64_t told = 0;
-                if (!log || told == l.key() || distance(h->origin, w.local.origin) > kLightLogRange) return;
+                if (told == l.key() || distance(h->origin, w.local.origin) > kLightLogRange) return;
                 told = l.key();
-                GK_INFO("[parry] %s light melee not parried, %s: its %s %.0f ms old, %.1f m, round trip %.0f ms",
-                        h->name, why, from_press ? "press" : "swing", (t - (from_press ? l.press : l.swing)) * 1000,
-                        distance(h->origin, w.local.origin) / 39.37f, rtt * 1000);
+                GK_INFO("[parry] %s light melee not parried, %s: its swing %.0f ms old, seen on tick %d, a press now "
+                        "runs on tick %d, the hit due by tick %d, %.1f m", h->name, why, (t - l.swing) * 1000,
+                        l.swing_tick, c.tick + clk.lead, due, distance(h->origin, w.local.origin) / 39.37f);
             };
             float early = 0, latest = 0;
-            if (!light::window(l, t, rtt, delay_max, melee_data::kLightMaxHold, tick, early, latest)) {
-                if (!from_press && t - l.swing <= delay_max) skip("no full tick left", true);
+            if (!light::window(l, c.tick, clk.lead, lerp, delay_max, tick, early, latest)) {
+                if (t - l.swing <= delay_max) skip("its hit is due before a press can run");
                 continue;
             }
             V3 angles;
             if (!view_angles(h->handle, angles)) {
-                skip("view angles unavailable", !from_press);
+                skip("view angles unavailable");
                 continue;
             }
-            // A press out of reach is any melee anywhere: only a swing's is worth a line.
-            const auto reach = light::reach_for(from_press);
+            const auto reach = light::reach_for_swing();
             if (!light::gate(h->origin, angles.y, w.local.origin, reach.reach, reach.half_angle, reach.close)) {
-                const auto wide = light::reach_for(false);
-                if (!from_press ||
-                    !light::gate(h->origin, angles.y, w.local.origin, wide.reach, wide.half_angle, wide.close)) {
-                    skip("out of reach", !from_press);
-                    continue;
-                }
-                // Near enough for a swing, past the strike itself: the press
-                // waits, checked again each command (light.h, reach_for).
-                record(w.local.pawn, h->handle, false, "light: press held, past the strike's reach");
-                static uint64_t held = 0;
-                if (held != l.key()) {
-                    held = l.key();
-                    GK_INFO("[parry] %s melee press held: %.1f m, past the strike's %.1f m; the parry goes up if it "
-                            "comes within it, a heavy at its contact", h->name,
-                            distance(h->origin, w.local.origin) / 39.37f, reach.reach / 39.37f);
-                }
+                skip("out of reach");
                 continue;
             }
             inc::Danger hit;
-            hit.from = from_press ? inc::From::LightPress : inc::From::LightSwing;
+            hit.from = inc::From::LightSwing;
             hit.attacker = h->handle;
             hit.parryable = true;
             hit.earliest = early;
@@ -908,14 +898,14 @@ void heard_path(game::Command& c, const game::World& w) {
                 continue;
             }
             if (!inc::clear_path(h->handle, center, hit.impact)) {
-                skip("path blocked or unknown", true);
+                skip("path blocked or unknown");
                 continue;
             }
             if (best.coming()) record(w.local.pawn, best.attacker, false, "another attack predicted first");
             best = hit;
             who = h;
             chosen = l;
-            cue = from_press ? l.press : l.swing;
+            cue = l.swing;
             facing = facing_off(h->handle, h->origin, w.local.origin);
         }
     }
@@ -935,8 +925,7 @@ void heard_path(game::Command& c, const game::World& w) {
     }
     const auto& hit = best.impact;
     const bool punch = best.from == inc::From::Punch;
-    const bool by_press = best.from == inc::From::LightPress;
-    const bool lit = by_press || best.from == inc::From::LightSwing;
+    const bool lit = best.from == inc::From::LightSwing;
     const char* name = punch ? "Viscous" : who->name;
     const char* action = punch ? "Puddle Punch" : game::melee::kind_name(best.kind);
     p_seen.set("%s %s in %.3f s, hull %.0f of %.0f u, height %+.0f u", name, action, best.earliest,
@@ -950,8 +939,8 @@ void heard_path(game::Command& c, const game::World& w) {
         static uint64_t told = 0;
         if (lit && told != chosen.key()) {
             told = chosen.key();
-            GK_INFO("[parry] %s light melee not parried, %s: its %s %.0f ms old, round trip %.0f ms", name, reason,
-                    by_press ? "press" : "swing", (t - cue) * 1000, rtt * 1000);
+            GK_INFO("[parry] %s light melee not parried, %s: its swing %.0f ms old, round trip %.0f ms", name, reason,
+                    (t - cue) * 1000, rtt * 1000);
         }
         note(reason);
     };
@@ -978,7 +967,7 @@ void heard_path(game::Command& c, const game::World& w) {
     g_gate.pressed(t, heavy, own.active, std::fmax(kRetry, rtt + 4 * tick));
     c.defended = true;
     char what[96];
-    snprintf(what, sizeof what, "%s %s%s", name, action, by_press ? " from its press" : lit ? " from its swing" : "");
+    snprintf(what, sizeof what, "%s %s%s", name, action, lit ? " from its swing" : "");
     sent(w.local.pawn, own.start, -1, best.earliest, what);
     g_next_probe = 0;
     record(w.local.pawn, best.attacker, punch, "pressed");
@@ -987,11 +976,11 @@ void heard_path(game::Command& c, const game::World& w) {
         GK_INFO("[parry] pressed for Viscous Puddle Punch, in %.3f s, hull %.1f of %.1f u, lead %.0f ms",
                 best.earliest, hit.gap, hit.reach, rtt * 1000);
     else if (lit)
-        GK_INFO("[parry] pressed for %s light melee from its %s: cue %.0f ms old, %.1f m, facing %.0f deg off you, "
-                "hull %.1f of %.1f u, window %.3f to %.3f s, round trip %.0f ms", name,
-                by_press ? "press" : chosen.by_particle ? "swing (particle)" : "swing (locks)", (t - cue) * 1000,
-                distance(who->origin, w.local.origin) / 39.37f, facing, hit.gap, hit.reach, best.earliest, best.latest,
-                rtt * 1000);
+        GK_INFO("[parry] pressed for %s light melee from its %s: swing %.0f ms old, seen on tick %d, the press runs "
+                "on tick %d, the hit due by tick %d; %.1f m, facing %.0f deg off you, hull %.1f of %.1f u", name,
+                chosen.by_particle ? "swing (particle)" : "swing (locks)", (t - cue) * 1000, chosen.swing_tick,
+                c.tick + clk.lead, light::due_tick(chosen, clk.lead, lerp, delay_max, tick),
+                distance(who->origin, w.local.origin) / 39.37f, facing, hit.gap, hit.reach);
     else
         GK_INFO("[parry] pressed from sounds: %s %s, %s in %.3f s, hull %.1f of %.1f u, height %+.1f u, "
                 "travel %.2fx, lead %.0f ms", name, action, hit.contact ? "contact" : "timeout", best.earliest,

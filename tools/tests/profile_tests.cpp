@@ -58,9 +58,12 @@ GK_TEST(180, "profiles: Light melee saved as a switch loads into its choice") {
     config::set_folder((folder() + "/profiles").c_str());
     std::filesystem::create_directories(folder() + "/profiles/configs");
     const auto path = folder() + "/profiles/configs/light.json";
-    parry::light_melee.set(parry::LightSwing);
+    parry::light_melee.set(parry::LightOff);
     std::ofstream(path) << R"({"settings":{"parry.light":true}})";
-    check(config::load("light") && parry::light_melee == parry::LightPress, "on loads as from its press");
+    check(config::load("light") && parry::light_melee == parry::LightSwing, "on loads as on its swing");
+    parry::light_melee.set(parry::LightOff);
+    std::ofstream(path) << R"({"settings":{"parry.light":"From its press"}})";
+    check(config::load("light") && parry::light_melee == parry::LightSwing, "the press option loads as on its swing");
     std::ofstream(path) << R"({"settings":{"parry.light":false}})";
     check(config::load("light") && parry::light_melee == parry::LightOff, "off stays off");
     std::ofstream(path) << R"({"settings":{"parry.light":"On its swing"}})";

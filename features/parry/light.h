@@ -12,14 +12,13 @@
 //   - the swing: the light's swing particle (its VData's
 //     m_mapAttacks.EAttackType_Light.m_MeleeSwingParticle), created on the
 //     trigger tick for every player but the attacker.
-// The hit is dealt up to the victim's own latency after the trigger, at most
-// citadel_melee_hit_delay_max_time, so a parry pressed at the swing has a
-// tick or none. A 0.75 s parry pressed at the press spans the release and
-// that delay, but the press is shared with heavies: a charge 13 ticks later
-// leaves the attack to the heavy's own timing, and a parry pressed for the
-// press is spent by then. So a press is answered only while the attacker
-// stands within the strike's own reach (reach_for). Light melee chooses: the
-// swing only, or the press.
+// The press is shared with heavies, and nothing before the release tells
+// them apart: a heavy steered or held off past a parry raised at its press
+// finds it spent. So the press is only noted, and the parry goes up at the
+// swing. The server deals a light's hit the victim's own latency, a tick,
+// its queued commands and its lerp after the trigger (at most
+// citadel_melee_hit_delay_max_time), which leaves a command built on the
+// swing's tick about one tick to spare (window).
 //
 // Pure: the tests drive it; light.cpp feeds it from the game.
 #include "core/base.h"
@@ -49,6 +48,10 @@ struct Light {
     double press = 0;           // core/clock seconds its press was read; 0 when none was
     double swing = 0;           // its swing (the locks off or the particle); 0 before
     double heavy = 0;           // it became a heavy: the sounds' path owns it
+    // The client tick its swing came in, 0 unknown: a command's client tick
+    // when the mask was read in it, the newest command's plus one for a
+    // particle (it comes with a newer snapshot than that command saw).
+    int swing_tick = 0;
     bool by_particle = false;   // the particle told the swing first
     bool pressed = false;       // a parry press went out for it
     double landed = 0;          // a hit ends the swing, even between commands
@@ -75,12 +78,12 @@ struct Book {
     static constexpr int kEntries = 32;
     Entry entries[kEntries]{};
 
-    Cue read(uint32_t handle, Read r, double now, float max_hold, float tick);
-    Cue particle(uint32_t handle, double at, float max_hold, float rtt, float tick);
+    // `client_tick` is the swing's (Light::swing_tick).
+    Cue read(uint32_t handle, Read r, double now, float max_hold, float tick, int client_tick = 0);
+    Cue particle(uint32_t handle, double at, float max_hold, float rtt, float tick, int client_tick = 0);
     void finish(uint32_t handle, double at);
-    // Unanswered swings, and with `presses` unanswered presses not yet a
-    // heavy, whose cue is within `within` of `now`.
-    int open(Light* out, int max, double now, double within = 1, bool presses = false) const;
+    // Unanswered swings whose cue is within `within` of `now`.
+    int open(Light* out, int max, double now, double within = 1) const;
     // The attacker's light under way or last, if any.
     bool last(uint32_t handle, Light& out) const;
     void mark_pressed(uint32_t handle, uint64_t key);
@@ -89,16 +92,24 @@ private:
     Entry* slot(uint32_t handle);
 };
 
-// When the light's hit can come, in seconds from a press sent now reaching
-// the server (`rtt` the round trip). The hit's delay is taken as at most
-// min(delay_max, rtt + two ticks):
-//   the swing known: from now to that delay after it;
-//   the press only:  from a tick after the press to the longest hold and
-//                    that delay after it.
-// False when less than a full tick is left, it became a heavy, it was
-// answered, or an input is bad.
-bool window(const Light& l, double now, float rtt, float delay_max, float max_hold, float tick, float& earliest,
+// When a light's hit can land, from its swing, for decide(). The server
+// queues the hit at the trigger, due `delay` ticks later: the victim's
+// latency, a tick, its queued commands and its lerp, at most `delay_max`.
+// A command runs `lead` ticks after its client tick (game/net), which is
+// that latency and queue, so the hit is due lead + 1 + lerp ticks after the
+// swing's tick. Measured in remote matches: the swing came 7 ticks before
+// its hit on every light that landed, with commands running 6 ticks ahead.
+// A command built on `client_tick` runs on client_tick + lead. `latest`
+// counts the ticks from that one through the due tick, (due - runs + 1)
+// ticks, so decide() presses while the press runs no later than the due
+// tick (on that tick, the server's order within it decides). `earliest` is
+// 0. False with no swing tick, once the due tick has passed, when it became
+// a heavy or was answered, or an input is bad.
+bool window(const Light& l, int client_tick, int lead, float lerp, float delay_max, float tick, float& earliest,
             float& latest);
+// The tick the hit is due on, for the logs: the swing's tick and its delay
+// (window). 0 when unknown.
+int due_tick(const Light& l, int lead, float lerp, float delay_max, float tick);
 
 // Whether the light can reach us: our feet within `reach` of the attacker's
 // (height counted) and within `half_angle` of its view's yaw, or within
@@ -109,19 +120,11 @@ bool window(const Light& l, double now, float rtt, float delay_max, float max_ho
 bool gate(V3 attacker_feet, float eye_yaw, V3 my_feet, float reach, float half_angle, float close);
 inline constexpr float kGateExtra = 43, kGateAngleExtra = 15, kGateClose = 60;
 
-// What a light's cue is answered within. A swing: the margins above. A
-// press, which a heavy shares for its first 13 ticks: the strike's own reach
-// (the angle keeps its margin), tested on every command until the light
-// could have come, so a press from farther waits for the attacker to step
-// in, and a heavy from it keeps the parry for its own contact. Replayed
-// over the same matches at a 7-tick round trip, the press at these margins
-// parried 107 of 177 light hits and 283 of 418 heavy ones, with 117 parries
-// spent on heavies that hit nothing; within the strike's own reach, 89
-// lights, 295 heavies and 94 spent.
+// What a swing is answered within: the margins above.
 struct Reach {
     float reach, half_angle, close;
 };
-Reach reach_for(bool press);
+Reach reach_for_swing();
 
 } // namespace gk::parry::light
 
@@ -130,9 +133,10 @@ namespace gk::game { struct World; }
 // ---- from the game (light.cpp) ----
 namespace gk::parry::light {
 // Game thread, every command auto parry runs: each enemy hero's mask.
-void poll(const game::World& w, double now, float rtt, float tick);
-// Any thread: the lights under way (Book::open), and an attacker's last.
-int lights(Light* out, int max, double now, bool presses);
+// `client_tick` is the command's.
+void poll(const game::World& w, double now, float rtt, float tick, int client_tick);
+// Any thread: the swings under way (Book::open), and an attacker's last.
+int lights(Light* out, int max, double now);
 bool last(uint32_t handle, Light& out);
 // A parry press went out for this light.
 void pressed(const Light& l);

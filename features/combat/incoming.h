@@ -25,9 +25,9 @@
 
 namespace gk::combat::incoming {
 
-// Heard: a heavy from its sounds. LightPress, LightSwing: a light from the
-// attacker's press or its confirmed release (features/parry).
-enum class From : uint8_t { None, Queued, Dash, Punch, Heard, LightPress, LightSwing };
+// Heard: a heavy from its sounds. LightSwing: a light from its confirmed
+// release (features/parry).
+enum class From : uint8_t { None, Queued, Dash, Punch, Heard, LightSwing };
 const char* from_name(From f);
 
 struct Impact {

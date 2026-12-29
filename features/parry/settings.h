@@ -10,20 +10,20 @@ inline Feature feature{"parry", "Auto parry", "Parries melee that will connect."
 
 inline cfg::Bool enabled{"parry.enabled", "Auto parry", false,
                          "Parries incoming melee hits. Your own parry key takes priority."};
-enum LightMode { LightOff, LightSwing, LightPress };
+enum LightMode { LightOff, LightSwing };
 class LightChoice final : public cfg::Choice {
 public:
     LightChoice()
-        : Choice("parry.light", "Light melee", LightPress, {"Off", "On its swing", "From its press"},
+        : Choice("parry.light", "Light melee", LightSwing, {"Off", "On its swing"},
                  "When the parry goes up for a light melee.") {
-        helps[LightSwing] = "Waits for the swing, which often leaves no time to parry.";
-        helps[LightPress] = "Parries as an enemy in striking reach presses melee. A heavy from farther is parried at contact.";
+        helps[LightSwing] = "Parries as the light swings. A heavy waits for its own contact.";
     }
     bool parse(std::string_view value) override {
-        // A switch's saved value: on parries from the press.
-        const bool on = value == "true" || value == "on";
+        // A switch's saved value, or the press option this choice no longer
+        // has: both parry on the swing when on.
+        const bool on = value == "true" || value == "on" || value == "From its press" || value == "2";
         if (!on && value != "false" && value != "off") return cfg::Choice::parse(value);
-        set(on ? LightPress : LightOff);
+        set(on ? LightSwing : LightOff);
         return true;
     }
 };
