@@ -19,7 +19,7 @@ The menu opens with INSERT. Its categories:
 
 | Category | What's there |
 |---|---|
-| **Combat / Aim** | Aim at heroes, and if you choose troopers, Deadheads, ghouls and soul orbs. Head aim goes to the head hitbox's centre. pSilent with two profiles (Legit eases on and waits for alignment, Aggressive goes straight) and a hit chance each |
+| **Combat / Aim** | Aim at heroes, and if you choose troopers, Deadheads, ghouls and soul orbs. Head aim goes to the head hitbox's centre. pSilent with two profiles (Legit eases on and waits for alignment, Aggressive goes straight) and a hit chance each. Unsafe mode unlocks the Head aim point, a hit chance over 75% and headshots on more than 45% of engagements. Limit correction refuses a turn past set distances at the target, sideways, up and down and along the line of sight |
 | **Combat / Trigger** | Fires the moment the crosshair is on a target, in the same command. Active reload |
 | **Combat / Parry** | Auto parry against melee: a heavy when its strike will connect with you, a light on its swing. [docs/parry.md](docs/parry.md) |
 | **Combat / Dodge** | Three defenses in the order you set: the dash out of a predictable attack's way, Counterspell timed so the hit falls inside its window, and your hero's own defensive ability. Each enemy attack can be set per defense. [docs/dodge.md](docs/dodge.md) |

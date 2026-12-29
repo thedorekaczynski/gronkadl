@@ -44,6 +44,11 @@ them.
 | Gear | Secondary settings of one row | Opens beside its row. |
 | Status row | Something the player needs to act on | Plain words; raw values go to Developer. |
 
+A limit another setting sets (Unsafe mode's) shows on the control it
+limits: a slider ends at its cap, a locked option stays in its list,
+greyed, with the reason as its tooltip, and can't be picked, from the row
+or as a key's value. A value the menu shows is the value that applies.
+
 A setting exists only when it changes something a player can see or
 feel. Timing that has one right value (how long a press waits, how fast
 the camera turns while assisting) is fixed in code and documented, not a

@@ -76,6 +76,9 @@ enum class Tone { Neutral, Good, Warn, Bad, Info, Accent };
 // ---- rows bound to settings --------------------------------------------------------
 // All return true when the user changed the value this frame.
 bool toggle(cfg::Bool& v, Icon icon = Icon::None);
+// A number's slider ends at its top() (a limit something else sets) and
+// shows the value that applies; a choice's locked options are greyed, carry
+// the lock's reason and can't be picked.
 bool slider(cfg::Float& v, Icon icon = Icon::None);
 bool slider(cfg::Int& v, Icon icon = Icon::None);
 bool choice(cfg::Choice& v, Icon icon = Icon::None);   // segmented if it fits, else select

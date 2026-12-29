@@ -180,7 +180,8 @@ static void draw_box(Rect box, float hv, float open) {
 }
 
 bool select_core(uint64_t id, Rect box, int* v, const char* const* names, int count, bool row_hovered,
-                 const char* const* helps) {
+                 const char* const* helps, uint32_t locked, const char* why) {
+    const auto is_locked = [&](int i) { return i >= 0 && i < 32 && (locked >> i & 1); };
     const Palette& c = C();
     const Metrics& m = M();
     const Press p = behave(id, box);
@@ -235,17 +236,20 @@ bool select_core(uint64_t id, Rect box, int* v, const char* const* names, int co
         const Press ip = behave(id_of(i) ^ id, intersect(it, area));
         if (ip.hovered && (In().mouse.x != In().previous.x || In().mouse.y != In().previous.y)) hi = i;
         const bool sel = i == *v;
-        const float hl = ease_bool(id ^ 0x100 ^ (uint64_t)i, i == hi, .04f);
+        const bool shut = is_locked(i);
+        const float hl = shut ? 0.f : ease_bool(id ^ 0x100 ^ (uint64_t)i, i == hi, .04f);
         if (hl > .01f) R().rect(inset(it, 0, 1), A(alpha(c.raised, hl)), m.radius_sm + 1);
         const float ty = it.y + std::round((ih - font_h(F_Body)) * .5f);
-        text_fade({it.x + 9, ty}, names[i], sel ? c.accent : mix(c.label, c.text, hl), F_Body, it.w - 36,
-                  mix(c.overlay, c.raised, hl));
-        if (sel) icon({it.r() - 14, it.center().y}, Icon::check, c.accent, F_IconSmall);
-        if (ip.hovered && helps && helps[i] && *helps[i]) {
-            snprintf(g.tip, sizeof g.tip, "%s", helps[i]);
+        text_fade({it.x + 9, ty}, names[i], shut ? alpha(c.muted, .6f) : sel ? c.accent : mix(c.label, c.text, hl),
+                  F_Body, it.w - 36, mix(c.overlay, c.raised, hl));
+        if (shut) icon({it.r() - 14, it.center().y}, Icon::lock, alpha(c.muted, .6f), F_IconSmall);
+        else if (sel) icon({it.r() - 14, it.center().y}, Icon::check, c.accent, F_IconSmall);
+        const char* tip = shut ? why : helps ? helps[i] : nullptr;
+        if (ip.hovered && tip && *tip) {
+            snprintf(g.tip, sizeof g.tip, "%s", tip);
             g.tip_owner = id_of(i) ^ id ^ 0x7469; g.tip_anchor = intersect(it, area); g.tip_set = true;
         }
-        if (ip.clicked) { *v = i; changed = true; g.npop = g.depth - 1; }
+        if (ip.clicked && !shut) { *v = i; changed = true; g.npop = g.depth - 1; }
     }
     if (scrolls) {
         R().pop_clip();
@@ -256,7 +260,12 @@ bool select_core(uint64_t id, Rect box, int* v, const char* const* names, int co
     }
     g.lay.y += area.h;
     snap(hk, (float)hi);
-    if (In().key_pressed(VK_RETURN)) { *v = hi; changed = true; g.npop = g.depth - 1; In().consume_key(VK_RETURN); }
+    // Enter is the list's while it's open, a locked option's too (it just
+    // picks nothing).
+    if (In().key_pressed(VK_RETURN)) {
+        In().consume_key(VK_RETURN);
+        if (!is_locked(hi)) { *v = hi; changed = true; g.npop = g.depth - 1; }
+    }
     end_popover();
     return changed;
 }
@@ -467,16 +476,18 @@ static bool slider_impl(const char* label, const char* help, Icon icon, cfg::Var
 }
 
 bool slider(cfg::Float& v, Icon icon) {
-    float f = v.get();
-    if (!slider_impl(v.label(), v.help(), icon, &v, &f, v.opts.lo, v.opts.hi, v.opts.log, v.opts.step, false, v.opts.fmt,
+    const float hi = v.top();
+    float f = std::min(v.get(), hi);
+    if (!slider_impl(v.label(), v.help(), icon, &v, &f, v.opts.lo, hi, v.opts.log, v.opts.step, false, v.opts.fmt,
                      v.opts.zero)) return false;
-    v.set(v.clamp(f));
+    v.set(v.clamp(std::min(f, hi)));
     return true;
 }
 bool slider(cfg::Int& v, Icon icon) {
-    float f = (float)v.get();
-    if (!slider_impl(v.label(), v.help(), icon, &v, &f, (float)v.opts.lo, (float)v.opts.hi, false, (float)std::max(1, v.opts.step), true, v.opts.fmt)) return false;
-    v.set(v.clamp((int)std::lround(f)));
+    const int hi = v.top();
+    float f = (float)std::min(v.get(), hi);
+    if (!slider_impl(v.label(), v.help(), icon, &v, &f, (float)v.opts.lo, (float)hi, false, (float)std::max(1, v.opts.step), true, v.opts.fmt)) return false;
+    v.set(v.clamp(std::min((int)std::lround(f), hi)));
     return true;
 }
 bool slider(const char* label, float* v, float lo, float hi, const char* fmt, const char* help) {
@@ -490,7 +501,10 @@ bool slider(const char* label, int* v, int lo, int hi, const char* fmt, const ch
 }
 
 // ---- selects ------------------------------------------------------------------------------------------
-static bool select_impl(const char* label, const char* help, Icon icon, cfg::Var* var, int* v, const char* const* names, int count) {
+// `rules`: the choice whose helps and locks the list shows (the row's own
+// setting, or the one a key's value is for).
+static bool select_impl(const char* label, const char* help, Icon icon, cfg::Var* var, int* v, const char* const* names,
+                        int count, const cfg::Choice* rules = nullptr) {
     RowSpec s{label};
     s.help = help; s.icon = icon; s.var = var; s.kind = 'c';
     // As wide as its longest option needs, up to what the label leaves free.
@@ -505,32 +519,39 @@ static bool select_impl(const char* label, const char* help, Icon icon, cfg::Var
     if (!row(s, o)) return false;
     const Rect chip = bind_chip(var, o.id, o.ctrl.x - 8, o.ctrl.center().y, o.row);
     if (chip.w > 0 && g.label.set) g.label.maxw = std::min(g.label.maxw, chip.x - 8 - g.label.at.x);
-    const char* const* helps = var && var->type() == cfg::Type::Choice ? static_cast<cfg::Choice*>(var)->helps : nullptr;
-    return select_core(o.id ^ 0x5e1, o.ctrl, v, names, count, false, helps);
+    const cfg::Choice* ch = rules ? rules
+                            : var && var->type() == cfg::Type::Choice ? static_cast<cfg::Choice*>(var) : nullptr;
+    return select_core(o.id ^ 0x5e1, o.ctrl, v, names, count, false, ch ? ch->helps : nullptr,
+                       ch ? ch->locks() : 0u, ch ? ch->lock.why : nullptr);
 }
 
 bool detail::bind_value(cfg::Var& var, double* value) {
     switch (var.type()) {
+    // A key's value stops where the setting's own row does: its top, its
+    // locked options.
     case cfg::Type::Float: {
         auto& f = static_cast<cfg::Float&>(var);
-        float x = f.clamp((float)*value);
-        if (!slider_impl("Value", nullptr, Icon::sliders, nullptr, &x, f.opts.lo, f.opts.hi, f.opts.log, f.opts.step, false,
+        const float hi = f.top();
+        float x = std::min(f.clamp((float)*value), hi);
+        if (!slider_impl("Value", nullptr, Icon::sliders, nullptr, &x, f.opts.lo, hi, f.opts.log, f.opts.step, false,
                          f.opts.fmt, f.opts.zero)) return false;
-        *value = f.clamp(x);
+        *value = std::min(f.clamp(x), hi);
         return true;
     }
     case cfg::Type::Int: {
         auto& n = static_cast<cfg::Int&>(var);
-        float x = (float)n.clamp((int)std::lround(*value));
-        if (!slider_impl("Value", nullptr, Icon::sliders, nullptr, &x, (float)n.opts.lo, (float)n.opts.hi, false,
+        const int hi = n.top();
+        float x = (float)std::min(n.clamp((int)std::lround(*value)), hi);
+        if (!slider_impl("Value", nullptr, Icon::sliders, nullptr, &x, (float)n.opts.lo, (float)hi, false,
                          (float)std::max(1, n.opts.step), true, n.opts.fmt)) return false;
-        *value = n.clamp((int)std::lround(x));
+        *value = std::min(n.clamp((int)std::lround(x)), hi);
         return true;
     }
     case cfg::Type::Choice: {
         auto& c = static_cast<cfg::Choice&>(var);
         int i = c.clamp((int)std::lround(*value));
-        if (!select_impl("Value", nullptr, Icon::sliders, nullptr, &i, c.names, c.count)) return false;
+        if (!select_impl("Value", nullptr, Icon::sliders, nullptr, &i, c.names, c.count, &c)) return false;
+        if (c.locked(i)) return false;
         *value = c.clamp(i);
         return true;
     }
@@ -555,7 +576,8 @@ bool choice(cfg::Choice& v, Icon icon) {
     // Segmented when every option fits beside the label, a dropdown when not.
     const float need = segment_width(v.names, v.count);
     const float room = g.lay.w - M().label_min - (icon != Icon::None ? 23 : 0);
-    if (v.count > 4 || need > room) return select(v, icon);
+    // A choice with locked options is a dropdown, where a lock can show.
+    if (v.count > 4 || need > room || v.locks()) return select(v, icon);
     RowSpec s{v.label()};
     s.help = v.help(); s.icon = icon; s.var = &v; s.kind = 'c';
     s.ctrl_w = std::max(M().ctrl_w, need);

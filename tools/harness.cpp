@@ -10,6 +10,7 @@
 #include "core/clock.h"
 #include "features/abilities/cast_live.h"
 #include "features/abilities/marks_live.h"
+#include "features/aim/limits.h"
 #include "features/aim/live.h"
 #include "features/aim/settings.h"
 #include "features/esp/preview.h"
@@ -765,6 +766,7 @@ int main(int argc, char** argv) {
     const std::vector<Scenario> list = {
         {"aim", [] { go("Combat", "Aim", "General"); B.shot("aim"); }},
         {"aim-profiles", [] {
+            aim::unsafe_mode.set(true);   // Hit chance past 75 (aim-locked covers it off)
             go("Combat", "Aim", "General");
             B.click(B.center("Backtrack", 't'));
             if (!aim::backtrack) {
@@ -801,9 +803,60 @@ int main(int argc, char** argv) {
             aim::profile.reset();
             aim::legit_chance.reset();
             aim::aggressive_chance.reset();
+            aim::unsafe_mode.reset();
             esp_scene(true);
             B.frames(18); fits("Aim in a match"); B.shot("aim-in-match");
             esp_scene(false);
+        }},
+        {"aim-locked", [] {
+            // Without Unsafe mode: Head greyed out in Aim point's list and
+            // never picked, Hit chance ending at 75, Limit headshots on and
+            // locked, the ceiling ending at 45.
+            aim::unsafe_mode.reset();
+            aim::hold_limits();
+            aim::hit_chance(aim::profile.get()).set(50);
+            go("Combat", "Aim", "General");
+            fits("Aim, locked"); B.shot("aim-locked");
+            // The list's rows, from the top: Head, Chest, Pelvis. A click on
+            // Pelvis that takes proves the clicks land; Head's must not.
+            const Rect r = B.item("Aim point");
+            const auto row_y = [&](int k) { return r.b() + 6 + ui::detail::M().item_h * (k + .5f); };
+            B.click({r.r() - 40, r.center().y}); B.frames(20);
+            B.move({r.r() - 40, row_y(0)}); B.frames(30); B.shot("aim-locked-head");
+            B.click({r.r() - 40, row_y(0)}); B.frames(10);
+            if (aim::point != aim::Chest) {
+                ++failures;
+                fprintf(stderr, "  ! Head was picked without Unsafe mode\n");
+            }
+            B.key(VK_ESCAPE); B.move({4, 4}, 20);
+            B.click({r.r() - 40, r.center().y}); B.frames(20);
+            B.click({r.r() - 40, row_y(2)}); B.frames(10); B.move({4, 4}, 20);
+            if (aim::point != aim::Pelvis) {
+                ++failures;
+                fprintf(stderr, "  ! Pelvis wasn't picked from Aim point's list: the clicks miss the rows\n");
+            }
+            const Rect hc = B.item("Hit chance");
+            B.click({hc.r() - 16, hc.y + 13}); B.type("91"); B.key(VK_RETURN); B.move({4, 4}, 20);
+            if (aim::hit_chance(aim::profile.get()).stored() != 75) {
+                ++failures;
+                fprintf(stderr, "  ! Hit chance took %d for 91 without Unsafe mode (75 expected)\n",
+                        aim::hit_chance(aim::profile.get()).stored());
+            }
+            if (!aim::limit_heads.stored()) {
+                ++failures;
+                fprintf(stderr, "  ! Limit headshots is off without Unsafe mode\n");
+            }
+            B.click(B.center("Limit headshots", 'g')); B.frames(20); B.shot("aim-locked-ceiling");
+            B.key(VK_ESCAPE); B.move({4, 4}, 20);
+            aim::unsafe_mode.set(true);
+            B.frames(20); B.shot("aim-unsafe");
+            aim::bounds_enabled.set(true);
+            B.click(B.center("Limit correction", 'g')); B.frames(20); B.shot("aim-limits-gear");
+            B.key(VK_ESCAPE); B.move({4, 4}, 20);
+            for (cfg::Var* v : std::initializer_list<cfg::Var*>{&aim::unsafe_mode, &aim::bounds_enabled, &aim::point,
+                                                                 &aim::legit_chance, &aim::aggressive_chance,
+                                                                 &aim::limit_heads, &aim::head_ceiling})
+                v->reset();
         }},
         {"hover", [] { go("Combat", "Aim", "General"); B.move(B.center("Visible only")); B.frames(12); B.shot("hover"); }},
         {"tooltip", [] {

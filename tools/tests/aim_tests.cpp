@@ -3,6 +3,7 @@
 // headshot limit, and the feel the settings make.
 #include "features/aim/feel.h"
 #include "features/aim/headshots.h"
+#include "features/aim/limits.h"
 #include "features/aim/pick.h"
 #include "features/aim/shot.h"
 #include "features/combat/lead.h"
@@ -443,6 +444,111 @@ GK_TEST(61, "aim: mouse aim's acquisition cone and switch delay") {
     const int early = p.choose(only_a, 1, true, .25, r);
     const int later = p.choose(only_a, 1, true, .4, r);
     check(early == -1 && later == 0 && p.held() == 1, "a replacement waits out the switch delay", "%s", p.why());
+}
+
+GK_TEST(62, "aim: what Unsafe mode unlocks") {
+    aim::unsafe_mode.reset();
+    check(!aim::unsafe_mode && aim::point == aim::Chest && aim::limit_heads &&
+              aim::legit_chance == aim::kSafeHitChance && aim::aggressive_chance == aim::kSafeHitChance,
+          "ships off, with defaults it allows: Chest, Limit headshots on, Hit chance 75");
+    check(!aim::unsafe_mode.bindable(), "takes no key: let go, it would lock everything again");
+
+    // What a command applies.
+    aim::Caps c = aim::caps(false, 100, false, 100, aim::Chest);
+    check(c.percent == 75 && c.heads && c.ceiling == 45 && !c.head_locked,
+          "off: Hit chance 75, the headshot limit on at 45");
+    c = aim::caps(false, 100, true, 100, aim::Chest);
+    check(c.heads && c.ceiling == 45, "off: Limit headshots on with a ceiling of 100 still stops at 45");
+    c = aim::caps(false, 60, false, 30, aim::Head);
+    check(c.percent == 60 && c.ceiling == 30 && c.head_locked, "off: lower values stand; Head aims at nothing");
+    c = aim::caps(true, 100, false, 100, aim::Head);
+    check(c.percent == 100 && !c.heads && c.ceiling == 100 && !c.head_locked, "on: everything as set");
+
+    // What can be chosen: the sliders' tops and the list's locks.
+    check(aim::legit_chance.top() == 75 && aim::aggressive_chance.top() == 75 && aim::head_ceiling.top() == 45,
+          "off: Hit chance and the ceiling end at their caps");
+    check(aim::point.locked(aim::Head) && !aim::point.locked(aim::Chest) && !aim::point.locked(aim::Pelvis) &&
+              !aim::point.locked(aim::Closest) && aim::point.lock.why && *aim::point.lock.why,
+          "off: only Head is locked, with a reason");
+    aim::unsafe_mode.set(true);
+    check(aim::legit_chance.top() == 100 && aim::head_ceiling.top() == 100 && !aim::point.locks(),
+          "on: nothing locked");
+
+    // Nothing past a limit is kept: saved values and keys' values.
+    aim::legit_chance.set(100);
+    aim::head_ceiling.set(80);
+    aim::point.set(aim::Head);
+    aim::limit_heads.set(false);
+    binds::set(&aim::point, 'H', binds::Mode::Hold, aim::Head);
+    binds::set(&aim::aggressive_chance, 'J', binds::Mode::Hold, 95);
+    aim::hold_limits();
+    check(aim::legit_chance.stored() == 100 && aim::head_ceiling.stored() == 80 && aim::point.stored() == aim::Head &&
+              !aim::limit_heads.stored() && binds::find(&aim::point)->value == (double)aim::Head,
+          "on: nothing is changed");
+    aim::unsafe_mode.set(false);
+    aim::hold_limits();
+    check(aim::legit_chance.stored() == 75 && aim::head_ceiling.stored() == 45, "off: saved values come down to the caps");
+    check(aim::point.stored() == aim::Chest && aim::limit_heads.stored(), "off: Head moves to Chest, Limit headshots on");
+    const auto on_point = binds::find(&aim::point);
+    const auto on_chance = binds::find(&aim::aggressive_chance);
+    check(on_point && on_point->value == (double)aim::Chest && on_point->vk == 'H' && on_chance && on_chance->value == 75 &&
+              on_chance->vk == 'J',
+          "off: a key's value too, on the same key");
+
+    binds::set(&aim::point, 0, binds::Mode::Hold);
+    binds::set(&aim::aggressive_chance, 0, binds::Mode::Hold);
+    for (cfg::Var* v : std::initializer_list<cfg::Var*>{&aim::unsafe_mode, &aim::legit_chance, &aim::aggressive_chance,
+                                                         &aim::head_ceiling, &aim::point, &aim::limit_heads})
+        v->reset();
+}
+
+GK_TEST(62, "aim: Limit correction measures the turn where the target is") {
+    const aim::Bounds b;
+    check(b.x == 100 && b.y == 80 && b.z == 80 && b.total == 170, "100 / 80 / 80 / 170 u");
+    for (cfg::Var* v : std::initializer_list<cfg::Var*>{&aim::bounds_enabled, &aim::bounds_x, &aim::bounds_y,
+                                                         &aim::bounds_z, &aim::bounds_total})
+        v->reset();
+    check(!aim::bounds_enabled && aim::bounds_x == 100 && aim::bounds_y == 80 && aim::bounds_z == 80 &&
+              aim::bounds_total == 170,
+          "the settings ship the same limits, switched off");
+
+    // No turn is nothing, whatever bias and recoil both shots carry.
+    check(length(aim::correction({-3.5f, 40}, {-3.5f, 40}, 1600)) < 1e-3f && aim::inside({-3.5f, 40}, {-3.5f, 40}, 2000, b),
+          "no turn is inside at any range");
+
+    // Sideways is Y and up and down is Z, the same whichever way you face:
+    // at 500 u, 8 degrees is 69.6 u, 10 degrees is 86.8 u.
+    for (const float yaw : {0.f, 45.f, 90.f, -135.f, 179.f}) {
+        const V3 side = aim::correction({0, yaw}, {0, yaw + 8}, 500);
+        check(std::fabs(std::fabs(side.y) - 69.6f) < .2f && std::fabs(side.z) < .01f && side.x < 0 && side.x > -5,
+              "a sideways turn is on Y", "yaw %.0f: %.1f %.1f %.1f", yaw, side.x, side.y, side.z);
+        check(aim::inside({0, yaw}, {0, yaw + 8}, 500, b) && !aim::inside({0, yaw}, {0, yaw + 10}, 500, b),
+              "the same verdict facing any way", "yaw %.0f", yaw);
+    }
+    const V3 up = aim::correction({0, 30}, {8, 30}, 500);
+    check(std::fabs(std::fabs(up.z) - 69.6f) < .2f && std::fabs(up.y) < .01f, "a turn down is on Z",
+          "%.1f %.1f %.1f", up.x, up.y, up.z);
+    check(aim::inside({0, 30}, {8, 30}, 500, b) && !aim::inside({0, 30}, {-10, 30}, 500, b), "Z holds at 80");
+
+    // The measure only grows with the turn: 30 degrees at 300 u is refused,
+    // and so is 85.
+    check(!aim::inside({0, 0}, {0, 30}, 300, b) && !aim::inside({0, 0}, {0, 85}, 300, b), "a bigger turn is never inside");
+    // Beside or behind the view: never, however close.
+    check(!aim::inside({0, 0}, {0, 90}, 40, b) && !aim::inside({0, 0}, {0, 180}, 10, b) &&
+              !aim::inside({0, 0}, {0, -120}, 10, b) && aim::inside({0, 0}, {0, 60}, 10, b),
+          "a turn of 90 degrees or more is never inside");
+    // In units at the target: 2.5 degrees is 109 u at 2500 u and 44 u at 1000 u.
+    check(!aim::inside({0, 0}, {0, 2.5f}, 2500, b) && aim::inside({0, 0}, {0, 2.5f}, 1000, b),
+          "the same angle is refused far and allowed near");
+    // Why pSilent drops candidates past the limits before it picks: the one
+    // closest to the crosshair (2.5 degrees at 2500 u, 109 u) is out, a
+    // wider one nearer (5 degrees at 500 u, 44 u) is in.
+    check(!aim::inside({0, 0}, {0, 2.5f}, 2500, b) && aim::inside({0, 0}, {0, 5}, 500, b),
+          "the nearest to the crosshair can be out while another is in");
+    // The total: 73 u sideways and 73 u down is 103 u in all.
+    const aim::Bounds tight{500, 500, 500, 100};
+    check(!aim::inside({0, 0}, {6, 6}, 700, tight) && aim::inside({0, 0}, {6, 6}, 700, b), "the total holds");
+    check(!aim::inside({NAN, 0}, {0, 0}, 500, b) && !aim::inside({0, 0}, {0, 1}, NAN, b), "unknown is outside");
 }
 
 namespace {

@@ -164,7 +164,9 @@ private:
     std::atomic<T> held_{};
 };
 
-struct IntOpts { int lo = 0, hi = 100; const char* fmt = "%d"; int step = 1; };
+// `top`: a lower top something else sets for now (Unsafe mode's), read each
+// time. The menu's slider and a key's value stop there; null: `hi`.
+struct IntOpts { int lo = 0, hi = 100; const char* fmt = "%d"; int step = 1; int (*top)() = nullptr; };
 class Int : public Held<int, Type::Int> {
 public:
     Int(const char* path, const char* label, int def, IntOpts o = {}, const char* help = nullptr, uint8_t flags = 0)
@@ -174,13 +176,21 @@ public:
     void format_value(double v, char* out, size_t n) const override;
     bool parse(std::string_view s) override;
     int clamp(int v) const override { return v < opts.lo ? opts.lo : v > opts.hi ? opts.hi : v; }
+    // The highest value that can be chosen now: `hi`, or `top` below it.
+    int top() const {
+        const int t = opts.top ? opts.top() : opts.hi;
+        return t < opts.lo ? opts.lo : t > opts.hi ? opts.hi : t;
+    }
     const IntOpts opts;
 };
 
 // `log` sliders move in ratio, for ranges that span decades (a field of view
 // from half a degree to 180). `zero` is what the value reads as at 0, for
-// settings where 0 means off ("Off" rather than "0 ms").
-struct FloatOpts { float lo = 0, hi = 1; const char* fmt = "%.2f"; bool log = false; float step = 0; const char* zero = nullptr; };
+// settings where 0 means off ("Off" rather than "0 ms"). `top` as IntOpts'.
+struct FloatOpts {
+    float lo = 0, hi = 1; const char* fmt = "%.2f"; bool log = false; float step = 0; const char* zero = nullptr;
+    float (*top)() = nullptr;
+};
 class Float : public Held<float, Type::Float> {
 public:
     Float(const char* path, const char* label, float def, FloatOpts o = {}, const char* help = nullptr, uint8_t flags = 0)
@@ -190,14 +200,30 @@ public:
     void format_value(double v, char* out, size_t n) const override;
     bool parse(std::string_view s) override;
     float clamp(float v) const override;
+    float top() const {
+        const float t = opts.top ? opts.top() : opts.hi;
+        return t < opts.lo ? opts.lo : t > opts.hi ? opts.hi : t;
+    }
     const FloatOpts opts;
 };
 
 class Choice : public Held<int, Type::Choice> {
 public:
     static constexpr int kMax = 24;
+    // Options something else rules out for now (Unsafe mode's), read each
+    // time: bit i locks option i. The menu's list and a key's value show
+    // them greyed, with `why` as their tooltip, and never pick one.
+    struct Lock {
+        uint32_t (*locked)() = nullptr;
+        const char* why = nullptr;
+    };
     Choice(const char* path, const char* label, int def, std::initializer_list<const char*> names,
            const char* help = nullptr, uint8_t flags = 0);
+    Choice(const char* path, const char* label, int def, std::initializer_list<const char*> names, const char* help,
+           Lock lock, uint8_t flags = 0)
+        : Choice(path, label, def, names, help, flags) {
+        this->lock = lock;
+    }
     // The names from an array, for settings made from data (one per ability).
     Choice(const char* path, const char* label, int def, const char* const* names, int count,
            const char* help = nullptr, uint8_t flags = 0);
@@ -211,6 +237,9 @@ public:
     // An option's own tooltip in the menu's list, where it needs one.
     const char* helps[kMax]{};
     int count = 0;
+    Lock lock{};
+    uint32_t locks() const { return lock.locked ? lock.locked() : 0; }
+    bool locked(int i) const { return i >= 0 && i < 32 && (locks() >> i & 1); }
 };
 
 class Color : public Value<gk::Color, Type::Color> {

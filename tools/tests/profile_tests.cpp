@@ -22,7 +22,9 @@ GK_TEST(180, "profiles: pSilent remembers each hit chance") {
     config::set_folder((folder() + "/profiles").c_str());
     aim::legit_chance.reset();
     aim::aggressive_chance.reset();
-    check(aim::legit_chance == 100 && aim::aggressive_chance == 100, "both profiles start at full hit chance");
+    // At the cap, so the default is one a player without Unsafe mode can pick.
+    check(aim::legit_chance == aim::kSafeHitChance && aim::aggressive_chance == aim::kSafeHitChance,
+          "both profiles start at the same hit chance, the most without Unsafe mode");
     aim::profile.set(aim::Legit);
     aim::hit_chance(aim::profile).set(39);
     const auto legit = aim::feel_of(aim::smoothing_for(aim::profile), false);
@@ -43,7 +45,7 @@ GK_TEST(180, "profiles: pSilent remembers each hit chance") {
     check(aim::hit_chance(aim::profile).get() == 94, "the other percentage survived too");
     const auto path = folder() + "/profiles/configs/legacy-aim.json";
     std::ofstream(path) << R"({"settings":{"aim.smoothing":65}})";
-    check(config::load("legacy-aim") && aim::profile == aim::Legit && aim::hit_chance(aim::profile) == 100,
+    check(config::load("legacy-aim") && aim::profile == aim::Legit && aim::hit_chance(aim::profile) == aim::kSafeHitChance,
           "legacy smoothing doesn't become a hit chance");
     std::ofstream(path) << R"({"settings":{"aim.smoothing":0}})";
     check(config::load("legacy-aim") && aim::profile == aim::Aggressive, "legacy direct aim stays direct");

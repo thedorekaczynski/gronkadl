@@ -2,6 +2,7 @@
 // their own pages (those are settings only). Aim and trigger publish from the
 // game's thread; line of sight is game/los.h's own status.
 #include "core/clock.h"
+#include "features/aim/limits.h"
 #include "features/aim/live.h"
 #include "features/aim/settings.h"
 #include "features/trigger/settings.h"
@@ -62,7 +63,8 @@ void page() {
         ui::stat("Written", "%ld", A.writes);
         if (A.refusals) ui::stat_tone("Refused", ui::Tone::Warn, "%ld", A.refusals);
     }
-    if (aim::limit_heads) {
+    // On whenever pSilent applies it: always without Unsafe mode.
+    if (aim::caps(aim::unsafe_mode, 0, aim::limit_heads, aim::head_ceiling, 0).heads) {
         if (A.head_rate < 0) ui::stat("Headshots", "no engagements yet");
         else ui::stat("Headshots", "%.0f%% over ~%.0f engagements", A.head_rate, A.engagements);
     }

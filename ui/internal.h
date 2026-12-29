@@ -267,8 +267,10 @@ Rect bind_chip(cfg::Var* var, uint64_t id, float right, float cy, Rect row);
 // menu: a slider like the setting's own, or its options. True when changed.
 bool bind_value(cfg::Var& var, double* value);
 // `helps`: each option's tooltip in the open list (null entries have none).
+// `locked`: options shown greyed and never picked (bit i: option i), each
+// with `why` as its tooltip.
 bool select_core(uint64_t id, Rect box, int* v, const char* const* names, int count, bool hovered,
-                 const char* const* helps = nullptr);
+                 const char* const* helps = nullptr, uint32_t locked = 0, const char* why = nullptr);
 bool segmented_core(uint64_t id, Rect box, int* v, const char* const* names, int count);
 bool color_core(uint64_t id, Rect swatch, Color* c);
 void checker(Rect r, float radius);

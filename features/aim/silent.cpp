@@ -7,7 +7,9 @@
 //      allowed (headshots),
 //   3. Observe stops here: it shows what it would do and never writes;
 //   4. pSilent decides once per shot whether to aim at or beside the
-//      target (shot.h). The profile controls the turn to either point.
+//      target (shot.h). Limit correction judges the whole turn to that
+//      point before the hand eases any of it (limits.h). The profile
+//      controls the turn.
 //   5. On release the hand walks its offset back to the camera.
 // There's no aim key: while aim is on, a shot is what engages it (Observe
 // shows its pick all the time).
@@ -19,6 +21,7 @@
 #include "features/aim/feel.h"
 #include "features/aim/hand.h"
 #include "features/aim/headshots.h"
+#include "features/aim/limits.h"
 #include "features/aim/live.h"
 #include "features/aim/pick.h"
 #include "features/aim/settings.h"
@@ -143,7 +146,7 @@ game::Angles recoil(const game::World& w) {
     return {v[0], v[1]};
 }
 
-combat::Filter filter() {
+combat::Filter filter(int aim_point) {
     combat::Filter f;
     f.heroes = heroes;
     f.troopers = troopers;
@@ -153,7 +156,7 @@ combat::Filter filter() {
     f.enemies_only = enemies_only;
     f.skip_invisible = skip_invisible;
     f.skip_immune = skip_invulnerable ? combat::Immune::Bullets : combat::Immune::Keep;
-    f.point = (combat::Point)point.get();
+    f.point = (combat::Point)aim_point;
     f.half_fov = fov.get() * .5f;
     return f;
 }
@@ -228,7 +231,11 @@ void on_command(game::Command& c) {
         return;
     }
     const int selected = profile.get();
-    const int percent = hit_chance(selected).get();
+    // Each setting read once: a key bind can flip one while this runs.
+    const int aim_point = point.get();
+    const Caps cap = caps(unsafe_mode.get(), hit_chance(selected).get(), limit_heads.get(), head_ceiling.get(), aim_point);
+    const bool bounded = bounds_enabled.get();
+    const Bounds limits{bounds_x.get(), bounds_y.get(), bounds_z.get(), bounds_total.get()};
     const Feel f = feel_of(smoothing_for(selected), humanize.get());
     if (observe || !f.smooth) g_hand.reset();
     if (observe || !enabled || !c.attack()) g_chance.reset();
@@ -263,6 +270,15 @@ void on_command(game::Command& c) {
         g_hand.reset();
         g_pick.reset();
         L.state = "Not in a match";
+        return publish();
+    }
+    // The Head aim point needs Unsafe mode. Without it nothing is aimed at,
+    // never another point in its place (limits.h moves the setting off Head
+    // on the menu's next frame).
+    if (cap.head_locked) {
+        g_pick.reset();
+        settle(c, now, f);
+        L.state = "Aim point Head needs Unsafe mode";
         return publish();
     }
     // The gun's flight, for the Developer page (cached in combat::local_gun).
@@ -302,7 +318,7 @@ void on_command(game::Command& c) {
 
     const game::Angles cam{c.pitch, c.yaw};
     g_view = cam;
-    combat::Filter flt = filter();
+    combat::Filter flt = filter(aim_point);
     combat::apply_clip(flt, w.local, abilities::needles_allies);
     combat::want(flt);
     // The target just shot at stays a candidate a little past the circle's
@@ -326,16 +342,38 @@ void on_command(game::Command& c) {
     if (!flt.allies_only)
         n = backtrack_candidates(w, c, built, all, n_all, t, n, shots, flt.half_fov);
     L.in_fov = n;
+    // The gun's vertical bias and recoil, which both the player's own shot
+    // and a written one carry: the player's own flies along own_shot.
+    const combat::Gun& gun_now = combat::local_gun(w);
+    const float gun_bias = gun_now.known ? gun_now.vertical_bias : 0;
+    const game::Angles kick = recoil(w);
+    const game::Angles own_shot{cam.pitch - gun_bias + kick.pitch, game::wrap180(cam.yaw + kick.yaw)};
+    // Limit correction: a candidate whose turn is past the limits isn't one,
+    // so the pick falls to one inside them. The led point is judged again
+    // before any write.
+    const char* limited = nullptr;
+    if (bounded) {
+        int kept = 0;
+        for (int k = 0; k < n; ++k) {
+            game::Angles to;
+            if (game::angles_to(c.eye, t[k].point, to) && inside(own_shot, to, distance(c.eye, t[k].point), limits)) {
+                t[kept] = t[k];
+                shots[kept++] = shots[k];
+            }
+        }
+        if (n && !kept) limited = "Every target is past the correction limits";
+        n = kept;
+    }
     if (!retain) g_pick.reset();   // choose afresh every command: the closest now
     int i = g_pick.choose(t, n, active, now, {(Priority)selection.get()});
     const combat::backtrack::Shot shot = i >= 0 ? shots[i] : combat::backtrack::Shot{};
 
     // The headshot decision comes before the point, once per engagement.
-    g_heads.engage(limit_heads && active && i >= 0, i >= 0 ? t[i].handle : 0, head_ceiling.get(),
+    g_heads.engage(cap.heads && active && i >= 0, i >= 0 ? t[i].handle : 0, cap.ceiling,
                    HeadshotLimit::system_random);
     combat::Target tg = i >= 0 ? t[i] : combat::Target{};
     const char* covered = nullptr;
-    if (i >= 0 && tg.kind == combat::Kind::Hero && limit_heads && !g_heads.head_allowed() && tg.head) {
+    if (i >= 0 && tg.kind == combat::Kind::Hero && cap.heads && !g_heads.head_allowed() && tg.head) {
         tg.point = combat::point_on(w.hero[tg.index], flt.point, c.eye, cam, true, &tg.head) + shot.offset;
         // The body point may be the covered one: another visible one, not the
         // head. (A moved shot's record was seen as a whole: its body stands.)
@@ -393,8 +431,30 @@ void on_command(game::Command& c) {
     L.head_rate = g_heads.achieved();
     L.engagements = g_heads.engagements();
 
+    // The turn onto the target. The game raises the shot by the gun's
+    // vertical aim bias: aim that much lower. The recoil is taken back out,
+    // or a burst on a gun that kicks climbs off the target.
+    game::Angles solve{};
+    bool solved = false;
+    if (i >= 0) {
+        solved = game::angles_to(c.eye, aim_at, solve);
+        solve.pitch += bias - kick.pitch;
+        solve.yaw = game::wrap180(solve.yaw - kick.yaw);
+    }
+    // Where a shot along written angles flies: the bias and the recoil put
+    // back. The player's own shot flies along flies(cam).
+    const auto flies = [&](game::Angles a) {
+        return game::Angles{a.pitch - bias + kick.pitch, game::wrap180(a.yaw + kick.yaw)};
+    };
+    const float range = distance(c.eye, aim_at);
+    const auto allowed = [&](game::Angles a) { return !bounded || inside(flies(cam), flies(a), range, limits); };
+    const char* none = covered ? covered : limited ? limited : g_pick.why();
+
     if (observe) {
-        L.state = !can ? gate : i < 0 ? (covered ? covered : g_pick.why()) : "Observing: would aim here";
+        L.state = !can ? gate
+                  : i < 0 ? none
+                  : solved && !allowed(solve) ? "Observing: past the correction limits"
+                                              : "Observing: would aim here";
         return publish();
     }
     if (!active) {
@@ -407,17 +467,9 @@ void on_command(game::Command& c) {
         // the correction eases home now, instead of being kept for when the
         // key comes up and the aim swinging back out to where it was.
         settle(c, now, f);
-        L.state = covered ? covered : g_pick.why();
+        L.state = none;
         return publish();
     }
-    game::Angles solve;
-    // The game raises the shot by the gun's vertical aim bias: aim that much lower.
-    const bool solved = game::angles_to(c.eye, aim_at, solve);
-    solve.pitch += bias;
-    // Taken back out, or a burst on a gun that kicks climbs off the target.
-    const game::Angles kick = recoil(w);
-    solve.pitch -= kick.pitch;
-    solve.yaw = game::wrap180(solve.yaw - kick.yaw);
     if (!solved || solve.pitch < -89 || solve.pitch > 89) {
         // Clamping after solving would be a different ray: a miss.
         ++L.refusals;
@@ -427,7 +479,7 @@ void on_command(game::Command& c) {
     // Every click fires: nothing here holds a shot back. A shot outside
     // Hit chance goes to a point just past the target's box; one inside it
     // goes onto the target. The profile's hand eases both.
-    const bool hit = aim_for_hit(w, percent);
+    const bool hit = aim_for_hit(w, cap.percent);
     const game::Angles on_target = solve;
     Miss miss;
     if (!hit) {
@@ -445,7 +497,17 @@ void on_command(game::Command& c) {
             L.state = "The miss is outside the game's pitch range";
             return publish();
         }
-        L.point = c.eye + miss.direction() * distance(c.eye, aim_at);
+        L.point = c.eye + miss.direction() * range;
+    }
+    // Limit correction, on the whole turn (onto the target, or past it for a
+    // miss) before the hand eases any of it: a turn past a limit is refused
+    // whole and the hand walks home, instead of stepping out to the limit
+    // each command and holding every shot of the burst there.
+    if (!allowed(solve)) {
+        settle(c, now, f);
+        L.locked = false;
+        L.state = hit ? "Past the correction limits" : "Miss past the correction limits";
+        return publish();
     }
     game::Angles out = solve;
     if (f.smooth) {
@@ -475,7 +537,7 @@ void on_command(game::Command& c) {
         g_last.tick = c.tick;
     }
     ++L.writes;
-    if (limit_heads && hit) g_heads.observe(tg.head);
+    if (cap.heads && hit) g_heads.observe(tg.head);
     L.state = !hit ? "Deliberate miss" : f.smooth ? "Aiming" : "Aiming (direct)";
     publish();
 }
