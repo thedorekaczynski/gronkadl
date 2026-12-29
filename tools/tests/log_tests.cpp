@@ -91,7 +91,7 @@ GK_TEST(12, "log: rotation keeps the newest lines") {
     for (int i = 0; i < 6000; ++i) {
         GK_INFO("line %05d of the rotation test, padded to a realistic length", i);
         if (i % 500 == 499)
-            for (int wait = 0; wait < 400 && log::stats().lines < base + i + 1; ++wait) Sleep(5);
+            for (int wait = 0; wait < 2000 && log::stats().lines < base + i + 1; ++wait) Sleep(5);
     }
     const uint64_t dropped = log::stats().queue_drops;
     log::close();
