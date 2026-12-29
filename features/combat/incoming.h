@@ -9,7 +9,8 @@
 //   - A dash that will trigger: at the attack's timeout after the state's
 //     start (for one that waits for the ground, not before it lands), or
 //     earlier when it comes within m_flCollisionDistance after
-//     m_flMinDashTime. At that moment its victims are those in front of it,
+//     m_flMinDashTime of any of its enemies: us, our teammates, our
+//     troopers. At that moment its victims are those in front of it,
 //     within MeleeAttackLength and MeleeHalfAngle. Each hit is dealt at most
 //     citadel_melee_hit_delay_max_time after.
 //   - A charge alone is nothing: it can be held, released or cancelled.
@@ -45,10 +46,14 @@ struct Danger {
     float latest = 0;             // seconds from now: the latest it will be
     game::melee::Kind kind = game::melee::Kind::None;
     Impact impact{};
+    // A dash that ends on another body first (Other) and whose strike from
+    // there misses us: that body's handle, with nothing coming. 0 otherwise.
+    uint32_t stopped_by = 0;
+    float stopped_at = 0;         // seconds from now that contact comes
     bool coming() const { return from != From::None; }
 };
 
-// Us, for the geometry.
+// A hull, for the geometry: ours, or another body's.
 struct Body {
     uint32_t handle = 0;
     float radius = 16;            // the hull's horizontal half width
@@ -59,6 +64,19 @@ struct Body {
     V3 center() const { return {shift.x, shift.y, (low + high) * .5f}; }
     V3 extent() const { return {radius, half_y, (high - low) * .5f}; }
 };
+// A hull from collision bounds relative to the feet; unmeasured (a standing
+// hero's size) when they aren't sane.
+Body body_from(V3 mins, V3 maxs, uint32_t handle = 0);
+
+// Another body the dash can touch: one of the attacker's enemies besides
+// us, a teammate of ours or one of our troopers. The server ends the dash
+// on contact with any of them, and the strike then lands from there. Its
+// feet as last sent and its velocity.
+struct Other {
+    uint32_t handle = 0;
+    V3 feet{}, velocity{};
+    Body body{};
+};
 
 // One swing, given both paths (feet, from now). Pure.
 struct Swing {
@@ -68,8 +86,19 @@ struct Swing {
     V3 center{0, 0, 36};          // collision centre relative to the attacker
     float land_in = -1;           // seconds until the attacker lands; -1 on the ground or unknown
     float delay_max = .16f;       // citadel_melee_hit_delay_max_time
+    const Other* others = nullptr;   // other bodies its dash can touch, from now along their velocity
+    int others_n = 0;
 };
 Danger assess(const Swing& s, const Body& me);
+
+// The attacker's enemies besides us that its dash can touch, from the
+// world: our living teammates and our troopers, within `range` of `near`.
+// Bodies the server counts that the world doesn't hold (neutral camps,
+// summons) are left out.
+int others(const game::World& w, uint32_t attacker, V3 near, float range, Other* out, int max);
+// What `handle` is, for the log: a hero's name, "a trooper", or "another
+// body".
+const char* body_name(const game::World& w, uint32_t handle);
 
 // One punch, given our path. Pure.
 bool punch_overlap(const game::melee::Punch& p, V3 feet, const Body& me, Impact& impact);

@@ -764,6 +764,21 @@ GK_SUBSCRIBE(game::on_command, counterspell, ev::order::combat + 3);
 void counterspell_areas(game::Command& c) { spell_pass(c, true); }
 GK_SUBSCRIBE(game::on_command, counterspell_areas, ev::order::combat + 6);
 
+// Other bodies a heavy's dash can touch before us (incoming.h, Other).
+constexpr float kOthersRange = 700;
+constexpr int kOthers = 24;
+
+// A heavy heard whose dash ends on another of its enemies first, its
+// strike from there short of us: one line per heavy.
+void stopped_short(const game::World& w, const game::Hero& h, const Heard& sound, const inc::Danger& d) {
+    static uint64_t told = 0;
+    const uint64_t key = (uint64_t(h.handle) << 32) | uint32_t(uint64_t((sound.hold > 0 ? sound.hold : sound.lunge) * 1000));
+    if (told == key) return;
+    told = key;
+    GK_INFO("[parry] %s heavy left: its dash ends on %s in %.3f s, its strike from there short of you, %.1f m away",
+            h.name, inc::body_name(w, d.stopped_by), d.stopped_at, distance(h.origin, w.local.origin) / 39.37f);
+}
+
 // A match hosted elsewhere: heavy sounds and paired portal particles.
 void heard_path(game::Command& c, const game::World& w) {
     const game::net::Clock clk = game::net::clock();
@@ -813,11 +828,18 @@ void heard_path(game::Command& c, const game::World& w) {
         at.pitch = angles.x;
         at.travel = lunge::travel_of(*h);
         at.air = !h->ground;
-        const lunge::Target me{w.local.origin, w.local.velocity, body};
+        inc::Other near[kOthers];
+        lunge::Target me{w.local.origin, w.local.velocity, body};
+        me.others = near;
+        me.others_n = inc::others(w, h->handle, h->origin, kOthersRange, near, kOthers);
         const auto hit = lunge::from_sound(sound, at, me, t, rtt, delay_max, tick);
         if (!hit.coming()) {
-            if (sound.lunge > 0 && t - sound.lunge < kLunge - rtt)
+            if (hit.stopped_by) {
+                record(w.local.pawn, h->handle, false, "its dash ends on another body first");
+                stopped_short(w, *h, sound, hit);
+            } else if (sound.lunge > 0 && t - sound.lunge < kLunge - rtt) {
                 record(w.local.pawn, h->handle, false, "no predicted contact before deadline");
+            }
             continue;
         }
         if (best.coming() && best.earliest <= hit.earliest) {

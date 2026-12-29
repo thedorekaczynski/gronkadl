@@ -406,6 +406,127 @@ GK_SIM_TEST(103, "incoming: contact triggers a dash early") {
     check(near(e.earliest, .1f, kTick), "already in contact: at the minimum dash time", "%.3f", e.earliest);
 }
 
+GK_SIM_TEST(103, "incoming: another of its enemies in front ends the dash short of us") {
+    // He closes at 500 u/s from the origin; his timeout, 0.3 s after the
+    // start, puts him at 150 u, and his strike reaches us at 350 u.
+    const auto trooper = [](V3 feet, V3 velocity = {}) {
+        inc::Other o;
+        o.handle = 0x777;
+        o.feet = feet;
+        o.velocity = velocity;
+        o.body = inc::body_from({-16, -16, 0}, {16, 16, 72}, o.handle);
+        return o;
+    };
+    inc::Swing c = dash(0, {350, 0, 0}, {500, 0, 0});
+    const inc::Danger alone = inc::assess(c, me());
+    check(alone.coming() && near(alone.earliest, .3f, kTick), "alone: at its timeout", "%.3f", alone.earliest);
+    // A trooper at 100 u: contact 0.068 s in, at 34 u, 300 u short of us.
+    const inc::Other one[] = {trooper({100, 0, 0})};
+    c.others = one;
+    c.others_n = 1;
+    const inc::Danger d = inc::assess(c, me());
+    check(!d.coming(), "its strike from the trooper misses us", "%s %.3f", inc::from_name(d.from), d.earliest);
+    check(d.stopped_by == 0x777 && near(d.stopped_at, .068f, kTick), "the trooper named, with its contact time",
+          "0x%X %.3f", d.stopped_by, d.stopped_at);
+    // Beside the path, well out of the contact distance: nothing changes.
+    const inc::Other aside[] = {trooper({100, 200, 0})};
+    c.others = aside;
+    const inc::Danger e = inc::assess(c, me());
+    check(e.coming() && near(e.earliest, .3f, kTick) && !e.stopped_by, "a body aside changes nothing", "%.3f",
+          e.earliest);
+    // At the path's edge it stops the dash; walking out of the way before he
+    // gets there, it doesn't.
+    const inc::Other edge[] = {trooper({100, 60, 0})};
+    c.others = edge;
+    check(inc::assess(c, me()).stopped_by == 0x777, "a body at the path's edge stops it");
+    const inc::Other walking[] = {trooper({100, 60, 0}, {0, 400, 0})};
+    c.others = walking;
+    check(inc::assess(c, me()).coming(), "a body walking out of the path doesn't stop it");
+    // A teammate just in front of us: contact with them first, and the strike
+    // from there still reaches us, sooner.
+    inc::Swing close = dash(0, {200, 0, 0}, {500, 0, 0});
+    const inc::Other mate[] = {trooper({170, 0, 0})};
+    close.others = mate;
+    close.others_n = 1;
+    const inc::Danger f = inc::assess(close, me());
+    check(f.coming() && near(f.earliest, .208f, kTick) && f.impact.contact && !f.stopped_by,
+          "a teammate just in front: still hit, on their contact", "%s %.3f", inc::from_name(f.from), f.earliest);
+    // A body that stops a dash which never reached us isn't named.
+    inc::Swing far = dash(0, {900, 0, 0}, {500, 0, 0});
+    far.others = one;
+    far.others_n = 1;
+    const inc::Danger g = inc::assess(far, me());
+    check(!g.coming() && !g.stopped_by, "a dash that wouldn't have reached us names nothing");
+}
+
+GK_SIM_TEST(106, "parry: a heard heavy whose dash ends on a trooper first is left") {
+    namespace L = parry::lunge;
+    L::Target target;
+    target.body = me();
+    target.body.measured = true;
+    target.feet = {300, 0, 0};
+    L::Attacker a;
+    a.t = 0;
+    check(L::predict(a, target, kTick).reachable, "alone, the lunge reaches 300 u");
+    inc::Other trooper;
+    trooper.handle = 0x777;
+    trooper.feet = {90, 0, 0};
+    trooper.body = inc::body_from({-16, -16, 0}, {16, 16, 72}, trooper.handle);
+    target.others = &trooper;
+    target.others_n = 1;
+    const auto v = L::predict(a, target, kTick);
+    check(!v.reachable && v.stopped_by == 0x777, "a trooper in front stops it short", "0x%X", v.stopped_by);
+    const parry::Heard cue{kHim, false, {}, 10, 10.36};
+    const auto d = L::from_sound(cue, a, target, 10.36, 6 * kTick, .16f, kTick);
+    check(!d.coming() && d.stopped_by == 0x777, "from its sound: nothing coming, the trooper named");
+}
+
+GK_SIM_TEST(103, "incoming: the bodies a dash can touch are our teammates and troopers") {
+    static game::World w;
+    w.local.valid = true;
+    w.local.pawn = kMe;
+    w.local.team = 2;
+    w.heroes = 4;
+    const auto hero = [](game::Hero& h, uint32_t handle, bool enemy, V3 at) {
+        h.handle = handle;
+        h.enemy = enemy;
+        h.alive = true;
+        h.origin = at;
+        h.mins = {-16, -16, 0};
+        h.maxs = {16, 16, 72};
+    };
+    hero(w.hero[0], kHim, true, {0, 0, 0});
+    hero(w.hero[1], 0x101, false, {100, 0, 0});    // a teammate
+    hero(w.hero[2], 0x102, true, {120, 0, 0});     // another enemy
+    hero(w.hero[3], 0x103, false, {2000, 0, 0});   // a teammate too far
+    w.units = 3;
+    const auto unit = [&](game::Unit& u, uint32_t handle, int team, V3 at) {
+        u.handle = handle;
+        u.kind = game::UnitKind::Trooper;
+        u.team = team;
+        u.enemy = team != w.local.team;
+        u.origin = at;
+        u.mins = {-16, -16, 0};
+        u.maxs = {16, 16, 72};
+    };
+    unit(w.unit[0], 0x201, 2, {50, 0, 0});    // ours
+    unit(w.unit[1], 0x202, 3, {60, 0, 0});    // his
+    unit(w.unit[2], 0x203, 2, {80, 0, 0});
+    w.unit[2].kind = game::UnitKind::Orb;
+    inc::Other out[8];
+    const int n = inc::others(w, kHim, {0, 0, 0}, 700, out, 8);
+    bool mate = false, own = false, other = false;
+    for (int i = 0; i < n; ++i) {
+        mate |= out[i].handle == 0x101;
+        own |= out[i].handle == 0x201;
+        other |= out[i].handle != 0x101 && out[i].handle != 0x201;
+    }
+    check(n == 2 && mate && own && !other, "the teammate and our trooper only", "%d", n);
+    check(inc::others(w, kHim, {0, 0, 0}, 700, out, 1) == 1 && out[0].handle == 0x201, "a full list keeps the nearest");
+    w.hero[1].dormant = true;
+    check(inc::others(w, kHim, {0, 0, 0}, 700, out, 8) == 1, "a dormant teammate is left out");
+}
+
 GK_SIM_TEST(103, "incoming: what can't be parried, and an air dash waiting for the ground") {
     inc::Swing c = dash(.1f, {150, 0, 0});
     c.swing.attack.parryable = false;

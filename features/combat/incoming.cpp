@@ -2,6 +2,7 @@
 #include "features/combat/forecast.h"
 #include "features/parry/lunge.h"
 #include "game/server.h"
+#include "core/log.h"
 #include "core/mem.h"
 #include "game/angles.h"
 #include "game/los.h"
@@ -19,6 +20,11 @@ namespace M = game::melee;
 constexpr float kPi = 3.14159265f;
 constexpr double kAhead = 1.5;          // seconds of path: past any dash, its hit and a landing
 constexpr float kScanRange = 900;       // an attacker farther than this can't reach in a dash
+// Other bodies its dash can touch: within a full dash and its contact
+// distance of the attacker (lunge.h: about 268 u on the ground, more with
+// items), the nearest kept.
+constexpr float kOthersRange = 700;
+constexpr int kOthers = 24;
 
 V3 cross(V3 a, V3 b) {
     return {a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x};
@@ -113,18 +119,10 @@ bool clear_path(uint32_t attacker, V3 start, const Impact& hit) {
     return distance(start, hit.origin) <= 1 || game::los::segment(hit.origin, start, attacker) == Seen::Visible;
 }
 
-// Our hull, from the pawn's collision bounds; a standing hero's size when
-// they don't read.
-Body body_of(const game::LocalPlayer& lp) {
-    namespace f = game::fields;
+Body body_from(V3 mins, V3 maxs, uint32_t handle) {
     Body b;
-    b.handle = lp.pawn;
-    if (!lp.entity || !f::entity::collision.usable() || !f::collision::mins.usable() ||
-        !f::collision::maxs.usable()) return b;
-    const uintptr_t coll = lp.entity + f::entity::collision;
-    V3 mins, maxs;
-    if (!mem::read(coll + f::collision::mins, &mins, sizeof mins) ||
-        !mem::read(coll + f::collision::maxs, &maxs, sizeof maxs) || !finite(mins) || !finite(maxs)) return b;
+    b.handle = handle;
+    if (!finite(mins) || !finite(maxs)) return b;
     const float h = maxs.z - mins.z, r = (maxs.x - mins.x) * .5f;
     if (std::isfinite(h) && std::isfinite(r) && h >= 1 && h < 1000 && r >= 1 && r < 200 &&
         maxs.y > mins.y && maxs.y - mins.y < 400) {
@@ -136,6 +134,67 @@ Body body_of(const game::LocalPlayer& lp) {
         b.high = maxs.z;
     }
     return b;
+}
+
+// Our hull, from the pawn's collision bounds; a standing hero's size when
+// they don't read.
+Body body_of(const game::LocalPlayer& lp) {
+    namespace f = game::fields;
+    Body b;
+    b.handle = lp.pawn;
+    if (!lp.entity || !f::entity::collision.usable() || !f::collision::mins.usable() ||
+        !f::collision::maxs.usable()) return b;
+    const uintptr_t coll = lp.entity + f::entity::collision;
+    V3 mins, maxs;
+    if (!mem::read(coll + f::collision::mins, &mins, sizeof mins) ||
+        !mem::read(coll + f::collision::maxs, &maxs, sizeof maxs)) return b;
+    return body_from(mins, maxs, lp.pawn);
+}
+
+// The trigger's query (the same one the strike collects its victims with)
+// takes every unit the attacker's ability may target: its enemies, a hero
+// or trooper of the other team among them. The world holds our teammates
+// and lane troopers; the neutral camps and summons it doesn't hold.
+int others(const game::World& w, uint32_t attacker, V3 near, float range, Other* out, int max) {
+    if (!out || max <= 0 || !w.local.valid || w.local.team <= 1 || !finite(near) || !(range > 0)) return 0;
+    int n = 0;
+    // The nearest `max` kept: a full list gives up its farthest.
+    auto add = [&](uint32_t handle, V3 feet, V3 velocity, V3 mins, V3 maxs) {
+        if (!handle || handle == attacker || !finite(feet)) return;
+        const float d = distance(feet, near);
+        if (!(d <= range)) return;
+        const Body body = body_from(mins, maxs, handle);
+        if (!body.measured) return;
+        int at = n;
+        if (n >= max) {
+            at = 0;
+            for (int k = 1; k < n; ++k)
+                if (distance(out[k].feet, near) > distance(out[at].feet, near)) at = k;
+            if (!(d < distance(out[at].feet, near))) return;
+        } else {
+            ++n;
+        }
+        out[at] = {handle, feet, finite(velocity) ? velocity : V3{}, body};
+    };
+    for (int i = 0; i < w.heroes; ++i) {
+        const game::Hero& h = w.hero[i];
+        if (h.enemy || !h.alive || h.dormant || h.handle == w.local.pawn) continue;
+        add(h.handle, h.origin, h.velocity, h.mins, h.maxs);
+    }
+    for (int i = 0; i < w.units; ++i) {
+        const game::Unit& u = w.unit[i];
+        if (u.kind != game::UnitKind::Trooper || u.enemy || u.team != w.local.team || !u.alive || u.dormant) continue;
+        add(u.handle, u.origin, u.velocity, u.mins, u.maxs);
+    }
+    return n;
+}
+
+const char* body_name(const game::World& w, uint32_t handle) {
+    for (int i = 0; i < w.heroes; ++i)
+        if (w.hero[i].handle == handle) return w.hero[i].name;
+    for (int i = 0; i < w.units; ++i)
+        if (w.unit[i].handle == handle && w.unit[i].kind == game::UnitKind::Trooper) return "a trooper";
+    return "another body";
 }
 
 Danger assess(const Swing& c, const Body& me) {
@@ -171,8 +230,21 @@ Danger assess(const Swing& c, const Body& me) {
         return overlaps(c.attacker.at(t) + c.center, s.facing, range, s.half_angle, s.attack.cone,
                         c.target.at(t), me, hit);
     };
+    // Another of its enemies in contact at `t`: its handle, else 0.
+    const auto other_touches = [&](float t) -> uint32_t {
+        for (int k = 0; c.others && k < c.others_n; ++k) {
+            const Other& o = c.others[k];
+            if (overlaps(c.attacker.at(t) + c.center, s.facing, s.collision, s.half_angle, s.attack.cone,
+                         o.feet + o.velocity * t, o.body, nullptr))
+                return o.handle ? o.handle : 1;
+        }
+        return 0;
+    };
     const double span = std::min(c.attacker.span(), c.target.span());
     bool contact = false;
+    // The first contact with another body, if one comes before ours.
+    uint32_t stopped = 0;
+    float stop_at = 0;
     for (int i = 0; s.collision > 0 && i < c.attacker.n; ++i) {
         const float t = contact_from + i * c.attacker.dt;
         if (t >= trigger || t > span) break;
@@ -181,8 +253,27 @@ Danger assess(const Swing& c, const Body& me) {
             contact = true;
             break;
         }
+        if (!stopped)
+            if (const uint32_t o = other_touches(t)) {
+                stopped = o;
+                stop_at = t;
+            }
     }
-    if (trigger > span || !touches(trigger, s.reach, &d.impact)) return d;
+    if (stopped) {
+        // The dash ends there. Named only when the strike from there misses
+        // us and the dash without that body would have caught us.
+        if (!touches(stop_at, s.reach, &d.impact)) {
+            if (trigger <= span && touches(trigger, s.reach, nullptr)) {
+                d.stopped_by = stopped;
+                d.stopped_at = stop_at;
+            }
+            return d;
+        }
+        trigger = stop_at;
+        contact = true;
+    } else if (trigger > span || !touches(trigger, s.reach, &d.impact)) {
+        return d;
+    }
     d.impact.contact = contact;
     d.from = From::Dash;
     d.parryable = s.attack.parryable;
@@ -258,12 +349,15 @@ int scan(const game::World& w, Danger* out, int max, int* seen) {
     }
     const float delay_max = game::convars::get_or("citadel_melee_hit_delay_max_time", .16f);
     int n = 0;
+    Other near[kOthers];
     for (int i = 0; i < w.heroes; ++i) {
         const game::Hero& h = w.hero[i];
         if (!h.enemy || !h.alive || h.dormant) continue;
         const uintptr_t pawn = game::ents::from_handle(h.handle);
         if (!pawn) continue;
         Swing c;
+        c.others = near;
+        c.others_n = others(w, h.handle, h.origin, kOthersRange, near, kOthers);
         if (distance(h.origin, lp.origin) <= kScanRange && M::swing(pawn, c.swing)) {
             if (seen) ++*seen;
             // Idle, charging or attacking: only its queued hits count, and
@@ -294,6 +388,15 @@ int scan(const game::World& w, Danger* out, int max, int* seen) {
                     if (c.attacker.p[k].z <= h.floor + 1) { c.land_in = k * c.attacker.dt; break; }
             const Danger d = assess(c, me);
             if (d.coming() && n < max && (d.sure || clear_path(h.handle, h.origin + c.center, d.impact))) out[n++] = d;
+            // One line per dash that another body stops short of us.
+            static uint64_t told = 0;
+            const uint64_t key = (uint64_t(h.handle) << 32) | uint32_t(uint64_t(c.swing.dash_start * 1000));
+            if (d.stopped_by && told != key) {
+                told = key;
+                GK_INFO("[parry] %s %s left: its dash ends on %s in %.3f s, its strike from there short of you, "
+                        "%.1f m away", h.name, M::kind_name(c.swing.kind), body_name(w, d.stopped_by), d.stopped_at,
+                        distance(h.origin, lp.origin) / 39.37f);
+            }
         }
         M::Punch p;
         if (M::punch(pawn, p)) {

@@ -93,7 +93,10 @@ The melee is a state machine (`EMeleeHold_AttackState`), its state in
    (`AttackData_t`'s `m_flAttackStateTime`, 0.3 s for every attack, is not
    a dash.) An attack with `m_bWaitForGroundToTrigger` waits for the ground
    first. It triggers earlier on contact: after `m_flMinDashTime` since
-   `m_flDashStartTime`, with an enemy within `m_flCollisionDistance` (50).
+   `m_flDashStartTime`, with any unit it could hit within
+   `m_flCollisionDistance` (50). That is the strike's own query at the
+   shorter length, so any of the attacker's enemies counts, a hero or a
+   trooper standing in front of you as much as you.
 3. **Attacking**. The trigger collects the victims in front of the attacker
    (`MeleeAttackLength` 5 m, `MeleeHalfAngle` 30 degrees) and queues each as
    a pending hit: a 0x40-byte record on the ability with the deadline at +0,
@@ -118,10 +121,22 @@ ahead at the same height, contact starts at 66 units between centres.
 At 67 units the dash can continue. A target overhead can miss the
 frustum even within the distance limit.
 
+Each unit the two shapes share is kept when the attacker's ability may
+target it (the game's unit filter: the other team, the unit types it
+hits) and a trace from the attacker's eye reaches it. A melee keeps every
+such unit, not only the nearest, so a body in front of you doesn't shield
+you from a strike that reaches you too. It does end the dash early, and a
+strike from there can fall short of you.
+
 The predictor tests the nearest point of the collision box against the
-sphere and uses separating axes for the box and frustum. A predicted hit
-also requires clear traces along the travel and strike. A hit already
-queued on the local pawn takes priority over prediction.
+sphere and uses separating axes for the box and frustum. Contact is
+tested against your teammates and your troopers along the dash as well as
+against you, each moving on at its last velocity. A heavy whose dash ends
+on one of them, with its strike from there short of you, is left alone,
+and the log names who took it. The neutral camps and summons aren't
+modelled. A predicted hit also requires clear traces along the travel and
+strike. A hit already queued on the local pawn takes priority over
+prediction.
 
 A pending hit's deadline is the trigger plus a delay the server sets per
 victim from the victim's own connection: its latency (the network
@@ -316,7 +331,8 @@ whether it can be used or what part of an effect it blocks.
   still stop the server's separate trace, and you can change direction.
 - Whether the victim collision box exactly matches the physics shapes.
   Centre traces approximate cover. Future steering, terrain,
-  slows and collisions with other victims can change a prediction.
+  slows, a unit turning or stopping, and units the client isn't sent
+  can change a prediction.
 - That the server's entity table is laid out as the client's (the same
   chunk table) is checked at run time, not proven: the server's identity at
   the local pawn's index must carry the client's handle before anything is

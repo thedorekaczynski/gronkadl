@@ -110,6 +110,8 @@ Verdict predict(const Attacker& a, const Target& me, float tick) {
     c.target.dt = tick;
     c.target.n = c.attacker.n;
     for (int i = 0; i < c.target.n; ++i) c.target.p[i] = me.feet + me.velocity * (i * tick);
+    c.others = me.others;
+    c.others_n = me.others ? me.others_n : 0;
     auto& s = c.swing;
     s.known = s.attack.known = s.attack.parryable = true;
     s.phase = game::melee::Phase::Dashing;
@@ -125,6 +127,8 @@ Verdict predict(const Attacker& a, const Target& me, float tick) {
     v.end = duration() - a.t;
     v.trigger = v.reachable ? hit.earliest : -1;
     v.impact = hit.impact;
+    v.stopped_by = hit.stopped_by;
+    v.stopped_at = hit.stopped_at;
     return v;
 }
 
@@ -145,7 +149,14 @@ combat::incoming::Danger from_sound(const Heard& cue, Attacker at, Target me, do
     me.feet = me.feet - me.velocity * (.5f * rtt);
     const auto v = predict(at, me, tick);
     const float until = v.trigger - rtt;
-    if (!v.reachable || !(until <= latest)) return {};
+    if (!v.reachable) {
+        inc::Danger none;
+        none.attacker = cue.handle;
+        none.stopped_by = v.stopped_by;
+        none.stopped_at = v.stopped_at - rtt;
+        return none;
+    }
+    if (!(until <= latest)) return {};
     // Contact can be queued before our command arrives. Only a confirmed
     // launch can use the remaining delay, and only while a tick still fits.
     if (until < 0) {
