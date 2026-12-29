@@ -4,6 +4,7 @@
 #include "features/abilities/marks_logic.h"
 #include "features/combat/damage.h"
 #include "game/rules.h"
+#include "game/world.h"
 #include "tools/tests/test.h"
 #include <cmath>
 #include <cstring>
@@ -272,6 +273,22 @@ GK_TEST(59, "rules: the ability clock a cooldown is compared with") {
     check(p.clock(106.25f, 0, 9) == 0, "paused ticks with no tick length: unknown, not the raw time");
     check(game::rules::Pause{}.clock(50, 0, 0) == 50, "no pause count read: the simulation time");
     check(p.clock(0, 1.f / 64, 10) == 0 && p.clock(NAN, 1.f / 64, 10) == 0, "no simulation time: unknown");
+}
+
+GK_TEST(59, "rules: an entity's own times are read on the ability clock after a pause") {
+    // A match paused 33 s: the server's entity times run that far behind
+    // the simulation time (a projectile made now reads 33 s old on it).
+    static game::World w;
+    w.clock = 2000;
+    w.ability_clock = 1967;
+    check(game::entity_clock(w) == 1967, "the pause taken off");
+    game::Unit orb;
+    orb.from = 1967.5f;
+    orb.until = 1972;
+    check(game::rising(orb, game::entity_clock(w)), "an orb still rising stays rising");
+    check(!game::rising(orb, w.clock), "on the simulation time it would read as long open");
+    w.ability_clock = 0;
+    check(game::entity_clock(w) == 2000, "pause count unknown: the simulation time");
 }
 
 GK_TEST(59, "marks: Assassinate's sweep against a hero's bones") {

@@ -77,7 +77,7 @@ int gather(const World& w, V3 eye, Angles view, const Filter& f, Target* out, in
         default: continue;   // crates, Sinner's Sacrifices, pickups, projectiles
         }
         if (!asked || (sided && f.enemies_only && !u.enemy)) continue;
-        if (kind == Kind::Orb ? game::rising(u, w.clock) : u.health <= 0) continue;
+        if (kind == Kind::Orb ? game::rising(u, game::entity_clock(w)) : u.health <= 0) continue;
         Target t;
         t.handle = u.handle;
         t.kind = kind;

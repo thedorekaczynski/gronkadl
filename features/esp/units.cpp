@@ -82,7 +82,7 @@ void draw_units(gfx::Renderer& r, const game::Frame& f, Counts& n) {
             if (!orbs || game::range_to(w, u.origin) > orb_range || !game::unit_rect(f, u, b)) continue;
             // Still rising out of the body: shown, so it is seen arriving,
             // but faint, since a shot can't take it yet.
-            const bool rising = game::rising(u, w.clock);
+            const bool rising = game::rising(u, game::entity_clock(w));
             // An orb carries the team of the side that didn't make the kill,
             // which can only deny it (docs/architecture.md, Air orbs).
             const bool deny = w.local.valid && w.local.team > 0 && u.team == w.local.team;

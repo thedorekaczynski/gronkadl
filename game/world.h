@@ -132,13 +132,14 @@ struct Unit {
     // while it turns toward its target, so its heading is this. 0 until it
     // has moved for a tick.
     V3 motion{};
-    // A soul orb's window, in World::clock's time: a shot takes it from
-    // `from` until `until` (fields::xp_orb). 0 when it couldn't be read.
+    // A soul orb's window, on the entity clock (entity_clock): a shot
+    // takes it from `from` until `until` (fields::xp_orb). 0 when it
+    // couldn't be read.
     float from = 0, until = 0;
     // A projectile (and the owl): who launched it, from which ability (the
     // engine's token of its name, as properties::ability_id gives it), its
     // speed and lifetime as the server set them, and when it was made
-    // (World::clock's time).
+    // (m_flCreateTime, on the entity clock: entity_clock).
     uint32_t owner = 0;                // the owner's handle (a hero pawn, or what it spawned)
     uint32_t ability = 0;
     float speed = 0, lifetime = 0, born = 0;
@@ -197,6 +198,12 @@ struct World {
     int units = 0;
     Unit unit[kMaxUnits];
 };
+
+// The clock an entity's own times are on (a projectile's creation, a soul
+// orb's window, as `ability_clock`): the server's game time, which stands
+// still while the match is paused, so it runs behind `clock` by every
+// paused tick. `clock` when the pause count can't be read. Pure.
+inline float entity_clock(const World& w) { return w.ability_clock > 0 ? w.ability_clock : w.clock; }
 
 // A pawn's velocity in units/s, read now (any thread that may read the
 // game). The local pawn's is the predicted one, what it does this tick;

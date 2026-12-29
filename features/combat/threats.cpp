@@ -908,6 +908,12 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         }
     }
 
+    // A projectile's own times (its creation, so its lifetime and how long
+    // it steers) are on the entity clock, which a pause holds back.
+    const float entity = game::entity_clock(w);
+    // Seconds of `span` a projectile has left from its creation.
+    auto left_of = [&](const game::Unit& u, float span) { return std::max(0.f, u.born + span - entity); };
+
     // A projectile's velocity now: its launch arc when where it is lies on
     // it (the server sets the launch and gravity does the rest); else, for
     // one that falls, its own move, since the velocity the server sends for
@@ -917,7 +923,7 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         const bool on_arc = fit_launch(u.launch_at, u.launch_velocity, g, u.origin, fit);
         const bool moved = length(u.motion) >= 1;
         const char* used = on_arc ? "the launch arc" : g > 0 && moved ? "its own move" : "the sent velocity";
-        note_flight(u, t, g, lp.origin, on_arc, fit, u.born > 0 ? w.clock - seen_age - u.born : -1, used);
+        note_flight(u, t, g, lp.origin, on_arc, fit, u.born > 0 ? entity - seen_age - u.born : -1, used);
         return on_arc ? fit.velocity : g > 0 && moved ? u.motion : u.velocity;
     };
 
@@ -946,7 +952,7 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
             f.gravity = sv_gravity * t->gravity;
             f.velocity = flight_of(u, *t, f.gravity);
             if (length(f.velocity) < 1) continue;
-            if (u.lifetime > 0 && u.born > 0) f.life = std::max(0.f, u.born + u.lifetime - w.clock);
+            if (u.lifetime > 0 && u.born > 0) f.life = left_of(u, u.lifetime);
             blast(*t, f, u.owner, u.handle);
             continue;
         }
@@ -1010,8 +1016,8 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
         f.launch_speed = u.speed;
         f.gravity = homes ? 0 : sv_gravity * t->gravity;
         f.velocity = homes ? (length(u.motion) >= 1 ? u.motion : u.velocity) : flight_of(u, *t, f.gravity);
-        if (u.lifetime > 0 && u.born > 0) f.life = std::max(0.f, u.born + u.lifetime - w.clock);
-        if (t && t->tracking > 0 && u.born > 0) f.tracking = std::max(0.f, u.born + t->tracking - w.clock);
+        if (u.lifetime > 0 && u.born > 0) f.life = left_of(u, u.lifetime);
+        if (t && t->tracking > 0 && u.born > 0) f.tracking = left_of(u, t->tracking);
         Danger d;
         if (from_projectile(t, f, me, d)) {
             d.attacker = u.owner;

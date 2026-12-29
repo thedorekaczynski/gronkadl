@@ -681,7 +681,7 @@ void build(double time, bool in_match) {
     for (const roster::Entry& r : roster::entries()) {
         if (r.kind == roster::Kind::Hero) {
             if (w.heroes < kMaxHeroes && read_hero(r.handle, team, w.hero[w.heroes])) ++w.heroes;
-        } else if (pooled < kMaxPool && read_unit(r, team, w.clock, pool[pooled])) {
+        } else if (pooled < kMaxPool && read_unit(r, team, entity_clock(w), pool[pooled])) {
             props += pool[pooled].kind == UnitKind::Crate || pool[pooled].kind == UnitKind::Sinner;
             ++pooled;
         }
