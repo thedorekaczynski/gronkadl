@@ -348,7 +348,8 @@ int recent(Line* out, int cap, uint64_t* revision) {
 
 Stats stats() {
     AcquireSRWLockShared(&g_lock);
-    Stats s{g_lines, g_bytes.load(), g_suppressed, g_collapsed, g_site_drops, g_global_drops, g_queue_drops, {}};
+    Stats s{g_lines, g_bytes.load(), g_pending.size(), g_suppressed, g_collapsed, g_site_drops, g_global_drops,
+            g_queue_drops, {}};
     strcpy_s(s.last_source, g_last_source);
     if (g_top) {
         strcpy_s(s.top_source, g_top->tag);

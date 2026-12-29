@@ -86,12 +86,16 @@ GK_TEST(12, "log: rotation keeps the newest lines") {
     lim.site_rate = lim.rate = 1e9f;
     log::open(folder().c_str(), lim);
     // Paced by the writer, as a real burst is: the queue is drained, not
-    // dropped, however slowly a loaded machine runs the writer.
-    const uint64_t base = log::stats().lines;
+    // dropped, however slowly a loaded machine runs the writer. Every 100
+    // lines (about 9 KB) the test waits while more than half the queue's
+    // 256 KB is still untaken; past 64 KB the writer has been woken, so a
+    // writer that keeps up costs no wait. Up to 10 s in all, by the wall
+    // clock: a writer stalled for good fails the test, not the gate's time.
+    const ULONGLONG until = GetTickCount64() + 10000;
     for (int i = 0; i < 6000; ++i) {
         GK_INFO("line %05d of the rotation test, padded to a realistic length", i);
-        if (i % 500 == 499)
-            for (int wait = 0; wait < 2000 && log::stats().lines < base + i + 1; ++wait) Sleep(5);
+        if (i % 100 == 99)
+            while (log::stats().pending > 128 * 1024 && GetTickCount64() < until) Sleep(1);
     }
     const uint64_t dropped = log::stats().queue_drops;
     log::close();

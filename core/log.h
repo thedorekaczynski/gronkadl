@@ -61,8 +61,9 @@ struct Line { Level level; double time; char text[200]; };
 int recent(Line* out, int cap, uint64_t* revision = nullptr);
 
 struct Stats {
-    uint64_t lines;        // written to the file
+    uint64_t lines;        // taken into the queue for the file (counted before the writer writes them)
     uint64_t bytes;        // written to the file this session
+    uint64_t pending;      // bytes queued that the writer hasn't taken yet
     uint64_t suppressed;   // rate limits and full queue combined
     uint64_t collapsed;    // repeats counted instead of written
     uint64_t site_drops;
