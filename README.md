@@ -19,7 +19,7 @@ The menu opens with INSERT. Its categories:
 
 | Category | What's there |
 |---|---|
-| **Combat / Aim** | Aim at heroes, and if you choose troopers, Deadheads, ghouls and soul orbs. Head aim goes to the head hitbox's centre. pSilent with two profiles (Legit eases on and waits for alignment, Aggressive goes straight) and a hit chance each. Unsafe mode unlocks the Head aim point, a hit chance over 75% and headshots on more than 45% of engagements. Limit correction refuses a turn past set distances at the target, sideways, up and down and along the line of sight |
+| **Combat / Aim** | Aim at heroes, and if you choose troopers, Deadheads, ghouls and soul orbs. Head aim goes to the head hitbox's centre. pSilent with two profiles (Legit eases on and waits for alignment, Aggressive goes straight) and a hit chance each. Unsafe mode (under Settings) unlocks the Head aim point, a hit chance over 75% and headshots on more than 45% of engagements. A turn past fixed distances at the target (80 u sideways, 80 u up and down, 100 u along the line of sight) is never made |
 | **Combat / Trigger** | Fires the moment the crosshair is on a target, in the same command. Active reload |
 | **Combat / Parry** | Auto parry against melee: a heavy when its strike will connect with you, a light on its swing. [docs/parry.md](docs/parry.md) |
 | **Combat / Dodge** | Three defenses in the order you set: the dash out of a predictable attack's way, Counterspell timed so the hit falls inside its window, and your hero's own defensive ability. Each enemy attack can be set per defense. [docs/dodge.md](docs/dodge.md) |
@@ -29,7 +29,7 @@ The menu opens with INSERT. Its categories:
 | **Visuals / Crosshair** | A crosshair that shows your live spread |
 | **Interface** | HUD panels and the Mid-Boss alert; a scoreboard with everyone in the match |
 | **Scripts** | Lua (Luau) scripts, each in a sandbox with the permissions you allow. Ten ship with it. [docs/scripting.md](docs/scripting.md) |
-| **Settings** | Binds (any switch, slider or choice on a key, with a value), config profiles, the menu's look |
+| **Settings** | Binds (any switch, slider or choice on a key, with a value), config profiles, the menu's look, Unsafe mode |
 | **Developer** | Live probes, logs, event timings |
 
 ## Running it

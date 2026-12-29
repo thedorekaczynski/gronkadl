@@ -1,5 +1,5 @@
-// features/aim/limits.h - what Unsafe mode unlocks, and how Limit
-// correction measures a shot's turn.
+// features/aim/limits.h - what Unsafe mode unlocks, and the correction
+// limits every pSilent turn stays inside.
 //
 // Without Unsafe mode the Head aim point, a Hit chance over kSafeHitChance
 // and headshots on more than kSafeHeadCeiling of engagements can't be
@@ -10,12 +10,13 @@
 // reads the same rules through caps() for the commands before that runs,
 // and never aims at Head without Unsafe mode.
 //
-// Limit correction measures a turn where it lands: the point a shot along
-// the written angles reaches at the target's distance, against the point
-// the player's own shot reaches there. The difference is taken in the
-// view's axes as the engine names them (X along the line of sight, Y
-// sideways, Z up and down), so the same turn on screen measures the same
-// whichever way the player faces. Both shots carry the gun's vertical bias
+// The correction limits are fixed (kLimits) and always applied, Unsafe mode
+// or not; nothing in the menu sets them. A turn is measured where it lands:
+// the point a shot along the written angles reaches at the target's
+// distance, against the point the player's own shot reaches there. The
+// difference is taken in the view's axes as the engine names them (X along
+// the line of sight, Y sideways, Z up and down), so the same turn on screen
+// measures the same whichever way the player faces. Both shots carry the gun's vertical bias
 // and its recoil, so only the turn itself counts. A turn of 90 degrees or
 // more is never inside: the target is beside or behind the view.
 #pragma once
@@ -60,10 +61,11 @@ inline void hold_limits() {
     if (!limit_heads.stored()) limit_heads.set(true);
 }
 
-// Limit correction's limits, in units at the target's distance.
+// The correction limits, in units at the target's distance.
 struct Bounds {
     float x = 100, y = 80, z = 80, total = 170;
 };
+inline constexpr Bounds kLimits{};
 
 // The turn from `own` (the angles the player's own shot flies along) to
 // `shot` (the written shot's), as a distance at `range`: x along the line

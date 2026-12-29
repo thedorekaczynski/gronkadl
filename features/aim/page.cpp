@@ -29,11 +29,11 @@ void also_text(char* out, size_t n) {
 }
 
 // Left: the switch and how it aims, then how it moves. Right: who it aims
-// at, Unsafe mode, what it draws and how far a shot may be turned. Both
-// columns fit the menu's default size. Without Unsafe mode its locks show
-// on the rows they hold (settings.h, limits.h): Head greyed out in Aim
-// point's list, Limit headshots on and locked, the sliders ending at their
-// caps.
+// at and what it draws. Both columns fit the menu's default size. Without
+// Unsafe mode (on Settings / Menu, below) its locks show on the rows they
+// hold (settings.h, limits.h): Head greyed out in Aim point's list, Limit
+// headshots on and locked, the sliders ending at their caps. The
+// correction limits are fixed and have no row (limits.h, kLimits).
 void general() {
     ui::column(0);
     ui::card("Aim");
@@ -88,28 +88,22 @@ void general() {
     ui::toggle(enemies_only, ui::Icon::skull);
     ui::toggle(visible_only, ui::Icon::eye);
 
-    ui::card("Unsafe mode");
-    ui::toggle(unsafe_mode, ui::Icon::warning);
-
     ui::card("Overlay");
     ui::toggle_color(show_fov, fov_color, ui::Icon::circle);
     ui::toggle_color(show_correction, correction_color, ui::Icon::wave);
-
-    ui::card("Limit correction");
-    ui::toggle(bounds_enabled, ui::Icon::shield);
-    ui::begin_disabled(!bounds_enabled);
-    if (ui::gear("Correction limits")) {
-        ui::slider(bounds_x, ui::Icon::ruler);
-        ui::slider(bounds_y, ui::Icon::ruler);
-        ui::slider(bounds_z, ui::Icon::ruler);
-        ui::slider(bounds_total, ui::Icon::ruler);
-        ui::end_gear();
-    }
-    ui::end_disabled();
     ui::column(-1);
 }
 
 ui::Page p_general{"Combat", "Aim", "General", general, ui::Icon::aim, 0, 10};
+
+// Unsafe mode lives on Settings / Menu, after the menu's own cards and the
+// session's.
+void unsafe() {
+    ui::card("Unsafe mode");
+    ui::toggle(unsafe_mode, ui::Icon::warning);
+}
+
+ui::Page p_unsafe{"Settings", "Menu", "General", unsafe, ui::Icon::sliders, 0, 2};
 
 // Without Unsafe mode nothing past its limits is kept (limits.h), on the
 // menu's thread, before anything draws.

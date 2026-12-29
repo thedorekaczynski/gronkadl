@@ -7,7 +7,7 @@
 //      allowed (headshots),
 //   3. Observe stops here: it shows what it would do and never writes;
 //   4. pSilent decides once per shot whether to aim at or beside the
-//      target (shot.h). Limit correction judges the whole turn to that
+//      target (shot.h). The correction limits judge the whole turn to that
 //      point before the hand eases any of it (limits.h). The profile
 //      controls the turn.
 //   5. On release the hand walks its offset back to the camera.
@@ -234,8 +234,6 @@ void on_command(game::Command& c) {
     // Each setting read once: a key bind can flip one while this runs.
     const int aim_point = point.get();
     const Caps cap = caps(unsafe_mode.get(), hit_chance(selected).get(), limit_heads.get(), head_ceiling.get(), aim_point);
-    const bool bounded = bounds_enabled.get();
-    const Bounds limits{bounds_x.get(), bounds_y.get(), bounds_z.get(), bounds_total.get()};
     const Feel f = feel_of(smoothing_for(selected), humanize.get());
     if (observe || !f.smooth) g_hand.reset();
     if (observe || !enabled || !c.attack()) g_chance.reset();
@@ -348,15 +346,15 @@ void on_command(game::Command& c) {
     const float gun_bias = gun_now.known ? gun_now.vertical_bias : 0;
     const game::Angles kick = recoil(w);
     const game::Angles own_shot{cam.pitch - gun_bias + kick.pitch, game::wrap180(cam.yaw + kick.yaw)};
-    // Limit correction: a candidate whose turn is past the limits isn't one,
-    // so the pick falls to one inside them. The led point is judged again
-    // before any write.
+    // The correction limits (limits.h): a candidate whose turn is past them
+    // isn't one, so the pick falls to one inside them. The led point is
+    // judged again before any write.
     const char* limited = nullptr;
-    if (bounded) {
+    {
         int kept = 0;
         for (int k = 0; k < n; ++k) {
             game::Angles to;
-            if (game::angles_to(c.eye, t[k].point, to) && inside(own_shot, to, distance(c.eye, t[k].point), limits)) {
+            if (game::angles_to(c.eye, t[k].point, to) && inside(own_shot, to, distance(c.eye, t[k].point), kLimits)) {
                 t[kept] = t[k];
                 shots[kept++] = shots[k];
             }
@@ -447,7 +445,7 @@ void on_command(game::Command& c) {
         return game::Angles{a.pitch - bias + kick.pitch, game::wrap180(a.yaw + kick.yaw)};
     };
     const float range = distance(c.eye, aim_at);
-    const auto allowed = [&](game::Angles a) { return !bounded || inside(flies(cam), flies(a), range, limits); };
+    const auto allowed = [&](game::Angles a) { return inside(flies(cam), flies(a), range, kLimits); };
     const char* none = covered ? covered : limited ? limited : g_pick.why();
 
     if (observe) {
@@ -499,7 +497,7 @@ void on_command(game::Command& c) {
         }
         L.point = c.eye + miss.direction() * range;
     }
-    // Limit correction, on the whole turn (onto the target, or past it for a
+    // The correction limits, on the whole turn (onto the target, or past it for a
     // miss) before the hand eases any of it: a turn past a limit is refused
     // whole and the hand walks home, instead of stepping out to the limit
     // each command and holding every shot of the burst there.

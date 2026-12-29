@@ -848,12 +848,17 @@ int main(int argc, char** argv) {
             }
             B.click(B.center("Limit headshots", 'g')); B.frames(20); B.shot("aim-locked-ceiling");
             B.key(VK_ESCAPE); B.move({4, 4}, 20);
-            aim::unsafe_mode.set(true);
+            // Unsafe mode is on Settings / Menu, not on the aim page.
+            go("Settings", "Menu", "General");
+            fits("Settings, Unsafe mode"); B.shot("settings-unsafe");
+            B.click(B.center("Unsafe mode", 't')); B.frames(10); B.move({4, 4}, 20);
+            if (!aim::unsafe_mode) {
+                ++failures;
+                fprintf(stderr, "  ! Unsafe mode's toggle on Settings / Menu didn't switch it on\n");
+            }
+            go("Combat", "Aim", "General");
             B.frames(20); B.shot("aim-unsafe");
-            aim::bounds_enabled.set(true);
-            B.click(B.center("Limit correction", 'g')); B.frames(20); B.shot("aim-limits-gear");
-            B.key(VK_ESCAPE); B.move({4, 4}, 20);
-            for (cfg::Var* v : std::initializer_list<cfg::Var*>{&aim::unsafe_mode, &aim::bounds_enabled, &aim::point,
+            for (cfg::Var* v : std::initializer_list<cfg::Var*>{&aim::unsafe_mode, &aim::point,
                                                                  &aim::legit_chance, &aim::aggressive_chance,
                                                                  &aim::limit_heads, &aim::head_ceiling})
                 v->reset();

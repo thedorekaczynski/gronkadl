@@ -11,7 +11,7 @@ enum Mode { PSilent, Observe };
 enum Point_ { Head, Chest, Pelvis, Closest };
 enum Selection { ClosestToCrosshair, LowestHealth, HighestHealth };
 
-// ---- unsafe mode (limits.h) ----
+// ---- unsafe mode (limits.h; on Settings / Menu) ----
 // Without it, the Head aim point, a Hit chance over 75% and headshots over
 // 45% of engagements can't be chosen: the menu greys Head out and its
 // sliders end at the caps, a key's value too, and pSilent applies the same.
@@ -19,7 +19,8 @@ constexpr int kSafeHitChance = 75;       // percent of shots
 constexpr float kSafeHeadCeiling = 45;   // percent of engagements
 // No key: held on a key it would lock everything again each time it's let go.
 inline cfg::Bool unsafe_mode{"aim.unsafe", "Unsafe mode", false,
-                             "Unlocks the Head aim point, Hit chance over 75% and headshots over 45%.", cfg::NoBind};
+                             "Unlocks aim's Head aim point, Hit chance over 75% and headshots over 45%.",
+                             cfg::NoBind};
 inline int chance_top() { return unsafe_mode ? 100 : kSafeHitChance; }
 inline float ceiling_top() { return unsafe_mode ? 100.f : kSafeHeadCeiling; }
 inline uint32_t point_locks() { return unsafe_mode ? 0u : 1u << Head; }
@@ -87,21 +88,5 @@ inline cfg::Bool humanize{"aim.humanize", "Human hand", false,
                           "On Legit: a reaction delay, a shorter first move and a slight tremor."};
 inline cfg::Bool retain{"aim.retain", "Keep target while firing", true,
                         "Stays on the target you started a burst on."};
-
-// ---- limit correction (limits.h) ----
-// Distances at the target: the same angle allows less on a far target than
-// on a near one.
-inline cfg::Bool bounds_enabled{"aim.bounds.enabled", "Limit correction", false,
-                                "Caps how far a shot is turned off your crosshair, measured at the target's "
-                                "distance. A turn past a limit leaves the shot to you."};
-inline cfg::Float bounds_x{"aim.bounds.x", "X limit", 100, {.lo = 10, .hi = 500, .fmt = "%.0f u"},
-                           "How far a shot may be turned along your line of sight, at the target's distance. "
-                           "Lower refuses more."};
-inline cfg::Float bounds_y{"aim.bounds.y", "Y limit", 80, {.lo = 10, .hi = 500, .fmt = "%.0f u"},
-                           "How far a shot may be turned sideways, at the target's distance. Lower refuses more."};
-inline cfg::Float bounds_z{"aim.bounds.z", "Z limit", 80, {.lo = 10, .hi = 500, .fmt = "%.0f u"},
-                           "How far a shot may be turned up or down, at the target's distance. Lower refuses more."};
-inline cfg::Float bounds_total{"aim.bounds.total", "Total limit", 170, {.lo = 10, .hi = 500, .fmt = "%.0f u"},
-                               "How far a shot may be turned in all, at the target's distance. Lower refuses more."};
 
 } // namespace gk::aim

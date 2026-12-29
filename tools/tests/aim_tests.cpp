@@ -502,15 +502,9 @@ GK_TEST(62, "aim: what Unsafe mode unlocks") {
         v->reset();
 }
 
-GK_TEST(62, "aim: Limit correction measures the turn where the target is") {
-    const aim::Bounds b;
-    check(b.x == 100 && b.y == 80 && b.z == 80 && b.total == 170, "100 / 80 / 80 / 170 u");
-    for (cfg::Var* v : std::initializer_list<cfg::Var*>{&aim::bounds_enabled, &aim::bounds_x, &aim::bounds_y,
-                                                         &aim::bounds_z, &aim::bounds_total})
-        v->reset();
-    check(!aim::bounds_enabled && aim::bounds_x == 100 && aim::bounds_y == 80 && aim::bounds_z == 80 &&
-              aim::bounds_total == 170,
-          "the settings ship the same limits, switched off");
+GK_TEST(62, "aim: the correction limits measure the turn where the target is") {
+    const aim::Bounds b = aim::kLimits;
+    check(b.x == 100 && b.y == 80 && b.z == 80 && b.total == 170, "the fixed limits are 100 / 80 / 80 / 170 u");
 
     // No turn is nothing, whatever bias and recoil both shots carry.
     check(length(aim::correction({-3.5f, 40}, {-3.5f, 40}, 1600)) < 1e-3f && aim::inside({-3.5f, 40}, {-3.5f, 40}, 2000, b),
