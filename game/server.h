@@ -91,6 +91,18 @@ bool projectile_targets(uint32_t projectile, uint32_t victim);
 // (m_vecTargetsInCone), the ones the channel's end puts to sleep. 1 yes, 0
 // no, -1 unknown.
 int gaze_holds(uint32_t ability, uint32_t victim);
+// One of Apollo's abilities (`ability`, a client handle) on the match
+// server: its state machine's state and when it began, on the ability
+// clock (game/fields.h, riposte_state, lunge_state, ult_state). For Riposte
+// also whether its dash target is `victim` and when its first deflection
+// came (0: none). False when unknown, or the ability is none of the three.
+struct Fencer {
+    int state = -1;
+    float start = 0;
+    bool targets = false;
+    float success = 0;
+};
+bool fencer(uint32_t ability, uint32_t victim, Fencer& out);
 // The point an ability's cast was aimed at on the ground (`ability`, a
 // client handle): set before its cast delay starts and kept until the next
 // cast. False when unknown, unset, or not found in this build.

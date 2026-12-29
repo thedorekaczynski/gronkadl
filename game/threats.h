@@ -44,9 +44,12 @@ enum class Delivery : uint8_t {
 // one `after` long (Lightning Scroll). A channel on one picked hero gives it
 // the caster's channel time, of which `after` is the base, as duration items
 // only lengthen it (Still Life; Flag::Channelled).
+// Cued: a hit the server times from a cue every player is sent (a particle)
+// or the match server's own state shows, modelled ability by ability
+// (features/combat/fencer: Apollo's kit). Counterspell answers it.
 enum class Prediction : uint8_t {
     Unsupported, Direct, TrackedItem, SelectedLift, Pulse, ArmedBlast, Stake,
-    Charge, Sticky, Combustion, Venom, Escape, Daggers, Blast, Charged, Spot, Timer
+    Charge, Sticky, Combustion, Venom, Escape, Daggers, Blast, Charged, Spot, Timer, Cued
 };
 
 namespace Flag {
@@ -140,6 +143,7 @@ struct Threat {
         return prediction == Prediction::Spot && delivery == Delivery::Ground && radius > 0 && after > 0;
     }
     bool predictable() const { return prediction != Prediction::Unsupported; }
+    bool cued() const { return prediction == Prediction::Cued; }
     bool does(uint16_t e) const { return (effects & e) != 0; }
     // Whether its hit lands on a hero that is invulnerable when it arrives.
     // A gated one doesn't: its gate is stopped like any debuff.
@@ -149,6 +153,34 @@ struct Threat {
     // Whether a Counterspell up when it lands blocks it.
     bool spell_blockable() const { return !has(Flag::NoSpellBlock); }
 };
+
+// Apollo's numbers the cue models rest on (features/combat/fencer), the
+// data's base values (tools/threats.py, FENCER). Lengths in units.
+struct Fencer {
+    float sigil_delay;         // Disengaging Sigil's AbilityCastDelay: the mark to the explosion
+    float sigil_radius;        // SigilRadius
+    float riposte_window;      // Riposte's ParryWindow: the first deflection to the earliest dash
+    float riposte_grace;       // DashGraceWindow: how long after that the dash can still start
+    float riposte_speed;       // DashSpeed
+    float riposte_radius;      // DashRadius: the hit, around Apollo's centre
+    float riposte_range;       // AbilityCastRange: how far the dash goes
+    float lunge_delay;         // Flawless Advance's AbilityCastDelay: the press to the dash
+    float lunge_dash_speed;    // DashSpeed: the dash before the hold
+    float lunge_dash_range;    // DashRange
+    float lunge_hold_min;      // HoldDurationMin: the shortest hold
+    float lunge_hold_max;      // HoldDurationMax: the release is forced then
+    float lunge_length;        // SlashLength: the stab's reach past the attack dash
+    float lunge_radius;        // SlashRadius
+    float lunge_attack_speed;  // AttackingDashSpeed: the attack dash at the release
+    float lunge_attack_base;   // AttackDashRange
+    float lunge_attack_range;  // AttackDashRange, with every upgrade
+    float lunge_settle;        // m_flPostAttackDuration: the attack dash's end to the stab
+    float ult_delay;           // Itani Lo Sahn's AbilityCastDelay: the windup to the earliest release
+    float ult_range;           // DashRange, with every upgrade
+    float ult_radius;          // DashRadius: the hit, around Apollo's centre along the dash
+    float ult_speed;           // DashSpeed
+};
+const Fencer& fencer();
 
 // By the ability's VData name, or by its token; null when it isn't a kit
 // ability, an active item that reaches enemies or a proc's timer.

@@ -415,6 +415,18 @@ inline Offset fire_end{"CCitadel_Ability_FireBomb", "m_flDetonateTime", 0x1980, 
 inline Offset scaled_time{"CCitadelAutoScaledTime", "m_flTime", 0x8, "server.dll"};
 inline Offset dagger_times{"CCitadel_Ability_Unicorn_LuminousStrike", "m_vecNextExplosionTime", 0x14C8, "server.dll"};
 inline Offset dagger_points{"CCitadel_Ability_Unicorn_LuminousStrike", "m_vecNextExplosionLocation", 0x14E0, "server.dll"};
+// Apollo's state machines (game/server, fencer): each state and its start.
+// Riposte: 1 deflecting, 3 waiting for a target, 4 the dash; its target and
+// first deflection. Flawless Advance: 1 the dash, 2 the hold, 3 the attack
+// dash. Itani Lo Sahn: 1 the windup, 2 the dash.
+inline Offset riposte_target{"CCitadel_Ability_Fencer_Riposte", "m_hDashTarget", 0x14D8, "server.dll"};
+inline Offset riposte_start{"CCitadel_Ability_Fencer_Riposte", "m_flStateStartTime", 0x14DC, "server.dll"};
+inline Offset riposte_state{"CCitadel_Ability_Fencer_Riposte", "m_nCurrentRiposteState", 0x14E0, "server.dll"};
+inline Offset riposte_success{"CCitadel_Ability_Fencer_Riposte", "m_flSuccessfulRiposteTime", 0x14E4, "server.dll"};
+inline Offset lunge_state{"CAbility_Fencer_Lunge", "m_nCurrentLungeState", 0x14AA, "server.dll"};
+inline Offset lunge_start{"CAbility_Fencer_Lunge", "m_flStateStartTime", 0x14AC, "server.dll"};
+inline Offset ult_state{"CAbility_Fencer_Ultimate", "m_eUltState", 0x14CC, "server.dll"};
+inline Offset ult_start{"CAbility_Fencer_Ultimate", "m_flStateStartTime", 0x14D0, "server.dll"};
 inline Offset rules_paused_ticks{"CGameRules", "m_nTotalPausedTicks", 0xD8, "server.dll"};
 inline Offset rules_pause_start{"CGameRules", "m_nPauseStartTick", 0xDC, "server.dll"};
 inline Offset rules_paused{"CGameRules", "m_bGamePaused", 0xE0, "server.dll"};

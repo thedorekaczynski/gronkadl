@@ -11,10 +11,10 @@ constexpr Threat kThreats[] = {
     {"citadel_ability_bull_charge", 0xA854A5D5u, Delivery::Around, uint16_t(Flag::Movement), 0.f, 0.f, 0.f, 86.61f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Stun)},
     {"citadel_ability_passive_beefy", 0x2AA9AAE6u, Delivery::None, uint16_t(0), 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"citadel_ability_bull_leap", 0x1E63CA8Cu, Delivery::Around, uint16_t(Flag::Movement | Flag::Ultimate), 0.f, 0.f, 0.f, 354.3f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Stun)},
-    {"ability_fencer_throwblade", 0x2B38F7ADu, Delivery::Around, uint16_t(Flag::Movement), 0.5f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Disarm)},
-    {"ability_fencer_riposte", 0x779CEFD6u, Delivery::Around, uint16_t(Flag::Channelled), 0.f, 0.8f, 1378.f, 236.2f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Slow | Effect::NoDash | Effect::Lift)},
-    {"ability_fencer_lunge", 0x08CA9458u, Delivery::Around, uint16_t(Flag::Movement), 0.1f, 0.f, 511.8f, 72.83f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
-    {"ability_fencer_ultimate", 0x1D738DBDu, Delivery::Around, uint16_t(Flag::Movement | Flag::Channelled | Flag::Ultimate), 1.5f, 9999.f, 1063.f, 275.6f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Silence | Effect::Disarm | Effect::NoMovement | Effect::NoDash)},
+    {"ability_fencer_throwblade", 0x2B38F7ADu, Delivery::Aimed, uint16_t(Flag::Movement), 0.5f, 0.f, 0.f, 255.9f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Slow), Prediction::Cued},
+    {"ability_fencer_riposte", 0x779CEFD6u, Delivery::Unit, uint16_t(Flag::Channelled), 0.f, 0.8f, 1378.f, 236.2f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Slow | Effect::NoDash | Effect::Lift), Prediction::Cued},
+    {"ability_fencer_lunge", 0x08CA9458u, Delivery::Aimed, uint16_t(Flag::Movement), 0.1f, 0.f, 511.8f, 72.83f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0), Prediction::Cued},
+    {"ability_fencer_ultimate", 0x1D738DBDu, Delivery::Aimed, uint16_t(Flag::Movement | Flag::Channelled | Flag::Ultimate), 1.5f, 9999.f, 1063.f, 275.6f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Silence | Effect::Disarm | Effect::NoMovement | Effect::NoDash), Prediction::Cued},
     {"ability_baba_bubbling_brew", 0x4C744859u, Delivery::Aimed, uint16_t(0), 0.f, 0.f, 1378.f, 137.8f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Pull)},
     {"ability_baba_bench_run", 0xBA17D581u, Delivery::Around, uint16_t(0), 0.f, 0.f, 0.f, 315.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(0)},
     {"ability_baba_hexing_brew", 0x7765E1BEu, Delivery::Bullet, uint16_t(Flag::Channelled), 0.f, 1.f, 472.4f, 236.2f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, uint16_t(Effect::Silence)},
@@ -254,6 +254,32 @@ constexpr struct DashSource { uint32_t token; float cut; bool self; } kDashSourc
     {0x1D6B9ABFu, 12.f, false}, // upgrade_ultimate_burst
     {0xE1FF08DAu, 28.f, false}, // upgrade_weighted_shots
     {0x3CD86FEEu, 36.f, false}, // viscous_telepunch
+};
+
+// Apollo's numbers the cue models rest on (FENCER): ability, property.
+constexpr Fencer kFencer = {
+    0.5f, // sigil_delay: ability_fencer_throwblade AbilityCastDelay
+    255.9f, // sigil_radius: ability_fencer_throwblade SigilRadius
+    0.3f, // riposte_window: ability_fencer_riposte ParryWindow
+    1.8f, // riposte_grace: ability_fencer_riposte DashGraceWindow
+    3000.f, // riposte_speed: ability_fencer_riposte DashSpeed
+    86.61f, // riposte_radius: ability_fencer_riposte DashRadius
+    1378.f, // riposte_range: ability_fencer_riposte AbilityCastRange
+    0.1f, // lunge_delay: ability_fencer_lunge AbilityCastDelay
+    1100.f, // lunge_dash_speed: ability_fencer_lunge DashSpeed
+    196.8f, // lunge_dash_range: ability_fencer_lunge DashRange
+    0.25f, // lunge_hold_min: ability_fencer_lunge HoldDurationMin
+    1.1f, // lunge_hold_max: ability_fencer_lunge HoldDurationMax
+    511.8f, // lunge_length: ability_fencer_lunge SlashLength
+    62.99f, // lunge_radius: ability_fencer_lunge SlashRadius
+    2200.f, // lunge_attack_speed: ability_fencer_lunge AttackingDashSpeed
+    118.1f, // lunge_attack_base: ability_fencer_lunge AttackDashRange
+    236.2f, // lunge_attack_range: ability_fencer_lunge AttackDashRange with every upgrade
+    0.03f, // lunge_settle: ability_fencer_lunge m_flPostAttackDuration
+    1.5f, // ult_delay: ability_fencer_ultimate AbilityCastDelay
+    1378.f, // ult_range: ability_fencer_ultimate DashRange with every upgrade
+    275.6f, // ult_radius: ability_fencer_ultimate DashRadius
+    1e+04f, // ult_speed: ability_fencer_ultimate DashSpeed
 };
 
 } // namespace gk::game::threats::data

@@ -65,6 +65,14 @@ namespace gk::combat::threats {
 enum class Stage : uint8_t { Casting, Channelling, Flying, Impact };
 const char* stage_name(Stage s);
 
+// Where a protection window goes on a hit (Threat::cued). Centre: its middle
+// on the hit, so one a little sooner or later still falls inside. Latest: its
+// end on `latest`, for a hit the caster times by a hold the game cuts short
+// (the forced release lands last; an early one may land before the window).
+// Earliest: its start just before `earliest`, for a hold with no end: the
+// hit comes then or later, never sooner.
+enum class Place : uint8_t { Centre, Latest, Earliest };
+
 struct Danger {
     uint32_t attacker = 0;                       // the caster's pawn handle
     uint32_t victim = 0;
@@ -81,6 +89,7 @@ struct Danger {
     bool shielded = false;
     bool stoppable = false;                     // invulnerability on the victim when it lands stops it
     bool inferred = false;                       // the victim judged from a homing projectile's heading
+    Place place = Place::Centre;                 // a cued hit's: where a protection window goes on it
     uint32_t source = 0;                         // what it comes from: the projectile's or cast ability's handle, a shot's id
     float distance = 0;                          // from the caster or the projectile to the victim, units
     // A lock-on's time to lock: protection may end before `latest` by less

@@ -1,5 +1,6 @@
 #include "features/combat/threats.h"
 #include "features/combat/cues.h"
+#include "features/combat/fencer.h"
 #include "features/combat/landing.h"
 #include "features/combat/timed.h"
 #include "game/entities.h"
@@ -737,6 +738,8 @@ int scan(const game::World& w, Danger* out, int max, int* casts, int command_tic
     };
 
     timed::scan(w, me, command_tick, add);
+    // Apollo's kit, timed from its cues (combat/fencer).
+    fencer::scan(w, me, seen_age, clock.known && clock.interval > 0 ? clock.interval : 1 / 64.f, add);
 
     // What a blast goes off on before you: your teammates and troopers.
     Mark marks[48];

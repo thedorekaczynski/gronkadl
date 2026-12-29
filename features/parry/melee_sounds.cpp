@@ -23,6 +23,7 @@
 #include "game/fields.h"
 #include "game/hits.h"
 #include "game/sounds.h"
+#include "game/view.h"
 #include "game/world.h"
 #include "platform/events.h"
 #include "platform/probe.h"
@@ -149,11 +150,8 @@ int heard(Heard* out, int max, double within) {
 }
 
 bool view_angles(uint32_t handle, V3& out) {
-    if (!game::fields::pawn::eye_angles.usable()) return false;
-    const uintptr_t pawn = game::ents::from_handle(handle);
-    if (!pawn) return false;
-    return mem::read(pawn + game::fields::pawn::eye_angles, &out, sizeof out) &&
-           std::isfinite(out.x) && std::isfinite(out.y);
+    out = {};
+    return game::view::look(handle, out.x, out.y);
 }
 
 float facing_off(uint32_t handle, V3 from, V3 at) {

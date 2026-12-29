@@ -31,18 +31,25 @@ SpellState spell_state(bool equipped, bool cooling, bool disabled, bool protecte
 // it, more after.
 constexpr float kSpellPlace = .5f, kSpellPlaceTracked = .3f;
 float spell_place(bool tracked);
+// A hit whose hold has no end (Place::Earliest) gets the window this many
+// ticks before its earliest: it can come later, never sooner.
+constexpr float kSpellOpenEarly = 2;
 
 // First supported spell reaching us during one confirmed parry window.
 // `areas`: only where a blast or Stake is known to land, for the pass after
 // the dash and the guards (those leave the area first); otherwise all the
-// rest.
+// rest. A cued hit (Apollo's kit) by its Danger::place.
 int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float duration, bool areas = false);
+// The latest the window must cover for `d` once picked: its own, or for a
+// hold with no end, a little past its earliest.
+float spell_latest(const combat::threats::Danger& d, float tick, float duration);
 
 // Whether Counterspell can ever answer `t`: its window blocks it, and it is
 // a kind the parry can be timed against: a tracked item, Telekinesis, a
-// straight shot, a bomb on a timer, a blast or Stake where it lands, or a
-// timer read from your own modifiers (Knockdown, Hotel Guest's checkout,
-// Lash's Death Slam, Rem's Naptime).
+// straight shot, a bomb on a timer, a blast or Stake where it lands, a hit
+// timed from its cue (Apollo's kit), or a timer read from your own
+// modifiers (Knockdown, Hotel Guest's checkout, Lash's Death Slam, Rem's
+// Naptime).
 bool spell_can(const game::threats::Threat& t);
 // Whether a Counterspell ready now can take `d` when its moment comes: a
 // kind spell_pick answers, its whole hit inside one window, and time left

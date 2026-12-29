@@ -57,7 +57,7 @@ enum : uint8_t {
     Disables = 2,        // anything that stuns, sleeps, silences, lifts, pulls, roots, hexes or locks on
     TrackedItems = 8,    // items that follow a target
     Everything = 4,      // any ability or item invulnerability stops
-    Delayed = 16,        // a bomb on a timer, or a blast or Stake where it lands
+    Delayed = 16,        // a bomb on a timer, a blast or Stake where it lands, or a hit timed from its cue
 };
 }
 

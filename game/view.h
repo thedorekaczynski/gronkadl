@@ -35,4 +35,9 @@ bool matrix(Matrix& out);
 void set_screen(Screen s);
 Screen screen();
 
+// Where the pawn `handle` looks (any hero's, the client's handle): its
+// m_angEyeAngles, pitch and yaw in degrees, as every client is sent them.
+// False when the pawn or its angles don't read. Any thread (guarded reads).
+bool look(uint32_t handle, float& pitch, float& yaw);
+
 } // namespace gk::game::view

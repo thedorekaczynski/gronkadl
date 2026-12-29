@@ -14,6 +14,7 @@ const Threat* all(int& count) {
 }
 
 float most_dash_cut() { return data::kMostDashCut; }
+const Fencer& fencer() { return data::kFencer; }
 
 float dash_cut(uint32_t ability, bool self) {
     for (const auto& source : data::kDashSources)

@@ -62,7 +62,9 @@ Modifiers:
 - `modifier_base` (m_UIRecastModifier)
 
 <!-- study:ability_fencer_throwblade -->
-_Not studied yet._
+**The explosion.** The cast delay ends on the first server tick strictly past AbilityCastDelay, 33 ticks after it starts. On that tick the server places the sphere again from Apollo's latest command: his camera position plus m_flForwardPlacementDistance along his view, pitch included, traced against the world only. Every enemy whose body is within SigilRadius of that point, and that one of the centre's sight probes sees, takes Damage (spirit, from a Signature ability) and `modifier_slow_base` (SlowPercent for SlowDuration). DisarmDuration is 0, so the disarm modifier isn't applied. A Counterspell block up on that tick stops both.
+
+**The cue.** The mark (m_MarkParticle) is created for every player on the tick the delay starts, at the delay start's placement with the pitch flattened: 33 ticks before the explosion. A stun during the delay destroys the mark and nothing explodes. Counterspell's timing: [docs/dodge.md, Apollo](../dodge.md#apollo).
 
 <!-- /study -->
 
@@ -136,6 +138,10 @@ Modifiers:
 <!-- study:ability_fencer_riposte -->
 **Cast check.** `CCitadel_Ability_Fencer_Riposte` is busy (BusyWithAction) while the owner is BUSY_WITH_ACTION, or, out of its own cast delay and channel, while the owner holds a handle the client keeps at +0xCC (not in the schema; the zipline prompt reads it too). Flawless Advance (`ability_fencer_lunge`) active (`m_enActiveReasonBits`) and past its cast delay lifts that. Then the common check.
 
+**The counter-attack.** The first spirit or melee hit in the channel is a deflection, and its attacker joins the list of dash targets. The dash can start ParryWindow after the deflection and until DashGraceWindow after that, once Apollo picks a listed target with the recast. It homes on the target's centre at DashSpeed and hits when the target is within DashRadius: Damage (spirit, from a Signature ability), a knock-up, and the pommel slow. It gives up after AbilityCastRange of travel. A Counterspell block stops the damage and the slow; whether it stops the knock-up, a velocity change rather than a modifier, isn't established.
+
+**The cue.** The dash particle (m_RiposteDashParticle) is created on Apollo for every player on the dash's first tick, control point 1 along the dash. The ability's own state (m_hDashTarget, m_nCurrentRiposteState) reaches only Apollo's client. Counterspell's timing: [docs/dodge.md, Apollo](../dodge.md#apollo).
+
 <!-- /study -->
 
 ### 3. Flawless Advance (`ability_fencer_lunge`)
@@ -207,7 +213,9 @@ Modifiers:
 - `modifier_base` (m_UIRecastModifier)
 
 <!-- study:ability_fencer_lunge -->
-_Not studied yet._
+**The stab.** Each lunge is a dash along his movement (DashSpeed to DashRange; from rest its speed rises by at most four times DashSpeed a second), a hold where Apollo stands still and aims freely, and a release: the key let go after HoldDurationMin, or HoldDurationMax reached. The release drives him AttackDashRange along his aim at AttackingDashSpeed, and the stab follows m_flPostAttackDuration later, 5 to 9 ticks after the release: a sweep from his eye along his aim, SlashRadius wide and AttackDashRange plus SlashLength long, spirit damage from a Signature ability. A Counterspell block stops it. A cast has up to MaxStabs lunges, each recast within RecastTime of the last stab. A stun during a lunge ends it with no stab.
+
+**The cue.** The sword charge (m_SwordChargeEffect) as each lunge's dash starts, for every player. The hold's length is his, so Counterspell's window ends on the forced release's stab: [docs/dodge.md, Apollo](../dodge.md#apollo).
 
 <!-- /study -->
 
@@ -284,6 +292,8 @@ Modifiers:
 - `modifier_base` (m_AutoCastDelayModifier)
 
 <!-- study:ability_fencer_ultimate -->
-_Not studied yet._
+**The slash.** The cast delay ends on the first server tick strictly past AbilityCastDelay, 97 ticks after the cast. Then Apollo holds as long as he likes (AbilityChannelTime 9999) and releases when the ability key and attack are both up. The release dashes him at DashSpeed along his aim, up to DashRange plus 100 units. Each enemy within DashRadius of the dash and in sight of it gets m_TargetModifier on the first tick it is touched: no impact damage; the delayed damage comes when the modifier ends. The modifier is an ordinary enemy debuff, so a Counterspell block up on the touch's tick stops all of it.
+
+**The cue.** The windup (m_UltHoldEffect) on Apollo, created for every player on the cast's tick and destroyed on the release. Nothing forces the release, so Counterspell's window opens as the earliest release can hit: [docs/dodge.md, Apollo](../dodge.md#apollo).
 
 <!-- /study -->

@@ -281,6 +281,39 @@ int gaze_holds(uint32_t ability, uint32_t victim) {
     return 0;
 }
 
+bool fencer(uint32_t ability, uint32_t victim, Fencer& out) {
+    out = {};
+    const uintptr_t e = from_handle(ability);
+    if (!e) return false;
+    uint8_t state = 0;
+    float start = 0;
+    if (mem::rtti_is(e, "CCitadel_Ability_Fencer_Riposte")) {
+        uint32_t target = 0;
+        if (!F::riposte_state.usable() || !F::riposte_start.usable() || !F::riposte_target.usable() ||
+            !F::riposte_success.usable() || !mem::read(e + F::riposte_state, &state, sizeof state) ||
+            !mem::read(e + F::riposte_start, &start, sizeof start) ||
+            !mem::read(e + F::riposte_target, &target, sizeof target) ||
+            !mem::read(e + F::riposte_success, &out.success, sizeof out.success))
+            return false;
+        out.targets = victim && target != UINT32_MAX && same_handle(target, victim, shapes().serial_mask);
+    } else if (mem::rtti_is(e, "CAbility_Fencer_Lunge")) {
+        if (!F::lunge_state.usable() || !F::lunge_start.usable() ||
+            !mem::read(e + F::lunge_state, &state, sizeof state) || !mem::read(e + F::lunge_start, &start, sizeof start))
+            return false;
+    } else if (mem::rtti_is(e, "CAbility_Fencer_Ultimate")) {
+        // EFencerUltState_t: its low byte holds every value (0 to 5).
+        if (!F::ult_state.usable() || !F::ult_start.usable() ||
+            !mem::read(e + F::ult_state, &state, sizeof state) || !mem::read(e + F::ult_start, &start, sizeof start))
+            return false;
+    } else {
+        return false;
+    }
+    if (!std::isfinite(start) || !std::isfinite(out.success)) return false;
+    out.state = state;
+    out.start = start;
+    return true;
+}
+
 bool cast_point(uint32_t ability, V3& out) {
     const uintptr_t e = from_handle(ability);
     if (!e || shapes().cast_point < 0) return false;

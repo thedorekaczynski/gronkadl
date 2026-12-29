@@ -27,7 +27,7 @@ bool stoppable(const T::Threat& t) {
 bool by_rule(const T::Threat& t, uint8_t rule) {
     if ((rule & Against::TrackedItems) && t.has(T::Flag::Item) && t.delivery == T::Delivery::Homing) return true;
     if (rule & Against::Everything) return true;
-    if ((rule & Against::Delayed) && (t.timed() || t.goes_off())) return true;
+    if ((rule & Against::Delayed) && (t.timed() || t.goes_off() || t.cued())) return true;
     if ((rule & Against::Ultimates) && t.has(T::Flag::Ultimate)) return true;
     return (rule & Against::Disables) && (t.does(kDisables) || t.delivery == T::Delivery::LockOn);
 }

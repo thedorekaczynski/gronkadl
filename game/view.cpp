@@ -1,5 +1,6 @@
 #include "game/view.h"
 #include "game/engine.h"
+#include "game/entities.h"
 #include "game/fields.h"
 #include "game/layout.h"
 #include "core/clock.h"
@@ -142,6 +143,10 @@ void set_screen(Screen s) {
 Screen screen() {
     const uint64_t p = g_screen.load(std::memory_order_relaxed);
     return {(float)(p >> 32), (float)(p & 0xFFFFFFFF)};
+}
+
+bool look(uint32_t handle, float& pitch, float& yaw) {
+    return fields::pawn::eye_angles.usable() && eye_angles(ents::from_handle(handle), pitch, yaw);
 }
 
 } // namespace gk::game::view

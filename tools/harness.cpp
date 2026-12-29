@@ -1173,6 +1173,20 @@ int main(int argc, char** argv) {
                 B.move({4, 4}); B.frames(20);
                 B.shot("dodge-spell");
                 if (B.item("spell-grid", 'v').w <= 0) ++failures;
+                // Apollo set ahead under Hero (Current enemies, Abrams,
+                // Apollo): his whole kit is Counterspell's.
+                const Rect r = B.item("Hero");
+                B.click({r.r() - 40, r.center().y});
+                B.frames(10);
+                B.key(VK_DOWN); B.key(VK_DOWN);
+                B.key(VK_RETURN);
+                B.move({4, 4}); B.frames(20);
+                B.shot("dodge-spell-apollo");
+                B.click({r.r() - 40, r.center().y});
+                B.frames(10);
+                B.key(VK_UP); B.key(VK_UP);
+                B.key(VK_RETURN);
+                B.move({4, 4}); B.frames(20);
                 B.click(B.center("Dash", 'h'));
                 B.move({4, 4}); B.frames(20);
             }

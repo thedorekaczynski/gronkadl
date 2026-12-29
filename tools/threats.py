@@ -179,6 +179,15 @@ DELIVERY_OVERRIDES = {
     # channel ends (CHANNEL_TIMERS); its tracked projectile record flies
     # only with m_bShouldUseProjectiles, which the data keeps off.
     "ability_artist_tether": "Unit",
+    # Apollo (CUED). Disengaging Sigil explodes in a sphere placed along the
+    # caster's view from his camera; Flawless Advance stabs along his aim at
+    # the release; Itani Lo Sahn dashes along his aim and hits within
+    # DashRadius of the path; Riposte's counter-attack dashes at one enemy
+    # it deflected.
+    "ability_fencer_throwblade": "Aimed",
+    "ability_fencer_lunge": "Aimed",
+    "ability_fencer_ultimate": "Aimed",
+    "ability_fencer_riposte": "Unit",
 }
 
 # A channel on one hero picked at the cast that ends in its hit. The
@@ -312,10 +321,44 @@ SPOTS = {
     "upgrade_icicle_drop",               # the cast drops an icicle that lands after its delay
     "ability_magician_animalhexarea",    # the delay's end leaves an area that hexes after DetonationDelay
 }
+# Cued: the hit comes a time the server's code fixes after a cue every
+# player is sent (a particle) or the match server's own state shows,
+# reviewed one by one (docs/dodge.md, Apollo). FENCER holds the numbers of
+# the data those times and shapes rest on.
+CUED = {"ability_fencer_throwblade", "ability_fencer_riposte", "ability_fencer_lunge", "ability_fencer_ultimate"}
+# Apollo's numbers (game/threats.h, Fencer): field, ability, property, and
+# whether to add every upgrade's bonus to it (a reach: the client isn't sent
+# which upgrades an enemy bought, so the most it can be).
+FENCER = [
+    ("sigil_delay", "ability_fencer_throwblade", "AbilityCastDelay"),
+    ("sigil_radius", "ability_fencer_throwblade", "SigilRadius"),
+    ("riposte_window", "ability_fencer_riposte", "ParryWindow"),
+    ("riposte_grace", "ability_fencer_riposte", "DashGraceWindow"),
+    ("riposte_speed", "ability_fencer_riposte", "DashSpeed"),
+    ("riposte_radius", "ability_fencer_riposte", "DashRadius"),
+    ("riposte_range", "ability_fencer_riposte", "AbilityCastRange"),
+    ("lunge_delay", "ability_fencer_lunge", "AbilityCastDelay"),
+    ("lunge_dash_speed", "ability_fencer_lunge", "DashSpeed"),
+    ("lunge_dash_range", "ability_fencer_lunge", "DashRange"),
+    ("lunge_hold_min", "ability_fencer_lunge", "HoldDurationMin"),
+    ("lunge_hold_max", "ability_fencer_lunge", "HoldDurationMax"),
+    ("lunge_length", "ability_fencer_lunge", "SlashLength"),
+    ("lunge_radius", "ability_fencer_lunge", "SlashRadius"),
+    ("lunge_attack_speed", "ability_fencer_lunge", "AttackingDashSpeed"),
+    ("lunge_attack_base", "ability_fencer_lunge", "AttackDashRange"),
+    ("lunge_attack_range", "ability_fencer_lunge", "AttackDashRange", True),
+    ("lunge_settle", "ability_fencer_lunge", "m_flPostAttackDuration"),
+    ("ult_delay", "ability_fencer_ultimate", "AbilityCastDelay"),
+    ("ult_range", "ability_fencer_ultimate", "DashRange", True),
+    ("ult_radius", "ability_fencer_ultimate", "DashRadius"),
+    ("ult_speed", "ability_fencer_ultimate", "DashSpeed"),
+]
 
 
 def prediction(r: dict) -> str:
     name, delivery = r["id"], r["delivery"]
+    if name in CUED:
+        return "Cued" if delivery in ("Aimed", "Unit") else "Unsupported"
     if name in TIMED:
         model, expected, _, radius = TIMED[name]
         if delivery == expected and r["after"] > 0 and (not radius or r["radius"] > 0):
@@ -600,6 +643,14 @@ def row(a: dict, b: dict) -> dict:
         radii = [prop(b, "CaptureRadius") or 0]
         # A spare disarm modifier exists even with HasDisarm disabled.
         effects = ["Tether"] + (["Disarm"] if (prop(b, "HasDisarm") or 0) > 0 else [])
+    if a["id"] == "ability_fencer_throwblade":
+        # The explosion applies m_DisarmModifier only for a DisarmDuration
+        # above 0, and m_DebuffModifier (a slow with no state in the data)
+        # by SlowPercent.
+        radii = [prop(b, "SigilRadius") or 0]
+        effects = [e for e in effects if e != "Disarm" or (prop(b, "DisarmDuration") or 0) > 0]
+        if (prop(b, "SlowPercent") or 0) > 0 and "Slow" not in effects:
+            effects.append("Slow")
     return dict(id=a["id"], token=items.murmur2(a["id"].lower().encode()), delivery=delivery,
                 movement="MOVEMENT" in bits, channelled="CHANNELLED" in bits,
                 ultimate=b.get("m_eAbilityType") == "EAbilityType_Ultimate",
@@ -672,7 +723,35 @@ def num(v: float) -> str:
     return s + ("f" if "." in s or "e" in s else ".f")
 
 
-def table(rows: list[dict], cut: tuple[float, str], sources: dict[str, float]) -> str:
+def fencer(data: dict) -> list[tuple[str, float, str]]:
+    """FENCER's numbers from the data; stops when one is missing or not above 0."""
+    out = []
+    for name, ability, key, *upgraded in FENCER:
+        b = data.get(ability)
+        if key.startswith("m_"):
+            # A field of the ability's VData, not a property.
+            p = {"m_strValue": b.get(key)} if isinstance(b, dict) else {}
+        else:
+            p = ((b.get("m_mapAbilityProperties") or {}).get(key) if isinstance(b, dict) else None) or {}
+        # A time may carry its unit ("0.3s").
+        v = number(re.sub(r"(?<=\d)s$", "", str(p.get("m_strValue") or "").strip())) if isinstance(p, dict) else None
+        if not v or v <= 0:
+            raise SystemExit(f"{ability}.{key} is missing or not above 0: check FENCER and the Apollo cue models")
+        source = f"{ability} {key}"
+        if upgraded and upgraded[0]:
+            bonus = 0.0
+            for up in b.get("m_vecAbilityUpgrades") or []:
+                for pu in (up or {}).get("m_vecPropertyUpgrades") or []:
+                    if isinstance(pu, dict) and pu.get("m_strPropertyName") == key:
+                        bonus += max(0.0, number(pu.get("m_strBonus")) or 0)
+            v += bonus
+            source += " with every upgrade"
+        out.append((name, v, source))
+    return out
+
+
+def table(rows: list[dict], cut: tuple[float, str], sources: dict[str, float],
+          fencer_numbers: list[tuple[str, float, str]]) -> str:
     lines = [
         "// Generated by tools/threats.py from the installed game's VData. Do not edit:",
         "// run the tool again. Included by game/threats.cpp only.",
@@ -709,6 +788,11 @@ def table(rows: list[dict], cut: tuple[float, str], sources: dict[str, float]) -
         token = items.murmur2(name.lower().encode())
         self_cast = "true" if name == "upgrade_metal_skin" else "false"
         lines.append(f"    {{0x{token:08X}u, {num(value)}, {self_cast}}}, // {name}")
+    lines += ["};", "",
+              "// Apollo's numbers the cue models rest on (FENCER): ability, property.",
+              "constexpr Fencer kFencer = {"]
+    for name, value, source in fencer_numbers:
+        lines.append(f"    {num(value)}, // {name}: {source}")
     lines += ["};", "", "} // namespace gk::game::threats::data", ""]
     return "\n".join(lines)
 
@@ -736,6 +820,7 @@ def audit_line(owner: str, name: str, r: dict) -> str:
         "Venom": "Venom expiry on victim, protection only",
         "Timer": "Timer's expiry on victim, protection only",
         "Daggers": "Paired pending explosion time and position",
+        "Cued": "Hit timed from its cue, Counterspell only",
     }.get(model)
     if not reason:
         if r["id"] == "upgrade_phantom_strike":
@@ -826,7 +911,7 @@ def build(game: Path, cli: Path, audit: Path | None = None) -> str:
     if audit:
         audit.parent.mkdir(parents=True, exist_ok=True)
         audit.write_text("\n".join(report) + "\n", encoding="utf-8")
-    return table(rows, cut, dash_sources(data))
+    return table(rows, cut, dash_sources(data), fencer(data))
 
 
 def main() -> int:

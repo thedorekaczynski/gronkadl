@@ -694,7 +694,7 @@ void spell_pass(game::Command& c, bool areas) {
         if (left_above) return say.set("left %d to a defense above it in the order", left_above);
         return say.set(own.cooldown_end > clock ? "parry cooling down" : "equipped, watching");
     }
-    const float latest = timer ? timer->left : d->latest;
+    const float latest = timer ? timer->left : spell_latest(*d, tick, duration.v);
     const auto state = spell_state(e != 0, cooldown, disabled, protected_now,
                                    game::orders::check(own.entity) == game::orders::kSuccess,
                                    clock, own.start, own.cooldown_end, duration.v, latest, tick, own.success_end);
@@ -752,9 +752,19 @@ void spell_pass(game::Command& c, bool areas) {
         dodge::ledger().answer(*d, dodge::kBySpell, t);
         const char* name = d->kit ? d->kit->name : d->threat->id;
         // Under three ticks left, a late snapshot or a lost command misses it.
-        GK_INFO("[parry] Counterspell pressed for %s, %.3f s left, %.3f s window, %s%s", name, d->earliest,
-                duration.v, d->inferred ? "tracked heading" : d->area ? "where it lands, no dash took it"
-                : d->line ? "in flight" : "target or timer", d->earliest < 3 * tick ? ", late: under three ticks left" : "");
+        namespace th = combat::threats;
+        const bool cued = d->threat->cued();
+        const bool centred = !cued || d->place == th::Place::Centre;
+        GK_INFO("[parry] Counterspell pressed for %s, %.3f s left, %.3f s window, %s%s", name,
+                cued && d->place == th::Place::Latest ? d->latest : d->earliest, duration.v,
+                cued && d->place == th::Place::Latest     ? "the window ending on the forced release's hit"
+                : cued && d->place == th::Place::Earliest ? "the window opening as the earliest release can hit"
+                : cued                                    ? "timed from its cue"
+                : d->inferred                             ? "tracked heading"
+                : d->area                                 ? "where it lands, no dash took it"
+                : d->line                                 ? "in flight"
+                                                          : "target or timer",
+                centred && d->earliest < 3 * tick ? ", late: under three ticks left" : "");
         say.set("pressed for %s in %.2f s", name, d->earliest);
     }
 }

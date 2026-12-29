@@ -568,11 +568,12 @@ unconditional hero defense.
 
 Counterspell is one of the defenses on Combat / Dodge, with its own
 switch; Auto parry doesn't need to be on. By default it answers
-ultimates, disables, tracked items, and bombs and blasts where they land
-(`combat::counter::Against::Delayed`); its tab on the Enemy attacks card
-sets single attacks apart. Which attacks it can answer at all comes from
-`parry::spell_can`: the timers below, and the predictable tracked items,
-lifts, straight shots, bombs and blasts invulnerability stops. The
+ultimates, disables, tracked items, bombs and blasts where they land, and
+attacks timed from their cues (`combat::counter::Against::Delayed`); its
+tab on the Enemy attacks card sets single attacks apart. Which attacks it
+can answer at all comes from `parry::spell_can`: the timers below,
+[Apollo's attacks](#apollo), and the predictable tracked items, lifts,
+straight shots, bombs and blasts invulnerability stops. The
 installed item table gives `upgrade_counterspell` a base SpellParryDuration
 of 0.8 seconds and AbilityCooldown of 23 seconds. The decision uses the
 current item duration, cooldown and ordinary parry state. It skips missing
@@ -600,6 +601,7 @@ by a block is over at its success end.
 | Where a blast or Stake lands | Its flight traced to the end, the area reaching you, and neither the dash nor a guard taking it | Which parts of the blast or the capture are blocked |
 | [Doorman Hotel Guest's checkout](#hotel-guest) | The hotel's timer on your own hero, applied with the hotel | That the hit lands on the timer's last tick, and the block's sound and heal on it |
 | [Rem Naptime](#naptime) | The gaze's modifier on your hero, or your hero in the server's gaze list, while an enemy Rem channels | That the gaze's modifier reaches the client, and the block on the channel's last tick |
+| [Apollo's four abilities](#apollo) | The attack's cue (a particle every player gets, or the ability's state in a match this process hosts) and its reach covering your hero | Each hit's tick against the model, and whether the block stops Riposte's knock-up |
 | Haze Sleep Dagger, Bebop Grapple Arm | An observed straight shot intersecting the local path | Damage and sleep or displacement separately |
 | [Delayed effects](#delayed-effects) | A confirmed deadline within half the current parry duration and a predicted hit | Check each effect separately, especially the damage from a debuff already applied |
 
@@ -715,6 +717,51 @@ gaze holds your hero:
 The base is a lower bound: duration items only lengthen the channel. A
 gaze that leaves you before the last tick wastes the press; one that
 finds you in the last 0.4 s still gets one with a tick to spare.
+
+### Apollo
+
+Each of Apollo's abilities hits with spirit damage or an ordinary enemy
+debuff from a Signature or Ultimate ability, which a Counterspell block
+up on the hit's tick stops. None is a projectile the client can follow,
+so each is timed from a cue the server sends every player when the attack
+starts (a particle), or, in a match this process hosts, from the ability's
+own state on the server (`features/combat/fencer`). Their numbers come
+from the game's data: `tools/threats.py` writes them to
+`game/threats.generated.h` and stops when one is missing. They are
+Counterspell's only (the dash and the hero guards leave them), on by
+default, and set apart one by one on the Enemy attacks card like any
+other attack.
+
+| Ability | Cue | The hit | Reach | The window |
+|---|---|---|---|---|
+| Disengaging Sigil | The mark (`m_MarkParticle`) created as the cast delay starts; hosted, the delay itself | 33 ticks after the cue: the first tick past AbilityCastDelay (0.5 s) | A sphere of SigilRadius (6.5 m) placed along his view on the hit tick: 200 units along his aim from his eye, with 60 units of slack, or on the mark | Centred on the hit |
+| Riposte | The dash particle (`m_RiposteDashParticle`) on Apollo as the counter-attack starts, its direction closer to you than to any teammate; hosted, the dash's target, which names you from his pick, before the dash | When the dash, homing on your centre at DashSpeed (3000 units a second), closes to DashRadius (2.2 m) | AbilityCastRange (35 m) | Centred on the hit |
+| Flawless Advance | The sword charge (`m_SwordChargeEffect`) as each lunge's dash starts; hosted, the dash, the hold and the release | 5 to 9 ticks after the release, which comes when he lets go, at the latest HoldDurationMax (1.1 s) into the hold | A line from his eye along his aim, SlashRadius (1.6 m) wide, the attack dash plus SlashLength (13 m) long | Its end on the forced release's stab |
+| Itani Lo Sahn | The windup (`m_UltHoldEffect`) on Apollo from the cast; hosted, the ability's state | The release comes when he lets go, at the earliest 97 ticks after the cast (past AbilityCastDelay 1.5 s); the dash reaches you a tick later within its width, and a tick more for each 156 units farther | DashRadius (7 m) either side of his aim, DashRange (27 m, more with its upgrade) plus 100 units long, in sight of the dash | Opening two ticks before the earliest hit |
+
+The lunge's hold and the ultimate's are Apollo's to end, so their hits
+have no single time. For the lunge the window's end falls on the stab of
+the forced release (80 ticks after the hold starts at the most), which
+covers the perfect window and every release after about 0.4 s of hold.
+The ultimate has no forced release, so its window opens as the earliest
+release can hit and covers holds of up to about 0.7 s past it.
+
+Not covered:
+
+- Sigil: the server places the sphere from his camera, which it doesn't
+  send. The 200 units are the measured spread, not a read; a turn in the
+  last ticks can move it off.
+- Riposte: the dash particle comes on the dash's first tick. From close
+  enough the dash reaches you before a press does (2.2 m plus 3000 units
+  a second times the press's delay). Hosted, the target names you before
+  the dash and the press goes out in time.
+- Flawless Advance: a release before the window opens (a tap, or a hold
+  under about 0.4 s) lands before the block. He has up to three lunges a
+  cast and Counterspell takes one.
+- Itani Lo Sahn: a hold past the window's end lands after it.
+- His gun and his melee: bullets aren't Counterspell's, and melee is auto
+  parry's. Bullets Riposte reflects are blocked by a window already up,
+  but nothing presses for them.
 
 ## Limits of the timing model
 

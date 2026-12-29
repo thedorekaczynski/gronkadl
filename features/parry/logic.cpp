@@ -208,9 +208,24 @@ namespace {
 
 // What kind of hit Counterspell can take `d` as, whenever its moment comes.
 struct SpellKind {
-    bool item = false, lift = false, shot = false, timed = false, landing = false;
-    bool any() const { return item || lift || shot || timed || landing; }
+    bool item = false, lift = false, shot = false, timed = false, landing = false, cued = false;
+    bool any() const { return item || lift || shot || timed || landing || cued; }
 };
+
+// Whether a cued hit's window goes in now (Danger::place): centred like any
+// other; ending on the latest; or opening kSpellOpenEarly ticks before the
+// earliest, and still at once once that is past, as the hold goes on.
+bool cued_due(const combat::threats::Danger& d, float tick, float duration) {
+    namespace th = combat::threats;
+    if (!(d.latest >= d.earliest) || !std::isfinite(d.earliest) || !std::isfinite(d.latest)) return false;
+    switch (d.place) {
+    case th::Place::Centre:
+        return d.earliest >= tick && d.latest <= duration - tick && d.latest <= duration * kSpellPlace;
+    case th::Place::Latest: return d.latest >= tick && d.latest <= duration - tick;
+    case th::Place::Earliest: return d.earliest <= kSpellOpenEarly * tick;
+    }
+    return false;
+}
 
 SpellKind spell_kind(const combat::threats::Danger& d) {
     namespace T = game::threats;
@@ -232,6 +247,8 @@ SpellKind spell_kind(const combat::threats::Danger& d) {
     k.timed = t->timed() && d.stage == th::Stage::Impact && d.sure && d.source && (d.selected || d.area);
     // Where a blast or Stake lands, its flight traced to the end.
     k.landing = t->goes_off() && d.area && d.stage == th::Stage::Impact && d.sure && d.source;
+    // Timed from its cue (Apollo's kit, combat/fencer), on this victim.
+    k.cued = t->cued() && d.sure && d.source && d.attacker && d.victim && d.attacker != d.victim;
     return k;
 }
 
@@ -242,16 +259,27 @@ int spell_pick(const combat::threats::Danger* dangers, int n, float tick, float 
     int pick = -1;
     for (int i = 0; i < n; ++i) {
         const auto& d = dangers[i];
-        if (!(d.earliest >= tick && d.latest >= d.earliest && d.latest <= duration - tick)) continue;
         const SpellKind k = spell_kind(d);
-        // Pressed only once the hit sits well inside the window, so one that
-        // comes a little sooner or later than foreseen still falls inside it.
-        if (!(d.latest <= duration * spell_place(k.item))) continue;
-        if ((areas ? !k.landing : !(k.item || k.lift || k.shot || k.timed)) ||
-            (pick >= 0 && dangers[pick].earliest <= d.earliest)) continue;
+        if (k.cued) {
+            if (areas || !cued_due(d, tick, duration)) continue;
+        } else {
+            if (!(d.earliest >= tick && d.latest >= d.earliest && d.latest <= duration - tick)) continue;
+            // Pressed only once the hit sits well inside the window, so one that
+            // comes a little sooner or later than foreseen still falls inside it.
+            if (!(d.latest <= duration * spell_place(k.item))) continue;
+            if (areas ? !k.landing : !(k.item || k.lift || k.shot || k.timed)) continue;
+        }
+        if (pick >= 0 && dangers[pick].earliest <= d.earliest) continue;
         pick = i;
     }
     return pick;
+}
+
+float spell_latest(const combat::threats::Danger& d, float tick, float duration) {
+    namespace th = combat::threats;
+    if (d.threat && d.threat->cued() && d.place == th::Place::Earliest)
+        return std::fmin(duration - 2 * tick, std::fmax(tick, d.earliest + kSpellOpenEarly * tick));
+    return d.latest;
 }
 
 bool spell_can(const game::threats::Threat& t) {
@@ -264,13 +292,19 @@ bool spell_can(const game::threats::Threat& t) {
     if (!t.predictable()) return false;
     if (t.has(T::Flag::Item) && t.prediction == T::Prediction::TrackedItem && t.delivery == T::Delivery::Homing)
         return true;
-    return !strcmp(t.id, "citadel_ability_psychic_lift") || t.sidesteppable() || t.timed() || t.goes_off();
+    return !strcmp(t.id, "citadel_ability_psychic_lift") || t.sidesteppable() || t.timed() || t.goes_off() ||
+           t.cued();
 }
 
 bool spell_takes(const combat::threats::Danger& d, float tick, float duration) {
+    namespace th = combat::threats;
     if (!(tick > 0 && duration > 2 * tick && duration < 5)) return false;
-    if (!(d.earliest >= tick && d.latest >= d.earliest) || !std::isfinite(d.latest)) return false;
     const SpellKind k = spell_kind(d);
+    // A window placed on the latest or the earliest hit is the cue's to
+    // time: one press when it comes.
+    if (k.cued && d.place != th::Place::Centre)
+        return d.latest >= d.earliest && std::isfinite(d.earliest) && (d.place == th::Place::Earliest || d.latest >= tick);
+    if (!(d.earliest >= tick && d.latest >= d.earliest) || !std::isfinite(d.latest)) return false;
     if (!k.any()) return false;
     // The span spell_pick waits to fit into the window when its moment comes.
     return d.latest - d.earliest <= duration * spell_place(k.item);
